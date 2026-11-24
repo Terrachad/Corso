@@ -1,0 +1,135 @@
+npm notice run milano-autopilot@1.0.0 npx
+npm notice run tsx tools/audit/audit-traffic.ts 20 1,2,3
+traffic audit: 20 sim-min x seeds [1,2,3] brain=public/brains/milano.json
+active traffic car-km 1344.10 (70.0 active cars on average per seed), wall 42 s
+respawns (excluding initial scatter): 3948 = 2.9 per car-km; initial scatter 210
+respawn reasons: left bubble=1481, route finished=2420, retired / cleared=47
+respawn distance from hero at spawn: 140-300 m=1453, 300+ m=2495
+
+ISSUE | count | per car-km | breakdown (tag: count)
+stuck >15 s | 633 | 0.471 | after spawn: 633; waiting at red light: 560; junction: 557; mid-street: 76; leader ahead (traffic): 49; nothing obvious: 17; face-to-face with oncoming (traffic): 7
+route lane-line footprint leaves asphalt (per route) | 225 | 0.167 | two-way: 222; 1 sample(s): 214; 2 sample(s): 11; one-way: 3
+off-road (footprint point off asphalt) | 53 | 0.039 | two-way: 53; junction: 48; after spawn: 48; footprint fits on lane line: 35; no lane-offset step: 34; turn20 ≤25°: 30; turn20 >25°: 23; lane offset steps at adjacent junction: 19
+overlap: traffic with traffic | 47 | 0.035 | after spawn: 47; no push-through: 43; neither stalled >=5 s: 43; opposite: 41; w 5.5-8 m: 38; junction: 29; mid-street: 18; w<5.5 m: 9
+teleport (>3 m in one step, no respawn) | 9 | 0.007 | after spawn: 9; mid-street: 8; junction: 1
+heading flip (>60° in one step) | 5 | 0.004 | mid-street: 5; after spawn: 5
+ran unhonoured stop sign | 4 | 0.003 | junction: 4; within 3 s of spawn: 4
+facing >90° away from lane line for >1 s | 4 | 0.003 | after spawn: 4; mid-street: 3; junction: 1
+lane: >1.2 m off lane line for >2 s | 3 | 0.002 | mid-street: 3; after spawn: 3; no lane-offset step: 3; one-way: 3; left of lane: 3
+overlap: hero with traffic | 1 | 0.001 | crossing: 1; w>8 m: 1; junction: 1; after spawn: 1; no push-through: 1; neither stalled >=5 s: 1
+
+## stuck >15 s (633 events; 8 examples spread across the run)
+  seed 1 t=18.8s (-1026, 249) 0 km/h "Piazzale Luigi Cadorna" w=10.3 | junction, waiting at red light, after spawn | stop line 1.2 m ahead
+  seed 1 t=538.1s (617, 839) 0 km/h "Corso di Porta Vittoria" w=6.5 | junction, waiting at red light, after spawn | stop line 1.2 m ahead
+  seed 1 t=953.1s (702, -1143) 0 km/h "Piazza della Repubblica" w=13.4 | junction, waiting at red light, after spawn | stop line 1.2 m ahead
+  seed 2 t=72.7s (-1331, 259) 0 km/h "Via Giovanni Boccaccio" w=8.0 | junction, waiting at red light, after spawn | stop line 1.2 m ahead
+  seed 2 t=593.9s (-122, 1037) 0 km/h "Piazza Giuseppe Missori" w=6.5 | junction, waiting at red light, after spawn | stop line 1.2 m ahead
+  seed 2 t=1014.9s (-1255, 1595) 1 km/h "Piazzale Antonio Cantore" w=10.3 | mid-street, leader ahead (traffic), after spawn | gap 2.5 m, leader v 0.2 m/s
+  seed 3 t=172.4s (-1294, 921) 0 km/h "Via Giosuè Carducci" w=7.2 | junction, waiting at red light, after spawn | stop line 1.2 m ahead
+  seed 3 t=703.9s (545, 784) 0 km/h "Via Verziere" w=6.5 | junction, waiting at red light, after spawn | stop line 1.2 m ahead
+## route lane-line footprint leaves asphalt (per route) (225 events; 8 examples spread across the run)
+  seed 1 t=48.9s (-1022, 539) 18 km/h "(unnamed)" w=4.5 | 1 sample(s), two-way | 1 of 147 samples off asphalt, first at arc 0 m of 587 m
+  seed 1 t=533.7s (-57, 566) 21 km/h "Via Silvio Pellico" w=5.2 | 1 sample(s), two-way | 1 of 190 samples off asphalt, first at arc 0 m of 757 m
+  seed 1 t=1031.8s (472, -1556) 21 km/h "Via Antonio Bordoni" w=4.5 | 1 sample(s), two-way | 1 of 119 samples off asphalt, first at arc 0 m of 474 m
+  seed 2 t=294.6s (-536, 1389) 21 km/h "Piazza Vetra" w=6.5 | 1 sample(s), two-way | 1 of 114 samples off asphalt, first at arc 0 m of 455 m
+  seed 2 t=830.5s (-927, 1389) 19 km/h "Via Collodi" w=4.5 | 1 sample(s), two-way | 1 of 201 samples off asphalt, first at arc 0 m of 801 m
+  seed 2 t=1098.8s (-702, 1782) 22 km/h "Piazza Sant'Eustorgio" w=4.5 | 1 sample(s), two-way | 1 of 84 samples off asphalt, first at arc 0 m of 331 m
+  seed 3 t=349.9s (-664, 1504) 18 km/h "Via Vetere" w=4.5 | 1 sample(s), two-way | 1 of 193 samples off asphalt, first at arc 0 m of 769 m
+  seed 3 t=765.3s (-513, 1399) 20 km/h "Via Fernanda Wittgens" w=4.5 | 1 sample(s), two-way | 1 of 98 samples off asphalt, first at arc 0 m of 388 m
+## off-road (footprint point off asphalt) (53 events; 8 examples spread across the run)
+  seed 1 t=0.1s (-1148, 35) 17 km/h "(unnamed)" w=4.5 | junction, two-way, turn20 >25°, within 3 s of spawn, footprint on lane line ALSO off asphalt, no lane-offset step | lateral 0.02 m, turn20 145°, 0.0 s since spawn
+  seed 1 t=812.0s (197, -135) 19 km/h "Piazza Sant'Erasmo" w=4.5 | junction, two-way, turn20 ≤25°, after spawn, footprint fits on lane line, no lane-offset step | lateral 0.13 m, turn20 4°, 24.1 s since spawn
+  seed 2 t=24.1s (-1391, 400) 13 km/h "Via Giuseppe Antonio Sassi" w=4.5 | junction, two-way, turn20 ≤25°, after spawn, footprint fits on lane line, lane offset steps at adjacent junction | lateral -0.02 m, turn20 0°, 24.0 s since spawn
+  seed 2 t=95.5s (-1040, 137) 16 km/h "Piazzale Luigi Cadorna" w=4.5 | junction, two-way, turn20 ≤25°, after spawn, footprint fits on lane line, no lane-offset step | lateral 0.08 m, turn20 1°, 95.5 s since spawn
+  seed 2 t=1080.0s (-724, 1675) 11 km/h "(unnamed)" w=4.5 | junction, two-way, turn20 ≤25°, after spawn, footprint on lane line ALSO off asphalt, no lane-offset step | lateral 0.01 m, turn20 3°, 76.4 s since spawn
+  seed 3 t=120.6s (-1149, 38) 10 km/h "(unnamed)" w=4.5 | junction, two-way, turn20 ≤25°, after spawn, footprint on lane line ALSO off asphalt, no lane-offset step | lateral -0.12 m, turn20 12°, 3.6 s since spawn
+  seed 3 t=433.3s (-630, 870) 12 km/h "Piazza Mentana" w=4.5 | junction, two-way, turn20 >25°, after spawn, footprint fits on lane line, no lane-offset step | lateral 0.02 m, turn20 177°, 40.8 s since spawn
+  seed 3 t=921.4s (-626, 873) 11 km/h "Piazza Mentana" w=4.5 | junction, two-way, turn20 >25°, after spawn, footprint fits on lane line, no lane-offset step | lateral 0.02 m, turn20 118°, 60.1 s since spawn
+## overlap: traffic with traffic (47 events; 8 examples spread across the run)
+  seed 1 t=112.6s (-1341, 203) 26 km/h "Via Vincenzo Monti" w=7.2 | opposite, w 5.5-8 m, junction, after spawn, no push-through, neither stalled >=5 s | 1000044(26 km/h) vs 1000068(25 km/h), dh 180°
+  seed 1 t=167.6s (-1217, 336) 29 km/h "Via Vincenzo Monti" w=6.5 | opposite, w 5.5-8 m, mid-street, after spawn, no push-through, neither stalled >=5 s | 1000010(29 km/h) vs 1000017(21 km/h), dh 180°
+  seed 1 t=890.5s (362, -645) 20 km/h "Piazza Stati Uniti d'America" w=8.0 | same direction, w 5.5-8 m, junction, after spawn, no push-through, neither stalled >=5 s | 1000000(0 km/h) vs 1000016(20 km/h), dh 43°
+  seed 1 t=934.6s (508, -1153) 15 km/h "Via Galileo Galilei" w=6.5 | opposite, w 5.5-8 m, junction, after spawn, no push-through, neither stalled >=5 s | 1000013(15 km/h) vs 1000014(1 km/h), dh 178°
+  seed 2 t=113.9s (-1257, 293) 8 km/h "Via Vincenzo Monti" w=6.5 | opposite, w 5.5-8 m, mid-street, after spawn, push-through window (c.stuck>=5), one car stalled >=5 s | 1000087(8 km/h) vs 1000126(0 km/h), dh 180°
+  seed 2 t=559.4s (110, 989) 11 km/h "Via Flavio Baracchini" w=6.5 | crossing, w 5.5-8 m, junction, after spawn, no push-through, neither stalled >=5 s | 1000127(1 km/h) vs 1000129(11 km/h), dh 51°
+  seed 3 t=277.6s (-1018, 764) 17 km/h "Via Santa Valeria" w=5.2 | opposite, w<5.5 m, junction, after spawn, no push-through, neither stalled >=5 s | 1000191(17 km/h) vs 1000207(16 km/h), dh 178°
+  seed 3 t=998.5s (-1357, 186) 28 km/h "Via Vincenzo Monti" w=7.2 | opposite, w 5.5-8 m, mid-street, after spawn, no push-through, neither stalled >=5 s | 1000155(28 km/h) vs 1000205(27 km/h), dh 179°
+## teleport (>3 m in one step, no respawn) (9 events; 8 examples spread across the run)
+  seed 1 t=138.0s (-1205, 207) 18 km/h "Via Giacomo Leopardi" w=7.2 | mid-street, after spawn | jump 394.15 m
+  seed 1 t=919.2s (377, -888) 18 km/h "Via Giuseppe Marcora" w=7.2 | mid-street, after spawn | jump 177.04 m
+  seed 1 t=1083.1s (167, -884) 21 km/h "Corso di Porta Nuova" w=5.2 | mid-street, after spawn | jump 258.95 m
+  seed 2 t=371.9s (-340, 613) 21 km/h "Via Armorari" w=6.5 | mid-street, after spawn | jump 240.21 m
+  seed 2 t=1079.9s (-523, 1937) 21 km/h "Viale Gian Galeazzo" w=7.2 | mid-street, after spawn | jump 38.29 m
+  seed 3 t=270.9s (-1263, 1125) 20 km/h "Via Lesmi" w=6.5 | mid-street, after spawn | jump 183.84 m
+  seed 3 t=316.9s (-810, 1343) 19 km/h "Via Edmondo De Amicis" w=7.2 | mid-street, after spawn | jump 399.19 m
+  seed 3 t=363.2s (-496, 1270) 18 km/h "Via Cardinale Caprara" w=6.5 | mid-street, after spawn | jump 215.72 m
+## heading flip (>60° in one step) (5 events; 5 examples spread across the run)
+  seed 1 t=138.0s (-1205, 207) 18 km/h "Via Giacomo Leopardi" w=7.2 | mid-street, after spawn | dh -91° in one step
+  seed 1 t=919.2s (377, -888) 18 km/h "Via Giuseppe Marcora" w=7.2 | mid-street, after spawn | dh 153° in one step
+  seed 1 t=1083.1s (167, -884) 21 km/h "Corso di Porta Nuova" w=5.2 | mid-street, after spawn | dh -107° in one step
+  seed 2 t=1079.9s (-523, 1937) 21 km/h "Viale Gian Galeazzo" w=7.2 | mid-street, after spawn | dh -180° in one step
+  seed 3 t=363.2s (-496, 1270) 18 km/h "Via Cardinale Caprara" w=6.5 | mid-street, after spawn | dh 65° in one step
+## ran unhonoured stop sign (4 events; 4 examples spread across the run)
+  seed 1 t=951.8s (627, -1466) 14 km/h "Via Adda" w=5.2 | junction, within 3 s of spawn | front crossed line at 14 km/h
+  seed 2 t=858.5s (-1066, 1472) 17 km/h "Via Cicco Simonetta" w=6.5 | junction, within 3 s of spawn | front crossed line at 17 km/h
+  seed 2 t=924.8s (-1068, 1473) 22 km/h "Via Cicco Simonetta" w=6.5 | junction, within 3 s of spawn | front crossed line at 22 km/h
+  seed 3 t=228.5s (-1036, 1253) 16 km/h "Via Giuseppe Sapeto" w=6.5 | junction, within 3 s of spawn | front crossed line at 16 km/h
+## facing >90° away from lane line for >1 s (4 events; 4 examples spread across the run)
+  seed 2 t=1080.9s (-517, 1938) 24 km/h "Viale Gian Galeazzo" w=7.2 | mid-street, after spawn | misalign 180°
+  seed 3 t=272.2s (-1263, 1133) 24 km/h "Via Lesmi" w=6.5 | mid-street, after spawn | misalign 135°
+  seed 3 t=364.3s (-491, 1268) 21 km/h "Via Cardinale Caprara" w=6.5 | mid-street, after spawn | misalign 120°
+  seed 3 t=376.1s (-434, 1275) 14 km/h "Piazza Salvatore Quasimodo" w=5.2 | junction, after spawn | misalign 119°
+## lane: >1.2 m off lane line for >2 s (3 events; 3 examples spread across the run)
+  seed 2 t=1081.9s (-510, 1939) 26 km/h "Viale Gian Galeazzo" w=7.2 | mid-street, after spawn, no lane-offset step, one-way, left of lane | lateral -22.89 m
+  seed 3 t=272.9s (-1263, 1138) 25 km/h "Via Lesmi" w=6.5 | mid-street, after spawn, no lane-offset step, one-way, left of lane | lateral -29.56 m
+  seed 3 t=365.2s (-486, 1267) 23 km/h "Via Cardinale Caprara" w=6.5 | mid-street, after spawn, no lane-offset step, one-way, left of lane | lateral -147.64 m
+## overlap: hero with traffic (1 events; 1 examples spread across the run)
+  seed 2 t=96.7s (-1030, 231) 24 km/h "Piazzale Luigi Cadorna" w=13.4 | crossing, w>8 m, junction, after spawn, no push-through, neither stalled >=5 s | 2(24 km/h) vs 1000087(0 km/h), dh 64°
+
+stuck (>15 s) durations: 15-20 s=576, 20-30 s=56, 30-45 s=1, 45-60 s=0, >60 s=0; max 32 s at seed 3 t=508s (-247, 832) "Via Torino" junction, waiting at red light, after spawn
+red-light holds longer than one full signal cycle (>25 s, the longest green+amber+all-red is 21 s): 7
+
+hotspots (50 m cells, all issue types except respawn churn; seeds = how many of the runs hit it):
+  (-1025, 225) 42 events, 3 of 3 seeds | stuck >15 s 41; overlap: hero with traffic 1
+  (-1125, 425) 37 events, 3 of 3 seeds | stuck >15 s 36; overlap: traffic with traffic 1
+  (675, 775) 29 events, 3 of 3 seeds | stuck >15 s 29
+  (325, 825) 27 events, 3 of 3 seeds | stuck >15 s 27
+  (-925, 1375) 21 events, 2 of 3 seeds | route lane-line footprint leaves asphalt 21
+  (-125, 1075) 20 events, 3 of 3 seeds | stuck >15 s 19; route lane-line footprint leaves asphalt 1
+  (-1275, 1575) 18 events, 2 of 3 seeds | stuck >15 s 18
+  (-75, 875) 17 events, 3 of 3 seeds | route lane-line footprint leaves asphalt 17
+  (-725, 1675) 16 events, 1 of 3 seeds | route lane-line footprint leaves asphalt 9; off-road 7
+  (125, 1025) 16 events, 3 of 3 seeds | stuck >15 s 15; overlap: traffic with traffic 1
+
+streets with most "off-road (footprint point off asphalt)" events:
+  (unnamed) (w 4.5): 19 events, seeds 3, median |lateral| 0.05 m
+  Piazza Mentana (w 4.5): 9 events, seeds 1, median |lateral| 0.02 m
+  Via Giuseppe Antonio Sassi (w 4.5): 8 events, seeds 3, median |lateral| 0.05 m
+  Piazza Sant'Erasmo (w 4.5): 7 events, seeds 1, median |lateral| 0.07 m
+  Viale Emilio Zola (w 4.5): 6 events, seeds 2, median |lateral| 0.10 m
+  Piazzale Luigi Cadorna (w 4.5): 4 events, seeds 1, median |lateral| 0.06 m
+
+streets with most "lane: >1.2 m off lane line for >2 s" events:
+  Viale Gian Galeazzo (w 7.2): 1 events, seeds 1, median |lateral| 22.89 m
+  Via Lesmi (w 6.5): 1 events, seeds 1, median |lateral| 29.56 m
+  Via Cardinale Caprara (w 6.5): 1 events, seeds 1, median |lateral| 147.64 m
+
+streets with most "stuck >15 s" events:
+  Via Francesco Sforza (w 7.2): 34 events, seeds 3, median |lateral| -
+  Piazzale Luigi Cadorna (w 13.4): 30 events, seeds 3, median |lateral| -
+  Via Larga (w 7.2): 29 events, seeds 3, median |lateral| -
+  Via Torino (w 6.5): 24 events, seeds 3, median |lateral| -
+  Piazza Giuseppe Missori (w 6.5): 21 events, seeds 3, median |lateral| -
+  Via Larga (w 6.5): 21 events, seeds 3, median |lateral| -
+
+streets with most "overlap: traffic with traffic" events:
+  Via Vincenzo Monti (w 7.2): 13 events, seeds 3, median |lateral| -
+  Via Vincenzo Monti (w 6.5): 7 events, seeds 2, median |lateral| -
+  Largo Francesco Richini (w 5.2): 5 events, seeds 2, median |lateral| -
+  Piazza Stati Uniti d'America (w 8.0): 4 events, seeds 1, median |lateral| -
+  Largo Paolo D'Ancona (w 6.5): 3 events, seeds 2, median |lateral| -
+  Via Santa Valeria (w 5.2): 3 events, seeds 1, median |lateral| -
+
+off-road depth bins: 0-0.5 m: 53, 0.5-1 m: 0, 1-2 m: 0, 2-4 m: 0, 4-99 m: 0
+
+off-road detail: worst-point depth outside asphalt median 0.50 m, p90 0.50 m, max 0.50 m; worst corner {"rear":17,"front":36}; |lateral| median 0.05 m, p90 0.13 m

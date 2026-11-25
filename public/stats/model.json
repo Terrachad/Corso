@@ -1,0 +1,185 @@
+{
+ "written": "2026-11-25T21:12:37.326Z",
+ "network": {
+  "layout": [
+   17,
+   24,
+   2
+  ],
+  "weights": 482,
+  "inputs": [
+   "ray −75°",
+   "ray −45°",
+   "ray −20°",
+   "ray 0°",
+   "ray +20°",
+   "ray +45°",
+   "ray +75°",
+   "speed",
+   "aim near",
+   "aim far",
+   "lane offset",
+   "arrival",
+   "stop ahead",
+   "brake need",
+   "lead car",
+   "closing",
+   "bend ahead"
+  ],
+  "trainedGeneration": 288,
+  "population": 320
+ },
+ "testTrips": {
+  "trained": {
+   "trips": 48,
+   "arrived": 47,
+   "crashed": 1,
+   "ranRed": 0,
+   "stalled": 0,
+   "offRoute": 0,
+   "tightArrived": 23,
+   "tightTrips": 24,
+   "otherArrived": 24,
+   "otherTrips": 24,
+   "meanTripSeconds": 137.6,
+   "meanKmh": 28.8
+  },
+  "untrained": {
+   "trips": 48,
+   "arrived": 0,
+   "crashed": 0,
+   "ranRed": 0,
+   "stalled": 48,
+   "offRoute": 0,
+   "tightArrived": 0,
+   "tightTrips": 24,
+   "otherArrived": 0,
+   "otherTrips": 24,
+   "meanTripSeconds": 0,
+   "meanKmh": 0
+  },
+  "note": "48 held-out trips of 0.5-1.4 km never used in training; half include a bend tighter than 6 m; traffic on every other trip."
+ },
+ "city": {
+  "seeds": 12,
+  "minutesEach": 30,
+  "km": 151.9,
+  "incidents": 7,
+  "perKm": 0.046,
+  "byCause": [
+   {
+    "cause": "collision: side/crossing",
+    "n": 3
+   },
+   {
+    "cause": "off-road: bend taken too fast",
+    "n": 2
+   },
+   {
+    "cause": "collision: ran into the car ahead",
+    "n": 1
+   },
+   {
+    "cause": "signal: did not react",
+    "n": 1
+   }
+  ],
+  "repeatSpots": 0
+ },
+ "importance": [
+  {
+   "input": "ray −75°",
+   "steer": 0.0204,
+   "throttle": 0.0138
+  },
+  {
+   "input": "ray −45°",
+   "steer": 0.0535,
+   "throttle": 0.0581
+  },
+  {
+   "input": "ray −20°",
+   "steer": 0.0256,
+   "throttle": 0.0217
+  },
+  {
+   "input": "ray 0°",
+   "steer": 0.0539,
+   "throttle": 0.0486
+  },
+  {
+   "input": "ray +20°",
+   "steer": 0.0302,
+   "throttle": 0.0288
+  },
+  {
+   "input": "ray +45°",
+   "steer": 0.0451,
+   "throttle": 0.0368
+  },
+  {
+   "input": "ray +75°",
+   "steer": 0.0457,
+   "throttle": 0.03
+  },
+  {
+   "input": "speed",
+   "steer": 0.1106,
+   "throttle": 0.0982
+  },
+  {
+   "input": "aim near",
+   "steer": 0.1164,
+   "throttle": 0.0434
+  },
+  {
+   "input": "aim far",
+   "steer": 0.0373,
+   "throttle": 0.0228
+  },
+  {
+   "input": "lane offset",
+   "steer": 0.109,
+   "throttle": 0.0309
+  },
+  {
+   "input": "arrival",
+   "steer": 0.0071,
+   "throttle": 0.0029
+  },
+  {
+   "input": "stop ahead",
+   "steer": 0.0798,
+   "throttle": 0.2809
+  },
+  {
+   "input": "brake need",
+   "steer": 0.0311,
+   "throttle": 0.0251
+  },
+  {
+   "input": "lead car",
+   "steer": 0.1274,
+   "throttle": 0.1594
+  },
+  {
+   "input": "closing",
+   "steer": 0.0661,
+   "throttle": 0.0496
+  },
+  {
+   "input": "bend ahead",
+   "steer": 0.0409,
+   "throttle": 0.0492
+  }
+ ],
+ "style": {
+  "minutes": 40,
+  "km": 17.13,
+  "movingKmh": 32.2,
+  "shareStanding": 0.197,
+  "laneOffsetRms": 0.26,
+  "swervesPerKm": 62.1,
+  "samples": 4773
+ }
+}

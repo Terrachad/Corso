@@ -1,0 +1,27 @@
+// @ts-nocheck — debug: run until the hero has stood still for N s, then print who waits on whom around it
+import { readFileSync } from 'node:fs';
+import { World, STEP } from '../../src/sim/world';
+import { Brain } from '../../src/sim/brain';
+import { setupLikeApp } from '../../src/sim/appSetup';
+const seed = Number(process.argv[2] ?? 1), STILL = Number(process.argv[3] ?? 20), MAXT = Number(process.argv[4] ?? 900);
+const city = JSON.parse(readFileSync('public/data/milano.json', 'utf8'));
+const bj = JSON.parse(readFileSync('public/brains/milano.json', 'utf8')).brain;
+const lm = city.landmarks.map(([label, x, y]) => ({ label, x: x / 10, y: y / 10 }));
+const w = new World(city.graph, city.asphalt, city.furniture, city.names, Brain.fromJSON(bj), lm, seed, city.bounds.map((v) => v / 10));
+setupLikeApp(w, city.trams);
+w.begin(lm.find((l) => l.label.includes('Castello')), lm.find((l) => l.label.includes('Duomo')));
+let skip = Number(process.argv[5] ?? 0);
+while (w.time < MAXT) {
+  w.step(STEP);
+  if (w.hero.still > STILL) { if (skip-- <= 0) break; while (w.hero.still > 1 && w.time < MAXT) w.step(STEP); }
+}
+const h = w.hero;
+console.log(`t ${w.time.toFixed(0)} hero (${h.x.toFixed(0)},${h.y.toFixed(0)}) h ${(h.h * 57.3).toFixed(0)} still ${h.still.toFixed(0)} blocked ${h.blocked} stop ${h.stopDist?.toFixed?.(1)} lead ${h.brain.act[0][14].toFixed(2)} close ${h.brain.act[0][15].toFixed(2)}`);
+const p = { s: 0, lat: 0, i: 0 };
+const byId = new Map(w.traffic.cars.map((c) => [c.id, c]));
+for (const c of w.traffic.cars) {
+  if (!c.active || Math.hypot(c.x - h.x, c.y - h.y) > 45) continue;
+  c.route.project(c.x, c.y, c.idx, p);
+  const kind = !c.blocker ? (c.atLine ? 'LINE' : '-') : c.blocker === c.cBlocker ? 'pred' : 'lead';
+  console.log(`  #${c.id} (${(c.x - h.x).toFixed(0)},${(c.y - h.y).toFixed(0)}) h ${(c.car.h * 57.3).toFixed(0)} v ${c.car.v.toFixed(1)} stuck ${c.stuck.toFixed(0)} lat ${p.lat.toFixed(1)} -> ${c.blocker} ${kind} gap ${c.gap.toFixed(1)} go ${c.goFirst.toFixed(1)} ign ${c.ignore}`);
+}

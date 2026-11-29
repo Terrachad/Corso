@@ -1,0 +1,18 @@
+== comfort: 48 drives of 15 min, 19.7 km/h (drives 19.7 ± 0.7), standing 27.9% of the time
+   incidents (101, 8.4 an hour): crash: traffic car 36, crash: kerb 28, crash: tram 16, stall: jam, nothing moving 12, red 4, stall: 90 s wait, traffic moving 3, crash: parked car 2
+   hanging back: 255.4 m behind a good driver a km (12.2% more distance for the good driver); standing behind a standing car: mean gap 7.7 m
+   weaving: 87.2 steering reversals a km; lane 0.20 m; clear straight street 46.5 km/h
+   spots hit in more than one drive:
+     13x crash: traffic car @ 857,-1716 in 6 drives: 21@589s 24@196s 24@217s 31@675s 31@893s 31@898s 35@716s 35@756s 57@562s 57@594s 60@363s 60@493s 60@498s
+     10x crash: kerb @ 390,-1631 in 8 drives: 22@738s 26@196s 26@208s 33@228s 33@241s 43@147s 44@186s 51@159s 61@205s 62@213s
+     6x crash: kerb @ -1125,661 in 3 drives: 36@830s 36@837s 37@543s 37@560s 55@149s 55@159s
+     5x crash: kerb @ 24,-1719 in 4 drives: 22@504s 39@690s 47@628s 65@807s 65@812s
+     5x stall: jam, nothing moving @ -1245,1603 in 2 drives: 48@799s 48@893s 66@603s 66@744s 66@851s
+     3x crash: traffic car @ 218,-3 in 2 drives: 21@154s 56@130s 56@135s
+     3x red @ -720,-828 in 2 drives: 23@173s 23@194s 59@173s
+     3x crash: traffic car @ -422,-59 in 2 drives: 41@437s 41@441s 43@755s
+     3x stall: 90 s wait, traffic moving @ -1254,1595 in 2 drives: 48@444s 66@348s 66@498s
+     2x crash: traffic car @ 510,-852 in 2 drives: 30@823s 55@680s
+     2x crash: kerb @ 51,-1198 in 2 drives: 34@284s 52@295s
+     2x crash: kerb @ 506,-322 in 2 drives: 35@162s 53@231s
+   drives: 21 20.1, 22 25.5, 23 16.6, 24 19.0, 25 20.3, 26 19.9, 27 24.2, 28 18.6, 29 19.0, 30 18.1, 31 18.4, 32 24.4, 33 22.0, 34 22.6, 35 18.3, 36 15.0, 37 7.9, 38 18.6, 39 22.2, 40 22.0, 41 18.8, 42 19.0, 43 20.6, 44 22.1, 45 25.3, 46 24.2, 47 23.0, 48 2.0, 49 22.6, 50 20.7, 51 22.0, 52 18.8, 53 23.5, 54 24.8, 55 20.7, 56 22.3, 57 20.7, 58 25.4, 59 19.7, 60 11.3, 61 17.6, 62 18.4, 63 20.7, 64 17.9, 65 20.6, 66 2.8, 67 22.1, 68 23.7

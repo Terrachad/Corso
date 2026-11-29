@@ -1,0 +1,18 @@
+== corner: 48 drives of 15 min, 19.9 km/h (drives 19.9 ± 0.6), standing 27.2% of the time
+   incidents (83, 6.9 an hour): crash: traffic car 28, crash: tram 23, crash: kerb 10, red 10, crash: parked car 5, stall: jam, nothing moving 4, stall: 90 s wait, traffic moving 3
+   hanging back: 240.7 m behind a good driver a km (9.5% more distance for the good driver); standing behind a standing car: mean gap 6.7 m
+   weaving: 86.6 steering reversals a km; lane 0.20 m; clear straight street 46.6 km/h
+   spots hit in more than one drive:
+     4x crash: traffic car @ 856,-1725 in 2 drives: 24@108s 24@203s 24@225s 60@290s
+     4x crash: traffic car @ 451,-790 in 2 drives: 47@532s 47@538s 59@856s 59@867s
+     3x crash: tram @ -325,321 in 3 drives: 23@514s 41@515s 59@512s
+     3x crash: tram @ -589,-201 in 2 drives: 25@564s 25@657s 59@310s
+     3x crash: kerb @ 24,-1719 in 3 drives: 29@662s 35@493s 65@677s
+     3x red @ 215,2 in 3 drives: 39@105s 48@734s 56@116s
+     3x crash: tram @ 516,-1173 in 2 drives: 39@747s 39@752s 51@281s
+     2x crash: traffic car @ 218,-3 in 2 drives: 21@132s 56@209s
+     2x crash: kerb @ 506,-322 in 2 drives: 31@838s 35@162s
+     2x crash: tram @ 289,835 in 2 drives: 32@453s 56@681s
+     2x crash: tram @ 422,-740 in 2 drives: 47@501s 59@827s
+     2x stall: 90 s wait, traffic moving @ -1289,1575 in 2 drives: 63@619s 66@502s
+   drives: 21 21.1, 22 20.7, 23 20.7, 24 21.8, 25 21.6, 26 20.0, 27 22.1, 28 24.0, 29 23.7, 30 15.9, 31 23.5, 32 23.3, 33 19.5, 34 17.7, 35 21.5, 36 20.1, 37 5.1, 38 22.2, 39 20.7, 40 20.6, 41 16.0, 42 18.1, 43 18.1, 44 23.5, 45 23.3, 46 20.6, 47 20.3, 48 14.8, 49 19.9, 50 22.9, 51 22.9, 52 18.2, 53 20.2, 54 16.3, 55 21.2, 56 20.3, 57 20.8, 58 23.6, 59 18.0, 60 17.4, 61 19.5, 62 20.8, 63 18.0, 64 21.1, 65 22.4, 66 2.2, 67 25.6, 68 23.3

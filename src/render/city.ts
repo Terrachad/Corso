@@ -1,0 +1,388 @@
+import * as THREE from 'three';
+import type { CityBuild } from '../city/build.worker';
+import { Forest, chimney } from './props';
+
+type Uniforms = { uNight: { value: number }; uTime: { value: number }; uFocus: { value: THREE.Vector3 }; uCut: { value: number } };
+
+/**
+ * Facade + roof shader on top of MeshStandardMaterial.
+ * Walls sample the procedural atlas per bay and storey (ground / typical / top floor rows),
+ * fitted to the building's real height; roofs sample tile or gravel textures.
+ * Normal detail from the atlas makes frames, shutters and cornices catch the light;
+ * the glass mask drives reflections by day and randomly lit rooms at night.
+ */
+function buildingMaterial(u: Uniforms, atlas: { albedo: THREE.Texture; detail: THREE.Texture }) {
+  const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0.0 });
+  m.onBeforeCompile = (s) => {
+    s.uniforms.uNight = u.uNight;
+    s.uniforms.uFocus = u.uFocus;
+    s.uniforms.uCut = u.uCut;
+    s.uniforms.uAlbedo = { value: atlas.albedo };
+    s.uniforms.uDetail = { value: atlas.detail };
+    s.vertexShader = s.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec4 facade;\nvarying vec4 vFacade;\nvarying vec3 vWorld;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFacade = facade;\nvWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    s.fragmentShader = s.fragmentShader
+      .replace('#include <common>', `#include <common>
+        uniform float uNight;
+        uniform vec3 uFocus;
+        uniform float uCut;
+        uniform sampler2D uAlbedo;
+        uniform sampler2D uDetail;
+        varying vec4 vFacade;
+        varying vec3 vWorld;
+        float bayer4(vec2 p) {
+          vec2 q = mod(floor(p), 4.0);
+          float i = q.x + q.y * 4.0;
+          return mod(i * 7.0 + floor(i / 4.0) * 5.0, 16.0) / 16.0 + 1.0 / 32.0;
+        }
+        float hash12(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+        float rhash(vec2 p) { return hash12(p); }
+        float rnoise(vec2 p) {
+          vec2 i = floor(p), f = fract(p);
+          vec2 u = f * f * (3.0 - 2.0 * f);
+          return mix(mix(rhash(i), rhash(i + vec2(1, 0)), u.x), mix(rhash(i + vec2(0, 1)), rhash(i + vec2(1, 1)), u.x), u.y);
+        }
+        // samples one atlas cell with derivatives from the unwrapped coordinate (no seams at cell edges)
+        vec4 cellSample(sampler2D t, vec2 cellIdx, vec2 local, vec2 unwrapped) {
+          vec2 uv = (cellIdx + 0.01 + fract(local) * 0.98) / 4.0;
+          return textureGrad(t, uv, dFdx(unwrapped) / 4.0, dFdy(unwrapped) / 4.0);
+        }`)
+      .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
+        // cutaway: dissolve anything standing between the camera and the car
+        if (uCut > 0.5) {
+          vec3 seg = uFocus - cameraPosition;
+          float L = length(seg);
+          vec3 dir = seg / L;
+          vec3 rel = vWorld - cameraPosition;
+          float t = dot(rel, dir);
+          if (t > 0.0 && t < L - 5.0) {
+            float d = length(rel - dir * t);
+            float r = 5.0 + t * 0.06;
+            float rim = smoothstep(r, r - 0.35, d);
+            if (bayer4(gl_FragCoord.xy) < rim) discard;
+          }
+        }`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        diffuseColor.rgb = pow(diffuseColor.rgb, vec3(2.2)); // sRGB palette -> linear
+        float kind = vFacade.w;
+        float glassMask = 0.0;
+        float lit = 0.0;
+        vec3 detailN = vec3(0.0, 0.0, 1.0);
+        if (kind < 3.5) {
+          // ---- wall: which storey are we on?
+          float bh = vFacade.z, v = vFacade.y;
+          float groundH = kind > 2.5 ? 0.0 : min(4.4, bh * 0.3);
+          float floors = max(1.0, floor((bh - groundH) / 3.3 + 0.5));
+          float floorH = (bh - groundH) / floors;
+          float row, fy, storey;
+          if (v < groundH) { row = 0.0; fy = v / groundH; storey = 0.0; }
+          else {
+            float k = (v - groundH) / floorH;
+            storey = floor(k) + 1.0;
+            fy = fract(k);
+            row = (storey >= floors && floors > 1.0) ? 2.0 : 1.0;
+          }
+          vec2 local = vec2(vFacade.x, fy);
+          vec2 unwrapped = vec2(vFacade.x, v / floorH);
+          vec4 alb = cellSample(uAlbedo, vec2(kind, row), local, unwrapped);
+          vec4 det = cellSample(uDetail, vec2(kind, row), local, unwrapped);
+          vec3 tint = diffuseColor.rgb;
+          diffuseColor.rgb = mix(alb.rgb, alb.rgb * tint * 1.08, alb.a);
+          // weathering: walls darken a little toward the street
+          diffuseColor.rgb *= 0.82 + 0.18 * smoothstep(0.0, 9.0, v);
+          detailN = det.xyz * 2.0 - 1.0;
+          glassMask = det.a;
+          float h = hash12(vec2(floor(vFacade.x), storey) + bh * 13.1 + vWorld.xz * 0.003);
+          lit = glassMask * (row < 0.5 ? 0.9 : step(0.55, h) * (0.55 + 0.45 * hash12(vec2(h, storey))));
+        } else if (kind < 29.5) {
+          // ---- roofs, fully procedural (no texture cells: no seams, every roof different)
+          // 10/11 pitched (x along the eave, y up the slope), 21 flat terracotta, 22 gravel, 23 metal (world xz)
+          vec2 c = vFacade.xy;
+          float bseed = fract(vFacade.z * 7.31 + vFacade.w * 0.13);
+          float weather = 0.84 + 0.22 * rnoise(vWorld.xz * 0.11 + bseed * 37.0) + 0.08 * (rnoise(vWorld.xz * 0.9) - 0.5);
+          if (kind < 21.5) {
+            // coppi: courses up the slope, rounded channels across it, offset every other course
+            float row = c.y / 0.36;
+            float col = c.x / 0.24 + floor(row) * 0.5;
+            vec2 fw = fwidth(vec2(col, row));
+            float detail = 1.0 - smoothstep(0.18, 0.55, max(fw.x, fw.y)); // fades before it can shimmer
+            float channel = 0.86 + 0.14 * cos(fract(col) * 6.2832);
+            float course = 1.0 - 0.22 * (1.0 - smoothstep(0.0, 0.14 + fw.y, fract(row)));
+            float lift = mix(1.0, channel * course, detail);
+            float tileVar = mix(1.0, 0.9 + 0.2 * rhash(floor(vec2(col, row)) + bseed * 91.0), detail);
+            diffuseColor.rgb *= lift * tileVar * weather;
+            // patches of newer, brighter tiles on some roofs
+            diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.12, 1.02, 0.92), smoothstep(0.7, 0.85, rnoise(vWorld.xz * 0.25 + bseed * 11.0)) * 0.5);
+          } else if (kind < 22.5) {
+            diffuseColor.rgb *= weather * (0.95 + 0.08 * (rnoise(vWorld.xz * 2.7) - 0.5));
+          } else {
+            float seam = fract(vWorld.x / 0.6);
+            float fw2 = fwidth(vWorld.x / 0.6);
+            diffuseColor.rgb *= weather * (1.0 - 0.12 * (1.0 - smoothstep(0.0, 0.08 + fw2, seam)) * (1.0 - smoothstep(0.2, 0.5, fw2)));
+          }
+        }`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        if (kind < 29.5) {
+          // tangent frame: walls have u along cross(up, n), v up; roofs use world-ish axes
+          vec3 upV = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
+          vec3 T = cross(upV, normal);
+          if (length(T) < 0.1) T = normalize((viewMatrix * vec4(1.0, 0.0, 0.0, 0.0)).xyz);
+          T = normalize(T);
+          vec3 Bt = normalize(cross(normal, T));
+          normal = normalize(T * detailN.x * 0.9 + Bt * detailN.y * 0.9 + normal * detailN.z);
+        }`)
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+        roughnessFactor = mix(roughnessFactor, 0.18, glassMask);`)
+      .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
+        metalnessFactor = mix(metalnessFactor, 0.35, glassMask * (1.0 - uNight));`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        totalEmissiveRadiance += uNight * lit * vec3(1.0, 0.66, 0.34) * 2.4;`);
+  };
+  m.customProgramCacheKey = () => 'facade-v3';
+  return m;
+}
+
+/** Flat paint-ordered ground: triangle order is the layer order. Drawn in tiles, each clipped to its rectangle (uTile). */
+function groundMaterial(time: { value: number }, tile: { value: THREE.Vector4 }) {
+  // flat layers come from several sources with mixed winding; draw both faces
+  const m = new THREE.MeshLambertMaterial({ vertexColors: true, depthWrite: false, side: THREE.DoubleSide });
+  m.onBeforeCompile = (s) => {
+    s.uniforms.uTime = time;
+    s.uniforms.uTile = tile;
+    s.vertexShader = s.vertexShader
+      .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = vec3(0.0, 1.0, 0.0);')
+      .replace('#include <common>', '#include <common>\nattribute float surf;\nvarying float vSurf;\nvarying vec2 vXZ;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSurf = surf;\nvXZ = position.xz;');
+    s.fragmentShader = s.fragmentShader
+      .replace('#include <common>', `#include <common>
+        uniform float uTime;
+        uniform vec4 uTile;
+        varying float vSurf;
+        varying vec2 vXZ;
+        float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+        float vnoise(vec2 p) {
+          vec2 i = floor(p), f = fract(p);
+          vec2 u = f * f * (3.0 - 2.0 * f);
+          return mix(mix(h21(i), h21(i + vec2(1, 0)), u.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), u.x), u.y);
+        }
+        // anti-aliased grid lines (slab joints) that fade out before they can shimmer
+        float joints(vec2 p, vec2 size) {
+          vec2 g = p / size;
+          vec2 f = abs(fract(g) - 0.5);
+          vec2 w = fwidth(g);
+          float lx = smoothstep(0.5 - w.x * 1.5 - 0.01, 0.5 - 0.005, f.x);
+          float ly = smoothstep(0.5 - w.y * 1.5 - 0.01, 0.5 - 0.005, f.y);
+          return max(lx, ly) * (1.0 - smoothstep(0.08, 0.3, max(w.x, w.y)));
+        }
+        // porphyry setts in the Milanese fan ("coda di pavone"): overlapping scales of concentric arcs of
+        // 10 cm cubes. Returns colour factor; the pattern fades to the mean where it would alias.
+        vec3 setts(vec2 p) {
+          const float S = 1.4;                     // scale width (m)
+          const float H = 0.49;                    // row spacing (m): rows overlap so every point has a scale
+          const float R = 0.86;                    // scale radius (m) > corner distance sqrt((S/2)^2 + H^2)
+          float row = floor(p.y / H);
+          vec2 best = vec2(0.0); float bestRow = row; float br = -1.0;
+          for (int dj = 0; dj >= -2; dj--) {
+            float j = row + float(dj);
+            float off = mod(j, 2.0) * 0.5;
+            float i = floor(p.x / S - off + 0.5);
+            vec2 c = vec2((i + off) * S, j * H);
+            float r = length(p - c);
+            if (r < R && br < 0.0) { bestRow = j; best = c; br = r; }
+          }
+          if (br < 0.0) { float off = mod(row, 2.0) * 0.5; best = vec2((floor(p.x / S - off + 0.5) + off) * S, row * H); br = length(p - best); }
+          float ring = br / 0.1;
+          vec2 d = p - best;
+          float ang = atan(d.x, d.y);
+          float cell = ang * max(br, 0.05) / 0.1 + h21(vec2(floor(ring), bestRow)) * 3.0;
+          vec2 id = vec2(floor(ring) + bestRow * 31.0, floor(cell) + best.x * 7.0);
+          float hv = h21(id), hv2 = h21(id + 17.3);
+          // porphyry: greys, rust reds and violet browns
+          vec3 tone = hv < 0.4 ? vec3(0.86, 0.85, 0.86)            // grey porphyry
+                    : hv < 0.75 ? vec3(1.12, 0.90, 0.82)           // rust red
+                    : vec3(0.98, 0.86, 0.98);                      // violet
+          tone = mix(tone, vec3(1.0), 0.25 * hv2);
+          tone *= 0.84 + 0.3 * h21(id + 3.1);
+          float fw = max(fwidth(ring), fwidth(cell));
+          float jr = abs(fract(ring) - 0.5), jc = abs(fract(cell) - 0.5);
+          float joint = max(smoothstep(0.43 - fw, 0.5, jr), smoothstep(0.43 - fw, 0.5, jc));
+          // the edge of each scale (where the next row starts) is a darker seam, as laid
+          float seam = smoothstep(R - 0.05, R, br);
+          float detail = 1.0 - smoothstep(0.3, 0.7, fw);
+          return mix(vec3(0.98, 0.90, 0.86), tone * (1.0 - 0.38 * max(joint, seam)), detail);
+        }
+        // rounded river cobbles (ciottoli): a jittered cell pattern with dark joints and lit crowns
+        vec3 cobbles(vec2 p) {
+          vec2 g = p / 0.13, gi = floor(g);
+          float f1 = 9.0, f2 = 9.0; vec2 idc = vec2(0.0);
+          for (int x = -1; x <= 1; x++) for (int y = -1; y <= 1; y++) {
+            vec2 c = gi + vec2(x, y);
+            vec2 o = c + 0.2 + 0.6 * vec2(h21(c), h21(c + 5.7));
+            float dd = length(g - o);
+            if (dd < f1) { f2 = f1; f1 = dd; idc = c; } else if (dd < f2) f2 = dd;
+          }
+          float fw = fwidth(g.x) + fwidth(g.y);
+          float joint = 1.0 - smoothstep(0.04, 0.16 + fw, f2 - f1);
+          float crown = 1.0 - smoothstep(0.0, 0.55, f1);
+          vec3 tone = mix(vec3(0.84, 0.82, 0.80), vec3(1.10, 1.04, 0.96), h21(idc)) * (0.9 + 0.2 * crown);
+          float detail = 1.0 - smoothstep(0.3, 0.8, fw);
+          return mix(vec3(0.96, 0.93, 0.89), tone * (1.0 - 0.5 * joint), detail);
+        }`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        // a ground tile paints only its own rectangle (it carries every triangle that touches it, in order)
+        if (vXZ.x < uTile.x || vXZ.y < uTile.y || vXZ.x >= uTile.z || vXZ.y >= uTile.w) discard;
+        diffuseColor.rgb = pow(diffuseColor.rgb, vec3(2.2)); // sRGB palette -> linear
+        float sid = floor(vSurf + 0.5);
+        float big = vnoise(vXZ * 0.035), mid = vnoise(vXZ * 0.21), fine = vnoise(vXZ * 3.1);
+        if (sid == 1.0) {        // asphalt: grain and large worn patches
+          diffuseColor.rgb *= 0.86 + 0.22 * big + 0.1 * (mid - 0.5) + 0.08 * (fine - 0.5);
+        } else if (sid == 2.0) { // lawn: mottled, warmer where it's sun-burnt
+          diffuseColor.rgb *= 0.82 + 0.3 * big + 0.12 * (mid - 0.5);
+          diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.12, 1.04, 0.82), smoothstep(0.62, 0.9, big) * 0.6);
+        } else if (sid == 3.0) { // stone pavement: slab joints, a little tone per slab
+          vec2 slab = floor(vXZ / vec2(1.2, 0.8));
+          diffuseColor.rgb *= 0.95 + 0.08 * h21(slab) - 0.18 * joints(vXZ, vec2(1.2, 0.8));
+        } else if (sid == 4.0) { // water: slow ripples
+          float r = vnoise(vXZ * 0.45 + vec2(uTime * 0.25, uTime * 0.12)) * vnoise(vXZ * 0.9 - vec2(uTime * 0.18, 0.0));
+          diffuseColor.rgb *= 0.9 + 0.35 * r;
+        } else if (sid == 5.0) { // gravel paths
+          diffuseColor.rgb *= 0.93 + 0.1 * (fine - 0.5) + 0.08 * big;
+        } else if (sid == 6.0) { // porphyry setts (and the stone band of tram tracks)
+          diffuseColor.rgb *= setts(vXZ) * (0.92 + 0.12 * big);
+        } else if (sid == 7.0) { // river cobbles
+          diffuseColor.rgb *= cobbles(vXZ) * (0.92 + 0.1 * big);
+        } else if (sid == 8.0) { // granite: slabs in squares, strips under the wheels; salt-and-pepper speckle
+          vec2 slab = floor(vXZ / vec2(0.9, 0.6));
+          float speck = vnoise(vXZ * 23.0) * vnoise(vXZ * 41.0 + 3.0);
+          diffuseColor.rgb *= (0.94 + 0.08 * h21(slab) - 0.16 * joints(vXZ, vec2(0.9, 0.6))) * (0.9 + 0.22 * speck);
+        }`)
+      // the ground is flat: always light it as facing up, whatever the triangle winding (double-sided would flip it)
+      .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n normal = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);');
+  };
+  m.customProgramCacheKey = () => 'ground-v5';
+  return m;
+}
+
+export interface CityMeshes {
+  group: THREE.Group;
+  buildingMaterial: THREE.Material;
+  forest: Forest;
+  chimneys: THREE.InstancedMesh;
+}
+
+export function createCity(build: CityBuild, u: Uniforms, atlas: { albedo: THREE.Texture; detail: THREE.Texture }): CityMeshes {
+  const group = new THREE.Group();
+
+  // the ground in 800 m tiles, so frustum culling skips what is off screen. Every tile shares the one vertex
+  // buffer and carries, in the original paint order, every triangle whose box touches it; the shader clips each
+  // tile to its own rectangle, so layering across tile edges is exactly that of the single mesh.
+  const G = build.ground, GP = G.position, GI = G.index;
+  const pos = new THREE.BufferAttribute(GP, 3), col = new THREE.BufferAttribute(G.color, 3, true), surf = new THREE.BufferAttribute(G.surf, 1);
+  const TILE = 800, tiles = new Map<string, number[]>();
+  // the base slab (the first, kilometres-wide triangles, under everything) is one background mesh of its own
+  let lead = 0;
+  for (; lead < GI.length; lead += 3) {
+    const a = GI[lead] * 3, b = GI[lead + 1] * 3, c = GI[lead + 2] * 3;
+    if (Math.max(GP[a], GP[b], GP[c]) - Math.min(GP[a], GP[b], GP[c]) < 2000 && Math.max(GP[a + 2], GP[b + 2], GP[c + 2]) - Math.min(GP[a + 2], GP[b + 2], GP[c + 2]) < 2000) break;
+  }
+  if (lead) {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', pos); g.setAttribute('color', col); g.setAttribute('surf', surf);
+    g.setIndex(new THREE.BufferAttribute(GI.slice(0, lead), 1));
+    const slab = new THREE.Mesh(g, groundMaterial(u.uTime, { value: new THREE.Vector4(-1e9, -1e9, 1e9, 1e9) }));
+    slab.receiveShadow = true; slab.renderOrder = -6; slab.frustumCulled = false; slab.matrixAutoUpdate = false;
+    group.add(slab);
+  }
+  for (let t = lead; t < GI.length; t += 3) {
+    const a = GI[t] * 3, b = GI[t + 1] * 3, c = GI[t + 2] * 3;
+    const x0 = Math.floor(Math.min(GP[a], GP[b], GP[c]) / TILE), x1 = Math.floor(Math.max(GP[a], GP[b], GP[c]) / TILE);
+    const z0 = Math.floor(Math.min(GP[a + 2], GP[b + 2], GP[c + 2]) / TILE), z1 = Math.floor(Math.max(GP[a + 2], GP[b + 2], GP[c + 2]) / TILE);
+    for (let i = x0; i <= x1; i++) for (let j = z0; j <= z1; j++) {
+      const k = `${i},${j}`;
+      let list = tiles.get(k);
+      if (!list) tiles.set(k, (list = []));
+      list.push(GI[t], GI[t + 1], GI[t + 2]);
+    }
+  }
+  for (const [k, list] of tiles) {
+    const [i, j] = k.split(',').map(Number);
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', pos); g.setAttribute('color', col); g.setAttribute('surf', surf);
+    g.setIndex(new THREE.BufferAttribute(GP.length / 3 > 65535 ? new Uint32Array(list) : new Uint16Array(list), 1));
+    // bounds of the tile itself (its triangles may reach further, but nothing outside it is drawn)
+    g.boundingSphere = new THREE.Sphere(new THREE.Vector3((i + 0.5) * TILE, 0, (j + 0.5) * TILE), TILE * 0.75);
+    const rect = new THREE.Vector4(i * TILE, j * TILE, (i + 1) * TILE, (j + 1) * TILE);
+    // one material per tile (same program, its own rectangle)
+    const ground = new THREE.Mesh(g, groundMaterial(u.uTime, { value: rect }));
+    ground.receiveShadow = true;
+    ground.renderOrder = -5;
+    ground.matrixAutoUpdate = false;
+    group.add(ground);
+  }
+
+  // contact shadows: dark falloff where walls meet the pavement. In tiles like the ground (each strip goes to the
+  // tile of its centre; soft darkening doesn't depend on draw order), so what is off screen is skipped
+  const SP = build.skirt.position, SI = build.skirt.index;
+  const skirtMat = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false });
+  const spos = new THREE.BufferAttribute(SP, 3), scol = new THREE.BufferAttribute(build.skirt.alpha, 4, true);
+  const strips = new Map<string, number[]>();
+  for (let t = 0; t < SI.length; t += 3) {
+    const a = SI[t] * 3, b = SI[t + 1] * 3, c = SI[t + 2] * 3;
+    const k = `${Math.floor((SP[a] + SP[b] + SP[c]) / 3 / TILE)},${Math.floor((SP[a + 2] + SP[b + 2] + SP[c + 2]) / 3 / TILE)}`;
+    let list = strips.get(k);
+    if (!list) strips.set(k, (list = []));
+    list.push(SI[t], SI[t + 1], SI[t + 2]);
+  }
+  for (const list of strips.values()) {
+    const sg = new THREE.BufferGeometry();
+    sg.setAttribute('position', spos); sg.setAttribute('color', scol);
+    sg.setIndex(new THREE.BufferAttribute(new Uint32Array(list), 1));
+    // bounds from its own vertices (the shared buffer would give the whole city's)
+    const box = new THREE.Box3(), v = new THREE.Vector3();
+    for (const i of list) box.expandByPoint(v.set(SP[i * 3], SP[i * 3 + 1], SP[i * 3 + 2]));
+    sg.boundingSphere = box.getBoundingSphere(new THREE.Sphere());
+    const skirt = new THREE.Mesh(sg, skirtMat);
+    skirt.renderOrder = -4.5;
+    skirt.matrixAutoUpdate = false;
+    group.add(skirt);
+  }
+
+  const bm = buildingMaterial(u, atlas);
+  for (const c of build.buildings) {
+    const bg = new THREE.BufferGeometry();
+    bg.setAttribute('position', new THREE.BufferAttribute(c.position, 3));
+    bg.setAttribute('normal', new THREE.BufferAttribute(c.normal, 3));
+    bg.setAttribute('color', new THREE.BufferAttribute(c.color, 3, true));
+    bg.setAttribute('facade', new THREE.BufferAttribute(c.facade, 4));
+    bg.setIndex(new THREE.BufferAttribute(c.index, 1));
+    bg.computeBoundingSphere();
+    const mesh = new THREE.Mesh(bg, bm);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    mesh.matrixAutoUpdate = false;
+    group.add(mesh);
+  }
+
+  const forest = new Forest(build.trees, build.streetTrees);
+  group.add(forest.group);
+
+  // chimney stacks on the pitched roofs
+  const C = build.chimneys;
+  const chim = new THREE.InstancedMesh(chimney(), new THREE.MeshLambertMaterial({ vertexColors: true }), Math.max(1, C.length / 8));
+  {
+    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), sc = new THREE.Vector3();
+    for (let i = 0; i < C.length / 8; i++) {
+      q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, -C[i * 8 + 4]);
+      p.set(C[i * 8], C[i * 8 + 1], C[i * 8 + 2]);
+      sc.set(1, C[i * 8 + 3], 1);
+      chim.setMatrixAt(i, m4.compose(p, q, sc));
+    }
+    chim.count = C.length / 8;
+  }
+  chim.castShadow = true;
+  group.add(chim);
+
+  group.matrixAutoUpdate = false;
+  return { group, buildingMaterial: bm, forest, chimneys: chim };
+}

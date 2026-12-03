@@ -1,0 +1,92 @@
+// Shape of public/data/milano.json (written by tools/build-map.mjs).
+// All coordinates are integer decimetres: x east, y south.
+
+export interface CityFile {
+  v: number;
+  attribution: string;
+  extracted: string;
+  origin: [number, number];
+  bounds: [number, number, number, number];
+  names: string[];
+  graph: { nodes: number[]; roads: number[] };
+  buildings: {
+    coords: number[];
+    rings: number[];
+    height: number[];
+    minHeight: number[];
+    wall: number[];
+    roof: number[];
+    kind: number[];
+  };
+  areas: { kind: number[]; coords: number[]; rings: number[] };
+  /** the street surface the app draws; `under`: the tunnels' surface, driven but not drawn */
+  asphalt: { coords: number[]; rings: number[]; under?: { coords: number[]; rings: number[] } };
+  furniture: { signals: number[]; stops: number[]; giveWays: number[]; crossings: number[]; busStops: number[] };
+  sidewalk: { coords: number[]; rings: number[] };
+  footways?: { coords: number[]; rings: number[] };
+  paths: number[];
+  trams: number[];
+  /** stone street surfaces inside the asphalt outline (rendering only): kind 1 setts, 2 cobbles, 3 slabs */
+  surfaces?: { kind: number[]; coords: number[]; rings: number[] };
+  trees: number[];
+  landmarks: [string, number, number][];
+}
+
+export const enum AreaKind { Plaza, Park, Water, Parking, Pitch, Garden }
+
+export const enum RoadFlag { Oneway = 1, Reverse = 2, Bridge = 4, Roundabout = 8, Living = 16 }
+
+export interface Road {
+  cls: number; // 0 motorway .. 6 service
+  width: number; // metres
+  flags: number;
+  name: number; // index into names, -1 if unnamed
+  nodes: number[]; // indices into graph nodes
+}
+
+/** Unpacks the flat road list into objects. */
+export function readRoads(file: CityFile): Road[] {
+  const r = file.graph.roads;
+  const out: Road[] = [];
+  for (let i = 0; i < r.length; ) {
+    const cls = r[i], width = r[i + 1] / 10, flags = r[i + 2], name = r[i + 3], n = r[i + 4];
+    out.push({ cls, width, flags, name, nodes: r.slice(i + 5, i + 5 + n) });
+    i += 5 + n;
+  }
+  return out;
+}
+
+/** Iterates polygons in a {coords, rings} block: rings = [start, outerLen, holeCount, ...holeLens]. */
+export function eachPolygon(
+  coords: number[],
+  rings: number[],
+  fn: (index: number, outerStart: number, outerLen: number, holeLens: number[]) => void,
+) {
+  let index = 0;
+  for (let i = 0; i < rings.length; ) {
+    const start = rings[i], len = rings[i + 1], hc = rings[i + 2];
+    fn(index++, start, len, rings.slice(i + 3, i + 3 + hc));
+    i += 3 + hc;
+  }
+  void coords;
+}
+
+export async function loadCity(url: string, onProgress?: (f: number) => void): Promise<CityFile> {
+  const res = await fetch(url);
+  if (!res.ok || !res.body) throw new Error(`Map data failed to load (${res.status})`);
+  const total = Number(res.headers.get('content-length')) || 3_500_000;
+  const reader = res.body.getReader();
+  const parts: Uint8Array[] = [];
+  let got = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    parts.push(value);
+    got += value.length;
+    onProgress?.(Math.min(got / total, 1));
+  }
+  const buf = new Uint8Array(got);
+  let o = 0;
+  for (const p of parts) { buf.set(p, o); o += p.length; }
+  return JSON.parse(new TextDecoder().decode(buf));
+}

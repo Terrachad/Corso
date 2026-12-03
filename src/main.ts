@@ -1,0 +1,804 @@
+import './styles.css';
+import '@fontsource/bodoni-moda/400.css';
+import '@fontsource/bodoni-moda/400-italic.css';
+import '@fontsource/bodoni-moda/500.css';
+import '@fontsource/schibsted-grotesk/400.css';
+import '@fontsource/schibsted-grotesk/500.css';
+import '@fontsource/schibsted-grotesk/600.css';
+import * as THREE from 'three';
+import { Stage } from './render/stage';
+import { createCity } from './render/city';
+import { placeLandmarks } from './render/landmarks';
+import { createModelCard } from './ui/modelCard';
+import { ParkedCars } from './render/parkedCars';
+import { ModelFleet } from './render/modelFleet';
+import { TramView } from './render/tramView';
+import { setupLikeApp } from './sim/appSetup';
+import { createFacadeAtlas } from './render/facadeAtlas';
+import { CameraRig } from './render/cameraRig';
+import { Fleet, heroMesh, loadCarModels, loadHeroModel, poseWheels, WHEEL_R } from './render/vehicles';
+import { loadTreeModels } from './render/props';
+import { RouteLine, Rays, Beacon, Halo } from './render/overlays';
+import type { CityBuild, WorkerMsg } from './city/build.worker';
+import BuildWorker from './city/build.worker?worker';
+import { World, STEP, type Mode, type Destination } from './sim/world';
+import { Brain } from './sim/brain';
+import { RAY_ANGLES, RAY_LEN, Fate } from './sim/agent';
+import type { Route } from './sim/route';
+import { buildHud, fmtDistance } from './ui/hud';
+import { NetworkView } from './ui/networkView';
+import { streetLamps, Headlights } from './render/nightLights';
+import { StreetFurniture } from './render/streetFurniture';
+import { InstanceCuller } from './render/instanceCuller';
+import { GroundMap } from './city/groundMap';
+
+const ACCENT = 0xff5b14;
+// bump whenever network inputs or the road surface change, so an old saved brain can't override a retrain
+const SAVED_KEY = 'milano-autopilot:brain:v4';
+// drone-style follow: high enough to clear Milan's ~25 m cornices
+const CHASE = { d: 140, p: 0.7 };
+const DRIVE_CAM = { d: 60, p: 0.95 };
+const EVO_CAM = { d: 170, p: 0.68 };
+const CITY_CAM = { d: 2700, p: 0.6 };
+
+const canvas = document.getElementById('scene') as HTMLCanvasElement;
+const ui = buildHud(document.getElementById('app')!);
+const stage = new Stage(canvas);
+// ?still skips the intro motion; ?cam=x,z,distance,tilt,azimuthDeg pins the camera (for review shots)
+const params = new URLSearchParams(location.search);
+const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches || params.has('still') || params.has('cam');
+if (params.has('still') || params.has('cam')) document.body.classList.add('review');
+
+// ------------------------------------------------------------------ boot
+let shown = 0;
+const setLoad = (text: string, v: number) => {
+  ui.loadStage.textContent = text;
+  ui.loadBar.style.transform = `scaleX(${v})`;
+  const target = Math.round(v * 100);
+  const tick = () => { if (shown < target) { shown++; ui.loadPct.textContent = String(shown); requestAnimationFrame(tick); } };
+  tick();
+};
+
+// ?brain=name drives with brains/name.json instead (a network from a training run, to watch before it is promoted);
+// it takes the wheel over one saved in this browser without touching it
+const previewBrain = /^[a-z0-9-]{1,40}$/.test(params.get('brain') ?? '') ? params.get('brain')! : null;
+const brainPromise = fetch(new URL(`brains/${previewBrain ?? 'milano'}.json`, document.baseURI)).then((r) => r.json()).catch(() => null);
+// Blender-modelled cars; the procedural ones stand in if the file can't be loaded
+const carsPromise = loadCarModels(new URL('models/cars.glb', document.baseURI).href).catch(() => 0);
+const furniturePromise = loadCarModels(new URL('models/furniture.glb', document.baseURI).href).catch(() => 0);
+const heroPromise = loadHeroModel(new URL('models/hero.glb', document.baseURI).href).catch(() => false);
+const treesPromise = loadTreeModels(new URL('models/trees.glb', document.baseURI).href).catch(() => 0);
+const worker = new BuildWorker();
+worker.postMessage({ url: new URL('data/milano.json', document.baseURI).href });
+worker.onmessage = async (e: MessageEvent<WorkerMsg>) => {
+  const m = e.data;
+  if (m.type === 'progress') setLoad(m.stage, m.value);
+  else if (m.type === 'error') { setLoad(`Could not load the map: ${m.message}`, 1); ui.loader.classList.add('failed'); }
+  else {
+    worker.terminate();
+    setLoad('Starting the engine', 0.97);
+    const [brainFile] = await Promise.all([brainPromise, carsPromise, treesPromise, furniturePromise, heroPromise]);
+    boot(m.build, brainFile);
+  }
+};
+
+function loadPilot(file: any): { brain: Brain; source: 'saved' | 'shipped' | 'preview' | 'none' } {
+  if (previewBrain) {
+    const b = file ? Brain.fromJSON(file.brain) : null;
+    return b ? { brain: b, source: 'preview' } : { brain: new Brain(), source: 'none' };
+  }
+  try {
+    const s = localStorage.getItem(SAVED_KEY);
+    const b = s ? Brain.fromJSON(JSON.parse(s)) : null;
+    if (b) return { brain: b, source: 'saved' };
+  } catch { /* storage unavailable */ }
+  const b = file ? Brain.fromJSON(file.brain) : null;
+  return b ? { brain: b, source: 'shipped' } : { brain: new Brain(), source: 'none' };
+}
+
+// ------------------------------------------------------------------ app
+function boot(build: CityBuild, brainFile: any) {
+  // what the ground looks like everywhere (stone streets, tram corridors, parking, water as well as asphalt):
+  // trees, poles and lamps are kept off anything that reads as roadway
+  const groundMap = new GroundMap(build.ground);
+  {
+    const T = build.trees, keep: number[] = [];
+    let street = 0;
+    for (let i = 0; i < T.length; i += 4) {
+      if (groundMap.roadLike(T[i], T[i + 1]) || groundMap.roadLike(T[i] + 0.6, T[i + 1]) || groundMap.roadLike(T[i] - 0.6, T[i + 1]) || groundMap.roadLike(T[i], T[i + 1] + 0.6) || groundMap.roadLike(T[i], T[i + 1] - 0.6)) continue;
+      keep.push(T[i], T[i + 1], T[i + 2], T[i + 3]);
+      if (i / 4 < build.streetTrees) street++;
+    }
+    build.trees = Float32Array.from(keep);
+    build.streetTrees = street;
+  }
+  const city = createCity(build, stage.uniforms, createFacadeAtlas(stage.renderer));
+  stage.scene.add(city.group);
+  // modelled landmarks stream in after the first frame
+  placeLandmarks(stage.scene);
+  const names = build.meta.names;
+  const landmarks: Destination[] = build.meta.landmarks.map(([label, x, y]) => ({ label, x: x / 10, y: y / 10 }));
+  const pilot = loadPilot(brainFile);
+  const world = new World(build.graph, build.asphalt, build.furniture, names, pilot.brain, landmarks, Date.now() & 0xffff, build.meta.bounds.map((v) => v / 10) as [number, number, number, number]);
+
+  ui.nBuildings.textContent = build.stats.buildings.toLocaleString('en');
+  ui.nStreets.textContent = world.streets.roadWidth.length.toLocaleString('en');
+  ui.nTrees.textContent = (Math.round(build.stats.trees / 100) * 100).toLocaleString('en');
+  ui.nStreetTrees && (ui.nStreetTrees.textContent = build.streetTrees.toLocaleString('en'));
+
+  // --- scene objects
+  const hero = heroMesh(ACCENT);
+  stage.scene.add(hero);
+  // cars parked along the kerbs (render only), loaded after the first frame
+  const crossingPts: number[] = [];
+  for (let i = 0; i < build.furniture.crossings.length; i += 2) { const n = build.furniture.crossings[i]; crossingPts.push(world.streets.x[n], world.streets.y[n]); }
+  const parked = new ParkedCars();
+  stage.scene.add(parked.group);
+  // modern textured cars (tools/blender/modern_cars.py): moving traffic and parked cars; until they load,
+  // the earlier Blender cars stand in
+  const CAR_MODELS: Record<string, string> = Object.fromEntries(['fiat_500', 'punto', 'prius'].map((n) => [n, new URL(`models/cars/${n}.glb`, document.baseURI).href]));
+  if (stage.lite) parked.setLite();
+  parked.load(CAR_MODELS).catch((e) => console.warn('parked cars not loaded', e));
+  const modelTraffic = new ModelFleet(160, true);
+  Promise.all(Object.entries(CAR_MODELS).map(([t, u]) => modelTraffic.load(t, u))).then(() => stage.scene.add(modelTraffic.mesh)).catch((e) => console.warn('traffic models not loaded', e));
+  // a Milan mix: Fiats everywhere, white Prius taxis
+  const modelOf = (t: number) => { const u = (t * 7.31) % 1; return u < 0.42 ? 'fiat_500' : u < 0.8 ? 'punto' : 'prius'; };
+  const colourOf = (t: number) => (modelOf(t) === 'prius' && (t * 13.7) % 1 < 0.7 ? 0xf4f3ef : Fleet.colorFor(t));
+  // denser traffic and trams on the real lines (src/sim/appSetup.ts: the measuring tools use the same setup)
+  // weak GPUs (lite tier): a little less traffic and fewer trams in the bubble around the car
+  setupLikeApp(world, build.trams, stage.phone, Number(params.get('trams') ?? (stage.lite ? 8 : 10)), stage.lite ? (stage.phone ? 55 : 95) : undefined);
+  if (world.parked) parked.setSpots(world.parked.spots);
+  const tramView = new TramView(12);
+  tramView.load(new URL('models/tram.glb', document.baseURI).href).then(() => stage.scene.add(tramView.group)).catch((e) => console.warn('tram not loaded', e));
+  // phones: fewer cars around, lighter levels of detail sooner
+  if (stage.phone) { city.forest.nearR = 90; city.forest.midR = 300; city.forest.cull = 650; }
+  // weak GPUs are vertex-bound (a Redmi Note 9S drew 1.8 M tree triangles a frame with shadows): lighter trees
+  // sooner, fewer far ones, shadows from the near ones only
+  if (stage.lite) { city.forest.nearR = 45; city.forest.midR = 180; city.forest.cull = 480; city.forest.setShadowLods(1); }
+  const traffic = new Fleet(140, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.36, metalness: 0.18 }), true, ['hatch', 'sedan', 'van', 'taxi'], true);
+  if (stage.phone) { traffic.farFrom = 45; modelTraffic.nearFrom = 22; modelTraffic.farFrom = 70; }
+  stage.scene.add(traffic.mesh);
+  const ghosts = new Fleet(260, new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true, opacity: 0.38, depthWrite: false }), false);
+  ghosts.mesh.renderOrder = 3;
+  stage.scene.add(ghosts.mesh);
+  const routeLine = new RouteLine(ACCENT, stage.uniforms.uTime);
+  stage.scene.add(routeLine.mesh);
+  const rays = new Rays(RAY_ANGLES.length, stage.uniforms.uTime, ACCENT);
+  stage.scene.add(rays.lines);
+  const beacon = new Beacon(ACCENT, stage.uniforms.uTime);
+  stage.scene.add(beacon.group);
+  const halo = new Halo(ACCENT);
+  stage.scene.add(halo.mesh);
+  const placeOn = groundMap.raster(world.surface);
+  const furniture = new StreetFurniture(world.streets, world.signals, placeOn, build.furniture.busStops ?? []);
+  stage.scene.add(furniture.group);
+  const { pools: lamps, posts: lampPosts } = streetLamps(world.streets, stage.uniforms.uNight, placeOn, world.signals.degree, furniture.poles);
+  stage.scene.add(lamps, lampPosts);
+  // static instanced props are drawn only near the camera (three.js culls an InstancedMesh as one block)
+  const culler = new InstanceCuller();
+  if (stage.phone) culler.scale = 0.6;
+  furniture.cullWith(culler);
+  culler.add(lampPosts); culler.add(lamps); culler.add(city.chimneys, 0.8);
+  const beams = new Headlights(220, stage.uniforms.uNight);
+  stage.scene.add(beams.mesh);
+
+  const rig = new CameraRig(stage.camera, canvas);
+  const [bx0, by0, bx1, by1] = build.meta.bounds.map((v) => v / 10);
+  stage.setMapBounds([bx0, by0, bx1, by1]);
+  rig.bounds = { minX: bx0, maxX: bx1, minZ: by0, maxZ: by1 };
+
+  const net = new NetworkView();
+  ui.netHost.append(net.canvas);
+
+  // --- destination index, west to east like reading the map
+  const stops = landmarks.slice().sort((a, b) => a.x - b.x);
+  const stopButtons = new Map<string, HTMLButtonElement>();
+  for (const d of stops) {
+    const li = document.createElement('li');
+    const b = document.createElement('button');
+    b.textContent = d.label;
+    b.addEventListener('click', () => sendTo(d));
+    li.append(b);
+    ui.line.append(li);
+    stopButtons.set(d.label, b);
+  }
+  ui.whereCount.textContent = `${stops.length} places`;
+
+  // narrow screens: a toggle for the network card
+  const brainToggle = document.createElement('button');
+  brainToggle.innerHTML = '<i></i>Network';
+  brainToggle.setAttribute('aria-pressed', 'false');
+  brainToggle.addEventListener('click', () => setPressed(brainToggle, document.body.classList.toggle('show-brain')));
+  ui.overview.parentElement!.append(brainToggle);
+  const narrow = matchMedia('(max-width: 760px)');
+  const syncNarrow = () => { brainToggle.hidden = !narrow.matches; };
+  narrow.addEventListener('change', syncNarrow);
+  syncNarrow();
+
+  let currentRoute: Route | null = null;
+  world.on((e) => {
+    if (e.type === 'route') {
+      currentRoute = e.route;
+      routeLine.set(e.route);
+      const end = e.route.size - 1;
+      beacon.place(e.route.x[end], e.route.y[end]);
+    } else if (e.type === 'arrived') {
+      caption(`Arrived at ${e.label}`, `${fmtDistance(e.metres)} in ${formatTime(e.seconds)}`);
+    } else if (e.type === 'crashed') {
+      const what = e.reason === 'collision' ? 'Touched another car' : e.reason === 'signal' ? 'Ran a red light' : e.reason === 'stalled' ? 'Got stuck' : 'Clipped the kerb';
+      caption(what, 'The car restarts nearby; every incident is counted', true);
+    } else if (e.type === 'generation') {
+      ui.adopt.toggleAttribute('disabled', false);
+    }
+    markStops();
+  });
+
+  function markStops() {
+    for (const [label, b] of stopButtons) b.setAttribute('aria-current', String(world.mode !== 'evolve' && world.destination?.label === label));
+  }
+
+  function sendTo(d: Destination) {
+    if (world.mode === 'evolve') setMode('autopilot');
+    if (!world.goTo(d)) { caption('No drivable route there', 'Try a spot on a street', true); return; }
+    caption(`To ${d.label}`, `${fmtDistance(world.hero.route.length - world.hero.progress)} by road`);
+    markStops();
+  }
+
+  // --- picking a destination by clicking the city
+  function streetAt(x: number, y: number) {
+    const n = world.streets.nearest(x, y, 60);
+    if (n < 0) return null;
+    let name = -1;
+    for (let e = world.streets.off[n]; e < world.streets.off[n + 1] && name < 0; e++) name = world.streets.roadName[world.streets.edgeRoad[e]];
+    return { n, label: name >= 0 ? names[name] : 'this corner' };
+  }
+  // --- placing the car by hand: arm the toggle, then click a street
+  let placing = false;
+  const setPlacing = (v: boolean) => { placing = v; setPressed(ui.place, v); document.body.classList.toggle('placing', v); };
+  ui.place.addEventListener('click', () => {
+    if (world.mode === 'evolve') { caption('Not while evolving', 'Switch to Autopilot or Drive first', true); return; }
+    setPlacing(!placing);
+    if (placing) caption('Place the car', 'Click a street; it faces the way you are looking');
+  });
+  rig.onClickGround = (x, z) => {
+    if (world.mode === 'evolve') return;
+    if (placing) {
+      // face along the street the way the camera looks
+      const fx = rig.target.x - stage.camera.position.x, fz = rig.target.z - stage.camera.position.z;
+      const name = world.placeHero(x, z, fx, fz);
+      if (!name) { caption('No street there', 'Click closer to a road', true); return; }
+      setPlacing(false);
+      rig.follow(); setPressed(ui.follow, true);
+      caption(`Placed on ${name}`, world.mode === 'drive' ? 'Your wheel: arrow keys or WASD' : `Driving on to ${world.destination?.label ?? 'the next stop'}`);
+      return;
+    }
+    const s = streetAt(x, z);
+    if (!s) { caption('No street there', 'Click closer to a road', true); return; }
+    sendTo({ x: world.streets.x[s.n], y: world.streets.y[s.n], label: s.label });
+  };
+  rig.onDetach = () => setPressed(ui.follow, false);
+
+  // hover tip: says what a click would do
+  let tipQueued = false;
+  let tipEvent: PointerEvent | null = null;
+  canvas.addEventListener('pointermove', (e) => {
+    tipEvent = e;
+    if (tipQueued) return;
+    tipQueued = true;
+    requestAnimationFrame(() => {
+      tipQueued = false;
+      const ev = tipEvent!;
+      if (ev.buttons || world.mode === 'evolve' || ev.pointerType !== 'mouse') { ui.tip.classList.remove('show'); return; }
+      const p = rig.groundAt(ev.clientX, ev.clientY);
+      const s = p && streetAt(p.x, p.z);
+      if (!s) { ui.tip.classList.remove('show'); document.body.classList.remove('picking'); return; }
+      ui.tip.innerHTML = `<b>${placing ? 'Place car on' : 'Drive to'}</b>${s.label}`;
+      ui.tip.style.transform = `translate(${ev.clientX + 16}px, ${ev.clientY + 14}px)`;
+      ui.tip.classList.add('show');
+      document.body.classList.add('picking');
+    });
+  });
+  canvas.addEventListener('pointerleave', () => { ui.tip.classList.remove('show'); document.body.classList.remove('picking'); });
+
+  // --- opening shot: high above the Castello, sweeping down to the car
+  const byName = (s: string) => landmarks.find((l) => l.label.includes(s)) ?? landmarks[0];
+  world.begin(byName('Castello'), byName('Duomo'));
+  rig.jumpTo(world.hero.x, world.hero.y);
+  rig.azimuth = world.hero.h - 1.2;
+  rig.distance = reduceMotion ? CHASE.d : 1900;
+  rig.polar = reduceMotion ? CHASE.p : 0.42;
+  rig.frame(CHASE.d, CHASE.p);
+  rig.ease = reduceMotion ? 6 : 1.1; // slow, cinematic first descent
+  setTimeout(() => { rig.ease = 6; }, 4200);
+
+  function setPressed(b: HTMLElement, v: boolean) { b.setAttribute('aria-pressed', String(v)); }
+
+  // lighting look (src/render/looks.ts): ?look=golden | fog | blue (afternoon by default)
+  const lookParam = params.get('look');
+  if (lookParam) stage.setLook(lookParam);
+  const pinned = params.get('cam')?.split(',').map(Number);
+  if (pinned && pinned.length >= 2) {
+    const [px, pz, pd = 120, pp = 0.3, pa = -90] = pinned;
+    rig.following = false;
+    rig.jumpTo(px, pz);
+    rig.distance = pd; rig.polar = pp; rig.azimuth = (pa * Math.PI) / 180;
+    rig.frame(pd, pp);
+    rig.setAzimuth((pa * Math.PI) / 180);
+    setPressed(ui.follow, false);
+  }
+
+  // --- modes
+  function moveInk() {
+    const active = ui.modes.querySelector<HTMLElement>('button[aria-pressed="true"]');
+    if (!active) return;
+    ui.modesInk.style.width = `${active.offsetWidth}px`;
+    ui.modesInk.style.transform = `translateX(${active.offsetLeft}px)`;
+  }
+  const notes: Record<Mode, string> = {
+    autopilot: 'Seven rays measure free road ahead; two inputs aim at the route. Lines are weights: orange positive, blue negative.',
+    evolve: 'Each ghost car carries its own mutated copy of this network. After every generation the best become the parents of the next.',
+    drive: 'You have the wheel. The network still reads every sensor, and its output bars show what it would do right now.',
+  };
+  function setMode(m: Mode) {
+    const prev = world.mode;
+    world.setMode(m);
+    ui.modes.querySelectorAll('button').forEach((b) => setPressed(b, b.dataset.mode === m));
+    moveInk();
+    ui.evoBox.hidden = m !== 'evolve';
+    ui.driveHud.hidden = m === 'evolve';
+    ui.driveHelp.hidden = m !== 'drive';
+    ui.where.classList.toggle('muted', m === 'evolve');
+    document.body.dataset.mode = m;
+    ui.netLabel.textContent = m === 'drive' ? 'Neural network · riding along' : m === 'evolve' ? 'Neural network · leading car' : 'Neural network · live';
+    ui.netNote.textContent = notes[m];
+    if (m === 'evolve') {
+      routeLine.set(world.evoTrip);
+      currentRoute = world.evoTrip;
+      ui.adopt.toggleAttribute('disabled', world.generation < 2);
+      rig.follow();
+      setPressed(ui.follow, true);
+      setPressed(ui.overview, false);
+      rig.frame(EVO_CAM.d, EVO_CAM.p);
+    } else {
+      currentRoute = world.hero.route;
+      routeLine.set(currentRoute);
+      if (currentRoute) beacon.place(currentRoute.x[currentRoute.size - 1], currentRoute.y[currentRoute.size - 1]);
+      if (prev !== m && !rig.zoomedOut) rig.frame(m === 'drive' ? DRIVE_CAM.d : CHASE.d, m === 'drive' ? DRIVE_CAM.p : CHASE.p);
+      speed = 1;
+      ui.speedSeg.querySelectorAll('button').forEach((b) => setPressed(b, b.dataset.speed === '1'));
+    }
+    markStops();
+  }
+  ui.modes.addEventListener('click', (e) => {
+    const b = (e.target as HTMLElement).closest('button');
+    if (b?.dataset.mode) setMode(b.dataset.mode as Mode);
+  });
+  ui.netNote.textContent = notes.autopilot;
+  window.addEventListener('resize', moveInk);
+  document.fonts.ready.then(moveInk);
+
+  let speed = 1;
+  ui.speedSeg.addEventListener('click', (e) => {
+    const b = (e.target as HTMLElement).closest('button');
+    if (!b?.dataset.speed) return;
+    speed = Number(b.dataset.speed);
+    ui.speedSeg.querySelectorAll('button').forEach((x) => setPressed(x, x === b));
+  });
+  ui.nextGen.addEventListener('click', () => world.endGeneration());
+  const restart = (scratch: boolean) => {
+    world.startEvolution(scratch);
+    routeLine.set(world.evoTrip);
+    ui.adopt.toggleAttribute('disabled', true);
+    caption(scratch ? 'A new population of random brains' : 'A new population, mutated from the trained network');
+  };
+  ui.restartScratch.addEventListener('click', () => restart(true));
+  ui.restartPilot.addEventListener('click', () => restart(false));
+  // an adopted network replaces the shipped one in this browser; this puts the shipped one back
+  const shipped = brainFile ? Brain.fromJSON(brainFile.brain) : null;
+  let pilotIsCustom = pilot.source === 'saved';
+  const syncRestore = () => { ui.restore.hidden = !(shipped && pilotIsCustom); };
+  ui.restore.addEventListener('click', () => {
+    if (!shipped) return;
+    try { localStorage.removeItem(SAVED_KEY); } catch { /* storage unavailable */ }
+    world.adopt(shipped);
+    pilotIsCustom = false;
+    syncRestore();
+    setMode('autopilot');
+    caption('The trained network is back at the wheel');
+  });
+  syncRestore();
+  ui.adopt.addEventListener('click', () => {
+    if (!world.evoBest) return;
+    world.adopt(world.evoBest.clone());
+    try { localStorage.setItem(SAVED_KEY, JSON.stringify(world.pilot.toJSON())); } catch { /* private mode */ }
+    pilotIsCustom = true;
+    syncRestore();
+    setMode('autopilot');
+    caption('Your network has the wheel', `From generation ${world.generation - 1} · saved in this browser`);
+  });
+
+  // --- view toggles
+  ui.follow.addEventListener('click', () => {
+    rig.follow(); setPressed(ui.follow, true);
+    if (rig.zoomedOut) { rig.frame(world.mode === 'evolve' ? EVO_CAM.d : CHASE.d, CHASE.p); setPressed(ui.overview, false); }
+  });
+  ui.overview.addEventListener('click', () => {
+    const out = !rig.zoomedOut;
+    if (out) {
+      rig.frame(CITY_CAM.d, CITY_CAM.p);
+      rig.northUp();
+      rig.following = false;
+      rig.panTo(world.hero.x * 0.35, world.hero.y * 0.35);
+      setPressed(ui.follow, false);
+    } else {
+      rig.follow(); setPressed(ui.follow, true);
+      rig.frame(world.mode === 'evolve' ? EVO_CAM.d : CHASE.d, CHASE.p);
+    }
+    setPressed(ui.overview, out);
+  });
+  ui.home.addEventListener('click', (e) => { e.preventDefault(); ui.follow.click(); });
+  let nightGoal = 0, night = 0;
+  ui.night.addEventListener('click', () => {
+    nightGoal = nightGoal ? 0 : 1;
+    setPressed(ui.night, !!nightGoal);
+    document.body.classList.toggle('night', !!nightGoal);
+  });
+  let showSensors = true;
+  ui.sensors.addEventListener('click', () => { showSensors = !showSensors; setPressed(ui.sensors, showSensors); });
+  ui.aboutBtn.addEventListener('click', () => (ui.about as HTMLDialogElement).showModal());
+  const modelCard = createModelCard(document.body);
+  ui.modelBtn.addEventListener('click', () => void modelCard.open());
+
+  // --- keyboard and touch driving
+  const keys = new Set<string>();
+  const touch = { left: false, right: false, gas: false, brake: false };
+  window.addEventListener('keydown', (e) => {
+    if ((e.target as HTMLElement).closest('input, textarea, select, dialog[open]')) return;
+    const k = e.key.toLowerCase();
+    keys.add(k);
+    if (world.mode === 'drive' && ['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(k)) e.preventDefault();
+    if (e.repeat) return;
+    if (k === '1') setMode('autopilot');
+    else if (k === '2') setMode('evolve');
+    else if (k === '3') setMode('drive');
+    else if (k === 'f') ui.follow.click();
+    else if (k === 'c') ui.overview.click();
+    else if (k === 'n') ui.night.click();
+    else if (k === 'p') ui.place.click();
+    else if (k === 'p') paused = !paused;
+    else if (k === '`') ui.perf.hidden = !ui.perf.hidden;
+  });
+  window.addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
+  window.addEventListener('blur', () => keys.clear());
+  ui.touchPad.querySelectorAll<HTMLButtonElement>('button').forEach((b) => {
+    const k = b.dataset.k as keyof typeof touch;
+    const on = (v: boolean) => (e: Event) => { e.preventDefault(); touch[k] = v; };
+    b.addEventListener('pointerdown', on(true));
+    b.addEventListener('pointerup', on(false));
+    b.addEventListener('pointerleave', on(false));
+    b.addEventListener('pointercancel', on(false));
+  });
+  let steerSmooth = 0;
+  function readManual(dt: number) {
+    const left = keys.has('a') || keys.has('arrowleft') || touch.left;
+    const right = keys.has('d') || keys.has('arrowright') || touch.right;
+    const gas = keys.has('w') || keys.has('arrowup') || touch.gas;
+    const brake = keys.has('s') || keys.has('arrowdown') || keys.has(' ') || touch.brake;
+    const target = (right ? 1 : 0) - (left ? 1 : 0);
+    steerSmooth += (target - steerSmooth) * Math.min(1, dt * 7);
+    world.manual.steer = steerSmooth;
+    world.manual.throttle = brake ? -1 : gas ? 0.85 : -0.05;
+  }
+
+  // --- captions (film-subtitle style)
+  let captionTimer = 0;
+  function caption(title: string, sub = '', warn = false) {
+    ui.toast.innerHTML = `<b>${title}</b>${sub ? `<span>${sub}</span>` : ''}`;
+    ui.toast.classList.toggle('warn', warn);
+    ui.toast.classList.remove('show');
+    void ui.toast.offsetWidth;
+    ui.toast.classList.add('show');
+    clearTimeout(captionTimer);
+    captionTimer = window.setTimeout(() => ui.toast.classList.remove('show'), 3400);
+  }
+
+  // --- landmark labels
+  const labelEls = landmarks.map((l) => {
+    const d = document.createElement('div');
+    d.className = 'map-label';
+    d.textContent = l.label;
+    ui.labels.append(d);
+    return d;
+  });
+  const v3 = new THREE.Vector3();
+  // labels never sit under interface panels
+  const panels = [ui.where, ui.brain, ui.hud, ui.modes, ui.home, ui.overview.parentElement!];
+  let blocked: DOMRect[] = [];
+  let blockedAt = 0;
+  const isBlocked = (x: number, y: number) => blocked.some((r) => x > r.left - 70 && x < r.right + 70 && y > r.top - 16 && y < r.bottom + 30);
+  function placeLabels() {
+    const w = canvas.clientWidth, h = canvas.clientHeight;
+    const now = performance.now();
+    if (now - blockedAt > 500) { blockedAt = now; blocked = panels.map((p) => p.getBoundingClientRect()).filter((r) => r.width > 0 && r.height > 0); }
+    const far = rig.distance > 160;
+    for (let i = 0; i < landmarks.length; i++) {
+      const l = landmarks[i], e = labelEls[i];
+      const d = Math.hypot(l.x - stage.camera.position.x, l.y - stage.camera.position.z);
+      const show = far ? d < rig.distance * 2.6 : d < 520 && d > 50;
+      if (show) {
+        v3.set(l.x, far ? 40 : 44, l.y).project(stage.camera);
+        const sx = ((v3.x + 1) / 2) * w, sy = ((1 - v3.y) / 2) * h;
+        if (v3.z < 1 && Math.abs(v3.x) < 1.05 && Math.abs(v3.y) < 1.05 && !isBlocked(sx, sy)) {
+          e.style.opacity = '1';
+          e.style.transform = `translate(${sx}px, ${sy}px) translate(-50%, -100%)`;
+          continue;
+        }
+      }
+      if (e.style.opacity !== '0') e.style.opacity = '0';
+    }
+  }
+
+  // --- drawing the cars, interpolated between simulation steps
+  const lerpAngle = (a: number, b: number, t: number) => {
+    let d = b - a;
+    while (d > Math.PI) d -= 2 * Math.PI;
+    while (d < -Math.PI) d += 2 * Math.PI;
+    return a + d * t;
+  };
+  const deadCol = new THREE.Color(0x8b857c);
+  const ghostCol = new THREE.Color(ACCENT);
+  const arrivedCol = new THREE.Color(0xfff2e0);
+  // the modelled car keeps its own paint (a crash dulls it); the procedural one wears the accent
+  const heroMat = (hero.userData.paint ?? hero.material) as THREE.MeshStandardMaterial;
+  const heroBase = (heroMat.userData.base as THREE.Color | undefined) ?? new THREE.Color(ACCENT);
+  const crashedTint = new THREE.Color(0x8b5a3a);
+
+  function drawCars(alpha: number) {
+    tramView.update(world.trams);
+    parked.update(stage.uniforms.uTime.value as number, rig.target.x, rig.target.z);
+    const f = world.focus;
+    const c = f.car;
+    const x = c.px + (c.x - c.px) * alpha, z = c.py + (c.y - c.py) * alpha, h = lerpAngle(c.ph, c.h, alpha);
+    hero.position.set(x, 0, z);
+    hero.rotation.y = -h;
+    poseWheels(hero, c.odo, c.wheel);
+    // in a tunnel the car is out of sight: only a faint outline shows where it is under the street
+    const underground = !!f.under;
+    hero.visible = !underground;
+    heroMat.color.copy(f.fate === Fate.Crashed ? crashedTint : heroBase);
+
+    const lit = stage.uniforms.uNight.value > 0.01;
+    lamps.visible = lit;
+    beams.mesh.visible = lit;
+    beams.begin();
+    if (lit && !underground) beams.add(x, z, h);
+    const real = modelTraffic.ready;
+    traffic.begin(stage.camera.position);
+    modelTraffic.begin(stage.camera.position);
+    if (world.mode !== 'evolve') {
+      for (const t of world.traffic.cars) {
+        // (a car in a tunnel is out of sight)
+        if (!t.active || t.under) continue;
+        const k = t.car;
+        const tx = k.px + (k.x - k.px) * alpha, tz = k.py + (k.y - k.py) * alpha, th = lerpAngle(k.ph, k.h, alpha);
+        if (real) modelTraffic.add(tx, tz, th, colourOf(t.tint), modelOf(t.tint), k.odo, k.wheel);
+        else traffic.add(tx, tz, th, Fleet.colorFor(t.tint), Fleet.typeFor(t.tint), 1, k.odo / WHEEL_R, k.wheel);
+        if (lit) beams.add(tx, tz, th);
+      }
+    }
+    traffic.end();
+    modelTraffic.end();
+    beams.end();
+
+    ghosts.begin(stage.camera.position);
+    if (underground) ghosts.add(x, z, h, ghostCol);
+    if (world.mode === 'evolve') {
+      for (const a of world.population) {
+        if (a === f) continue;
+        const k = a.car;
+        ghosts.add(k.px + (k.x - k.px) * alpha, k.py + (k.y - k.py) * alpha, lerpAngle(k.ph, k.h, alpha), a.alive ? ghostCol : a.fate === Fate.Arrived ? arrivedCol : deadCol);
+      }
+    }
+    ghosts.end();
+
+    rays.lines.visible = showSensors && f.alive && !underground && rig.distance < 400;
+    if (rays.lines.visible) rays.update(x, z, h, RAY_ANGLES, f.rays, RAY_LEN);
+    routeLine.progress(f.progress);
+    return { x, z, h };
+  }
+
+  // --- HUD text, ~12 times a second
+  const chart = ui.chart as HTMLCanvasElement;
+  function updateHud() {
+    const f = world.focus;
+    ui.speed.textContent = String(Math.round(f.v * 3.6));
+    const r = f.route;
+    let street = '—';
+    if (r) {
+      const k = Math.min(r.nodes.length - 2, Math.max(0, r.nodeAhead(f.progress, 0) - 1));
+      const road = world.streets.roadBetween(r.nodes[k], r.nodes[k + 1]);
+      const ni = road >= 0 ? world.streets.roadName[road] : -1;
+      street = ni >= 0 ? names[ni] : 'Unnamed street';
+    }
+    if (world.mode !== 'evolve') {
+      ui.street.textContent = street;
+      if (r) {
+        const left = Math.max(0, r.length - f.progress);
+        const arrived = f.fate === Fate.Arrived;
+        ui.dest.textContent = world.destination?.label ?? '—';
+        ui.remain.textContent = arrived ? 'arrived' : fmtDistance(left);
+        ui.eta.textContent = arrived ? '' : `~${formatTime(left / 8)}`;
+        ui.etaSep.hidden = arrived;
+        ui.tripBar.style.transform = `scaleX(${Math.min(1, f.progress / r.length)})`;
+      }
+      ui.trips.textContent = String(world.stats.trips);
+      ui.km.textContent = `${(world.stats.metres / 1000).toFixed(1)} km`;
+      ui.crashes.textContent = String(world.stats.crashes);
+    } else {
+      ui.gen.textContent = String(world.generation);
+      ui.alive.textContent = `${world.evoAlive} of ${world.population.length}`;
+      ui.evoTrip.textContent = `${world.evoTripIndex}, ${fmtDistance(world.evoTrip?.length ?? 0)}`;
+      ui.evoClock.textContent = `${Math.floor(world.evoElapsed)} of ${Math.floor(world.evoTimeLimit)} s`;
+      drawChart();
+    }
+    if (!ui.perf.hidden) ui.perf.textContent = `GPU ${stage.gpu.ms.toFixed(1)} ms · sim ${perf.simMs.toFixed(1)} ms · ${fps.toFixed(0)} fps · ${stage.pixelRatio.toFixed(2)}× · Q${stage.qualityLevel}`;
+  }
+
+  function drawChart() {
+    const r = chart.getBoundingClientRect();
+    const dpr = Math.min(devicePixelRatio || 1, 2);
+    if (chart.width !== Math.round(r.width * dpr)) { chart.width = Math.round(r.width * dpr); chart.height = Math.round(r.height * dpr); }
+    const c = chart.getContext('2d')!;
+    c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    c.clearRect(0, 0, r.width, r.height);
+    const ink = getComputedStyle(document.body).color;
+    const H = world.history.slice(-48);
+    const bw = r.width / 48;
+    c.globalAlpha = 0.2;
+    c.fillStyle = ink;
+    c.fillRect(0, r.height - 1, r.width, 1);
+    H.forEach((g, i) => {
+      const h = Math.max(2, g.best * (r.height - 2));
+      c.fillStyle = g.arrived ? '#ff5b14' : ink;
+      c.globalAlpha = g.arrived ? 1 : 0.35;
+      c.fillRect(i * bw, r.height - h, Math.max(1, bw - 2), h);
+    });
+    c.globalAlpha = 1;
+  }
+
+  function formatTime(s: number) {
+    s = Math.max(0, Math.round(s));
+    return s >= 60 ? `${Math.floor(s / 60)} min ${String(s % 60).padStart(2, '0')}` : `${s} s`;
+  }
+
+  // --- main loop: fixed-step simulation, interpolated rendering
+  let acc = 0;
+  let last = performance.now();
+  let paused = false;
+  let fps = 60;
+  const perf = { simMs: 0, frameMs: 16.7 };
+  let hudClock = 0, netClock = 0;
+  // Compile every shader behind the loader so nothing hitches the first time it appears
+  // (halo, ghost fleet, headlights, lamps, beacon...). Then reveal.
+  const warm: [THREE.Object3D, boolean][] = [halo.mesh, beacon.group, lamps, beams.mesh, rays.lines, ghosts.mesh, traffic.mesh].map((o) => [o, o.visible]);
+  for (const [o] of warm) o.visible = true;
+  ghosts.warm(1); beams.mesh.count = 1; traffic.warm(1); modelTraffic.warm(1);
+  setLoad('Warming up shaders', 0.99);
+  const reveal = () => {
+    // one frame of the entire city from high above, so every building chunk, tree and chimney buffer
+    // is uploaded to the GPU now rather than on the first visit to City view
+    const saved = { p: stage.camera.position.clone(), q: stage.camera.quaternion.clone(), far: stage.camera.far };
+    stage.camera.position.set(0, 3200, 2400);
+    stage.camera.lookAt(0, 0, 0);
+    stage.camera.far = 12000;
+    stage.camera.updateProjectionMatrix();
+    city.forest.update(0, 0, 3000);
+    culler.update(0, 0, 800, true); // a wide set, so every prop buffer is uploaded now too
+    stage.focus.set(0, 0, 0);
+    // nothing may be culled in this frame: every material must compile in its post-processing variant
+    const culled: THREE.Object3D[] = [];
+    stage.scene.traverse((o) => { if (o.frustumCulled) { culled.push(o); o.frustumCulled = false; } });
+    stage.render(0);
+    for (const o of culled) o.frustumCulled = true;
+    stage.camera.position.copy(saved.p);
+    stage.camera.quaternion.copy(saved.q);
+    stage.camera.far = saved.far;
+    stage.camera.updateProjectionMatrix();
+    for (const [o, v] of warm) o.visible = v;
+    ghosts.warm(0); beams.mesh.count = 0;
+    stage.render(0);
+    setLoad('Ready', 1);
+    (window as any).__readyAt = performance.now(); // time to interactive, for the perf readout
+    revealUi();
+  };
+  // the warm-up frame inside reveal() compiles and uploads everything through the real post chain;
+  // a timer (not rAF / compileAsync polling) keeps this working in background tabs
+  setTimeout(reveal, 30);
+
+  const revealUi = () => setTimeout(() => {
+    if (params.has('cam') || params.has('still')) ui.loader.style.display = 'none';
+    ui.loader.classList.add('done');
+    document.body.classList.add('ready');
+    if (pilot.source === 'none') caption('No trained network found', 'Use Evolve to train one', true);
+    else if (pilot.source === 'saved') caption('Driving with your evolved network', 'Saved in this browser');
+    else if (pilot.source === 'preview') caption(`Driving with the training run's network from generation ${brainFile?.generation ?? '?'}`, 'A preview: the app keeps its own network');
+    setTimeout(() => ui.loader.remove(), 1400);
+  }, reduceMotion ? 0 : 450);
+
+  const frame = (now: number) => {
+    const dt = Math.min((now - last) / 1000, 0.1);
+    last = now;
+    fps += (1 / Math.max(dt, 1e-3) - fps) * 0.05;
+    perf.frameMs += (dt * 1000 - perf.frameMs) * 0.05;
+
+    if (world.mode === 'drive') readManual(dt);
+    if (!paused) {
+      const turbo = world.mode === 'evolve' && speed >= 999;
+      acc += dt * (world.mode === 'evolve' ? (turbo ? 0 : speed) : 1);
+      const t0 = performance.now();
+      let steps = 0;
+      if (turbo) {
+        // Max: spend most of the frame simulating (≈150× real time on a desktop), keep ~4 ms for drawing
+        while (performance.now() - t0 < 11 && steps < 2000) { world.step(STEP); steps++; }
+      } else {
+        while (acc >= STEP) {
+          world.step(STEP);
+          acc -= STEP;
+          steps++;
+          // never let the simulation starve a frame; drop backlog instead of spiralling
+          if (performance.now() - t0 > 6 || steps > 120) { acc = 0; break; }
+        }
+      }
+      perf.simMs += (performance.now() - t0 - perf.simMs) * 0.05;
+    }
+    const pose = drawCars(paused ? 1 : acc / STEP);
+    if (world.mode === 'evolve' && world.evoTrip && currentRoute !== world.evoTrip) {
+      currentRoute = world.evoTrip;
+      routeLine.set(currentRoute);
+      const e = currentRoute.size - 1;
+      beacon.place(currentRoute.x[e], currentRoute.y[e]);
+    }
+
+    rig.update(dt, pose.x, pose.z, pose.h);
+    stage.focus.copy(rig.target);
+    stage.uniforms.uFocus.value.set(pose.x, 1.5, pose.z);
+    stage.uniforms.uCut.value = rig.following && rig.distance < 420 ? 1 : 0;
+    stage.setFocusStyle(rig.distance);
+    night += (nightGoal - night) * Math.min(1, dt * (reduceMotion ? 20 : 1.8));
+    if (Math.abs(night - nightGoal) < 0.002) night = nightGoal;
+    stage.setNight(night);
+    routeLine.width = Math.max(1.6, rig.distance * 0.0075);
+    halo.update(pose.x, pose.z, rig.distance);
+    beacon.tick();
+    furniture.update();
+    city.forest.update(rig.target.x, rig.target.z, rig.distance);
+    culler.update(rig.target.x, rig.target.z, rig.distance);
+    stage.render(dt);
+    placeLabels();
+
+    hudClock += dt; netClock += dt;
+    if (hudClock > 0.08) { hudClock = 0; updateHud(); }
+    if (netClock > 1 / 24) { netClock = 0; net.draw(world.focus.brain); }
+    requestAnimationFrame(frame);
+  };
+  requestAnimationFrame(frame);
+
+  document.addEventListener('visibilitychange', () => { last = performance.now(); acc = 0; });
+  /** Review helper: advance the simulation by `seconds` without waiting for animation frames, then draw once. */
+  const advance = (seconds: number) => {
+    for (let t = 0; t < seconds; t += STEP) world.step(STEP);
+    const p = drawCars(1);
+    for (let i = 0; i < 30; i++) rig.update(1 / 30, p.x, p.z, p.h);
+    stage.focus.copy(rig.target);
+    stage.uniforms.uFocus.value.set(p.x, 1.5, p.z);
+    stage.setFocusStyle(rig.distance);
+    city.forest.update(rig.target.x, rig.target.z, rig.distance);
+    culler.update(rig.target.x, rig.target.z, rig.distance);
+    stage.render(1 / 60);
+    placeLabels();
+    updateHud();
+    net.draw(world.focus.brain);
+    return { x: Math.round(p.x), z: Math.round(p.z), kmh: Math.round(world.hero.v * 3.6), crashes: world.stats.crashes, trips: world.stats.trips };
+  };
+  (window as any).__milano = { world, stage, rig, city, build, perf, setMode, ui, advance, parked, modelTraffic, tramView, groundMap, furniture, lampPosts, culler };
+}

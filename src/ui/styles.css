@@ -1,0 +1,3 @@
+
+/* placing the car by hand */
+body.placing canvas { cursor: crosshair; }

@@ -1,0 +1,411 @@
+// A planned route turned into a drivable lane line: shifted into the right-hand lane on two-way
+// streets, every bend replaced by a circular arc a car can follow, resampled every 2 m.
+import type { Streets } from './streets';
+
+const STEP = 2;
+
+/** Drivable surface used to validate turning arcs (set once by whoever builds the world). */
+let ROAD: { isRoad(x: number, y: number): boolean } | null = null;
+/** audits: corners whose arc was cut short or not found (tools/audit/tightplans.ts) */
+export const ROUTE_DEBUG = { on: false, corners: [] as Record<string, number | boolean>[] };
+export function setRouteSurface(r: { isRoad(x: number, y: number): boolean } | null) { ROAD = r; }
+
+/** the room a lane line keeps to the kerb where the street has it (half a car and 0.7 m), and the most it is eased for
+ *  it (m); LANE_COMFORT=0 turns it off. Parked cars keep clear of the eased lanes (parking.ts) */
+export const COMFORT_KERB = 1.6;
+export const COMFORT_MAX = (globalThis as any).process?.env?.LANE_COMFORT === '0' ? 0 : 0.5;
+/** on the inside of a tight turn (under 12 m radius): the room kept, and the most the line is eased for it */
+const COMFORT_TURN = 2.2, COMFORT_TURN_MAX = (globalThis as any).process?.env?.TURN_COMFORT === '0' ? 0 : 0.8;
+/** A/B switch: TRAM_LANE_MOVE=0 keeps every car lane where the street's width puts it (see Streets.markTramLanes) */
+const TRAM_LANE_MOVE = (globalThis as any).process?.env?.TRAM_LANE_MOVE !== '0';
+
+export class Route {
+  readonly x: Float64Array;
+  readonly y: Float64Array;
+  /** cumulative distance at each sample */
+  readonly s: Float64Array;
+  readonly length: number;
+  readonly nodes: number[];
+  /** street names in driving order (deduplicated) */
+  readonly streets: string[];
+  /** sample index of each route node */
+  readonly nodeSample: number[];
+  /** tightest turning radius along the lane line (m); a car's front axle can't follow less than ~4.4 m */
+  readonly minRadius: number;
+  /** per sample: 1 on a ring (roundabout or gyratory) */
+  readonly ring: Uint8Array;
+  /** distances along the route where it enters a ring from a street that isn't one (merges) */
+  readonly merges: number[] = [];
+  /** half the width of the ring street at each merge: the give-way line is that far before the merge node */
+  readonly mergeHalfW: number[] = [];
+
+  constructor(streets: Streets, nodes: number[], names: string[] = []) {
+    this.nodes = nodes;
+    const seen: string[] = [];
+    const n = nodes.length;
+    // per segment: direction, right normal, lane offset
+    const ux: number[] = [], uy: number[] = [], len: number[] = [], lane: number[] = [];
+    for (let i = 0; i + 1 < n; i++) {
+      const a = nodes[i], b = nodes[i + 1];
+      const road = streets.roadBetween(a, b);
+      const w = road >= 0 ? streets.roadWidth[road] : 6;
+      // a carriageway of a divided road keeps right like half of a two-way street (see Streets.findTwins)
+      const two = road >= 0 ? streets.roadTwoWay[road] || streets.keepsRight(a, b) : 1;
+      // ~1 m of kerb margin on a 6.5 m street; narrow two-way streets keep just right of centre so
+      // oncoming cars pass ~1.6 m apart instead of meeting head-on on the centre line
+      // (off the track of trams coming the other way, where the map put the lane on it: Streets.markTramLanes)
+      const moved = TRAM_LANE_MOVE ? streets.tramLaneOf(a, b) : NaN;
+      lane.push(Number.isNaN(moved) ? laneOffset(w, two) : moved);
+      const nm = road >= 0 && streets.roadName[road] >= 0 ? names[streets.roadName[road]] : undefined;
+      if (nm && seen[seen.length - 1] !== nm) seen.push(nm);
+      const dx = streets.x[b] - streets.x[a], dy = streets.y[b] - streets.y[a];
+      const l = Math.hypot(dx, dy) || 1e-6;
+      ux.push(dx / l); uy.push(dy / l); len.push(l);
+    }
+    this.streets = seen;
+    // 1) lane vertices: where consecutive offset lines meet (right-hand normal with y south is (-uy, ux))
+    const vx: number[] = [], vy: number[] = [];
+    for (let k = 0; k < n; k++) {
+      const node = nodes[k], X = streets.x[node], Y = streets.y[node];
+      if (k === 0 || k === n - 1 || n < 3) {
+        const i = k === 0 ? 0 : n - 2;
+        vx.push(X - uy[i] * lane[i]); vy.push(Y + ux[i] * lane[i]);
+        continue;
+      }
+      const i = k - 1, j = k;
+      const ax = X - uy[i] * lane[i], ay = Y + ux[i] * lane[i];
+      const bx = X - uy[j] * lane[j], by = Y + ux[j] * lane[j];
+      const cr = ux[i] * uy[j] - uy[i] * ux[j];
+      // (nearly straight on through the node: the offset of the narrower street, so a change of width is made
+      // while still in the wider one. Halfway, the vertex barely bent the line and was simplified away, and the
+      // shift spread 80 m into the narrow street: on Via Carducci the car ran off its edge, again and again)
+      let px = lane[i] <= lane[j] ? ax : bx, py = lane[i] <= lane[j] ? ay : by;
+      if (Math.abs(cr) > 0.05) {
+        // intersect a + t·u_i with b + r·u_j
+        const t = ((bx - ax) * uy[j] - (by - ay) * ux[j]) / cr;
+        const ix = ax + ux[i] * t, iy = ay + uy[i] * t;
+        if (Math.hypot(ix - X, iy - Y) < 0.5 + 1.5 * Math.max(lane[i], lane[j])) { px = ix; py = iy; }
+      }
+      vx.push(px); vy.push(py);
+    }
+    // 2) drop lane vertices that barely bend the line: OSM splits streets at every crossing and signal
+    //    node, leaving 1-3 m stubs beside junctions that would otherwise squeeze turns into radii no
+    //    car can follow
+    //    (and first, the lane vertices that would send the line back on itself: where a wide two-way street meets a
+    //    narrow one through a 1-2 m stub, the offset lines meet beyond the stub, and the line went forward, back and
+    //    forward again, a U-turn no car can drive, on a third of the Autopilot's plans once streets had their real
+    //    widths)
+    const fwd: number[] = [0];
+    for (let k = 1; k < n; k++) {
+      const p = fwd[fwd.length - 1];
+      const sx = streets.x[nodes[k]] - streets.x[nodes[p]], sy = streets.y[nodes[k]] - streets.y[nodes[p]];
+      if (k < n - 1 && (vx[k] - vx[p]) * sx + (vy[k] - vy[p]) * sy <= 0.25 * Math.hypot(sx, sy)) continue;
+      fwd.push(k);
+    }
+    const fx = fwd.map((i) => vx[i]), fy = fwd.map((i) => vy[i]);
+    const keep = simplify(fx, fy, 0.35);
+    const kx = keep.map((i) => fx[i]), ky = keep.map((i) => fy[i]);
+    const turnAt = (k: number) => {
+      const ax = kx[k] - kx[k - 1], ay = ky[k] - ky[k - 1], bx = kx[k + 1] - kx[k], by = ky[k + 1] - ky[k];
+      const la = Math.hypot(ax, ay), lb = Math.hypot(bx, by);
+      if (la < 0.05 || lb < 0.05) return 0;
+      const a = Math.acos(Math.max(-1, Math.min(1, (ax * bx + ay * by) / (la * lb))));
+      return ax * by - ay * bx > 0 ? a : -a; // + = right (y south)
+    };
+    //    two bends the same way with a short straight between are one turn: corner where the outer
+    //    straights meet, so the arc can use their length
+    for (let k = 1; k + 2 < kx.length; k++) {
+      const seg = Math.hypot(kx[k + 1] - kx[k], ky[k + 1] - ky[k]);
+      if (seg > 7) continue;
+      const t1 = turnAt(k), t2 = turnAt(k + 1);
+      if (t1 * t2 <= 0 || Math.abs(t1 + t2) > 2.6) continue;
+      const ux1 = kx[k] - kx[k - 1], uy1 = ky[k] - ky[k - 1], ux2 = kx[k + 2] - kx[k + 1], uy2 = ky[k + 2] - ky[k + 1];
+      const cr = ux1 * uy2 - uy1 * ux2;
+      if (Math.abs(cr) < 1e-6) continue;
+      const t = ((kx[k + 1] - kx[k]) * uy2 - (ky[k + 1] - ky[k]) * ux2) / cr;
+      const ix = kx[k] + ux1 * t, iy = ky[k] + uy1 * t;
+      if (Math.hypot(ix - (kx[k] + kx[k + 1]) / 2, iy - (ky[k] + ky[k + 1]) / 2) > 10) continue;
+      kx.splice(k, 2, ix); ky.splice(k, 2, iy);
+      k = Math.max(0, k - 2);
+    }
+    const K = kx.length;
+    const bend = new Float64Array(K);
+    for (let k = 1; k < K - 1; k++) bend[k] = Math.abs(turnAt(k));
+    //    share each straight between the bends at its two ends by need: first enough for a 5 m
+    //    radius each, then the rest towards their comfortable radius
+    const need = (k: number, R: number) => (k <= 0 || k >= K - 1 || bend[k] < 0.06 ? 0 : R * Math.tan(bend[k] / 2));
+    const want = (k: number) => need(k, bend[k] < 0.5 ? 25 : turnAt(k) > 0 ? 6.5 : 10);
+    const tIn = new Float64Array(K), tOut = new Float64Array(K);
+    for (let k = 0; k + 1 < K; k++) {
+      const L = Math.hypot(kx[k + 1] - kx[k], ky[k + 1] - ky[k]) * 0.96;
+      const mA = need(k, 5), mB = need(k + 1, 5), wA = want(k), wB = want(k + 1);
+      let a: number, b: number;
+      if (wA + wB <= L) { a = wA + (L - wA - wB) / 2; b = L - a; }
+      else if (mA + mB <= L) {
+        const rest = L - mA - mB, xa = Math.max(0, wA - mA), xb = Math.max(0, wB - mB);
+        a = mA + (xa + xb > 0 ? (rest * xa) / (xa + xb) : rest / 2); b = L - a;
+      } else { a = mA + mB > 0 ? (L * mA) / (mA + mB) : L / 2; b = L - a; }
+      tOut[k] = a; tIn[k + 1] = b;
+    }
+    // 3) every bend becomes a circular arc: gentle bends as wide as the straights allow (curving
+    //    streets stay fluid), real turns at junction radii (≈6.5 m right, 10 m left), shrunk only
+    //    while a car-wide band along the arc would leave the road
+    const ptsX: number[] = [kx[0]], ptsY: number[] = [ky[0]];
+    for (let k = 1; k < K - 1; k++) {
+      let dix = kx[k] - kx[k - 1], diy = ky[k] - ky[k - 1];
+      let dox = kx[k + 1] - kx[k], doy = ky[k + 1] - ky[k];
+      const li = Math.hypot(dix, diy), lo = Math.hypot(dox, doy);
+      const phi = bend[k];
+      if (li < 0.05 || lo < 0.05 || phi < 0.06) { ptsX.push(kx[k]); ptsY.push(ky[k]); continue; }
+      dix /= li; diy /= li; dox /= lo; doy /= lo;
+      const right = dix * doy - diy * dox > 0;
+      const side = right ? 1 : -1;
+      const Tmax = Math.min(tIn[k], tOut[k]);
+      const tanH = Math.tan(phi / 2);
+      const Rfit = Tmax / tanH;
+      const Rcap = phi < 0.5 ? 60 : right ? 6.5 : 10;
+      let arc: number[] | null = null;
+      for (let R = Math.min(Rfit, Rcap); R >= 2.5 && !arc; R *= 0.8) {
+        const T = R * tanH;
+        const sx = kx[k] - dix * T, sy = ky[k] - diy * T;
+        const cx = sx + -diy * R * side, cy = sy + dix * R * side;
+        const a0 = Math.atan2(sy - cy, sx - cx);
+        const sweep = phi * side; // y-south: increasing angle turns right
+        const steps = Math.max(2, Math.ceil((R * phi) / 0.8));
+        const out: number[] = [];
+        let ok = true;
+        for (let q = 0; q <= steps && ok; q++) {
+          const a = a0 + (sweep * q) / steps;
+          const px = cx + Math.cos(a) * R, py = cy + Math.sin(a) * R;
+          if (ROAD) {
+            const rx = Math.cos(a), ry = Math.sin(a); // radial = across the path
+            if (!ROAD.isRoad(px, py) || !ROAD.isRoad(px + rx * 1.0, py + ry * 1.0) || !ROAD.isRoad(px - rx * 1.0, py - ry * 1.0)) ok = false;
+          }
+          out.push(px, py);
+        }
+        if (ok) arc = out;
+      }
+      if (ROUTE_DEBUG.on && (!arc || Math.min(Rfit, Rcap) < 3.6)) ROUTE_DEBUG.corners.push({ x: kx[k], y: ky[k], phi, Rfit, Rcap, tIn: tIn[k], tOut: tOut[k], arc: !!arc, lenIn: li, lenOut: lo });
+      if (!arc) { ptsX.push(kx[k]); ptsY.push(ky[k]); continue; }
+      for (let q = 0; q < arc.length; q += 2) { ptsX.push(arc[q]); ptsY.push(arc[q + 1]); }
+    }
+    ptsX.push(kx[K - 1]); ptsY.push(ky[K - 1]);
+    // 4) resample evenly every STEP metres
+    const cum: number[] = [0];
+    for (let i = 1; i < ptsX.length; i++) cum.push(cum[i - 1] + Math.hypot(ptsX[i] - ptsX[i - 1], ptsY[i] - ptsY[i - 1]));
+    const total = cum[cum.length - 1];
+    const m = Math.max(2, Math.round(total / STEP) + 1);
+    this.x = new Float64Array(m);
+    this.y = new Float64Array(m);
+    let seg = 0;
+    for (let q = 0; q < m; q++) {
+      const d = (total * q) / (m - 1);
+      while (seg + 2 < cum.length && cum[seg + 1] < d) seg++;
+      const t = (d - cum[seg]) / (cum[seg + 1] - cum[seg] || 1);
+      this.x[q] = ptsX[seg] + (ptsX[seg + 1] - ptsX[seg]) * t;
+      this.y[q] = ptsY[seg] + (ptsY[seg + 1] - ptsY[seg]) * t;
+    }
+    // 5) keep-on-road rule: any sample whose car-wide band touches the kerb is nudged sideways to the
+    //    nearest place where it fits, then the nudges are smoothed so the line stays fluid
+    if (ROAD) {
+      const shift = new Float64Array(m);
+      const fits = (x: number, y: number, nx: number, ny: number) =>
+        ROAD!.isRoad(x, y) && ROAD!.isRoad(x + nx * 1.1, y + ny * 1.1) && ROAD!.isRoad(x - nx * 1.1, y - ny * 1.1);
+      // per sample: the side a tight turn bends to (1 right, -1 left, 0 none: under 12 m radius over 8 m of line)
+      const turnSide = new Int8Array(m);
+      for (let q = 2; q + 2 < m; q++) {
+        const ax = this.x[q] - this.x[q - 2], ay = this.y[q] - this.y[q - 2], bx = this.x[q + 2] - this.x[q], by = this.y[q + 2] - this.y[q];
+        const la = Math.hypot(ax, ay), lb = Math.hypot(bx, by);
+        if (la < 0.5 || lb < 0.5) continue;
+        const cr = (ax * by - ay * bx) / (la * lb), dt = (ax * bx + ay * by) / (la * lb);
+        // (the angle between two 4 m chords is 4 m / the radius)
+        if (Math.abs(Math.atan2(cr, dt)) > 4 / 12) turnSide[q] = cr > 0 ? 1 : -1; // y south: + bends right
+      }
+      for (let q = 0; q < m; q++) {
+        const a = Math.max(0, q - 1), b = Math.min(m - 1, q + 1);
+        let tx = this.x[b] - this.x[a], ty = this.y[b] - this.y[a];
+        const l = Math.hypot(tx, ty) || 1; tx /= l; ty /= l;
+        const nx = -ty, ny = tx;
+        if (fits(this.x[q], this.y[q], nx, ny)) {
+          // fits, but closer than a driver keeps to the kerb (1.6 m: half a car and 0.7 m) on one side with room on
+          // the other: eased up to COMFORT_MAX that way. Where the map's line runs off the asphalt's middle (Via
+          // Filippo Sassetti, Piazza Sant'Ambrogio, the Porta Nuova promenade) the lane ran 1.0-1.5 m from the kerb
+          // and a turn's wobble took the car over it: 27 crashes at three spots in 48 drives
+          // ... and on the inside of a tight turn 2.2 m, eased up to 0.8 m: a driver swings a little wide on a sharp
+          // turn from a standstill (the corner of Via Sassetti into Via Melchiorre Gioia, at its light: 10 crashes)
+          if (!COMFORT_MAX) continue;
+          const x = this.x[q], y = this.y[q], ts = turnSide[q];
+          const Rr = ts === 1 ? COMFORT_TURN : COMFORT_KERB, Rl = ts === -1 ? COMFORT_TURN : COMFORT_KERB;
+          const rOk = ROAD!.isRoad(x + nx * Rr, y + ny * Rr), lOk = ROAD!.isRoad(x - nx * Rl, y - ny * Rl);
+          if (rOk === lOk) continue;
+          const dir = rOk ? 1 : -1, Rfar = dir > 0 ? Rr : Rl, Rnear = dir > 0 ? Rl : Rr;
+          const most = ts ? COMFORT_TURN_MAX : COMFORT_MAX;
+          let best = 0;
+          for (let d = 0.1; d <= most + 1e-9; d += 0.1) {
+            const cx = x + nx * dir * d, cy = y + ny * dir * d;
+            if (!ROAD!.isRoad(cx + nx * dir * Rfar, cy + ny * dir * Rfar)) break; // the roomy side keeps its room too
+            best = d;
+            if (ROAD!.isRoad(cx - nx * dir * Rnear, cy - ny * dir * Rnear)) break;
+          }
+          shift[q] = dir * best;
+          continue;
+        }
+        for (let d = 0.25; d <= 2.5; d += 0.25) {
+          if (fits(this.x[q] + nx * d, this.y[q] + ny * d, nx, ny)) { shift[q] = d; break; }
+          if (fits(this.x[q] - nx * d, this.y[q] - ny * d, nx, ny)) { shift[q] = -d; break; }
+        }
+      }
+      // spread each nudge over its neighbours (a few metres) so there is no kink
+      const sm = new Float64Array(m);
+      for (let q = 0; q < m; q++) {
+        let acc = 0, wsum = 0;
+        for (let o = -3; o <= 3; o++) { const i = q + o; if (i < 0 || i >= m) continue; const w = 4 - Math.abs(o); acc += shift[i] * w; wsum += w; }
+        sm[q] = Math.abs(shift[q]) > Math.abs(acc / wsum) ? shift[q] : acc / wsum;
+      }
+      const X0 = this.x.slice(), Y0 = this.y.slice();
+      for (let q = 0; q < m; q++) {
+        if (!sm[q]) continue;
+        const a = Math.max(0, q - 1), b = Math.min(m - 1, q + 1);
+        let tx = X0[b] - X0[a], ty = Y0[b] - Y0[a];
+        const l = Math.hypot(tx, ty) || 1; tx /= l; ty /= l;
+        this.x[q] = X0[q] - ty * sm[q]; this.y[q] = Y0[q] + tx * sm[q];
+      }
+    }
+    this.s = new Float64Array(m);
+    for (let i = 1; i < m; i++) this.s[i] = this.s[i - 1] + Math.hypot(this.x[i] - this.x[i - 1], this.y[i] - this.y[i - 1]);
+    this.length = this.s[m - 1] ?? 0;
+    // tightest bend: circle through samples two apart (≈4 m chords), so resampling noise doesn't count
+    let minR = Infinity;
+    for (let q = 2; q + 2 < m; q++) {
+      const ax = this.x[q - 2], ay = this.y[q - 2], bx = this.x[q], by = this.y[q], cx = this.x[q + 2], cy = this.y[q + 2];
+      const ab = Math.hypot(bx - ax, by - ay), bc = Math.hypot(cx - bx, cy - by), ca = Math.hypot(ax - cx, ay - cy);
+      const area2 = Math.abs((bx - ax) * (cy - ay) - (by - ay) * (cx - ax));
+      if (area2 < 1e-6) continue;
+      minR = Math.min(minR, (ab * bc * ca) / (2 * area2));
+    }
+    this.minRadius = minR;
+    // each route node maps to the sample nearest its lane vertex (searching forward, in order)
+    this.nodeSample = [];
+    let from = 0;
+    for (let k = 0; k < n; k++) {
+      let best = from, bd = Infinity;
+      for (let q = from; q < m && q < from + 80; q++) {
+        const d = (this.x[q] - vx[k]) ** 2 + (this.y[q] - vy[k]) ** 2;
+        if (d < bd) { bd = d; best = q; }
+      }
+      if (k === n - 1) best = m - 1;
+      this.nodeSample.push(best);
+      from = best;
+    }
+    this.ring = new Uint8Array(m);
+    for (let k = 0; k + 1 < n; k++) {
+      if (!streets.isRing(nodes[k], nodes[k + 1])) continue;
+      this.ring.fill(1, this.nodeSample[k], this.nodeSample[k + 1] + 1);
+      if (k === 0 || !streets.isRing(nodes[k - 1], nodes[k])) {
+        this.merges.push(this.s[this.nodeSample[k]]);
+        const rd = streets.roadBetween(nodes[k], nodes[k + 1]);
+        this.mergeHalfW.push(rd >= 0 ? streets.roadWidth[rd] / 2 : 4);
+      }
+    }
+  }
+
+  get size() { return this.x.length; }
+
+  /** sample index at distance s along the route (binary search) */
+  sampleAt(s: number) {
+    let lo = 0, hi = this.s.length - 1;
+    while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (this.s[mid] <= s) lo = mid; else hi = mid - 1; }
+    return lo;
+  }
+
+  nearestSample(px: number, py: number) {
+    let best = 0, bd = Infinity;
+    for (let i = 0; i < this.size; i++) {
+      const d = (this.x[i] - px) ** 2 + (this.y[i] - py) ** 2;
+      if (d < bd) { bd = d; best = i; }
+    }
+    return best;
+  }
+
+  /** Index (into nodes) of the first route node at least `ahead` metres past arc length s. */
+  nodeAhead(s: number, ahead: number) {
+    for (let k = 0; k < this.nodes.length; k++) if (this.s[this.nodeSample[k]] >= s + ahead) return k;
+    return this.nodes.length - 1;
+  }
+
+  /** Point at arc length d (clamped), written into out. */
+  at(d: number, out: { x: number; y: number }, hint = 0) {
+    const n = this.size;
+    if (d <= 0) { out.x = this.x[0]; out.y = this.y[0]; return 0; }
+    if (d >= this.length) { out.x = this.x[n - 1]; out.y = this.y[n - 1]; return n - 1; }
+    let i = Math.max(0, Math.min(hint, n - 2));
+    while (i > 0 && this.s[i] > d) i--;
+    while (i + 2 < n && this.s[i + 1] < d) i++;
+    const t = (d - this.s[i]) / (this.s[i + 1] - this.s[i] || 1);
+    out.x = this.x[i] + (this.x[i + 1] - this.x[i]) * t;
+    out.y = this.y[i] + (this.y[i + 1] - this.y[i]) * t;
+    return i;
+  }
+
+  /**
+   * Projects (px,py) onto the route near sample `from` (searching ahead and slightly back).
+   * Returns the sample index; writes arc length and signed lateral offset (+ = right of lane).
+   */
+  project(px: number, py: number, from: number, out: { s: number; lat: number; i: number }) {
+    const n = this.size;
+    let best = from, bd = Infinity, bt = 0;
+    const i0 = Math.max(0, from - 6), i1 = Math.min(n - 2, from + 40);
+    for (let i = i0; i <= i1; i++) {
+      const ax = this.x[i], ay = this.y[i], dx = this.x[i + 1] - ax, dy = this.y[i + 1] - ay;
+      const ll = dx * dx + dy * dy || 1e-9;
+      let t = ((px - ax) * dx + (py - ay) * dy) / ll;
+      t = t < 0 ? 0 : t > 1 ? 1 : t;
+      const qx = ax + dx * t - px, qy = ay + dy * t - py;
+      const d = qx * qx + qy * qy;
+      if (d < bd) { bd = d; best = i; bt = t; }
+    }
+    const dx = this.x[best + 1] - this.x[best], dy = this.y[best + 1] - this.y[best];
+    const l = Math.hypot(dx, dy) || 1;
+    // positive when the point is to the right of the direction of travel; the true distance to the
+    // line (not to the segment's infinite extension), so overshooting a bend never reads as "on lane"
+    const cross = dx * (py - this.y[best]) - dy * (px - this.x[best]);
+    out.s = this.s[best] + bt * l;
+    out.lat = (cross >= 0 ? 1 : -1) * Math.sqrt(bd);
+    out.i = best;
+    return best;
+  }
+}
+
+/** Douglas-Peucker: indices of the vertices needed to keep the line within `tol` metres. */
+function simplify(x: number[], y: number[], tol: number): number[] {
+  const n = x.length;
+  if (n < 3) return x.map((_, i) => i);
+  const keep = new Uint8Array(n);
+  keep[0] = keep[n - 1] = 1;
+  const stack: number[] = [0, n - 1];
+  while (stack.length) {
+    const b = stack.pop()!, a = stack.pop()!;
+    const dx = x[b] - x[a], dy = y[b] - y[a], l = Math.hypot(dx, dy);
+    let md = -1, mi = -1;
+    for (let i = a + 1; i < b; i++) {
+      const d = l < 1e-3 ? Math.hypot(x[i] - x[a], y[i] - y[a]) : Math.abs((x[i] - x[a]) * dy - (y[i] - y[a]) * dx) / l;
+      if (d > md) { md = d; mi = i; }
+    }
+    if (md > tol) { keep[mi] = 1; stack.push(a, mi, mi, b); }
+  }
+  const out: number[] = [];
+  for (let i = 0; i < n; i++) if (keep[i]) out.push(i);
+  return out;
+}
+
+/**
+ * How far right of the centre line cars keep on a street of width w. Two-way streets: the middle of the
+ * right-hand lane (a quarter of the width), but never closer than 1.6 m to the kerb; narrow streets keep just
+ * right of centre so oncoming cars pass ~1.6 m apart. One-way streets: the centre.
+ */
+export function laneOffset(w: number, twoWay: number | boolean) {
+  if (!twoWay) return 0;
+  if (w >= 5.5) return Math.max(0, Math.min(w / 4, w / 2 - 1.6, 3.2));
+  return Math.max(0, Math.min(0.95, w / 2 - 1.3));
+}
+

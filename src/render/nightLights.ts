@@ -1,0 +1,137 @@
+import * as THREE from 'three';
+import type { Streets } from '../sim/streets';
+import { lampPost } from './props';
+import { getModel } from './vehicles';
+import { kerbDistance, settle, type Raster } from '../city/streetRules';
+
+const glowMaterial = (color: number, uNight: { value: number }, shape: 'pool' | 'beam') =>
+  new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    uniforms: { uColor: { value: new THREE.Color(color) }, uNight },
+    vertexShader: /* glsl */ `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0);
+      }`,
+    fragmentShader: shape === 'pool'
+      ? /* glsl */ `
+        uniform vec3 uColor; uniform float uNight; varying vec2 vUv;
+        void main() {
+          float d = length(vUv - 0.5) * 2.0;
+          float a = pow(max(0.0, 1.0 - d), 2.2) * uNight * 0.55;
+          if (a < 0.003) discard;
+          gl_FragColor = vec4(uColor * a, a);
+        }`
+      : /* glsl */ `
+        uniform vec3 uColor; uniform float uNight; varying vec2 vUv;
+        void main() {
+          // u: along the beam (0 at the car), v: across
+          float along = vUv.x;
+          float spread = mix(0.12, 0.5, along);
+          float across = abs(vUv.y - 0.5) / spread;
+          float a = (1.0 - smoothstep(0.55, 1.0, across)) * (1.0 - along) * smoothstep(0.0, 0.08, along) * uNight * 0.5;
+          if (a < 0.003) discard;
+          gl_FragColor = vec4(uColor * a, a);
+        }`,
+  });
+
+/**
+ * Milanese lamp posts and their night pools (rule 6): along the main streets every ~30 m, alternating
+ * sides, on the pavement behind the measured kerb; never inside a junction mouth, never next to a signal.
+ */
+export function streetLamps(st: Streets, uNight: { value: number }, raster: Raster, degree: Uint16Array, poles: [number, number][]) {
+  const spots: number[] = [];
+  const heads: number[] = [];
+  const spacing = 30;
+  // junction nodes and existing poles in a coarse grid for clearance checks
+  const CELL = 40;
+  const grid = new Map<number, number[]>();
+  const key = (x: number, y: number) => (Math.floor(x / CELL) + 500) * 1000 + Math.floor(y / CELL) + 500;
+  const addPt = (x: number, y: number, r: number) => { const k = key(x, y); if (!grid.has(k)) grid.set(k, []); grid.get(k)!.push(x, y, r); };
+  for (let v = 0; v < st.count; v++) if (degree[v] >= 3) addPt(st.x[v], st.y[v], 24);
+  for (const [x, y] of poles) addPt(x, y, 6);
+  const blocked = (x: number, y: number) => {
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
+      const c = grid.get(key(x + i * CELL, y + j * CELL));
+      if (c) for (let k = 0; k < c.length; k += 3) if (Math.hypot(c[k] - x, c[k + 1] - y) < c[k + 2]) return true;
+    }
+    return false;
+  };
+  for (let i = 0; i < st.segA.length; i++) {
+    const road = st.segRoad[i];
+    if (st.roadClass[road] > 4 || st.roadTunnel[road]) continue; // (no lamps over a tunnel)
+    const a = st.segA[i], b = st.segB[i];
+    const ax = st.x[a], ay = st.y[a], dx = st.x[b] - ax, dy = st.y[b] - ay;
+    const len = Math.hypot(dx, dy);
+    if (len < 10) continue;
+    const ux = dx / len, uy = dy / len;
+    const n = Math.max(1, Math.floor(len / spacing));
+    for (let k = 0; k < n; k++) {
+      const t = (k + 0.5) * (len / n);
+      const cx = ax + ux * t, cy = ay + uy * t;
+      if (blocked(cx, cy)) continue;
+      const side = (k + i) % 2 ? 1 : -1;
+      const nx = -uy * side, ny = ux * side;
+      const kerb = kerbDistance(raster, cx, cy, nx, ny, 20);
+      const spot = settle(raster, cx + nx * (kerb + 0.7), cy + ny * (kerb + 0.7), 0.25, 0.8);
+      if (!spot || blocked(spot[0], spot[1])) continue;
+      spots.push(spot[0], spot[1]);
+      // the swan neck reaches back over the road
+      heads.push(Math.atan2(-ny, -nx));
+      addPt(spot[0], spot[1], 12);
+    }
+  }
+  const n = spots.length / 2;
+  const geo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+  const pools = new THREE.InstancedMesh(geo, glowMaterial(0xffb066, uNight, 'pool'), n);
+  const posts = new THREE.InstancedMesh(getModel('lamp') ?? lampPost(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.3 }), n);
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1);
+  for (let i = 0; i < n; i++) {
+    const a = heads[i];
+    const lx = spots[i * 2] + Math.cos(a) * 1.9, lz = spots[i * 2 + 1] + Math.sin(a) * 1.9;
+    const s = 15 + ((i * 7919) % 5);
+    m.makeScale(s, 1, s).setPosition(lx, 0.15, lz);
+    pools.setMatrixAt(i, m);
+    q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), -a);
+    p.set(spots[i * 2], 0, spots[i * 2 + 1]);
+    posts.setMatrixAt(i, m.compose(p, q, one));
+  }
+  pools.renderOrder = -3;
+  pools.frustumCulled = false;
+  posts.castShadow = true;
+  return { pools, posts };
+}
+
+/** Headlight beams on the ground in front of each car. */
+export class Headlights {
+  readonly mesh: THREE.InstancedMesh;
+  private m = new THREE.Matrix4();
+  private q = new THREE.Quaternion();
+  private p = new THREE.Vector3();
+  private s = new THREE.Vector3(18, 1, 9);
+  private static UP = new THREE.Vector3(0, 1, 0);
+
+  constructor(capacity: number, uNight: { value: number }) {
+    // unit beam: x from 0 (bumper) to 1 (far end), z centred
+    const geo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2).translate(0.5, 0, 0);
+    this.mesh = new THREE.InstancedMesh(geo, glowMaterial(0xfff1d6, uNight, 'beam'), capacity);
+    this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.mesh.renderOrder = -2;
+    this.mesh.frustumCulled = false;
+    this.mesh.count = 0;
+  }
+
+  begin() { this.mesh.count = 0; }
+
+  add(x: number, z: number, heading: number) {
+    if (this.mesh.count >= this.mesh.instanceMatrix.count) return;
+    this.q.setFromAxisAngle(Headlights.UP, -heading);
+    this.p.set(x + Math.cos(heading) * 2.1, 0.18, z + Math.sin(heading) * 2.1);
+    this.mesh.setMatrixAt(this.mesh.count++, this.m.compose(this.p, this.q, this.s));
+  }
+
+  end() { this.mesh.instanceMatrix.needsUpdate = true; }
+}

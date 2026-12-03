@@ -1,0 +1,980 @@
+/// <reference lib="webworker" />
+// Fetches the city file and turns it into GPU-ready buffers off the main thread.
+// Output space is three.js metres: x east, y up, z south.
+import earcut from 'earcut';
+import type { CityFile } from './data';
+import { Streets } from '../sim/streets';
+import { Surface } from '../sim/surface';
+import { Signals } from '../sim/signals';
+import { tramLines as tramLinesOf } from '../sim/appSetup';
+import { kerbDistance, settle, offRoad, neighbours, type Mouth } from './streetRules';
+import { replacedBuildings } from './landmarkSites';
+
+export interface BuildingChunk {
+  position: Float32Array;
+  normal: Float32Array;
+  color: Uint8Array;
+  facade: Float32Array; // u along wall (m), v height (m), seed, style
+  index: Uint32Array;
+  center: [number, number];
+  radius: number;
+}
+export interface GroundBuffers {
+  position: Float32Array; // x,y,z (y = 0)
+  /** surface material per vertex: 0 plain, 1 asphalt, 2 grass, 3 stone paving, 4 water, 5 gravel path */
+  surf: Uint8Array;
+  color: Uint8Array;
+  index: Uint32Array;
+}
+export interface SkirtBuffers {
+  position: Float32Array; // x,y,z
+  alpha: Uint8Array;      // rgba (black, a)
+  index: Uint32Array;
+}
+export interface CityBuild {
+  meta: Pick<CityFile, 'attribution' | 'extracted' | 'bounds' | 'names' | 'landmarks'>;
+  graph: CityFile['graph'];
+  asphalt: CityFile['asphalt'];
+  furniture: CityFile['furniture'];
+  buildings: BuildingChunk[];
+  ground: GroundBuffers;
+  skirt: SkirtBuffers;
+  trees: Float32Array; // x, z, scale, tint
+  streetTrees: number;
+  chimneys: Float32Array; // x, y, z, height, rotation
+  /** points along every tram track, about 3 m apart (x, z), for keeping parked cars off the rails */
+  tramPts: Float32Array;
+  /** tram track polylines as in the city file: [n, x0, y0, ...] in decimetres */
+  trams: number[];
+  stats: Record<string, number>;
+}
+export type WorkerMsg =
+  | { type: 'progress'; stage: string; value: number }
+  | { type: 'done'; build: CityBuild }
+  | { type: 'error'; message: string };
+
+const post = (m: WorkerMsg, t?: Transferable[]) => (self as DedicatedWorkerGlobalScope).postMessage(m, t ?? []);
+
+// ---------------- palette ----------------
+const hex = (h: number): [number, number, number] => [(h >> 16) & 255, (h >> 8) & 255, h & 255];
+// Milanese palette: giallo Milano, ochres, plaster pinks, creams and stone greys for facades;
+// terracotta roofs on the historic fabric; granite pavements and dark asphalt.
+const WALLS = [0xd8b26a, 0xe1c287, 0xcf9f68, 0xe6d7ba, 0xdcc49c, 0xd39c7e, 0xc88a66, 0xe2cfae, 0xbcb1a0, 0xe9e1d1, 0xd5b48a, 0xc9a27a, 0xb98f6e, 0xdfc8a8].map(hex);
+const MODERN = [0xc9cdcf, 0xb8bec2, 0xd6d4ce, 0xa9b1b8, 0xcfc9bf].map(hex);
+// coppi from fresh orange to weathered brown-grey: every roof its own
+const TERRACOTTA = [0xb4603f, 0xa85a3c, 0xbd6c48, 0x9e5540, 0xae6a4e, 0x93574a, 0xb87a5c, 0xa04a32, 0x8f6152, 0xc27a55].map(hex);
+// Lombard brick of the Castello and the old gates
+const BRICK = [0xa65c42, 0x9b5440, 0xb0664a].map(hex);
+const FLAT_ROOFS = [0x8f8a82, 0x9b968d, 0x86827c, 0xa39d92].map(hex);
+const LANDMARK_WALL = hex(0xeee7da);
+
+const G = {
+  ground: hex(0xbdb4a4),
+  plaza: hex(0xd9cdb6),
+  park: hex(0x7f9b57),
+  garden: hex(0x88a45f),
+  pitch: hex(0x72994f),
+  water: hex(0x55808f),
+  parking: hex(0x8f8a82),
+  path: hex(0xc9bea8),
+  cycle: hex(0xa65a4a),
+  sidewalk: hex(0xc7c1b6),
+  curb: hex(0xd9d4ca),
+  asphalt: hex(0x525357),
+  mark: hex(0xf2efe8),
+  zebra: hex(0xefece5),
+  rail: hex(0x8d8f93),
+  // stone streets (OSM surface): porphyry setts, river cobbles, granite slabs; granite wheel strips; tram rails
+  sett: hex(0x9a8a82),
+  cobble: hex(0x948a80),
+  slab: hex(0xa29e96),
+  trott: hex(0xb2aea5),
+  groove: hex(0x2b2826),
+  ballast: hex(0x8e8880),
+  sleeper: hex(0x5b534c),
+  steel: hex(0xb4b6b9),
+};
+
+const rand = (n: number) => {
+  let h = n | 0;
+  h = Math.imul(h ^ (h >>> 16), 0x45d9f3b);
+  h = Math.imul(h ^ (h >>> 16), 0x45d9f3b);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+};
+
+// ---------------- growable buffers (no rest args: these run millions of times) ----------------
+class F32 {
+  a = new Float32Array(1 << 16); n = 0;
+  private room(k: number) { if (this.n + k > this.a.length) { const b = new Float32Array(Math.max(this.a.length * 2, this.n + k)); b.set(this.a); this.a = b; } }
+  p2(x: number, y: number) { this.room(2); const a = this.a; a[this.n++] = x; a[this.n++] = y; }
+  p3(x: number, y: number, z: number) { this.room(3); const a = this.a; a[this.n++] = x; a[this.n++] = y; a[this.n++] = z; }
+  p4(x: number, y: number, z: number, w: number) { this.room(4); const a = this.a; a[this.n++] = x; a[this.n++] = y; a[this.n++] = z; a[this.n++] = w; }
+  out() { return this.a.slice(0, this.n); }
+}
+class U8 {
+  a = new Uint8Array(1 << 16); n = 0;
+  push3(c: [number, number, number]) { if (this.n + 3 > this.a.length) { const b = new Uint8Array(this.a.length * 2); b.set(this.a); this.a = b; } this.a[this.n++] = c[0]; this.a[this.n++] = c[1]; this.a[this.n++] = c[2]; }
+  out() { return this.a.slice(0, this.n); }
+}
+class U32 {
+  a = new Uint32Array(1 << 16); n = 0;
+  private room(k: number) { if (this.n + k > this.a.length) { const b = new Uint32Array(Math.max(this.a.length * 2, this.n + k)); b.set(this.a); this.a = b; } }
+  p1(x: number) { this.room(1); this.a[this.n++] = x; }
+  p3(x: number, y: number, z: number) { this.room(3); const a = this.a; a[this.n++] = x; a[this.n++] = y; a[this.n++] = z; }
+  quad(a0: number, a1: number, a2: number, a3: number) { this.p3(a0, a1, a2); this.p3(a0, a2, a3); }
+  out() { return this.a.slice(0, this.n); }
+}
+
+// ---------------- buildings: fitted facades, cornices, pitched roofs ----------------
+// facade attribute (vec4):
+//   walls  : x = bay coordinate (whole bays per wall), y = height (m), z = building height, w = style 0..3
+//   roofs  : x,y = tile coordinates (m along eave, m up the slope / world xz), z = seed, w = 10 + roof material
+//   trim   : w = 30 (plain stone, vertex colour only)
+const CHUNK = 400;
+const BAY = 3.3;
+const STONE: [number, number, number] = [222, 214, 200];
+const STONE_DARK: [number, number, number] = [196, 187, 172];
+
+type Ring = { x: number[]; z: number[] };
+
+const signedArea = (r: Ring) => {
+  let a = 0;
+  for (let i = 0, n = r.x.length; i < n; i++) { const j = (i + 1) % n; a += r.x[i] * r.z[j] - r.x[j] * r.z[i]; }
+  return a / 2;
+};
+
+/** Offset a ring along its outward normals by d (negative = inward). Mitred, clamped. */
+function offsetRing(r: Ring, outwardSign: number, d: number): Ring {
+  const n = r.x.length;
+  const ox: number[] = [], oz: number[] = [];
+  for (let i = 0; i < n; i++) {
+    const p = (i + n - 1) % n, q = (i + 1) % n;
+    const e1x = r.x[i] - r.x[p], e1z = r.z[i] - r.z[p];
+    const e2x = r.x[q] - r.x[i], e2z = r.z[q] - r.z[i];
+    const l1 = Math.hypot(e1x, e1z) || 1, l2 = Math.hypot(e2x, e2z) || 1;
+    // outward normals of both edges (same rule as walls)
+    const n1x = (outwardSign * e1z) / l1, n1z = (-outwardSign * e1x) / l1;
+    const n2x = (outwardSign * e2z) / l2, n2z = (-outwardSign * e2x) / l2;
+    let mx = n1x + n2x, mz = n1z + n2z;
+    const ml = Math.hypot(mx, mz);
+    if (ml < 1e-6) { mx = n1x; mz = n1z; } else { mx /= ml; mz /= ml; }
+    const cos = Math.max(0.35, mx * n1x + mz * n1z);
+    ox.push(r.x[i] + (mx * d) / cos);
+    oz.push(r.z[i] + (mz * d) / cos);
+  }
+  return { x: ox, z: oz };
+}
+
+function segsCross(ax: number, az: number, bx: number, bz: number, cx: number, cz: number, dx: number, dz: number) {
+  const d1 = (dx - cx) * (az - cz) - (dz - cz) * (ax - cx);
+  const d2 = (dx - cx) * (bz - cz) - (dz - cz) * (bx - cx);
+  const d3 = (bx - ax) * (cz - az) - (bz - az) * (cx - ax);
+  const d4 = (bx - ax) * (dz - az) - (bz - az) * (dx - ax);
+  return d1 * d2 < 0 && d3 * d4 < 0;
+}
+
+/** True if any edges of the rings cross (self-intersection or rings touching each other). */
+function ringsTangle(rings: Ring[]) {
+  const E: number[] = [];
+  for (const r of rings) for (let i = 0, n = r.x.length; i < n; i++) { const j = (i + 1) % n; E.push(r.x[i], r.z[i], r.x[j], r.z[j]); }
+  const m = E.length / 4;
+  if (m > 400) return true; // very complex footprints keep a flat roof
+  for (let a = 0; a < m; a++) for (let b = a + 2; b < m; b++) {
+    if (segsCross(E[a * 4], E[a * 4 + 1], E[a * 4 + 2], E[a * 4 + 3], E[b * 4], E[b * 4 + 1], E[b * 4 + 2], E[b * 4 + 3])) return true;
+  }
+  return false;
+}
+
+const CHIM = new F32();
+function buildBuildings(f: CityFile): { chunks: BuildingChunk[]; tris: number; pitched: number } {
+  const B = f.buildings;
+  const C = B.coords;
+  type Acc = { p: F32; nrm: F32; col: U8; fac: F32; idx: U32; minX: number; maxX: number; minZ: number; maxZ: number };
+  const acc = new Map<string, Acc>();
+  let tris = 0, pitched = 0;
+  let bi = 0;
+  const replaced = replacedBuildings(f);
+
+  for (let i = 0; i < B.rings.length; bi++) {
+    const start = B.rings[i], outerLen = B.rings[i + 1], hc = B.rings[i + 2];
+    const holeLens = B.rings.slice(i + 3, i + 3 + hc);
+    i += 3 + hc;
+    if (replaced.has(bi)) continue; // a modelled landmark stands here
+    const h = B.height[bi] / 10, mh = B.minHeight[bi] / 10;
+    const kind = B.kind[bi] & 7;
+    const r = rand(bi * 7919 + 13);
+    const historic = kind === 4;
+    // glass curtain walls are for modern towers only, never castles or churches
+    const tall = !historic && kind !== 1 && (kind === 3 || h > 45);
+    const isPart = mh > 0;
+
+    let areaEarly = 0;
+    for (let k = 0; k < outerLen; k++) {
+      const j = (k + 1) % outerLen;
+      areaEarly += (C[(start + k) * 2] * C[(start + j) * 2 + 1] - C[(start + j) * 2] * C[(start + k) * 2 + 1]) / 100;
+    }
+    areaEarly = Math.abs(areaEarly) / 2;
+    // pinnacles and bell-tower tips of churches only (parts inside a church are tagged as church by the pipeline);
+    // generic small tall parts (dormers, turrets, stair towers) stay ordinary buildings
+    const taggedPart = (B.kind[bi] & 16) !== 0;
+    const spireLike = kind === 1 && taggedPart && areaEarly < 45 && h > 14;
+    let wall: [number, number, number];
+    if (B.wall[bi] === 0xece6dc || spireLike) wall = LANDMARK_WALL;
+    else if (kind === 4) wall = BRICK[Math.floor(r * BRICK.length)];
+    else if (B.wall[bi] >= 0) wall = hex(B.wall[bi]);
+    else if (tall) wall = MODERN[Math.floor(r * MODERN.length)];
+    else if (kind === 1) wall = LANDMARK_WALL;
+    else wall = WALLS[Math.floor(r * WALLS.length)];
+    // facade style: 0 green shutters, 1 brown shutters + balconies, 2 post-war ribbons, 3 curtain wall
+    const sacred = kind === 1 || B.wall[bi] === 0xece6dc;
+    // castles: bare brick (style 30 keeps the vertex colour, no apartment windows)
+    const style = sacred || historic ? 30 : tall ? 3 : rand(bi + 77) < 0.16 ? 2 : rand(bi + 5) < 0.5 ? 0 : 1;
+
+    const x0 = C[start * 2] / 10, z0 = C[start * 2 + 1] / 10;
+    const key = `${Math.floor(x0 / CHUNK)},${Math.floor(z0 / CHUNK)}`;
+    let a = acc.get(key);
+    if (!a) {
+      a = { p: new F32(), nrm: new F32(), col: new U8(), fac: new F32(), idx: new U32(), minX: 1e9, maxX: -1e9, minZ: 1e9, maxZ: -1e9 };
+      acc.set(key, a);
+    }
+    const A = a;
+    const v = (x: number, y: number, z: number, nx: number, ny: number, nz: number, c: [number, number, number], fx: number, fy: number, fz: number, fw: number) => {
+      A.p.p3(x, y, z); A.nrm.p3(nx, ny, nz); A.col.push3(c); A.fac.p4(fx, fy, fz, fw);
+      if (x < A.minX) A.minX = x; if (x > A.maxX) A.maxX = x;
+      if (z < A.minZ) A.minZ = z; if (z > A.maxZ) A.maxZ = z;
+      return A.p.n / 3 - 1;
+    };
+    // a planar quad, wound to face its normal
+    const quad = (p: number[][], n: [number, number, number], c: [number, number, number], f: number[][], fw: number) => {
+      const ids = p.map((q, k) => v(q[0], q[1], q[2], n[0], n[1], n[2], c, f[k][0], f[k][1], f[k][2], fw));
+      const e1 = [p[1][0] - p[0][0], p[1][1] - p[0][1], p[1][2] - p[0][2]];
+      const e2 = [p[2][0] - p[0][0], p[2][1] - p[0][1], p[2][2] - p[0][2]];
+      const cx = e1[1] * e2[2] - e1[2] * e2[1], cy = e1[2] * e2[0] - e1[0] * e2[2], cz = e1[0] * e2[1] - e1[1] * e2[0];
+      if (cx * n[0] + cy * n[1] + cz * n[2] >= 0) A.idx.quad(ids[0], ids[1], ids[2], ids[3]);
+      else A.idx.quad(ids[0], ids[3], ids[2], ids[1]);
+      tris += 2;
+    };
+
+    // rings (outer first), with their outward sign
+    const rings: Ring[] = [];
+    const signs: number[] = [];
+    {
+      let s = start;
+      for (const len of [outerLen, ...holeLens]) {
+        const rr: Ring = { x: [], z: [] };
+        for (let k = 0; k < len; k++) { rr.x.push(C[(s + k) * 2] / 10); rr.z.push(C[(s + k) * 2 + 1] / 10); }
+        let sign = signedArea(rr) > 0 ? 1 : -1;
+        if (rings.length > 0) sign = -sign;
+        rings.push(rr); signs.push(sign);
+        s += len;
+      }
+    }
+    // a part inside an outline that is still drawn sits 8 cm inside it: no coplanar walls, no z-fighting
+    if (B.kind[bi] & 32) for (let ri = 0; ri < rings.length; ri++) rings[ri] = offsetRing(rings[ri], signs[ri], -0.08);
+    // platform canopies (building=roof): a thin raised slab, no walls
+    if ((B.kind[bi] & 7) === 5) {
+      const top = h, bottom = Math.max(mh, h - 0.3);
+      const flat: number[] = [], holesIdx: number[] = [];
+      for (let ri = 0; ri < rings.length; ri++) {
+        if (ri > 0) holesIdx.push(flat.length / 2);
+        for (let k = 0; k < rings[ri].x.length; k++) flat.push(rings[ri].x[k], rings[ri].z[k]);
+      }
+      const tri = earcut(flat, holesIdx, 2);
+      const canopy: [number, number, number] = [150, 152, 150];
+      const base = A.p.n / 3;
+      for (let k = 0; k < flat.length / 2; k++) v(flat[k * 2], top, flat[k * 2 + 1], 0, 1, 0, canopy, flat[k * 2], flat[k * 2 + 1], 0, 23);
+      pushUp(A.idx, tri, flat, base);
+      for (let ri = 0; ri < rings.length; ri++) {
+        const rr = rings[ri], n = rr.x.length;
+        for (let k = 0; k < n; k++) {
+          const j = (k + 1) % n, dx = rr.x[j] - rr.x[k], dz = rr.z[j] - rr.z[k], l = Math.hypot(dx, dz);
+          if (l < 0.05) continue;
+          const nx = (signs[ri] * dz) / l, nz = (-signs[ri] * dx) / l;
+          quad([[rr.x[k], bottom, rr.z[k]], [rr.x[j], bottom, rr.z[j]], [rr.x[j], top, rr.z[j]], [rr.x[k], top, rr.z[k]]], [nx, 0, nz], STONE_DARK, [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]], 30);
+        }
+      }
+      tris += tri.length / 3;
+      continue;
+    }
+
+    // ---- walls: each wall gets a whole number of bays; u runs left→right seen from outside
+    const corniceH = tall || h < 6 ? 0 : 0.55;
+    const wallTop = h - corniceH;
+    for (let ri = 0; ri < rings.length; ri++) {
+      const rr = rings[ri], sign = signs[ri], n = rr.x.length;
+      for (let k = 0; k < n; k++) {
+        const j = (k + 1) % n;
+        const ax = rr.x[k], az = rr.z[k], bx = rr.x[j], bz = rr.z[j];
+        const dx = bx - ax, dz = bz - az, len = Math.hypot(dx, dz);
+        if (len < 0.05) continue;
+        const nx = (sign * dz) / len, nz = (-sign * dx) / len;
+        const bays = Math.max(1, Math.round(len / BAY));
+        // texture +u = cross(up, n) = (nz, -nx); orient the bay coordinate to match
+        const forward = (dx * nz - dz * nx) > 0;
+        const ua = forward ? 0 : bays, ub = forward ? bays : 0;
+        quad([[ax, mh, az], [bx, mh, bz], [bx, wallTop, bz], [ax, wallTop, az]], [nx, 0, nz], wall,
+          [[ua, mh, h], [ub, mh, h], [ub, wallTop, h], [ua, wallTop, h]], style);
+        if (corniceH > 0) {
+          // stone cornice: overhanging band with a soffit, catches the low sun beautifully
+          const o = 0.38;
+          const cax = ax + nx * o, caz = az + nz * o, cbx = bx + nx * o, cbz = bz + nz * o;
+          quad([[cax, wallTop, caz], [cbx, wallTop, cbz], [cbx, h, cbz], [cax, h, caz]], [nx, 0, nz], STONE, [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]], 30);
+          quad([[ax, wallTop, az], [bx, wallTop, bz], [cbx, wallTop, cbz], [cax, wallTop, caz]], [0, -1, 0], STONE_DARK, [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]], 30);
+        }
+      }
+    }
+
+    // ---- roof
+    const seed = rand(bi * 31 + 1);
+    const tileCol = TERRACOTTA[Math.floor(rand(bi * 5 + 3) * TERRACOTTA.length)];
+    let area = Math.abs(signedArea(rings[0]));
+    let perim = 0;
+    for (let ri = 0; ri < rings.length; ri++) {
+      if (ri > 0) area -= Math.abs(signedArea(rings[ri]));
+      const rr = rings[ri];
+      for (let k = 0, n = rr.x.length; k < n; k++) { const j = (k + 1) % n; perim += Math.hypot(rr.x[j] - rr.x[k], rr.z[j] - rr.z[k]); }
+    }
+    const thickness = (2 * area) / Math.max(perim, 1);
+    // slender towers and pinnacles (the Duomo's forest of spires, bell towers) get a pointed spire
+    const slender = spireLike;
+    if (slender) {
+      const apex = h + Math.min(14, Math.max(2.5, Math.sqrt(area) * 1.7));
+      let cx = 0, cz = 0;
+      const o = rings[0];
+      for (let k = 0; k < o.x.length; k++) { cx += o.x[k]; cz += o.z[k]; }
+      cx /= o.x.length; cz /= o.x.length;
+      for (let k = 0, n = o.x.length; k < n; k++) {
+        const j = (k + 1) % n;
+        const ax = o.x[k], az = o.z[k], bx = o.x[j], bz = o.z[j];
+        // face normal of the triangle (a, b, apex), oriented outward
+        const e1 = [bx - ax, 0, bz - az], e2 = [cx - ax, apex - h, cz - az];
+        let nx = e1[1] * e2[2] - e1[2] * e2[1], ny = e1[2] * e2[0] - e1[0] * e2[2], nz = e1[0] * e2[1] - e1[1] * e2[0];
+        const out = (ax + bx) / 2 - cx, outz = (az + bz) / 2 - cz;
+        // (a, b, apex) faces outward when its geometric normal points away from the axis
+        const facesOut = nx * out + nz * outz > 0;
+        if (!facesOut) { nx = -nx; ny = -ny; nz = -nz; }
+        const l = Math.hypot(nx, ny, nz) || 1;
+        const ia = v(ax, h, az, nx / l, ny / l, nz / l, LANDMARK_WALL, 0, 0, 0, 30);
+        const ib = v(bx, h, bz, nx / l, ny / l, nz / l, LANDMARK_WALL, 0, 0, 0, 30);
+        const ic = v(cx, apex, cz, nx / l, ny / l, nz / l, LANDMARK_WALL, 0, 0, 0, 30);
+        if (facesOut) A.idx.p3(ia, ib, ic); else A.idx.p3(ia, ic, ib);
+        tris++;
+      }
+      continue;
+    }
+    const wantPitch = !tall && !isPart && h >= 6 && style !== 2 && !(sacred && h > 30) && thickness > 2.2 && rand(bi + 41) < 0.92;
+    const overhang = corniceH > 0 ? 0.38 : 0;
+    const eaves = rings.map((rr, ri) => offsetRing(rr, signs[ri], overhang));
+    let roofDone = false;
+    // try progressively shallower insets before giving up on a pitched roof
+    let depth = 0;
+    let inset: Ring[] = [];
+    if (wantPitch) {
+      for (const k of [0.42, 0.28, 0.16]) {
+        const d = Math.min(5.5, thickness * k);
+        if (d < 0.9) break;
+        const ins = rings.map((rr, ri) => offsetRing(rr, signs[ri], -d));
+        if (!ringsTangle(ins) && ins.every((rr, ri) => Math.sign(signedArea(rr)) === Math.sign(signedArea(rings[ri])) && Math.abs(signedArea(rr)) > 1)) { depth = d; inset = ins; break; }
+      }
+    }
+    if (depth > 0) {
+      {
+        const ridge = h + (depth + overhang) * 0.62;
+        const mat = 10 + (rand(bi + 3) < 0.7 ? 0 : 1);
+        for (let ri = 0; ri < rings.length; ri++) {
+          const e = eaves[ri], t = inset[ri], n = e.x.length;
+          let along = 0;
+          for (let k = 0; k < n; k++) {
+            const j = (k + 1) % n;
+            const ex = e.x[j] - e.x[k], ez = e.z[j] - e.z[k];
+            const len = Math.hypot(ex, ez);
+            if (len < 0.05) continue;
+            // slope normal: up + outward
+            const ox = (signs[ri] * ez) / len, oz = (-signs[ri] * ex) / len;
+            const run = depth + overhang, rise = ridge - h;
+            const sl = Math.hypot(run, rise);
+            const nrm: [number, number, number] = [(ox * rise) / sl, run / sl, (oz * rise) / sl];
+            const up = sl;
+            quad([[e.x[k], h, e.z[k]], [e.x[j], h, e.z[j]], [t.x[j], ridge, t.z[j]], [t.x[k], ridge, t.z[k]]], nrm, tileCol,
+              [[along, 0, seed], [along + len, 0, seed], [along + len, up, seed], [along, up, seed]], mat);
+            along += len;
+          }
+        }
+        // flat terrace on top of the inset (courtyard blocks have one)
+        const flat: number[] = [], holesIdx: number[] = [];
+        for (let ri = 0; ri < inset.length; ri++) {
+          if (ri > 0) holesIdx.push(flat.length / 2);
+          for (let k = 0; k < inset[ri].x.length; k++) flat.push(inset[ri].x[k], inset[ri].z[k]);
+        }
+        const tri = earcut(flat, holesIdx, 2);
+        const base = A.p.n / 3;
+        for (let k = 0; k < flat.length / 2; k++) v(flat[k * 2], ridge, flat[k * 2 + 1], 0, 1, 0, tileCol, flat[k * 2], flat[k * 2 + 1], seed, mat);
+        pushUp(A.idx, tri, flat, base);
+        tris += tri.length / 3;
+        pitched++;
+        // chimney stacks along the ridge line
+        const t0 = inset[0], nChim = 1 + Math.floor(rand(bi + 61) * Math.min(4, t0.x.length / 2));
+        for (let c = 0; c < nChim; c++) {
+          const k = Math.floor(rand(bi * 13 + c) * t0.x.length);
+          const j = (k + 1) % t0.x.length, u = 0.2 + rand(bi * 17 + c) * 0.6;
+          CHIM.p4(t0.x[k] + (t0.x[j] - t0.x[k]) * u, ridge - 0.35, t0.z[k] + (t0.z[j] - t0.z[k]) * u, 1.1 + rand(bi + c) * 1.1);
+          CHIM.p4(Math.atan2(t0.z[j] - t0.z[k], t0.x[j] - t0.x[k]), 0, 0, 0);
+        }
+        roofDone = true;
+      }
+    }
+    if (!roofDone) {
+      // flat roof (gravel or metal) on the eave outline
+      const flat: number[] = [], holesIdx: number[] = [];
+      for (let ri = 0; ri < eaves.length; ri++) {
+        if (ri > 0) holesIdx.push(flat.length / 2);
+        for (let k = 0; k < eaves[ri].x.length; k++) flat.push(eaves[ri].x[k], eaves[ri].z[k]);
+      }
+      const tri = earcut(flat, holesIdx, 2);
+      // historic fabric keeps terracotta even where a pitch can't be built; modern blocks get gravel or metal
+      const mat = sacred ? 23 : tall || style === 2 || isPart ? (rand(bi + 19) < 0.7 ? 22 : 23) : 21;
+      const base = A.p.n / 3;
+      const roofTint = mat === 21 ? tileCol : FLAT_ROOFS[Math.floor(rand(bi + 9) * FLAT_ROOFS.length)];
+      for (let k = 0; k < flat.length / 2; k++) v(flat[k * 2], h, flat[k * 2 + 1], 0, 1, 0, roofTint, flat[k * 2], flat[k * 2 + 1], seed, mat);
+      pushUp(A.idx, tri, flat, base);
+      tris += tri.length / 3;
+    }
+  }
+  const chunks: BuildingChunk[] = [];
+  for (const a of acc.values()) {
+    const cx = (a.minX + a.maxX) / 2, cz = (a.minZ + a.maxZ) / 2;
+    chunks.push({
+      position: a.p.out(), normal: a.nrm.out(), color: a.col.out(), facade: a.fac.out(), index: a.idx.out(),
+      center: [cx, cz], radius: Math.hypot(a.maxX - a.minX, a.maxZ - a.minZ) / 2 + 10,
+    });
+  }
+  return { chunks, tris, pitched };
+}
+
+/** Pushes earcut triangles so they face +y. */
+function pushUp(idx: U32, tri: number[], flat: number[], base: number) {
+  for (let k = 0; k < tri.length; k += 3) {
+    const t0 = tri[k], t1 = tri[k + 1], t2 = tri[k + 2];
+    const e1x = flat[t1 * 2] - flat[t0 * 2], e1z = flat[t1 * 2 + 1] - flat[t0 * 2 + 1];
+    const e2x = flat[t2 * 2] - flat[t0 * 2], e2z = flat[t2 * 2 + 1] - flat[t0 * 2 + 1];
+    if (e1z * e2x - e1x * e2z > 0) idx.p3(base + t0, base + t1, base + t2);
+    else idx.p3(base + t0, base + t2, base + t1);
+  }
+}
+
+// ---------------- ground (single painter-ordered mesh) ----------------
+function buildGround(f: CityFile) {
+  const P = new F32(); // x,z
+  const Col = new U8();
+  const I = new U32();
+  let SURF = 0;
+  const Surf: number[] = [];
+  const vert = (x: number, z: number, c: [number, number, number]) => { P.p2(x, z); Col.push3(c); Surf.push(SURF); return P.n / 2 - 1; };
+
+  const quad = (ax: number, az: number, bx: number, bz: number, w: number, c: [number, number, number], ext = 0) => {
+    const dx = bx - ax, dz = bz - az, l = Math.hypot(dx, dz);
+    if (l < 0.01) return;
+    const ux = dx / l, uz = dz / l;
+    const ox = -uz * w / 2, oz = ux * w / 2;
+    const sx = ax - ux * ext, sz = az - uz * ext, ex = bx + ux * ext, ez = bz + uz * ext;
+    const i0 = vert(sx + ox, sz + oz, c), i1 = vert(ex + ox, ez + oz, c), i2 = vert(ex - ox, ez - oz, c), i3 = vert(sx - ox, sz - oz, c);
+    I.quad(i0, i1, i2, i3);
+  };
+  const disc = (x: number, z: number, r: number, c: [number, number, number], seg = 12) => {
+    const ci = vert(x, z, c);
+    const first = P.n / 2;
+    for (let k = 0; k < seg; k++) { const t = (k / seg) * Math.PI * 2; vert(x + Math.cos(t) * r, z + Math.sin(t) * r, c); }
+    for (let k = 0; k < seg; k++) I.p3(ci, first + k, first + ((k + 1) % seg));
+  };
+  const polyline = (pts: number[], w: number, c: [number, number, number], joins = true) => {
+    for (let k = 0; k + 3 < pts.length; k += 2) quad(pts[k], pts[k + 1], pts[k + 2], pts[k + 3], w, c);
+    if (!joins) return;
+    // round joins only where the line actually bends
+    for (let k = 2; k + 2 < pts.length; k += 2) {
+      const ax = pts[k] - pts[k - 2], az = pts[k + 1] - pts[k - 1], bx = pts[k + 2] - pts[k], bz = pts[k + 3] - pts[k + 1];
+      const cos = (ax * bx + az * bz) / (Math.hypot(ax, az) * Math.hypot(bx, bz) || 1);
+      if (cos < 0.985) disc(pts[k], pts[k + 1], w / 2, c, w > 4 ? 10 : 6);
+    }
+  };
+  const polygon = (coords: number[], start: number, outerLen: number, holeLens: number[], c: [number, number, number]) => {
+    let total = outerLen;
+    const holes: number[] = [];
+    for (const hl of holeLens) { holes.push(total); total += hl; }
+    const flat = new Float64Array(total * 2);
+    for (let k = 0; k < total * 2; k++) flat[k] = coords[start * 2 + k] / 10;
+    const tri = earcut(flat, holes, 2);
+    const base = P.n / 2;
+    for (let k = 0; k < total; k++) vert(flat[k * 2], flat[k * 2 + 1], c);
+    for (let k = 0; k < tri.length; k++) I.p1(base + tri[k]);
+  };
+
+  // 0) base slab
+  const [bx0, by0, bx1, by1] = f.bounds.map((v) => v / 10);
+  const pad = 2600;
+  const b0 = vert(bx0 - pad, by0 - pad, G.ground), b1 = vert(bx1 + pad, by0 - pad, G.ground), b2 = vert(bx1 + pad, by1 + pad, G.ground), b3 = vert(bx0 - pad, by1 + pad, G.ground);
+  I.quad(b0, b1, b2, b3);
+
+  // 1) areas, in kind order so water sits above plazas, parks above parking
+  const A = f.areas;
+  const order = [3, 0, 4, 1, 5, 2];
+  const polys: [number, number, number, number[]][] = [];
+  {
+    let idx = 0;
+    for (let i = 0; i < A.rings.length; ) {
+      const st = A.rings[i], ol = A.rings[i + 1], hc = A.rings[i + 2];
+      polys.push([A.kind[idx++], st, ol, A.rings.slice(i + 3, i + 3 + hc)]);
+      i += 3 + hc;
+    }
+  }
+  const areaCol = [G.plaza, G.park, G.water, G.parking, G.pitch, G.garden];
+  const areaSurf = [3, 2, 4, 3, 2, 2];
+  for (const k of order) for (const [kind, st, ol, hl] of polys) if (kind === k) { SURF = areaSurf[kind]; polygon(A.coords, st, ol, hl, areaCol[kind]); }
+  SURF = 0;
+
+  // 2) paths (and canal ribbons, encoded with negative width)
+  const Pt = f.paths;
+  const waterLines: number[][] = [];
+  for (let i = 0; i < Pt.length; ) {
+    const w = Pt[i] / 10, n = Pt[i + 1];
+    const pts: number[] = [];
+    for (let k = 0; k < n * 2; k++) pts.push(Pt[i + 2 + k] / 10);
+    i += 2 + n * 2;
+    if (w < 0) { waterLines.push([-w, ...pts]); continue; }
+    if (!f.footways) polyline(pts, w, w < 2.3 && w > 2.1 ? G.cycle : G.path);
+  }
+  SURF = 4;
+  for (const [w, ...pts] of waterLines) polyline(pts, w, G.water);
+  SURF = 5;
+  // footpaths as one unioned network (no per-segment joins)
+  if (f.footways) {
+    const F = f.footways;
+    for (let i = 0; i < F.rings.length; ) {
+      const st0 = F.rings[i], ol = F.rings[i + 1], hc = F.rings[i + 2];
+      polygon(F.coords, st0, ol, F.rings.slice(i + 3, i + 3 + hc), G.path);
+      i += 3 + hc;
+    }
+  }
+
+  // 3) roads: curbs then asphalt, wide classes painted last
+  const N = f.graph.nodes;
+  const R = f.graph.roads;
+  type RR = { cls: number; w: number; flags: number; ids: number[] };
+  const roads: RR[] = [];
+  const degree = new Uint16Array(N.length / 2);
+  const maxW = new Float32Array(N.length / 2);
+  for (let i = 0; i < R.length; ) {
+    const n = R[i + 4];
+    const ids = R.slice(i + 5, i + 5 + n);
+    const w = R[i + 1] / 10;
+    // a road in a tunnel is driven but not drawn: no kerbs, markings or lamps over it
+    if (R[i + 2] & 32) { i += 5 + n; continue; }
+    roads.push({ cls: R[i], w, flags: R[i + 2], ids });
+    for (let k = 0; k < ids.length; k++) {
+      if (k > 0 && ids[k] !== ids[k - 1]) degree[ids[k]]++;
+      if (k + 1 < ids.length && ids[k] !== ids[k + 1]) degree[ids[k]]++;
+      if (w > maxW[ids[k]]) maxW[ids[k]] = w;
+    }
+    i += 5 + n;
+  }
+  // Street surface = the unioned, kerb-rounded polygons from the map pipeline (the car drives on these too).
+  // Painter's order: pavement band, kerb line, asphalt.
+  const polySet = (P: { coords: number[]; rings: number[] }, c: [number, number, number]) => {
+    for (let i = 0; i < P.rings.length; ) {
+      const st = P.rings[i], ol = P.rings[i + 1], hc = P.rings[i + 2];
+      polygon(P.coords, st, ol, P.rings.slice(i + 3, i + 3 + hc), c);
+      i += 3 + hc;
+    }
+  };
+  SURF = 3;
+  polySet(f.sidewalk, G.sidewalk);
+  SURF = 0;
+  // kerb: a strip straddling every asphalt edge; asphalt painted next hides the inner half.
+  // Edges that lie on the 250 m tile seams are not real kerbs and are skipped.
+  {
+    const A = f.asphalt, C = A.coords;
+    const onSeam = (a: number, b: number) =>
+      (C[a * 2] === C[b * 2] && C[a * 2] % 2500 === 0) || (C[a * 2 + 1] === C[b * 2 + 1] && C[a * 2 + 1] % 2500 === 0);
+    for (let i = 0; i < A.rings.length; ) {
+      const st = A.rings[i], ol = A.rings[i + 1], hc = A.rings[i + 2];
+      const lens = [ol, ...A.rings.slice(i + 3, i + 3 + hc)];
+      i += 3 + hc;
+      let s0 = st;
+      for (const len of lens) {
+        for (let k = 0; k < len; k++) {
+          const a = s0 + k, b = s0 + ((k + 1) % len);
+          if (onSeam(a, b)) continue;
+          quad(C[a * 2] / 10, C[a * 2 + 1] / 10, C[b * 2] / 10, C[b * 2 + 1] / 10, 0.7, G.curb, 0.2);
+        }
+        s0 += len;
+      }
+    }
+  }
+  SURF = 1;
+  polySet(f.asphalt, G.asphalt);
+  // stone streets over the asphalt where OSM says so (6 setts, 7 cobbles, 8 slabs: patterned in the shader)
+  const settRoad: { coords: number[]; rings: number[] } = { coords: [], rings: [] };
+  if (f.surfaces) {
+    const S = f.surfaces;
+    let idx = 0;
+    for (let i = 0; i < S.rings.length; ) {
+      const st0 = S.rings[i], ol = S.rings[i + 1], hc = S.rings[i + 2];
+      const holes = S.rings.slice(i + 3, i + 3 + hc);
+      i += 3 + hc;
+      const kind = S.kind[idx++];
+      SURF = 5 + kind;
+      polygon(S.coords, st0, ol, holes, kind === 1 ? G.sett : kind === 2 ? G.cobble : G.slab);
+      if (kind === 1) {
+        const base = settRoad.coords.length / 2;
+        let n = ol; for (const h of holes) n += h;
+        for (let k = 0; k < n * 2; k++) settRoad.coords.push(S.coords[st0 * 2 + k]);
+        settRoad.rings.push(base, ol, hc, ...holes);
+      }
+    }
+  }
+  SURF = 0;
+  const nx = (id: number) => N[id * 2] / 10, nz = (id: number) => N[id * 2 + 1] / 10;
+  void maxW;
+
+  // 4) tram tracks, as Milan lays them: a band of porphyry setts the width of the track, two grooved
+  // steel rails in it (1,445 mm gauge). Only where they actually run on street surface.
+  const road = new Surface({ coords: f.asphalt.coords, rings: f.asphalt.rings });
+  // the same tracks the trams drive on (close-drawn pairs eased apart, src/sim/tracks.ts)
+  const tramLines = tramLinesOf(f.trams);
+  // each piece of track, continuous: a porphyry band with two grooved rails
+  const segs = (pts: number[], fn: (ax: number, az: number, bx: number, bz: number, onRoad: boolean) => void) => {
+    for (let k = 0; k + 3 < pts.length; k += 2) {
+      const ax = pts[k], az = pts[k + 1], bx = pts[k + 2], bz = pts[k + 3];
+      const l = Math.hypot(bx - ax, bz - az);
+      if (l < 0.01) continue;
+      // split long pieces so the on/off-road test follows the street edge
+      const n = Math.max(1, Math.ceil(l / 4));
+      for (let j = 0; j < n; j++) {
+        const x0 = ax + ((bx - ax) * j) / n, z0 = az + ((bz - az) * j) / n, x1 = ax + ((bx - ax) * (j + 1)) / n, z1 = az + ((bz - az) * (j + 1)) / n;
+        fn(x0, z0, x1, z1, road.isRoad((x0 + x1) / 2, (z0 + z1) / 2));
+      }
+    }
+  };
+  const offset = (ax: number, az: number, bx: number, bz: number, off: number) => {
+    const l = Math.hypot(bx - ax, bz - az) || 1;
+    const ox = (-(bz - az) / l) * off, oz = ((bx - ax) / l) * off;
+    return [ax + ox, az + oz, bx + ox, bz + oz] as const;
+  };
+  // the track bed is one continuous porphyry corridor, as Milan lays it, whether the track runs in the street,
+  // on a reserved median or across a square: never stubs that stop at the kerbs, never rails on bare pavement
+  SURF = 6;
+  for (const pts of tramLines) segs(pts, (ax, az, bx, bz) => quad(ax, az, bx, bz, 2.7, G.sett, 0.4));
+  SURF = 0;
+  for (const pts of tramLines) for (const off of [-0.7225, 0.7225]) segs(pts, (ax, az, bx, bz) => {
+    // a thin dark groove on the gauge side, the polished rail head beside it
+    quad(...offset(ax, az, bx, bz, off + (off > 0 ? -0.03 : 0.03)), 0.045, G.groove, 0.05);
+    quad(...offset(ax, az, bx, bz, off + (off > 0 ? 0.025 : -0.025)), 0.06, G.steel, 0.05);
+  });
+  // granite wheel strips (trottatoie) along porphyry streets without trams: two per lane, under the wheels
+  if (settRoad.rings.length) {
+    const sett = new Surface(settRoad);
+    const tramNear = (x: number, z: number) => {
+      for (const pts of tramLines) for (let k = 0; k + 1 < pts.length; k += 2) if (Math.abs(pts[k] - x) < 9 && Math.abs(pts[k + 1] - z) < 9) return true;
+      return false;
+    };
+    SURF = 8;
+    for (const r of roads) {
+      if (r.cls > 5) continue;
+      const lanes: number[] = r.flags & 3 ? [0] : [-r.w / 4, r.w / 4];
+      for (let k = 0; k + 1 < r.ids.length; k++) {
+        const a = r.ids[k], b = r.ids[k + 1];
+        const ax = N[a * 2] / 10, az = N[a * 2 + 1] / 10, bx = N[b * 2] / 10, bz = N[b * 2 + 1] / 10;
+        const l = Math.hypot(bx - ax, bz - az);
+        if (l < 6) continue;
+        const ux = (bx - ax) / l, uz = (bz - az) / l, px = -uz, pz = ux;
+        const mx = (ax + bx) / 2, mz = (az + bz) / 2;
+        if (!sett.isRoad(mx, mz) || tramNear(mx, mz)) continue;
+        for (const lane of lanes) for (const wheel of [-0.78, 0.78]) {
+          const o = lane + wheel;
+          // continuous along the street; it stops short only of real junctions (and stays on the setts)
+          const s0 = degree[a] >= 3 ? Math.min(9, l * 0.4) : 0, s1 = degree[b] >= 3 ? l - Math.min(9, l * 0.4) : l;
+          if (s1 - s0 < 2) continue;
+          const x0 = ax + ux * s0 + px * o, z0 = az + uz * s0 + pz * o, x1 = ax + ux * s1 + px * o, z1 = az + uz * s1 + pz * o;
+          if (!sett.isRoad(x0, z0) || !sett.isRoad(x1, z1) || !sett.isRoad((x0 + x1) / 2, (z0 + z1) / 2)) continue;
+          quad(x0, z0, x1, z1, 0.55, G.trott, s0 === 0 || s1 === l ? 0.3 : 0);
+        }
+      }
+    }
+    SURF = 0;
+  }
+
+  let dashes = 0, zebras = 0;
+
+  // 6) stop lines and zebra crossings by rule, measured against the real road surface
+  const st = new Streets(f.graph);
+  const sig = new Signals(st, f.furniture, road);
+  const nb = neighbours(st);
+  // ---- rules for anything painted across the road
+  const junctionNodes: number[] = [];
+  for (let v = 0; v < st.count; v++) if (nb[v].length >= 3) junctionNodes.push(v);
+  const JG = new Map<number, number[]>();
+  const jk = (x: number, y: number) => (Math.floor(x / 30) + 500) * 1000 + Math.floor(y / 30) + 500;
+  for (const v of junctionNodes) { const k = jk(st.x[v], st.y[v]); if (!JG.has(k)) JG.set(k, []); JG.get(k)!.push(v); }
+  const nearJunction = (x: number, y: number, r: number) => {
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
+      const c = JG.get(jk(x + i * 30, y + j * 30));
+      if (c) for (const v of c) if (Math.hypot(st.x[v] - x, st.y[v] - y) < r) return true;
+    }
+    return false;
+  };
+  const across = (x: number, y: number, dx: number, dy: number) => {
+    const rx = -dy, ry = dx;
+    return { right: kerbDistance(road, x, y, rx, ry, 25), left: kerbDistance(road, x, y, -rx, -ry, 25) };
+  };
+  /** cross-section here, but only on a straight, uniform piece of street (not a junction box or a flare) */
+  const uniform = (x: number, y: number, dx: number, dy: number) => {
+    const a = across(x, y, dx, dy), b = across(x + dx * 2.2, y + dy * 2.2, dx, dy), c = across(x - dx * 2.2, y - dy * 2.2, dx, dy);
+    const w = a.right + a.left;
+    return Math.abs(w - (b.right + b.left)) < 1.2 && Math.abs(w - (c.right + c.left)) < 1.2 ? a : null;
+  };
+  const placed: number[] = []; // centres of everything painted across the road
+  const clear = (x: number, y: number, d: number) => {
+    for (let k = 0; k < placed.length; k += 2) if (Math.hypot(placed[k] - x, placed[k + 1] - y) < d) return false;
+    return true;
+  };
+  const nominalOf = (a: number, b: number) => { const rd = st.roadBetween(a, b); return rd >= 0 ? st.roadWidth[rd] : 7; };
+  // zebra (rule 5): kerb to kerb, stripes along the traffic, on a uniform street section outside junction boxes
+  const zebra = (x: number, y: number, dx: number, dy: number, nominal: number) => {
+    const s = uniform(x, y, dx, dy);
+    if (!s || s.right < 1 || s.left < 1) return false;
+    const w = s.right + s.left;
+    if (w > nominal * 1.3 + 2.5 || nearJunction(x, y, w / 2 + 1.5) || !clear(x, y, 7)) return false;
+    const rx = -dy, ry = dx;
+    for (let o = -s.left + 0.6; o <= s.right - 0.6; o += 1.0) {
+      const sx = x + rx * o, sy = y + ry * o;
+      quad(sx - dx * 1.5, sy - dy * 1.5, sx + dx * 1.5, sy + dy * 1.5, 0.5, G.zebra);
+    }
+    placed.push(x, y);
+    zebras++;
+    return true;
+  };
+  // stop line (rule 4): only on a real approach (not an internal link of a junction complex), on a uniform section
+  const stopLine = (mo: Mouth) => {
+    const len = Math.hypot(st.x[mo.j] - st.x[mo.m], st.y[mo.j] - st.y[mo.m]);
+    if (len < 12 || nb[mo.m].length >= 3 && len < 25) return;
+    const nominal = nominalOf(mo.m, mo.j);
+    // measured at the mouth itself: the right kerb must be a normal lane-width away (not the junction box)
+    const s = across(mo.x, mo.y, mo.dx, mo.dy);
+    if (s.right > nominal * 0.75 + 1 || s.left > nominal * 1.5 + 2 || !clear(mo.x, mo.y, 2.5)) return;
+    const rx = -mo.dy, ry = mo.dx;
+    const from = mo.oneway ? -s.left + 0.3 : 0.15, to = s.right - 0.3;
+    if (to - from < 1) return;
+    quad(mo.x + rx * from, mo.y + ry * from, mo.x + rx * to, mo.y + ry * to, 0.45, G.mark);
+  };
+  // a zebra for an approach: just inside the stop line, or else just behind it
+  const approachZebra = (mo: Mouth) => {
+    const nominal = nominalOf(mo.m, mo.j);
+    const len = Math.hypot(st.x[mo.j] - st.x[mo.m], st.y[mo.j] - st.y[mo.m]);
+    for (const t of [mo.t - 3.2, mo.t + 3.0, mo.t - 1.5, mo.t + 5.5, mo.t + 8.0]) {
+      if (t < 2 || t > len - 2) continue;
+      if (zebra(st.x[mo.j] - mo.dx * t, st.y[mo.j] - mo.dy * t, mo.dx, mo.dy, nominal)) return true;
+    }
+    return false;
+  };
+  const done = new Set<string>();
+  for (const a of sig.approaches) { stopLine(a); if (approachZebra(a)) done.add(`${a.m}>${a.j}`); }
+  for (const a of sig.stopApproaches.values()) stopLine(a);
+  // OSM crossings: near a junction they become that approach's crossing; mid-block ones stay where mapped
+  const Fc = f.furniture.crossings;
+  for (let i = 0; i < Fc.length; i += 2) {
+    const n = Fc[i];
+    if (nb[n].length === 0 || nb[n].length > 2) continue;
+    let j = -1, m = -1;
+    for (const first of nb[n]) {
+      let prev = n, cur = first, dist = Math.hypot(st.x[cur] - st.x[n], st.y[cur] - st.y[n]);
+      for (let hop = 0; hop < 6 && dist < 25; hop++) {
+        if (nb[cur].length >= 3) { j = cur; m = prev; break; }
+        const nxt = nb[cur].find((w) => w !== prev);
+        if (nxt === undefined) break;
+        dist += Math.hypot(st.x[nxt] - st.x[cur], st.y[nxt] - st.y[cur]);
+        prev = cur; cur = nxt;
+      }
+      if (j >= 0) break;
+    }
+    if (j >= 0) {
+      const key = `${m}>${j}`;
+      if (done.has(key)) continue;
+      done.add(key);
+      approachZebra(sig.mouthOf(m, j));
+      continue;
+    }
+    const a = nb[n][0], b = nb[n][1] ?? n;
+    let dx = st.x[b] - st.x[a], dz = st.y[b] - st.y[a];
+    const l = Math.hypot(dx, dz) || 1;
+    zebra(st.x[n], st.y[n], dx / l, dz / l, nominalOf(a, n));
+  }
+  // centre dashes (two-way streets ≥ 6 m): only on uniform sections, never inside a junction box,
+  // and kept clear of anything already painted across the road
+  for (const r of roads) {
+    if (r.cls > 4 || r.w < 6 || (r.flags & 3)) continue;
+    for (let k = 0; k + 1 < r.ids.length; k++) {
+      const a = r.ids[k], b = r.ids[k + 1];
+      const ax = nx(a), az = nz(a), bx = nx(b), bz = nz(b);
+      const l = Math.hypot(bx - ax, bz - az);
+      if (l < 8) continue;
+      const ux = (bx - ax) / l, uz = (bz - az) / l;
+      for (let t = 2; t + 3.5 < l - 2; t += 7.5) {
+        const mx = ax + ux * (t + 1.75), mz = az + uz * (t + 1.75);
+        if (nearJunction(mx, mz, r.w * 0.8 + 6) || !uniform(mx, mz, ux, uz) || !clear(mx, mz, 4.5)) continue;
+        quad(ax + ux * t, az + uz * t, ax + ux * (t + 3.5), az + uz * (t + 3.5), 0.16, G.mark);
+        dashes++;
+      }
+    }
+  }
+  void degree;
+  const xz = P.out();
+  const xyz = new Float32Array((xz.length / 2) * 3);
+  for (let k = 0, j = 0; k < xz.length; k += 2, j += 3) { xyz[j] = xz[k]; xyz[j + 2] = xz[k + 1]; }
+  return { ground: { position: xyz, color: Col.out(), index: I.out(), surf: Uint8Array.from(Surf) } as GroundBuffers, dashes, zebras };
+}
+
+// ---------------- contact shadow skirts around every footprint ----------------
+function buildSkirts(f: CityFile): SkirtBuffers {
+  const P = new F32(), A: number[] = [], I = new U32();
+  const B = f.buildings, C = B.coords;
+  const replaced = replacedBuildings(f);
+  let bi = 0;
+  for (let i = 0; i < B.rings.length; bi++) {
+    const start = B.rings[i], outerLen = B.rings[i + 1], hc = B.rings[i + 2];
+    const holeLens = B.rings.slice(i + 3, i + 3 + hc);
+    i += 3 + hc;
+    if (B.minHeight[bi] > 0 || replaced.has(bi)) continue; // floating parts don't touch the street
+    const h = B.height[bi] / 10;
+    const reach = Math.min(4.5, 1.6 + h * 0.06);
+    const strength = Math.min(70, 34 + h * 1.0);
+    const rings: [number, number, boolean][] = [[start, outerLen, false]];
+    let s = start + outerLen;
+    for (const hl of holeLens) { rings.push([s, hl, true]); s += hl; }
+    for (const [rs, rl, hole] of rings) {
+      let area = 0;
+      for (let k = 0; k < rl; k++) {
+        const j = (k + 1) % rl;
+        area += C[(rs + k) * 2] * C[(rs + j) * 2 + 1] - C[(rs + j) * 2] * C[(rs + k) * 2 + 1];
+      }
+      let sign = area > 0 ? 1 : -1;
+      if (hole) sign = -sign;
+      const base = P.n / 3;
+      for (let k = 0; k < rl; k++) {
+        const pk = (k + rl - 1) % rl, nk = (k + 1) % rl;
+        const x = C[(rs + k) * 2] / 10, z = C[(rs + k) * 2 + 1] / 10;
+        const px = C[(rs + pk) * 2] / 10, pz = C[(rs + pk) * 2 + 1] / 10;
+        const nx = C[(rs + nk) * 2] / 10, nz = C[(rs + nk) * 2 + 1] / 10;
+        // outward normals of the two edges meeting here (same rule as the walls), averaged
+        const ex1 = x - px, ez1 = z - pz, ex2 = nx - x, ez2 = nz - z;
+        const l1 = Math.hypot(ex1, ez1) || 1, l2 = Math.hypot(ex2, ez2) || 1;
+        let ox = (sign * ez1) / l1 + (sign * ez2) / l2;
+        let oz = (-sign * ex1) / l1 + (-sign * ex2) / l2;
+        const lo = Math.hypot(ox, oz) || 1;
+        const cos = Math.max(0.5, lo / 2);
+        ox = (ox / lo) * (reach / cos); oz = (oz / lo) * (reach / cos);
+        P.p3(x, 0, z); A.push(0, 0, 0, strength);
+        P.p3(x + ox, 0, z + oz); A.push(0, 0, 0, 0);
+      }
+      for (let k = 0; k < rl; k++) {
+        const a = base + k * 2, b = base + ((k + 1) % rl) * 2;
+        I.quad(a, b, b + 1, a + 1);
+      }
+    }
+  }
+  return { position: P.out(), alpha: Uint8Array.from(A), index: I.out() };
+}
+
+// ---------------- trees: mapped trees + scatter inside parks ----------------
+function buildTrees(f: CityFile): { trees: Float32Array; street: number } {
+  const road = new Surface({ coords: f.asphalt.coords, rings: f.asphalt.rings });
+  const paths = f.footways ? new Surface(f.footways) : null;
+  // trunks keep off both the roads and the footpaths
+  const blocked = { isRoad: (x: number, y: number) => road.isRoad(x, y) || (paths ? paths.isRoad(x, y) : false) };
+  const out = new F32();
+  const T = f.trees;
+  let street = 0;
+  for (let i = 0; i < T.length; i += 2) {
+    const r = rand(i * 17 + 5);
+    // trunks never stand on asphalt: nudge mapped trees onto the pavement or drop them
+    const spot = settle(blocked, T[i] / 10, T[i + 1] / 10, 0.8, 2.5);
+    if (!spot) continue;
+    out.p4(spot[0], spot[1], 0.75 + r * 0.6, rand(i * 3 + 1));
+    street++;
+  }
+  const A = f.areas;
+  let idx = 0;
+  const C = A.coords;
+  for (let i = 0; i < A.rings.length; ) {
+    const st = A.rings[i], ol = A.rings[i + 1], hc = A.rings[i + 2];
+    const kind = A.kind[idx++];
+    i += 3 + hc;
+    if (kind !== 1 && kind !== 5) continue;
+    let minX = 1e9, minZ = 1e9, maxX = -1e9, maxZ = -1e9;
+    for (let k = 0; k < ol; k++) {
+      const x = C[(st + k) * 2] / 10, z = C[(st + k) * 2 + 1] / 10;
+      if (x < minX) minX = x; if (x > maxX) maxX = x; if (z < minZ) minZ = z; if (z > maxZ) maxZ = z;
+    }
+    const spacing = kind === 5 ? 9 : 13;
+    for (let x = minX; x < maxX; x += spacing) {
+      for (let z = minZ; z < maxZ; z += spacing) {
+        const s = rand(Math.floor(x * 13 + z * 7919));
+        if (s < 0.32) continue;
+        const px = x + (rand(Math.floor(x * 31 + z)) - 0.5) * spacing * 0.9;
+        const pz = z + (rand(Math.floor(z * 37 + x)) - 0.5) * spacing * 0.9;
+        let c = false;
+        for (let k = 0, j = ol - 1; k < ol; j = k++) {
+          const xi = C[(st + k) * 2] / 10, zi = C[(st + k) * 2 + 1] / 10, xj = C[(st + j) * 2] / 10, zj = C[(st + j) * 2 + 1] / 10;
+          if ((zi > pz) !== (zj > pz) && px < ((xj - xi) * (pz - zi)) / (zj - zi) + xi) c = !c;
+        }
+        // park trees keep off the roads and the footpaths
+        if (c && offRoad(road, px, pz, 2.5) && (!paths || offRoad(paths, px, pz, 1.4))) out.p4(px, pz, 0.8 + s * 0.7, rand(Math.floor(px * 3 + pz)));
+      }
+    }
+  }
+  return { trees: out.out(), street };
+}
+
+self.onmessage = async (e: MessageEvent<{ url: string }>) => {
+  try {
+    post({ type: 'progress', stage: 'Downloading map', value: 0.05 });
+    const res = await fetch(e.data.url);
+    if (!res.ok) throw new Error(`Map data failed to load (${res.status})`);
+    const f: CityFile = await res.json();
+    post({ type: 'progress', stage: 'Raising buildings', value: 0.35 });
+    const { chunks, tris, pitched } = buildBuildings(f);
+    post({ type: 'progress', stage: 'Paving streets', value: 0.7 });
+    const { ground, dashes, zebras } = buildGround(f);
+    const skirt = buildSkirts(f);
+    post({ type: 'progress', stage: 'Planting trees', value: 0.88 });
+    const { trees, street: streetTrees } = buildTrees(f);
+    const chimneys = CHIM.out();
+    const tp: number[] = [];
+    for (const p of tramLinesOf(f.trams)) {
+      for (let k = 0; k + 3 < p.length; k += 2) {
+        const ax = p[k], az = p[k + 1], bx = p[k + 2], bz = p[k + 3];
+        const steps = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / 3));
+        for (let t = 0; t < steps; t++) tp.push(ax + ((bx - ax) * t) / steps, az + ((bz - az) * t) / steps);
+      }
+    }
+    const tramPts = Float32Array.from(tp);
+    const build: CityBuild = {
+      meta: { attribution: f.attribution, extracted: f.extracted, bounds: f.bounds, names: f.names, landmarks: f.landmarks },
+      graph: f.graph,
+      asphalt: f.asphalt,
+      furniture: f.furniture,
+      buildings: chunks,
+      ground,
+      skirt,
+      trees,
+      streetTrees,
+      chimneys,
+      tramPts,
+      trams: f.trams,
+      stats: { buildings: f.buildings.height.length, pitchedRoofs: pitched, buildingTris: tris, groundTris: ground.index.length / 3, chunks: chunks.length, trees: trees.length / 4, dashes, zebras },
+    };
+    const transfer: Transferable[] = [ground.position.buffer, ground.color.buffer, ground.index.buffer, ground.surf.buffer, trees.buffer, chimneys.buffer, skirt.position.buffer, skirt.alpha.buffer, skirt.index.buffer];
+    for (const c of chunks) transfer.push(c.position.buffer, c.normal.buffer, c.color.buffer, c.facade.buffer, c.index.buffer);
+    post({ type: 'done', build }, transfer);
+  } catch (err) {
+    post({ type: 'error', message: (err as Error).message });
+  }
+};

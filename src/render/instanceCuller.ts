@@ -1,0 +1,71 @@
+// Draws only the copies of static instanced props (lamps, poles, signs, shelters, chimneys...) that stand near
+// the camera. three.js culls an InstancedMesh as one block, so without this every lamp in the city goes through
+// the vertex shader every frame, twice (shadow map and main pass). Like the Forest, the visible set is rebuilt
+// only when the focus has moved a few metres, by copying the nearby matrices to the front of the buffer.
+import * as THREE from 'three';
+
+interface Item {
+  mesh: THREE.InstancedMesh;
+  mats: Float32Array;          // every instance's matrix, as built
+  cols: Float32Array | null;   // every instance's colour (kept current through setColor)
+  pos: Float32Array;           // x, z of every instance
+  slot: Int32Array;            // original index -> slot in the drawn buffer (-1: not drawn)
+  scale: number;               // radius multiplier (small things can go sooner)
+}
+
+export class InstanceCuller {
+  private items: Item[] = [];
+  private lastX = Infinity;
+  private lastZ = Infinity;
+  private lastR = -1;
+  /** multiplies every radius (phones keep props closer) */
+  scale = 1;
+
+  /** Takes over the instances the mesh holds now. `scale` < 1 keeps a smaller radius for this mesh. */
+  add(mesh: THREE.InstancedMesh, scale = 1) {
+    const n = mesh.count;
+    const mats = (mesh.instanceMatrix.array as Float32Array).slice(0, n * 16);
+    const cols = mesh.instanceColor ? (mesh.instanceColor.array as Float32Array).slice(0, n * 3) : null;
+    const pos = new Float32Array(n * 2);
+    for (let i = 0; i < n; i++) { pos[i * 2] = mats[i * 16 + 12]; pos[i * 2 + 1] = mats[i * 16 + 14]; }
+    mesh.frustumCulled = false; // its bounding sphere would cover the whole city anyway
+    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.items.push({ mesh, mats, cols, pos, slot: new Int32Array(n).fill(-1), scale });
+    this.lastR = -1; // refresh on the next update
+  }
+
+  /** Colour of instance i (its index when added), whether or not it is drawn right now. */
+  setColor(mesh: THREE.InstancedMesh, i: number, c: THREE.Color) {
+    const it = this.items.find((t) => t.mesh === mesh);
+    if (!it || !it.cols) { mesh.setColorAt(i, c); return; }
+    c.toArray(it.cols, i * 3);
+    const s = it.slot[i];
+    if (s >= 0) mesh.setColorAt(s, c);
+  }
+
+  /**
+   * Radius follows the camera: a few hundred metres in the chase view; from high above (city view) these props
+   * are smaller than a pixel and none are drawn.
+   */
+  update(x: number, z: number, cameraDistance: number, force = false) {
+    const r = cameraDistance > 900 ? 0 : THREE.MathUtils.clamp(cameraDistance * 2 + 220, 320, 900) * this.scale;
+    if (!force && Math.hypot(x - this.lastX, z - this.lastZ) < 20 && Math.abs(r - this.lastR) < 30) return;
+    this.lastX = x; this.lastZ = z; this.lastR = r;
+    for (const it of this.items) {
+      const rr = r * it.scale, r2 = rr * rr;
+      const dst = it.mesh.instanceMatrix.array as Float32Array;
+      const dcol = it.cols && it.mesh.instanceColor ? (it.mesh.instanceColor.array as Float32Array) : null;
+      let n = 0;
+      for (let i = 0; i < it.pos.length / 2; i++) {
+        const dx = it.pos[i * 2] - x, dz = it.pos[i * 2 + 1] - z;
+        if (dx * dx + dz * dz > r2) { it.slot[i] = -1; continue; }
+        dst.set(it.mats.subarray(i * 16, i * 16 + 16), n * 16);
+        if (dcol) dcol.set(it.cols!.subarray(i * 3, i * 3 + 3), n * 3);
+        it.slot[i] = n++;
+      }
+      it.mesh.count = n;
+      it.mesh.instanceMatrix.needsUpdate = true;
+      if (dcol) it.mesh.instanceColor!.needsUpdate = true;
+    }
+  }
+}

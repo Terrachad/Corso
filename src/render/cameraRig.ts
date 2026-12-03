@@ -1,0 +1,172 @@
+import * as THREE from 'three';
+
+/**
+ * One camera, three behaviours that blend into each other:
+ *  - follow: trails behind the focused car, settles behind its heading
+ *  - orbit: you drag around the car; it keeps following
+ *  - free: you pan away (map exploration); "follow" brings it back
+ * Everything is critically damped toward targets, so no motion snaps.
+ */
+export class CameraRig {
+  readonly target = new THREE.Vector3();
+  private goalTarget = new THREE.Vector3();
+  azimuth = 0;          // radians, 0 = looking toward +x
+  polar = 1.05;         // from vertical
+  distance = 30;
+  private goalAz = 0;
+  private goalPolar = 1.05;
+  private goalDist = 30;
+  following = true;
+  /** overall responsiveness; lowered for the slow opening shot */
+  ease = 6;
+  /** seconds since the user last rotated; auto-align resumes after a pause */
+  private userIdle = 99;
+  private drag: { id: number; x: number; y: number; button: number; moved: number } | null = null;
+  private pinch: { d: number; dist: number } | null = null;
+  private pointers = new Map<number, { x: number; y: number }>();
+  onClickGround?: (x: number, z: number) => void;
+  onDetach?: () => void;
+  private ray = new THREE.Raycaster();
+  private plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+  private hit = new THREE.Vector3();
+  bounds = { minX: -2500, maxX: 2500, minZ: -2500, maxZ: 2500 };
+
+  constructor(readonly camera: THREE.PerspectiveCamera, readonly el: HTMLElement) {
+    el.addEventListener('pointerdown', this.down);
+    window.addEventListener('pointermove', this.move);
+    window.addEventListener('pointerup', this.up);
+    window.addEventListener('pointercancel', this.up);
+    el.addEventListener('wheel', this.wheel, { passive: false });
+    el.addEventListener('contextmenu', (e) => e.preventDefault());
+  }
+
+  /** Smoothly frames a distance/tilt (used by the view buttons). */
+  frame(distance: number, polar = this.goalPolar) { this.goalDist = distance; this.goalPolar = polar; }
+
+  /** Turn to face north (-z), as a map would. */
+  northUp() { this.goalAz = -Math.PI / 2; this.userIdle = 0; }
+  setAzimuth(a: number) { this.goalAz = this.azimuth = a; this.userIdle = 0; }
+
+  panTo(x: number, z: number) { this.goalTarget.set(x, 0, z); }
+
+  jumpTo(x: number, z: number) { this.target.set(x, 0, z); this.goalTarget.set(x, 0, z); }
+
+  follow() { this.following = true; this.userIdle = 99; }
+
+  get zoomedOut() { return this.goalDist > 600; }
+
+  groundAt(cx: number, cy: number): THREE.Vector3 | null {
+    const r = this.el.getBoundingClientRect();
+    const ndc = new THREE.Vector2(((cx - r.left) / r.width) * 2 - 1, -((cy - r.top) / r.height) * 2 + 1);
+    this.ray.setFromCamera(ndc, this.camera);
+    return this.ray.ray.intersectPlane(this.plane, this.hit);
+  }
+
+  private down = (e: PointerEvent) => {
+    this.el.setPointerCapture?.(e.pointerId);
+    this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (this.pointers.size === 2) {
+      const [a, b] = [...this.pointers.values()];
+      this.pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), dist: this.goalDist };
+      this.drag = null;
+      return;
+    }
+    this.drag = { id: e.pointerId, x: e.clientX, y: e.clientY, button: e.button, moved: 0 };
+  };
+
+  private move = (e: PointerEvent) => {
+    if (!this.pointers.has(e.pointerId)) return;
+    this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (this.pinch && this.pointers.size === 2) {
+      const [a, b] = [...this.pointers.values()];
+      const d = Math.hypot(a.x - b.x, a.y - b.y);
+      this.goalDist = THREE.MathUtils.clamp(this.pinch.dist * (this.pinch.d / Math.max(d, 1)), 9, 4200);
+      return;
+    }
+    const d = this.drag;
+    if (!d || d.id !== e.pointerId) return;
+    const dx = e.clientX - d.x, dy = e.clientY - d.y;
+    d.x = e.clientX; d.y = e.clientY;
+    d.moved += Math.abs(dx) + Math.abs(dy);
+    if (d.moved < 4) return;
+    const pan = d.button === 2 || e.shiftKey || (e.pointerType === 'mouse' && this.zoomedOut && d.button === 0);
+    if (pan) {
+      // move the ground under the cursor: scale by distance so it tracks the finger
+      const k = (this.goalDist * 1.1) / this.el.clientHeight;
+      const s = Math.sin(this.azimuth), c = Math.cos(this.azimuth);
+      // ground-forward f = (c, s), screen-right r = (-s, c): target -= r·dx, target += f·dy
+      this.goalTarget.x += (s * dx + c * dy) * k;
+      this.goalTarget.z += (-c * dx + s * dy) * k;
+      this.goalTarget.x = THREE.MathUtils.clamp(this.goalTarget.x, this.bounds.minX, this.bounds.maxX);
+      this.goalTarget.z = THREE.MathUtils.clamp(this.goalTarget.z, this.bounds.minZ, this.bounds.maxZ);
+      if (this.following) { this.following = false; this.onDetach?.(); }
+    } else {
+      this.goalAz += dx * 0.006;
+      this.goalPolar = THREE.MathUtils.clamp(this.goalPolar - dy * 0.004, 0.18, 1.38);
+      this.userIdle = 0;
+    }
+  };
+
+  private up = (e: PointerEvent) => {
+    const d = this.drag;
+    this.pointers.delete(e.pointerId);
+    if (this.pointers.size < 2) this.pinch = null;
+    if (d && d.id === e.pointerId) {
+      if (d.moved < 6 && d.button === 0 && this.onClickGround) {
+        const p = this.groundAt(e.clientX, e.clientY);
+        if (p) this.onClickGround(p.x, p.z);
+      }
+      this.drag = null;
+    }
+  };
+
+  private wheel = (e: WheelEvent) => {
+    e.preventDefault();
+    const k = Math.exp(e.deltaY * (e.deltaMode === 1 ? 0.05 : 0.0015));
+    this.goalDist = THREE.MathUtils.clamp(this.goalDist * k, 9, 4200);
+  };
+
+  /** focus: the car being followed (x, z, heading). */
+  update(dt: number, fx: number, fz: number, heading: number) {
+    this.userIdle += dt;
+    if (this.following) {
+      this.goalTarget.set(fx, 0, fz);
+      // drift behind the car when the user isn't steering the view and we're close in
+      if (this.userIdle > 2.5 && this.goalDist < 320 && this.distance < 360) {
+        let diff = heading - this.goalAz;
+        while (diff > Math.PI) diff -= 2 * Math.PI;
+        while (diff < -Math.PI) diff += 2 * Math.PI;
+        this.goalAz += diff * Math.min(1, dt * 1.2);
+      }
+    }
+    // high up, look more from above
+    const minPolar = this.goalDist > 900 ? 0.12 : 0.18;
+    const maxPolar = this.goalDist > 900 ? 0.95 : this.goalDist > 300 ? 1.15 : 1.36;
+    this.goalPolar = THREE.MathUtils.clamp(this.goalPolar, minPolar, maxPolar);
+
+    const ease = (rate: number) => 1 - Math.exp(-rate * dt);
+    const k = this.ease / 6;
+    this.target.lerp(this.goalTarget, ease((this.following ? 9 : 10) * Math.max(k, 0.6)));
+    let dAz = this.goalAz - this.azimuth;
+    while (dAz > Math.PI) { dAz -= 2 * Math.PI; this.goalAz -= 2 * Math.PI; }
+    while (dAz < -Math.PI) { dAz += 2 * Math.PI; this.goalAz += 2 * Math.PI; }
+    this.azimuth += dAz * ease(7 * k);
+    this.polar += (this.goalPolar - this.polar) * ease(6 * k);
+    this.distance *= Math.pow(this.goalDist / this.distance, ease(6 * k));
+
+    // camera sits opposite the look direction
+    const sp = Math.sin(this.polar);
+    const lookY = Math.min(1.2 + this.distance * 0.02, 6);
+    this.camera.position.set(
+      this.target.x - Math.cos(this.azimuth) * sp * this.distance,
+      Math.cos(this.polar) * this.distance + lookY,
+      this.target.z - Math.sin(this.azimuth) * sp * this.distance,
+    );
+    this.camera.lookAt(this.target.x, lookY * 0.6, this.target.z);
+    const far = Math.max(2500, this.distance * 3 + 2000);
+    const near = Math.max(0.5, this.distance * 0.02);
+    if (Math.abs(this.camera.far - far) > 50 || Math.abs(this.camera.near - near) > 0.2) {
+      this.camera.far = far; this.camera.near = near; this.camera.updateProjectionMatrix();
+    }
+  }
+}

@@ -1,0 +1,541 @@
+// Street network: directed graph with one-way rules, A* routing, nearest-node lookup.
+// Units are metres, x east, y south.
+
+import { laneOffset } from './route';
+export interface GraphSource { nodes: number[]; roads: number[] }
+
+const enum Flag { Oneway = 1, Reverse = 2 }
+
+/** A/B switch for the audits: one-way tram streets keep their lane right (TRAM_LANES=0 turns it off) */
+const TRAM_LANES = (globalThis as any).process?.env?.TRAM_LANES === '1'; // off: measured worse (more tram brushes, longer waits)
+
+export class Streets {
+  readonly x: Float64Array;
+  readonly y: Float64Array;
+  /** CSR adjacency: out-edges of node i are adj[off[i] .. off[i+1]) */
+  readonly off: Int32Array;
+  readonly adj: Int32Array;
+  readonly cost: Float32Array;
+  /** per out-edge: road index, for widths and lane rules */
+  readonly edgeRoad: Int32Array;
+  readonly roadWidth: Float32Array;
+  readonly roadTwoWay: Uint8Array;
+  readonly roadClass: Uint8Array;
+  readonly roadName: Int32Array;
+  /** 1 for a road in a tunnel (driven out of sight; no parked cars, nothing drawn) */
+  readonly roadTunnel: Uint8Array;
+  /** per out-edge: 1 when it is part of a ring (a roundabout, or a one-way gyratory round a piazza) */
+  readonly ringEdge: Uint8Array;
+  /** 1 on a one-way edge that is one carriageway of a divided road: its twin, same name, runs the other way alongside */
+  readonly twinEdge: Uint8Array;
+  /** undirected segment list for the drivable mask: a, b, road */
+  readonly segA: Int32Array;
+  readonly segB: Int32Array;
+  readonly segRoad: Int32Array;
+  readonly count: number;
+  private grid = new Map<number, number[]>();
+  private static CELL = 60;
+
+  constructor(src: GraphSource) {
+    const n = src.nodes.length / 2;
+    this.count = n;
+    this.x = new Float64Array(n);
+    this.y = new Float64Array(n);
+    for (let i = 0; i < n; i++) { this.x[i] = src.nodes[i * 2] / 10; this.y[i] = src.nodes[i * 2 + 1] / 10; }
+
+    const R = src.roads;
+    const widths: number[] = [], twoWay: number[] = [], cls: number[] = [], names: number[] = [], round: number[] = [], tunnel: number[] = [];
+    const edges: [number, number, number][] = [];
+    const segs: number[] = [];
+    let ri = 0;
+    for (let i = 0; i < R.length; ri++) {
+      const c = R[i], w = R[i + 1] / 10, f = R[i + 2], name = R[i + 3], k = R[i + 4];
+      widths.push(w); cls.push(c); names.push(name); round.push(f & 8 ? 1 : 0); tunnel.push(f & 32 ? 1 : 0);
+      twoWay.push(f & (Flag.Oneway | Flag.Reverse) ? 0 : 1);
+      for (let j = 0; j + 1 < k; j++) {
+        const a = R[i + 5 + j], b = R[i + 6 + j];
+        if (a === b) continue;
+        segs.push(a, b, ri);
+        if (!(f & Flag.Reverse)) edges.push([a, b, ri]);
+        if (!(f & Flag.Oneway)) edges.push([b, a, ri]);
+      }
+      i += 5 + k;
+    }
+    this.roadWidth = Float32Array.from(widths);
+    this.roadTwoWay = Uint8Array.from(twoWay);
+    this.roadClass = Uint8Array.from(cls);
+    this.roadName = Int32Array.from(names);
+    this.roadTunnel = Uint8Array.from(tunnel);
+    this.segA = new Int32Array(segs.length / 3);
+    this.segB = new Int32Array(segs.length / 3);
+    this.segRoad = new Int32Array(segs.length / 3);
+    for (let i = 0; i < segs.length / 3; i++) { this.segA[i] = segs[i * 3]; this.segB[i] = segs[i * 3 + 1]; this.segRoad[i] = segs[i * 3 + 2]; }
+
+    // class preference: arterials are cheaper per metre, alleys dearer, like a real router
+    const classCost = [0.8, 0.85, 0.9, 0.95, 1.0, 1.35, 1.8];
+    edges.sort((p, q) => p[0] - q[0]);
+    this.off = new Int32Array(n + 1);
+    this.adj = new Int32Array(edges.length);
+    this.cost = new Float32Array(edges.length);
+    this.edgeRoad = new Int32Array(edges.length);
+    for (let e = 0; e < edges.length; e++) {
+      const [a, b, r] = edges[e];
+      this.off[a + 1]++;
+      this.adj[e] = b;
+      this.edgeRoad[e] = r;
+      this.cost[e] = Math.hypot(this.x[b] - this.x[a], this.y[b] - this.y[a]) * (classCost[cls[r]] ?? 1);
+    }
+    for (let i = 0; i < n; i++) this.off[i + 1] += this.off[i];
+    this.ringEdge = this.findRings(edges, round);
+    this.twinEdge = this.findTwins(edges);
+
+    for (let i = 0; i < n; i++) {
+      if (this.off[i + 1] === this.off[i]) continue; // nodes with no exits can't be route ends
+      const key = this.key(this.x[i], this.y[i]);
+      let cell = this.grid.get(key);
+      if (!cell) this.grid.set(key, (cell = []));
+      cell.push(i);
+    }
+  }
+
+  /**
+   * Rings: roundabouts (tagged), and gyratories, which Milan has round many piazzas (Cadorna, Repubblica...):
+   * a short directed loop of one-way streets that all carry the same name. Found as strongly connected sets of
+   * one-way edges per street name, under 1.5 km round. Edges come sorted by their from-node, like adj.
+   */
+  private findRings(edges: [number, number, number][], round: number[]) {
+    const ring = new Uint8Array(edges.length);
+    const groups = new Map<number, number[]>();
+    edges.forEach(([, , r], e) => {
+      if (round[r]) { ring[e] = 1; return; }
+      if (this.roadTwoWay[r] || this.roadName[r] < 0) return;
+      const g = groups.get(this.roadName[r]);
+      if (g) g.push(e); else groups.set(this.roadName[r], [e]);
+    });
+    for (const list of groups.values()) {
+      if (list.length < 3) continue;
+      const out = new Map<number, number[]>();
+      for (const e of list) { const a = edges[e][0]; const o = out.get(a); if (o) o.push(e); else out.set(a, [e]); }
+      // Tarjan on the nodes of this street
+      const index = new Map<number, number>(), low = new Map<number, number>(), on = new Set<number>(), st: number[] = [];
+      const comp = new Map<number, number>();
+      let idx = 0, nc = 0;
+      const visit = (v: number) => {
+        index.set(v, idx); low.set(v, idx); idx++; st.push(v); on.add(v);
+        for (const e of out.get(v) ?? []) {
+          const w = edges[e][1];
+          if (!index.has(w)) { visit(w); low.set(v, Math.min(low.get(v)!, low.get(w)!)); }
+          else if (on.has(w)) low.set(v, Math.min(low.get(v)!, index.get(w)!));
+        }
+        if (low.get(v) === index.get(v)) { let w: number; do { w = st.pop()!; on.delete(w); comp.set(w, nc); } while (w !== v); nc++; }
+      };
+      for (const v of out.keys()) if (!index.has(v)) visit(v);
+      const size = new Map<number, number>(), len = new Map<number, number>();
+      for (const c of comp.values()) size.set(c, (size.get(c) ?? 0) + 1);
+      for (const e of list) {
+        const [a, b] = edges[e];
+        if (comp.get(a) !== undefined && comp.get(a) === comp.get(b)) len.set(comp.get(a)!, (len.get(comp.get(a)!) ?? 0) + Math.hypot(this.x[b] - this.x[a], this.y[b] - this.y[a]));
+      }
+      // compact loops only (a piazza, not a boulevard's two carriageways)
+      const box = new Map<number, number[]>();
+      for (const [v, c] of comp) {
+        const bb = box.get(c) ?? [Infinity, Infinity, -Infinity, -Infinity];
+        bb[0] = Math.min(bb[0], this.x[v]); bb[1] = Math.min(bb[1], this.y[v]); bb[2] = Math.max(bb[2], this.x[v]); bb[3] = Math.max(bb[3], this.y[v]);
+        box.set(c, bb);
+      }
+      for (const e of list) {
+        const [a, b] = edges[e];
+        const c = comp.get(a);
+        if (c === undefined || c !== comp.get(b) || size.get(c)! < 3 || (len.get(c) ?? 0) > 1500) continue;
+        const bb = box.get(c)!;
+        if (Math.max(bb[2] - bb[0], bb[3] - bb[1]) > 420) continue;
+        ring[e] = 1;
+      }
+    }
+    return ring;
+  }
+
+  /**
+   * Divided roads: two one-way carriageways of the same street, a few metres apart, running opposite ways. Where
+   * OSM joins both to the same node (Piazzale Cadorna), centre-line driving would send their cars head-on through
+   * that node; these edges keep right like half of a two-way street instead.
+   */
+  private findTwins(edges: [number, number, number][]) {
+    const twin = new Uint8Array(edges.length);
+    const CELL = 20, grid = new Map<number, number[]>();
+    const key = (x: number, y: number) => (Math.floor(x / CELL) + 5000) * 10000 + Math.floor(y / CELL) + 5000;
+    const oneWay = (r: number) => !this.roadTwoWay[r] && this.roadName[r] >= 0;
+    edges.forEach(([a, b, r], e) => {
+      if (!oneWay(r)) return;
+      const l = Math.hypot(this.x[b] - this.x[a], this.y[b] - this.y[a]);
+      for (let d = 0; d <= l; d += 8) {
+        const t = l ? d / l : 0, k = key(this.x[a] + (this.x[b] - this.x[a]) * t, this.y[a] + (this.y[b] - this.y[a]) * t);
+        const list = grid.get(k) ?? []; if (!list.length) grid.set(k, list);
+        if (list[list.length - 1] !== e) list.push(e);
+      }
+    });
+    edges.forEach(([a, b, r], e) => {
+      if (!oneWay(r)) return;
+      const ux = this.x[b] - this.x[a], uy = this.y[b] - this.y[a], l = Math.hypot(ux, uy);
+      if (l < 1) return;
+      const mx = (this.x[a] + this.x[b]) / 2, my = (this.y[a] + this.y[b]) / 2;
+      const cx = Math.floor(mx / CELL), cy = Math.floor(my / CELL);
+      for (let gx = cx - 1; gx <= cx + 1 && !twin[e]; gx++) for (let gy = cy - 1; gy <= cy + 1 && !twin[e]; gy++) {
+        for (const f of grid.get((gx + 5000) * 10000 + gy + 5000) ?? []) {
+          const [c, d, q] = edges[f];
+          if (f === e || this.roadName[q] !== this.roadName[r]) continue;
+          const vx = this.x[d] - this.x[c], vy = this.y[d] - this.y[c], m = Math.hypot(vx, vy);
+          if (m < 1 || (ux * vx + uy * vy) / (l * m) > -0.8) continue;
+          const t = Math.max(0, Math.min(1, ((mx - this.x[c]) * vx + (my - this.y[c]) * vy) / (m * m)));
+          const dist = Math.hypot(this.x[c] + vx * t - mx, this.y[c] + vy * t - my);
+          if (dist > 1.5 && dist < 16) { twin[e] = 1; break; }
+        }
+      }
+    });
+    return twin;
+  }
+
+  /** 1 when a → b is a carriageway of a divided road (see findTwins) */
+  isTwin(a: number, b: number) {
+    for (let e = this.off[a]; e < this.off[a + 1]; e++) if (this.adj[e] === b) return this.twinEdge[e];
+    return 0;
+  }
+
+  /** 1 on a one-way edge that carries tram tracks (see markTramEdges) */
+  tramEdge = new Uint8Array(0);
+
+  /**
+   * One-way streets that carry tram tracks: in Milan the cars there drive on the track that runs their way and the
+   * other track is the oncoming trams'. A car lane in the middle of the street stood within a tram's width of both
+   * tracks, and trams either way stopped for every car on it, for good.
+   */
+  markTramEdges(lines: number[][]) {
+    this.tramEdge = new Uint8Array(this.adj.length);
+    const CELL = 10, grid = new Map<number, number[]>();
+    const key = (x: number, y: number) => (Math.floor(x / CELL) + 5000) * 10000 + Math.floor(y / CELL) + 5000;
+    lines.forEach((p, li) => {
+      for (let k = 0; k + 3 < p.length; k += 2) {
+        const kk = key((p[k] + p[k + 2]) / 2, (p[k + 1] + p[k + 3]) / 2);
+        let list = grid.get(kk); if (!list) grid.set(kk, (list = []));
+        list.push(li, k);
+      }
+    });
+    for (let a = 0; a < this.count; a++) for (let e = this.off[a]; e < this.off[a + 1]; e++) {
+      const r = this.edgeRoad[e];
+      if (this.roadTwoWay[r]) continue;
+      const b = this.adj[e], ux = this.x[b] - this.x[a], uy = this.y[b] - this.y[a], l = Math.hypot(ux, uy);
+      if (l < 4) continue;
+      let hits = 0, tries = 0;
+      for (const t of [0.25, 0.5, 0.75]) {
+        const px = this.x[a] + ux * t, py = this.y[a] + uy * t; tries++;
+        let found = false;
+        const cx = Math.floor(px / CELL), cy = Math.floor(py / CELL);
+        for (let gx = cx - 1; gx <= cx + 1 && !found; gx++) for (let gy = cy - 1; gy <= cy + 1 && !found; gy++) {
+          const list = grid.get((gx + 5000) * 10000 + gy + 5000);
+          if (!list) continue;
+          for (let n = 0; n < list.length && !found; n += 2) {
+            const p = lines[list[n]], k = list[n + 1];
+            const vx = p[k + 2] - p[k], vy = p[k + 3] - p[k + 1], m = Math.hypot(vx, vy);
+            if (m < 0.5 || Math.abs((ux * vx + uy * vy) / (l * m)) < 0.9) continue;
+            const tt = Math.max(0, Math.min(1, ((px - p[k]) * vx + (py - p[k + 1]) * vy) / (m * m)));
+            if (Math.hypot(p[k] + vx * tt - px, p[k + 1] + vy * tt - py) < this.roadWidth[r] / 2 + 0.5) found = true;
+          }
+        }
+        if (found) hits++;
+      }
+      if (hits >= 2) this.tramEdge[e] = 1;
+    }
+  }
+
+  /** 1 when the one-way a → b keeps its lane right like half of a two-way street (divided road, or tram tracks) */
+  keepsRight(a: number, b: number) {
+    for (let e = this.off[a]; e < this.off[a + 1]; e++) if (this.adj[e] === b) return this.twinEdge[e] || (TRAM_LANES ? this.tramEdge[e] ?? 0 : 0);
+    return 0;
+  }
+
+  /** 1 when the directed street a → b is part of a ring */
+  isRing(a: number, b: number) {
+    for (let e = this.off[a]; e < this.off[a + 1]; e++) if (this.adj[e] === b) return this.ringEdge[e];
+    return 0;
+  }
+
+  private key(x: number, y: number) {
+    return (Math.floor(x / Streets.CELL) + 1000) * 4096 + (Math.floor(y / Streets.CELL) + 1000);
+  }
+
+  private through?: Uint8Array;
+  /**
+   * 1 where a car can arrive and drive on forever without a U-turn: every street into the node belongs to
+   * the largest strongly connected set of directed streets when turning straight back is forbidden
+   * (Tarjan on the edge graph). Excludes cul-de-sacs and the stubs that only lead into them.
+   */
+  private throughNodes() {
+    if (this.through) return this.through;
+    const E = this.adj.length;
+    const from = new Int32Array(E);
+    for (let u = 0; u < this.count; u++) for (let e = this.off[u]; e < this.off[u + 1]; e++) from[e] = u;
+    const index = new Int32Array(E).fill(-1), low = new Int32Array(E), it = new Int32Array(E), comp = new Int32Array(E).fill(-1);
+    const onStack = new Uint8Array(E);
+    const stack: number[] = [], work: number[] = [];
+    let idx = 0, nComp = 0;
+    const open = (f: number) => { index[f] = low[f] = idx++; stack.push(f); onStack[f] = 1; it[f] = this.off[this.adj[f]]; work.push(f); };
+    for (let s0 = 0; s0 < E; s0++) {
+      if (index[s0] >= 0) continue;
+      open(s0);
+      while (work.length) {
+        const e = work[work.length - 1];
+        const end = this.off[this.adj[e] + 1];
+        let pushed = false;
+        while (it[e] < end) {
+          const f = it[e]++;
+          if (this.adj[f] === from[e]) continue; // straight back: not allowed
+          if (index[f] < 0) { open(f); pushed = true; break; }
+          if (onStack[f]) low[e] = Math.min(low[e], index[f]);
+        }
+        if (pushed) continue;
+        if (low[e] === index[e]) {
+          let f: number;
+          do { f = stack.pop()!; onStack[f] = 0; comp[f] = nComp; } while (f !== e);
+          nComp++;
+        }
+        work.pop();
+        if (work.length) { const p = work[work.length - 1]; low[p] = Math.min(low[p], low[e]); }
+      }
+    }
+    const size = new Int32Array(nComp);
+    for (let e = 0; e < E; e++) size[comp[e]]++;
+    let big = 0;
+    for (let c = 1; c < nComp; c++) if (size[c] > size[big]) big = c;
+    this.through = new Uint8Array(this.count);
+    const bad = new Uint8Array(this.count), seen = new Uint8Array(this.count);
+    for (let e = 0; e < E; e++) { const n = this.adj[e]; seen[n] = 1; if (comp[e] !== big) bad[n] = 1; }
+    for (let n = 0; n < this.count; n++) this.through[n] = seen[n] && !bad[n] ? 1 : 0;
+    return this.through;
+  }
+
+  /** Nearest routable node; with `through`, only nodes a car can arrive at and leave without a U-turn. */
+  nearest(x: number, y: number, maxDist = 250, through = false): number {
+    const ok = through ? this.throughNodes() : null;
+    let best = -1, bd = maxDist * maxDist;
+    const r = Math.ceil(maxDist / Streets.CELL);
+    const cx = Math.floor(x / Streets.CELL), cy = Math.floor(y / Streets.CELL);
+    for (let i = -r; i <= r; i++) for (let j = -r; j <= r; j++) {
+      const cell = this.grid.get((cx + i + 1000) * 4096 + (cy + j + 1000));
+      if (!cell) continue;
+      for (const n of cell) {
+        if (ok && !ok[n]) continue;
+        const d = (this.x[n] - x) ** 2 + (this.y[n] - y) ** 2;
+        if (d < bd) { bd = d; best = n; }
+      }
+    }
+    return best;
+  }
+
+  /** per directed edge: where its car lane runs (offset right of the centre line, m), moved off a track whose trams
+   *  come the other way; NaN = the usual lane (see markTramLanes) */
+  tramLane = new Float32Array(0);
+
+  /**
+   * Car lanes off the oncoming trams' track. Where a tram runs against the traffic (the contraflow tracks of Via
+   * Torino, Corso di Porta Ticinese, Via Meravigli; a line both ways on one track), the map put the car lane on that
+   * track in 249 pieces of street: a tram and a car met nose to nose, the tram can't swerve, the network's car
+   * doesn't, and both stood (Foro Buonaparte, Piazza Lega Lombarda). There the lane moves to 2.2 m from the track's
+   * centre, as far as the street allows (1.1 m off its edge). `lines` and `way` as Trams.tracks() gives them.
+   */
+  markTramLanes(lines: { x: ArrayLike<number>; y: ArrayLike<number> }[], way: ArrayLike<number>) {
+    this.tramLane = new Float32Array(this.adj.length).fill(NaN);
+    const CELL = 10, grid = new Map<number, number[]>();
+    const key = (x: number, y: number) => (Math.floor(x / CELL) + 5000) * 10000 + Math.floor(y / CELL) + 5000;
+    lines.forEach((l, li) => {
+      for (let k = 0; k + 1 < l.x.length; k++) {
+        const len = Math.hypot(l.x[k + 1] - l.x[k], l.y[k + 1] - l.y[k]);
+        for (let d = 0; d <= len; d += 4) {
+          const t = len ? d / len : 0, kk = key(l.x[k] + (l.x[k + 1] - l.x[k]) * t, l.y[k] + (l.y[k + 1] - l.y[k]) * t);
+          let g = grid.get(kk); if (!g) grid.set(kk, (g = []));
+          if (g[g.length - 2] !== li || g[g.length - 1] !== k) g.push(li, k);
+        }
+      }
+    });
+    const SEP = 2.2;
+    for (let a = 0; a < this.count; a++) for (let e = this.off[a]; e < this.off[a + 1]; e++) {
+      const b = this.adj[e], r = this.edgeRoad[e], W = this.roadWidth[r];
+      const ux = this.x[b] - this.x[a], uy = this.y[b] - this.y[a], l = Math.hypot(ux, uy);
+      if (l < 4) continue;
+      const hx = ux / l, hy = uy / l, nx = -hy, ny = hx; // right normal (y south)
+      const lane = laneOffset(W, this.roadTwoWay[r] || this.keepsRight(a, b));
+      let hits = 0, sum = 0;
+      for (const t of [0.25, 0.5, 0.75]) {
+        const cx0 = this.x[a] + ux * t, cy0 = this.y[a] + uy * t, px = cx0 + nx * lane, py = cy0 + ny * lane;
+        let best = SEP, lat = 0;
+        const cx = Math.floor(px / CELL), cy = Math.floor(py / CELL);
+        for (let gx = cx - 1; gx <= cx + 1; gx++) for (let gy = cy - 1; gy <= cy + 1; gy++) {
+          const g = grid.get((gx + 5000) * 10000 + gy + 5000);
+          if (!g) continue;
+          for (let n = 0; n < g.length; n += 2) {
+            const L = lines[g[n]], k = g[n + 1];
+            const vx = L.x[k + 1] - L.x[k], vy = L.y[k + 1] - L.y[k], m = Math.hypot(vx, vy);
+            if (m < 0.5) continue;
+            const cos = (vx * hx + vy * hy) / m;
+            if (Math.abs(cos) < 0.9) continue;
+            const wy = way[g[n]];
+            if (wy !== 0 && wy * Math.sign(cos) > 0) continue; // trams that go my way
+            const tt = Math.max(0, Math.min(1, ((px - L.x[k]) * vx + (py - L.y[k]) * vy) / (m * m)));
+            const qx = L.x[k] + vx * tt, qy = L.y[k] + vy * tt;
+            if (Math.abs((qx - px) * hx + (qy - py) * hy) > 1) continue;
+            const d = Math.abs((qx - px) * nx + (qy - py) * ny);
+            if (d < best) { best = d; lat = (qx - cx0) * nx + (qy - cy0) * ny; }
+          }
+        }
+        if (best < SEP) { hits++; sum += lat; }
+      }
+      if (hits < 2) continue;
+      const track = sum / hits, room = W / 2 - 1.1;
+      // to the side of the track the lane is on (on it: the side with more street)
+      const side = lane > track + 0.05 ? 1 : lane < track - 0.05 ? -1 : track <= 0 ? 1 : -1;
+      const want = Math.max(-room, Math.min(room, track + side * SEP));
+      if (Math.abs(want - track) > Math.abs(lane - track) + 0.3) this.tramLane[e] = want;
+    }
+  }
+
+  /** The car lane of a → b (offset right of the centre line, m) where it is moved off an oncoming track, or NaN. */
+  tramLaneOf(a: number, b: number) {
+    if (!this.tramLane.length) return NaN;
+    for (let e = this.off[a]; e < this.off[a + 1]; e++) if (this.adj[e] === b) return this.tramLane[e];
+    return NaN;
+  }
+
+  /** per node: 1 where a tunnel road meets a road in the open (a tunnel's mouth) */
+  private portal?: Uint8Array;
+  /**
+   * The level a car on route r at arc length s (at x, y) is on: 1 on a tunnel road, 0 on any other, 2 (both) within
+   * 30 m of a tunnel's mouth, where the cars going in and the cars still on the ramp follow each other.
+   */
+  levelAt(r: import('./route').Route, s: number, x: number, y: number): number {
+    if (!this.portal) {
+      const n = this.x.length, tun = new Uint8Array(n), open = new Uint8Array(n);
+      for (let a = 0; a < n; a++) for (let e = this.off[a]; e < this.off[a + 1]; e++) {
+        const b = this.adj[e];
+        if (this.roadTunnel[this.edgeRoad[e]]) tun[a] = tun[b] = 1; else open[a] = open[b] = 1;
+      }
+      this.portal = new Uint8Array(n);
+      for (let a = 0; a < n; a++) this.portal[a] = tun[a] & open[a];
+    }
+    const N = r.nodes.length;
+    if (N < 2) return 0;
+    // the route's piece the car is on: the last node at or before s
+    let lo = 0, hi = N - 1;
+    while (lo < hi) { const m = (lo + hi + 1) >> 1; if (r.s[r.nodeSample[m]] <= s) lo = m; else hi = m - 1; }
+    const k = Math.min(lo, N - 2), a = r.nodes[k], b = r.nodes[k + 1];
+    const near = (v: number) => this.portal![v] === 1 && Math.hypot(this.x[v] - x, this.y[v] - y) < 30;
+    if (near(a) || near(b)) return 2;
+    const rd = this.roadBetween(a, b);
+    return rd >= 0 && this.roadTunnel[rd] ? 1 : 0;
+  }
+
+  /** Road (index) joining two consecutive route nodes, preferring the directed edge. */
+  roadBetween(a: number, b: number): number {
+    for (let e = this.off[a]; e < this.off[a + 1]; e++) if (this.adj[e] === b) return this.edgeRoad[e];
+    for (let e = this.off[b]; e < this.off[b + 1]; e++) if (this.adj[e] === a) return this.edgeRoad[e];
+    return -1;
+  }
+
+  // reusable A* buffers
+  private g?: Float64Array;
+  private from?: Int32Array;
+  private stamp?: Uint32Array;
+  private closed?: Uint32Array;
+  private gen = 0;
+
+  /**
+   * A* over the directed graph. `noFirst` forbids the first hop to that node (no U-turn on departure);
+   * `turnWeight` scales the cost of turning (higher = detours around the block rather than sharp turns).
+   * `avoid`: nodes that cost 300 m more to pass through (World.plan: where a bend came out too tight to drive).
+   */
+  route(start: number, goal: number, noFirst = -1, turnWeight = 1, avoid: Set<number> | null = null): number[] | null {
+    const n = this.count;
+    if (!this.g) { this.g = new Float64Array(n); this.from = new Int32Array(n); this.stamp = new Uint32Array(n); this.closed = new Uint32Array(n); }
+    const g = this.g!, from = this.from!, stamp = this.stamp!, closed = this.closed!;
+    const gen = ++this.gen;
+    const gx = this.x[goal], gy = this.y[goal];
+    const h = (i: number) => Math.hypot(this.x[i] - gx, this.y[i] - gy) * 0.8;
+    // binary heap of [f, node]
+    const heapF: number[] = [], heapN: number[] = [];
+    const push = (f: number, v: number) => {
+      let i = heapF.length;
+      heapF.push(f); heapN.push(v);
+      while (i > 0) {
+        const p = (i - 1) >> 1;
+        if (heapF[p] <= f) break;
+        heapF[i] = heapF[p]; heapN[i] = heapN[p]; i = p;
+      }
+      heapF[i] = f; heapN[i] = v;
+    };
+    const pop = () => {
+      const v = heapN[0];
+      const lf = heapF.pop()!, ln = heapN.pop()!;
+      if (heapF.length) {
+        let i = 0;
+        const len = heapF.length;
+        for (;;) {
+          const l = i * 2 + 1, r = l + 1;
+          let m = i, mf = lf;
+          if (l < len && heapF[l] < mf) { m = l; mf = heapF[l]; }
+          if (r < len && heapF[r] < mf) { m = r; mf = heapF[r]; }
+          if (m === i) break;
+          heapF[i] = heapF[m]; heapN[i] = heapN[m]; i = m;
+        }
+        heapF[i] = lf; heapN[i] = ln;
+      }
+      return v;
+    };
+    g[start] = 0; stamp[start] = gen; from[start] = -1;
+    push(h(start), start);
+    while (heapF.length) {
+      const u = pop();
+      if (closed[u] === gen) continue;
+      closed[u] = gen;
+      if (u === goal) {
+        const path: number[] = [];
+        for (let v = goal; v !== -1; v = from[v]) path.push(v);
+        return path.reverse();
+      }
+      // incoming direction over the last ~8 m (short OSM stubs would hide a U-turn from a one-hop view)
+      let px = 0, py = 0, has = false;
+      {
+        let p = u === start ? noFirst : from[u], end = u === start;
+        for (let hops = 0; p >= 0 && hops < 3; hops++) {
+          px = this.x[p]; py = this.y[p]; has = true;
+          if (end || Math.hypot(this.x[u] - px, this.y[u] - py) >= 8) break;
+          if (p === start) { p = noFirst; end = true; } else p = from[p];
+        }
+      }
+      for (let e = this.off[u]; e < this.off[u + 1]; e++) {
+        const v = this.adj[e];
+        if (closed[v] === gen) continue;
+        if (u === start && v === noFirst) continue;
+        let ng = g[u] + this.cost[e];
+        // (avoid: junctions where a plan needed a bend no car can turn; going round is worth up to 300 m)
+        if (avoid && v !== goal && avoid.has(v)) ng += AVOID;
+        if (has) ng += turnWeight * turnCost(px, py, this.x[u], this.y[u], this.x[v], this.y[v]);
+        if (stamp[v] !== gen || ng < g[v]) {
+          stamp[v] = gen; g[v] = ng; from[v] = u;
+          push(ng + h(v), v);
+        }
+      }
+    }
+    return null;
+  }
+}
+
+/**
+ * Extra cost (metres) for turning at b when arriving from a and leaving to c: real turns cost a
+ * little (routes prefer to keep going), sharp turns a lot, hairpins almost always lose.
+ */
+const AVOID = Number((globalThis as any).process?.env?.AVOID ?? 300);
+function turnCost(ax: number, ay: number, bx: number, by: number, cx: number, cy: number) {
+  const ix = bx - ax, iy = by - ay, ox = cx - bx, oy = cy - by;
+  const l = Math.hypot(ix, iy) * Math.hypot(ox, oy);
+  if (l < 1e-9) return 0;
+  const c = (ix * ox + iy * oy) / l;
+  return c < -0.71 ? 400 : c < -0.17 ? 60 : c < 0.5 ? 6 : 0;
+}

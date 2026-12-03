@@ -1,0 +1,184 @@
+// Cars parked along the kerbs. One layout for everything: the renderer draws these spots (src/render/parkedCars.ts)
+// and the simulation adds the ones near the action as standing bodies, so the network's car, the cars of an
+// evolving population and offline training all see them with their sensors and can run into them (before,
+// they were drawn only, and every car drove straight through them).
+// A car is parked only where the street leaves room beyond the lane moving cars use, by the very rule routes
+// use for their lane lines (laneOffset, carriageways of divided roads keeping right), never near a junction, a
+// tram track or a crossing.
+import type { Streets } from './streets';
+import type { Surface } from './surface';
+import type { Body, Obstacles } from './obstacles';
+import { laneOffset, Route, COMFORT_KERB, COMFORT_MAX } from './route';
+
+export const PARKED_IDS = 8_000_000;
+export const PARKED_W = 1.78, PARKED_L = 3.66;
+const GAP = 1.4;
+
+export interface ParkedSpot { x: number; z: number; h: number; c: number; t: number }
+
+// Italian street colours: lots of white, greys and black, some city-car pastels and a few reds
+export const PARKED_PAINT = [0xf2f0eb, 0xe9e7e2, 0xb9bcbf, 0x8d9196, 0x55595e, 0x1f2124, 0x24324f, 0x8e1f22, 0xc9b79a, 0x6f8a95, 0xb04a2c, 0xd8d0bd];
+
+export function parkingSpots(st: Streets, sf: Surface, tram: ArrayLike<number>[], crossings: ArrayLike<number>, paint = PARKED_PAINT): ParkedSpot[] {
+  const spots: ParkedSpot[] = [];
+  const deg = new Uint16Array(st.count);
+  for (let i = 0; i < st.segA.length; i++) { deg[st.segA[i]]++; deg[st.segB[i]]++; }
+  const grid = new Map<number, number[]>();
+  const key = (x: number, z: number) => (Math.floor(x / 20) + 1000) * 4000 + Math.floor(z / 20) + 1000;
+  const near = (x: number, z: number, list: Map<number, number[]>, r: number) => {
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
+      const c = list.get(key(x + i * 20, z + j * 20));
+      if (c) for (let k = 0; k < c.length; k += 2) if (Math.hypot(c[k] - x, c[k + 1] - z) < r) return true;
+    }
+    return false;
+  };
+  const add = (m: Map<number, number[]>, x: number, z: number) => { const k = key(x, z); if (!m.has(k)) m.set(k, []); m.get(k)!.push(x, z); };
+  // the tracks as points every 2 m along each line (its own points alone can be 40 m apart on a straight, and a car
+  // was parked on the rails between them, where trams stood behind it for good)
+  for (const l of tram) {
+    for (let k = 0; k + 1 < l.length; k += 2) {
+      add(grid, l[k], l[k + 1]);
+      if (k + 3 >= l.length) break;
+      const dx = l[k + 2] - l[k], dz = l[k + 3] - l[k + 1], n = Math.floor(Math.hypot(dx, dz) / 2);
+      for (let q = 1; q < n; q++) add(grid, l[k] + (dx * q) / n, l[k + 1] + (dz * q) / n);
+    }
+  }
+  const cross = new Map<number, number[]>();
+  for (let k = 0; k < crossings.length; k += 2) add(cross, crossings[k], crossings[k + 1]);
+  for (let v = 0; v < st.count; v++) if (deg[v] >= 3) add(cross, st.x[v], st.y[v]);
+  let seed = 1;
+  const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  // the real lane lines near each street piece: routes along the street through it (two nodes on either side,
+  // through bends), each way it is driven, built exactly as cars' routes are (bends, width changes and corner
+  // arcs move lanes away from the simple offset rule; a parked car there stood in the lane)
+  const nb: number[][] = Array.from({ length: st.count }, () => []);
+  for (let i = 0; i < st.segA.length; i++) { nb[st.segA[i]].push(st.segB[i]); nb[st.segB[i]].push(st.segA[i]); }
+  const hasEdge = (a: number, b: number) => { for (let e = st.off[a]; e < st.off[a + 1]; e++) if (st.adj[e] === b) return true; return false; };
+  const extend = (from: number, to: number) => {
+    const out: number[] = [];
+    let prev = from, cur = to;
+    for (let k = 0; k < 2; k++) {
+      const next = nb[cur].filter((x) => x !== prev);
+      if (next.length !== 1) break;
+      prev = cur; cur = next[0]; out.push(cur);
+    }
+    return out;
+  };
+  // every street piece by area, to keep spots out of other streets' carriageways (the two carriageways of a
+  // divided road share one asphalt area: the kerb search from one ran across into the other's lane)
+  const segGrid = new Map<number, number[]>();
+  const sk = (x: number, z: number) => (Math.floor(x / 25) + 2000) * 4000 + Math.floor(z / 25) + 2000;
+  for (let i = 0; i < st.segA.length; i++) {
+    const a = st.segA[i], b = st.segB[i], l = Math.hypot(st.x[b] - st.x[a], st.y[b] - st.y[a]);
+    for (let d = 0; d <= l; d += 10) {
+      const t = l ? d / l : 0, k = sk(st.x[a] + (st.x[b] - st.x[a]) * t, st.y[a] + (st.y[b] - st.y[a]) * t);
+      const list = segGrid.get(k) ?? []; if (!list.length) segGrid.set(k, list);
+      if (list[list.length - 1] !== i) list.push(i);
+    }
+  }
+  const inOtherStreet = (x: number, z: number, own: number) => {
+    const cx = Math.floor(x / 25), cz = Math.floor(z / 25);
+    for (let gx = cx - 1; gx <= cx + 1; gx++) for (let gz = cz - 1; gz <= cz + 1; gz++) {
+      for (const q of segGrid.get((gx + 2000) * 4000 + gz + 2000) ?? []) {
+        if (q === own) continue;
+        const a = st.segA[q], b = st.segB[q];
+        // (pieces sharing a node count too: a continuation of my own street only reaches me at that node, at least
+        // 6 m away, while the twin carriageway of a divided road can meet mine at a node and run right alongside)
+        const vx = st.x[b] - st.x[a], vz = st.y[b] - st.y[a], m2 = vx * vx + vz * vz || 1;
+        const t = Math.max(0, Math.min(1, ((x - st.x[a]) * vx + (z - st.y[a]) * vz) / m2));
+        const d = Math.hypot(st.x[a] + vx * t - x, st.y[a] + vz * t - z);
+        // within that street's own half width plus half a parked car: standing in its carriageway
+        if (d < st.roadWidth[st.segRoad[q]] / 2 + PARKED_W / 2) return true;
+      }
+    }
+    return false;
+  };
+  const lanePoints = (a: number, b: number) => {
+    const pts: number[] = [];
+    const chain = [...extend(b, a).reverse(), a, b, ...extend(a, b)];
+    for (const nodes of [chain, [...chain].reverse()]) {
+      let ok = true;
+      for (let k = 0; k + 1 < nodes.length && ok; k++) ok = hasEdge(nodes[k], nodes[k + 1]);
+      if (!ok) continue;
+      const r = new Route(st, nodes);
+      for (let i = 0; i < r.size; i++) pts.push(r.x[i], r.y[i]);
+    }
+    return pts;
+  };
+  for (let i = 0; i < st.segA.length; i++) {
+    const a = st.segA[i], b = st.segB[i], r = st.segRoad[i];
+    if (st.roadTunnel[r]) continue; // nobody parks in a tunnel
+    const ax = st.x[a], az = st.y[a], bx = st.x[b], bz = st.y[b];
+    const len = Math.hypot(bx - ax, bz - az);
+    if (len < PARKED_L + 4) continue;
+    const w = st.roadWidth[r], two = st.roadTwoWay[r];
+    // the lane rule of routes: two-way streets and divided-road carriageways keep right, other one-ways the centre
+    const twin = !two && (st.keepsRight(a, b) || st.keepsRight(b, a));
+    const lane = laneOffset(w, two || twin);
+    const ux = (bx - ax) / len, uz = (bz - az) / len, px = -uz, pz = ux; // right of the a->b direction
+    // a one-way carriageway keeps right in its own direction of travel
+    const twinDir = twin ? (st.keepsRight(a, b) ? 1 : -1) : 0;
+    for (const side of [1, -1]) {
+      // moving cars reach out to their lane offset + half a car + a margin on this side of the road
+      const centre = two ? (side > 0 ? lane : -lane) * side : twin ? lane * twinDir * side : 0;
+      const reach = Math.max(0, centre) + 0.93 + 0.55;
+      let lanes: number[] | null = null;
+      for (let s = 6; s + PARKED_L < len - 6; s += PARKED_L + GAP) {
+        const t = s + PARKED_L / 2;
+        const cx = ax + ux * t, cz = az + uz * t;
+        const kerb = sf.ray(cx, cz, px * side, pz * side, 12);
+        // (a lane closer than COMFORT_KERB to the other kerb is eased this way, up to COMFORT_MAX: see Route)
+        const ease = COMFORT_MAX && sf.ray(cx, cz, -px * side, -pz * side, 12) + centre < COMFORT_KERB ? COMFORT_MAX : 0;
+        if (kerb - 0.25 - PARKED_W < reach + ease || kerb > 9) continue;
+        const off = kerb - 0.25 - PARKED_W / 2;
+        const x = cx + px * side * off, z = cz + pz * side * off;
+        // the whole car on asphalt, away from tracks, crossings and junction boxes
+        if (!sf.isRoad(x + ux * 1.9, z + uz * 1.9) || !sf.isRoad(x - ux * 1.9, z - uz * 1.9)) continue;
+        if (near(x, z, grid, 4.5) || near(x, z, cross, 14)) continue;
+        if (rnd() < 0.3) continue; // gaps, as on a real street
+        if (inOtherStreet(x, z, i)) continue;
+        // no lane may pass within a car's width of it (both half widths and a margin)
+        lanes ??= lanePoints(a, b);
+        const hh = Math.atan2(uz, ux);
+        let clear = true;
+        for (let k = 0; k < lanes.length && clear; k += 2) {
+          const dx = lanes[k] - x, dz = lanes[k + 1] - z;
+          const lon = Math.abs(dx * Math.cos(hh) + dz * Math.sin(hh)), lat = Math.abs(dz * Math.cos(hh) - dx * Math.sin(hh));
+          if (lon < PARKED_L / 2 + 1.2 && lat < PARKED_W / 2 + 0.93 + 0.35) clear = false;
+        }
+        if (!clear) continue;
+        // facing the traffic on its side of the road
+        const flip = two ? side < 0 : twinDir < 0; // a carriageway's cars all face its one direction
+        const h = Math.atan2(uz, ux) + (flip ? Math.PI : 0) + (rnd() - 0.5) * 0.04;
+        spots.push({ x, z, h, c: paint[Math.floor(rnd() * paint.length)], t: rnd() });
+      }
+    }
+  }
+  return spots;
+}
+
+/** Standing bodies for the parked cars, found by area, for the obstacle field. */
+export class ParkedBodies {
+  private bodies: Body[];
+  private grid = new Map<number, number[]>();
+  private static CELL = 40;
+  constructor(readonly spots: ParkedSpot[]) {
+    this.bodies = spots.map((s, i) => ({ x: s.x, y: s.z, h: s.h, v: 0, id: PARKED_IDS + i }));
+    spots.forEach((s, i) => {
+      const k = this.key(s.x, s.z);
+      let list = this.grid.get(k);
+      if (!list) this.grid.set(k, (list = []));
+      list.push(i);
+    });
+  }
+  private key(x: number, y: number) { return (Math.floor(x / ParkedBodies.CELL) + 2000) * 4000 + Math.floor(y / ParkedBodies.CELL) + 2000; }
+  /** Adds every parked car within about r m of (x, y). */
+  addNear(obstacles: Obstacles, x: number, y: number, r: number) {
+    const C = ParkedBodies.CELL, n = Math.ceil(r / C);
+    const cx = Math.floor(x / C), cy = Math.floor(y / C);
+    for (let i = -n; i <= n; i++) for (let j = -n; j <= n; j++) {
+      const list = this.grid.get((cx + i + 2000) * 4000 + cy + j + 2000);
+      if (list) for (const k of list) obstacles.add(this.bodies[k]);
+    }
+  }
+}

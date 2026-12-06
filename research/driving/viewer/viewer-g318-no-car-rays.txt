@@ -1,0 +1,21 @@
+npm notice run milano-autopilot@1.0.0 npx
+npm notice run tsx tools/audit/viewer.ts research/driving/ablate/g318-no-car-rays.json
+== g318-no-car-rays (80 min, 8 drives): 23.2 km/h, 6.0 arrivals an hour
+   incidents an hour: crash: traffic car 57.0, crash: kerb 3.8, red 5.3, crash: tram 4.5
+   weaving: 126.4 steering reversals a km, steering work 135.3 a km; stop-go: 107.6 throttle reversals a km; lane 0.25 m
+   hanging back: 230.5 m behind a good driver a km (the good driver would have covered 12.5% more); standing 18.4% of the time, waits over 90 s 0.0 an hour
+   where it hangs back (m a km): behind a standing queue 11.9, following traffic 26.2, at a light or line 159.0, giving way 0.0, clear way or a gap not taken 33.5
+   standing behind a standing car: mean gap 7.1 m, over 4 m 71.6%, over 8 m 56.9% | following a moving car: mean headway 2.01 s, over 3 s 19.0%, under 0.8 s 19.2% | clear straight street: 46.3 km/h (limit 50)
+repeat spots:
+   3x g318-no-car-rays crash: traffic car @ 360,-200
+   3x g318-no-car-rays crash: traffic car @ -760,-820
+   3x g318-no-car-rays crash: traffic car @ 860,-1720
+   3x g318-no-car-rays crash: traffic car @ 300,-1840
+   3x g318-no-car-rays crash: tram @ -460,-120
+   3x g318-no-car-rays crash: traffic car @ -1540,-400
+   2x g318-no-car-rays crash: traffic car @ 220,0
+   2x g318-no-car-rays crash: traffic car @ 240,-100
+   2x g318-no-car-rays crash: traffic car @ 40,320
+   2x g318-no-car-rays crash: traffic car @ -1120,-760
+   2x g318-no-car-rays red @ -700,-860
+   2x g318-no-car-rays crash: kerb @ -620,700

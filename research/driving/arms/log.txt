@@ -1,0 +1,17 @@
+4:12:13 PM  input test: 6 runs (in17 / in27 x seeds 801, 802, 803), 30 generations of 200 each
+4:12:13 PM  in17-s801: training (the original 17 inputs (17-26 kept at zero weight))
+4:16:56 PM  input test: 6 runs (in17 / in27 x seeds 801, 802, 803), 20 generations of 200 each
+4:16:56 PM  in17-s801: training (the original 17 inputs (17-26 kept at zero weight))
+5:03:45 PM  in17-s801: best 37/48, score 1131 (generation 18)
+5:03:45 PM  in27-s801: training (all 27 inputs (the 10 new ones seeded small, as runs added inputs before))
+6:43:54 PM  input test: 6 runs (in17 / in27 x seeds 801, 802, 803), 20 generations of 200 each
+6:43:54 PM  in17-s801: done before
+6:43:54 PM  in27-s801: training (all 27 inputs (the 10 new ones seeded small, as runs added inputs before))
+9:26:24 PM  input test: 6 runs (in17 / in27 x seeds 801, 802, 803), 20 generations of 200 each
+9:26:24 PM  in17-s801: done before
+9:26:24 PM  in27-s801: training (all 27 inputs (the 10 new ones seeded small, as runs added inputs before))
+9:37:06 PM  in27-s801: best 45/48, score 2260 (generation 6)
+9:37:06 PM  in17-s802: training (the original 17 inputs (17-26 kept at zero weight))
+10:34:49 PM  in17-s802: best 39/48, score 1169 (generation 20)
+10:34:49 PM  in27-s802: training (all 27 inputs (the 10 new ones seeded small, as runs added inputs before))
+10:57:32 PM  in27-s801: re-scored on the classic score (the resumed run had re-scored its best with the graded one): best kept 38/48 1119 (gen 20 population); old pick kept as in27-s801.graded-pick.json. Baseline g288 on the same trips: 32/48 967.

@@ -1,0 +1,65 @@
+{
+ "state": "finished",
+ "run": "Input test in17-s801",
+ "pid": 18548,
+ "started": "2026-12-06T15:16:57.416Z",
+ "gens": 20,
+ "population": 200,
+ "trips": 6,
+ "done": 20,
+ "work": null,
+ "recent": [
+  "gen   9  L4  best  1047  arrived 5/6  crashed 0  red 0  close 1s  σ 0.050/0.15  top 10: explore 2, elite 1, fine 7  1171s  steer 114/km",
+  "gen  10  L4  best  1330  arrived 6/6  crashed 0  red 0  close 1s  σ 0.050/0.15  top 10: fine 9, explore 1  1312s  steer 105/km",
+  "gen  11  L4  best  1116  arrived 5/6  crashed 1  red 0  close 2s  σ 0.050/0.15  top 10: fine 8, fame 1, explore 1  1432s  steer 99/km",
+  "gen  12  L4  best  1313  arrived 6/6  crashed 0  red 0  close 2s  σ 0.050/0.15  top 10: fine 7, explore 2, elite 1  1632s  steer 100/km  | validation best 35/48 score 1060, run's best 36/48 1079 (gen 6), app -",
+  "gen  13  L4  best  1081  arrived 5/6  crashed 1  red 0  close 5s  σ 0.050/0.15  top 10: fine 7, elite 2, explore 1  1774s  steer 112/km",
+  "gen  14  L4  best  1314  arrived 6/6  crashed 0  red 0  close 1s  σ 0.050/0.15  top 10: explore 2, fine 8  1947s  steer 129/km",
+  "gen  15  L4  best  1178  arrived 6/6  crashed 0  red 0  close 2s  σ 0.050/0.15  top 10: fine 8, explore 1, elite 1  2075s  steer 112/km",
+  "gen  16  L4  best  1383  arrived 6/6  crashed 0  red 0  close 5s  σ 0.050/0.15  top 10: explore 4, fine 5, elite 1  2243s  steer 114/km",
+  "gen  17  L4  best  1327  arrived 6/6  crashed 0  red 0  close 1s  σ 0.050/0.15  top 10: fine 7, explore 2, elite 1  2421s  steer 121/km",
+  "gen  18  L4  best  1266  arrived 6/6  crashed 0  red 0  close 6s  σ 0.050/0.15  top 10: explore 3, fine 5, jump 1, elite 1  2571s  steer 116/km  | validation best 37/48 score 1131, run's best 37/48 1131 (gen 18), app -",
+  "gen  19  L4  best  1259  arrived 6/6  crashed 0  red 0  close 2s  σ 0.050/0.15  top 10: elite 1, fine 8, explore 1  2793s  steer 129/km",
+  "gen  20  L4  best  1317  arrived 6/6  crashed 0  red 0  close 1s  σ 0.050/0.15  top 10: explore 2, fine 6, elite 2  3001s  steer 118/km  | validation best 36/48 score 1099, run's best 37/48 1131 (gen 18), app -"
+ ],
+ "validationTrips": 48,
+ "newNetwork": false,
+ "bar": null,
+ "champion": null,
+ "champions": [],
+ "resumedAt": 2,
+ "statsFile": "research/driving/arms/in17-s801/record.json",
+ "gen": 20,
+ "tripLength": 1400,
+ "updated": "2026-12-06T16:03:44.962Z",
+ "secondsPerGen": 166,
+ "secondsLeft": 0,
+ "eta": "2026-12-06T16:03:44.928Z",
+ "elapsedSeconds": 3025,
+ "sigma": 0.05,
+ "phase": "ga",
+ "level": 4,
+ "levelName": "the full world",
+ "last": {
+  "best": 1316.5,
+  "arrived": 6,
+  "topArrivedRate": 0.9133,
+  "topCrashRate": 0.065,
+  "topMean": 1228.1
+ },
+ "trend": {
+  "arrivedRate10": 0.80267,
+  "arrivedRatePrev10": 0.74765,
+  "crashRate10": 0.1485,
+  "crashRatePrev10": 0.22300000000000003
+ },
+ "runBest": {
+  "arrived": 37,
+  "score": 1131,
+  "gen": 18
+ },
+ "lastValidation": {
+  "gen": 20,
+  "champion": 37
+ }
+}

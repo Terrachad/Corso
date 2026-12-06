@@ -1,0 +1,10 @@
+npm notice run milano-autopilot@1.0.0 npx
+npm notice run tsx tools/audit/viewer.ts public/brains/g288.json
+== g288 (80 min, 8 drives): 33.5 km/h, 9.8 arrivals an hour
+   incidents an hour: crash: kerb 3.8, crash: traffic car 1.5
+   weaving: 66.9 steering reversals a km, steering work 100.4 a km; stop-go: 22.8 throttle reversals a km; lane 0.17 m
+   hanging back: 99.9 m behind a good driver a km (the good driver would have covered -0.5% more); standing 7.8% of the time, waits over 90 s 0.0 an hour
+   where it hangs back (m a km): behind a standing queue 0.6, following traffic 3.3, at a light or line 58.1, giving way 0.0, clear way or a gap not taken 37.9
+   standing behind a standing car: mean gap 6.1 m, over 4 m 100.0%, over 8 m 0.0% | following a moving car: mean headway 1.57 s, over 3 s 8.2%, under 0.8 s 13.2% | clear straight street: 46.9 km/h (limit 50)
+repeat spots:
+   2x g288 crash: traffic car @ -420,-860

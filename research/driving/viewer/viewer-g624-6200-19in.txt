@@ -1,0 +1,10 @@
+npm notice run milano-autopilot@1.0.0 npx
+npm notice run tsx tools/audit/viewer.ts data-raw/champions/g624-42of48.json
+== g624-42of48 (80 min, 8 drives): 20.8 km/h, 4.5 arrivals an hour
+   incidents an hour: crash: traffic car 5.3, crash: tram 0.8, red 0.8
+   weaving: 130.6 steering reversals a km, steering work 141.0 a km; stop-go: 49.1 throttle reversals a km; lane 0.35 m
+   hanging back: 402.2 m behind a good driver a km (the good driver would have covered 43.3% more); standing 22.3% of the time, waits over 90 s 0.0 an hour
+   where it hangs back (m a km): behind a standing queue 37.0, following traffic 126.2, at a light or line 200.8, giving way 0.0, clear way or a gap not taken 38.3
+   standing behind a standing car: mean gap 14.9 m, over 4 m 83.7%, over 8 m 79.9% | following a moving car: mean headway 3.07 s, over 3 s 44.2%, under 0.8 s 0.3% | clear straight street: 45.7 km/h (limit 50)
+repeat spots:
+   5x g624-42of48 crash: traffic car @ 860,-1720

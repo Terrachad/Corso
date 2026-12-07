@@ -62,7 +62,7 @@ export function cardTree(species: string, variant: number, lod: number): THREE.B
     }
   };
   // (a stem beside a wall leans out toward the light)
-  const lean = (r() - 0.5) * 0.3 + reach * 0.42, leanZ = (r() - 0.5) * 0.3;
+  const lean = (r() - 0.5) * 0.3 + reach * 0.24, leanZ = (r() - 0.5) * 0.3;
   // (the big street trees stand on a flared foot)
   if (S.limbs && lod < 2) tube(0, -0.05, 0, 0, 0.75, 0, S.trunkR * 1.6, S.trunkR * 1.0, 9);
   if (reach > 0) {
@@ -117,42 +117,90 @@ export function cardTree(species: string, variant: number, lod: number): THREE.B
   return g;
 }
 
-/** Four tiles of painted leaves (white, alpha-cut): the card's vertex colour gives the green. */
+/** Four tiles of leaf sprays (white, alpha-cut): lobed plane leaves on twigs, sparse toward the rim, so a card's edge is leaves and sky, never a mass. The card's vertex colour gives the green. */
 function leafTexture() {
-  const N = 256, cv = document.createElement('canvas');
+  const N = 512, cv = document.createElement('canvas');
   cv.width = cv.height = N;
   const g = cv.getContext('2d')!;
   const r = rnd(77);
+  const leaf = (x: number, y: number, size: number, turn: number, shade: number) => {
+    // five pointed lobes round a short stalk
+    g.save(); g.translate(x, y); g.rotate(turn);
+    g.fillStyle = `rgb(${shade},${shade},${shade})`;
+    g.beginPath();
+    const lobes = [[-1.9, 0.5], [-1.0, 0.95], [0, 1.15], [1.0, 0.95], [1.9, 0.5]];
+    g.moveTo(0, -0.25 * size);
+    for (let k = 0; k < lobes.length; k++) {
+      const [a, len] = lobes[k];
+      g.lineTo(Math.sin(a - 0.33) * size * 0.42, -Math.cos(a - 0.33) * size * 0.42 + size * 0.2);
+      g.lineTo(Math.sin(a) * size * len, -Math.cos(a) * size * len + size * 0.2);
+    }
+    g.lineTo(Math.sin(2.25) * size * 0.42, -Math.cos(2.25) * size * 0.42 + size * 0.2);
+    g.closePath(); g.fill();
+    // the midrib, a little darker
+    g.strokeStyle = `rgb(${shade - 38},${shade - 38},${shade - 38})`; g.lineWidth = 1;
+    g.beginPath(); g.moveTo(0, size * 0.2); g.lineTo(0, -size * 0.9); g.stroke();
+    g.restore();
+  };
   for (let tile = 0; tile < 4; tile++) {
-    const ox = (tile % 2) * N / 2, oy = Math.floor(tile / 2) * N / 2, T = N / 2;
+    const T = N / 2, ox = (tile % 2) * T, oy = Math.floor(tile / 2) * T;
     g.save();
-    g.beginPath(); g.rect(ox + 2, oy + 2, T - 4, T - 4); g.clip();
-    for (let k = 0; k < 280; k++) {
-      // leaves thin out toward the card's edge, so cards never show as squares
-      const a = r() * Math.PI * 2, d = Math.pow(r(), 0.7) * T * 0.44;
-      const x = ox + T / 2 + Math.cos(a) * d, y = oy + T / 2 + Math.sin(a) * d;
-      const shade = 150 + Math.floor(r() * 105);
-      g.fillStyle = `rgb(${shade},${shade},${shade})`;
-      g.beginPath();
-      g.ellipse(x, y, 3.2 + r() * 3.4, 1.8 + r() * 1.9, r() * Math.PI, 0, Math.PI * 2);
-      g.fill();
+    g.beginPath(); g.rect(ox + 3, oy + 3, T - 6, T - 6); g.clip();
+    // a few twigs from the middle, leaves along them, thinning outward
+    for (let tw = 0; tw < 9; tw++) {
+      const a = (tw / 9) * Math.PI * 2 + r() * 0.6, len = T * (0.3 + r() * 0.16);
+      const bend = (r() - 0.5) * 0.9;
+      g.strokeStyle = 'rgb(96,96,96)'; g.lineWidth = 1.6;
+      g.beginPath(); g.moveTo(ox + T / 2, oy + T / 2);
+      let px = ox + T / 2, py = oy + T / 2;
+      const steps = 9;
+      for (let k = 1; k <= steps; k++) {
+        const aa = a + bend * (k / steps);
+        px += Math.cos(aa) * len / steps; py += Math.sin(aa) * len / steps;
+        g.lineTo(px, py);
+      }
+      g.stroke();
+      px = ox + T / 2; py = oy + T / 2;
+      for (let k = 1; k <= steps; k++) {
+        const aa = a + bend * (k / steps);
+        px += Math.cos(aa) * len / steps; py += Math.sin(aa) * len / steps;
+        const n = k < 3 ? 1 : 2 + (r() < 0.5 ? 1 : 0);
+        for (let j = 0; j < n; j++) {
+          if (r() < 0.12 * k / steps * 3) continue;
+          leaf(px + (r() - 0.5) * 26, py + (r() - 0.5) * 26, 9 + r() * 7, r() * Math.PI * 2, 140 + Math.floor(r() * 115));
+        }
+      }
     }
     g.restore();
   }
   // (a solid corner: tubes sample the texture there in the shadow pass)
-  g.fillStyle = '#fff'; g.fillRect(0, N - 3, 3, 3);
+  g.fillStyle = '#fff'; g.fillRect(0, N - 4, 4, 4);
   const t = new THREE.CanvasTexture(cv);
   t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 4;
+  t.anisotropy = 8;
   return t;
 }
 
-export function leafMaterials(sunDir: { value: THREE.Vector3 }) {
+const WIND = /* glsl */ `
+        // wind: the whole crown sways a little, each spray flutters on its own beat (trunks stand still)
+        if (uv.x >= 0.0) {
+          vec3 wp0 = position;
+          #ifdef USE_INSTANCING
+          wp0 = (instanceMatrix * vec4(position, 1.0)).xyz;
+          #endif
+          float gust = sin(uTime * 0.7 + wp0.x * 0.05 + wp0.z * 0.04) * 0.6 + sin(uTime * 1.9 + wp0.x * 0.3) * 0.4;
+          float lift = smoothstep(3.0, 12.0, position.y);
+          transformed.x += (gust * 0.09 + sin(uTime * 3.1 + position.x * 2.3 + position.z * 1.7 + wp0.x) * 0.035) * lift;
+          transformed.z += (gust * 0.06 + cos(uTime * 2.6 + position.y * 2.1 + wp0.z) * 0.035) * lift;
+          transformed.y += sin(uTime * 3.7 + position.x * 3.1 + wp0.z * 0.7) * 0.025 * lift;
+        }`;
+
+export function leafMaterials(sunDir: { value: THREE.Vector3 }, time: { value: number } = { value: 0 }) {
   const map = leafTexture();
   const material = new THREE.MeshStandardMaterial({ vertexColors: true, map, side: THREE.DoubleSide, roughness: 0.8, metalness: 0 });
   material.onBeforeCompile = (s) => {
-    s.uniforms.uSunDir = sunDir;
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vLeafN;\nvarying vec3 vBarkP;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvBarkP = position;\nvec3 leafN = normal;\n#ifdef USE_INSTANCING\nleafN = mat3(instanceMatrix) * leafN;\n#endif\nvLeafN = normalize(mat3(modelMatrix) * leafN);');
+    s.uniforms.uSunDir = sunDir; s.uniforms.uTime = time;
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float uTime;\nvarying vec3 vLeafN;\nvarying vec3 vBarkP;').replace('#include <begin_vertex>', '#include <begin_vertex>' + WIND + '\nvBarkP = position;\nvec3 leafN = normal;\n#ifdef USE_INSTANCING\nleafN = mat3(instanceMatrix) * leafN;\n#endif\nvLeafN = normalize(mat3(modelMatrix) * leafN);');
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', `#include <common>
         uniform vec3 uSunDir; varying vec3 vLeafN; varying vec3 vBarkP;
@@ -168,10 +216,10 @@ export function leafMaterials(sunDir: { value: THREE.Vector3 }) {
           diffuseColor.rgb *= leafTexel.rgb;
         } else {
           // bark: grey-olive plates that flake to pale cream and to darker green-brown, as a plane's does; fine fissures
-          vec3 bp = vBarkP * vec3(4.2, 1.5, 4.2);
+          vec3 bp = vBarkP * vec3(17.0, 7.5, 17.0);
           float plate = bn(bp), plate2 = bn(bp * 2.3 + 7.0);
           vec3 bark = diffuseColor.rgb;
-          bark = mix(bark, bark * vec3(1.42, 1.4, 1.3), smoothstep(0.58, 0.63, plate));
+          bark = mix(bark, bark * vec3(1.3, 1.29, 1.22), smoothstep(0.6, 0.64, plate));
           bark = mix(bark, bark * vec3(0.62, 0.64, 0.56), smoothstep(0.6, 0.66, plate2) * (1.0 - smoothstep(0.58, 0.63, plate)));
           bark *= 0.86 + 0.28 * bn(vBarkP * vec3(19.0, 3.0, 19.0));
           // darker toward the foot, where the street reaches it
@@ -180,17 +228,32 @@ export function leafMaterials(sunDir: { value: THREE.Vector3 }) {
         }`)
       // the crown is lit by its rounded normal on both faces, and glows a little where the sun comes through it
       .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n normal = normalize((viewMatrix * vec4(vLeafN, 0.0)).xyz);')
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n if (vMapUv.x >= 0.0) totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.92, 0.55) * 0.9 * max(0.0, -dot(vLeafN, uSunDir));');
+      // seen against the sun a leaf is a lit pane: the light comes through it, yellow-green
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        if (vMapUv.x >= 0.0) {
+          vec3 sunV = normalize((viewMatrix * vec4(uSunDir, 0.0)).xyz);
+          float through = pow(max(dot(-normalize(vViewPosition), sunV), 0.0), 2.5);
+          // only where the sun reaches the leaf (the shadow map says), and only as strong as the sun is now
+          vec3 sunNow = vec3(0.0);
+          #if NUM_DIR_LIGHTS > 0
+          sunNow = directionalLights[0].color * 0.139;
+          #if defined(USE_SHADOWMAP) && NUM_DIR_LIGHT_SHADOWS > 0
+          DirectionalLightShadow ls = directionalLightShadows[0];
+          if (receiveShadow) sunNow *= getShadow(directionalShadowMap[0], ls.shadowMapSize, ls.shadowIntensity, ls.shadowBias, ls.shadowRadius, vDirectionalShadowCoord[0]);
+          #endif
+          #endif
+          totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.92, 0.5) * sunNow * (0.55 * max(0.0, -dot(vLeafN, uSunDir)) + 1.5 * through);
+        }`);
   };
-  material.customProgramCacheKey = () => 'leaf-cards-v3';
+  material.customProgramCacheKey = () => 'leaf-cards-v6';
   // shadows are cut by the same leaves
   const depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map, alphaTest: 0.4 });
   // a crown is not a lid: the sun finds its way through in flecks. The gaps are a pattern on the plane square to the
   // sun, so every card along one ray agrees on it and the fleck reaches the ground whatever the crown's depth
   depth.onBeforeCompile = (s) => {
-    s.uniforms.uSunDir = sunDir;
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vSunP;\nuniform vec3 uSunDir;')
-      .replace('#include <begin_vertex>', `#include <begin_vertex>
+    s.uniforms.uSunDir = sunDir; s.uniforms.uTime = time;
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vSunP;\nuniform vec3 uSunDir;\nuniform float uTime;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>${WIND}
         vec4 dwp = vec4(transformed, 1.0);
         #ifdef USE_INSTANCING
         dwp = instanceMatrix * dwp;
@@ -210,6 +273,6 @@ export function leafMaterials(sunDir: { value: THREE.Vector3 }) {
         }
         #endif`);
   };
-  depth.customProgramCacheKey = () => 'leaf-depth-v2';
+  depth.customProgramCacheKey = () => 'leaf-depth-v3';
   return { material, depth };
 }

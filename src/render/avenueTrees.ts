@@ -11,7 +11,8 @@ import { crownExtent } from './cardTrees';
  *  - trees stand at an even spacing along the whole street (not per segment), on both sides, in the pavement:
  *    the kerb is measured from the centre line, the pavement must be at least 1.9 m wide, and the stem stands
  *    0.8 to 1.7 m behind the kerb;
- *  - no tree within 11 m of a junction, 4 m of a crossing, 1.8 m of a pole or lamp, or 7.5 m of a mapped tree
+ *  - no tree within 11 m of a junction, 4 m of a crossing, 1.8 m of a signal pole, 7.2 m of a lamp or tram pole
+ *    (their heads would stand inside the crown), or 7.5 m of a mapped tree
  *    or of another row's tree;
  *  - the crown is fitted to the room: the distance to the nearest wall picks the habit (free, leaning, grown
  *    over the street), so no crown passes through a house front or its balconies. Crowns start above the tram
@@ -23,10 +24,13 @@ import { crownExtent } from './cardTrees';
  */
 export interface AvenueTree { x: number; z: number; rot: number; scale: number; habit: number; seed: number }
 
-const HABITS = ['viale0', 'viale1', 'viale2', 'viale3'];
+// (the tightest habit, grown wholly over the street, is not planted: its stem leaned and its crown was thin; such spots stay bare)
+const HABITS = ['viale0', 'viale1', 'viale2'];
 /** how far balconies, awnings and cornices stand out from a wall (m) */
 const PROJECTION = 1.15;
 const GAP = 10.5;
+/** a lamp or a tram pole nearer than this to a stem would stand under its crown (the crown's reach along the street, with air) */
+const LAMP_CLEAR = 7.2;
 /** radius of a stem's flared foot at scale 1 (cardTrees: trunk 0.4 m x 1.6), with a little air */
 const FOOT = 0.68;
 
@@ -43,6 +47,8 @@ export interface AvenueInputs {
   walls: Float32Array;
   /** x, z of mapped trees; poles, lamps and crossings to keep clear of */
   mapped: number[]; poles: number[]; crossings: number[];
+  /** x, z of street lamps: their heads stand at crown height, so no tree within reach of one */
+  lamps: number[];
 }
 
 class Points {
@@ -111,10 +117,12 @@ export function avenueTrees(inp: AvenueInputs) {
   for (let v = 0; v < inp.degree.length; v++) if (inp.degree[v] >= 3) junctions.add(X[v], Y[v]);
   for (let i = 0; i < inp.crossings.length; i += 2) crossings.add(inp.crossings[i], inp.crossings[i + 1]);
   for (let i = 0; i < inp.poles.length; i += 2) poles.add(inp.poles[i], inp.poles[i + 1]);
+  const lamps = new Points(8);
+  for (let i = 0; i < inp.lamps.length; i += 2) lamps.add(inp.lamps[i], inp.lamps[i + 1]);
   for (let i = 0; i < inp.mapped.length; i += 2) mapped.add(inp.mapped[i], inp.mapped[i + 1]);
   const ext = HABITS.map(crownExtent);
   const trees: AvenueTree[] = [];
-  const stats = { streets: 0, trees: 0, habits: [0, 0, 0, 0], onRoad: 0, narrowPavement: 0, noRoom: 0, taken: 0, junction: 0, indoors: 0 };
+  const stats = { streets: 0, trees: 0, habits: [0, 0, 0], onRoad: 0, narrowPavement: 0, noRoom: 0, taken: 0, junction: 0, indoors: 0, lamp: 0 };
   const hash = (a: number, b: number) => { const s = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return s - Math.floor(s); };
 
   for (let i = 0; i < R.length; ) {
@@ -162,6 +170,8 @@ export function avenueTrees(inp: AvenueInputs) {
           // the whole foot of the stem, flare included, clear of anything that reads as roadway
           if (!offRoad(raster, x, z, FOOT * scale)) { stats.narrowPavement++; continue; }
           if (poles.near(x, z, 1.8) || mapped.near(x, z, 7.5) || own.near(x, z, 7.5)) { stats.taken++; continue; }
+          // (a lamp's head or a tram pole's top inside a crown: the tree gives way)
+          if (lamps.near(x, z, LAMP_CLEAR)) { stats.lamp++; continue; }
           // (where the map's roadway runs under a house front, so does its pavement: nothing is planted indoors)
           if (walls.inside(x, z)) { stats.indoors++; continue; }
           const room = walls.dist(x, z, 14) - PROJECTION;

@@ -390,7 +390,7 @@ export function createCity(build: CityBuild, u: Uniforms, atlas: { albedo: THREE
     group.add(mesh);
   }
 
-  const cards = next && kit ? { make: cardTree, ...leafMaterials(kit.sunDir) } : undefined;
+  const cards = next && kit ? { make: cardTree, ...leafMaterials(kit.sunDir, kit.u.uTime) } : undefined;
   const forest = new Forest(build.trees, build.streetTrees, cards);
   group.add(forest.group);
 

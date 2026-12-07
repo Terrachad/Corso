@@ -45,6 +45,8 @@ const ACCENT = 0xff5b14;
 const SAVED_KEY = 'milano-autopilot:brain:v4';
 // drone-style follow: high enough to clear Milan's ~25 m cornices
 // (?v=next: a low follow a few metres above the street, the road and the sky ahead of the car)
+/** where the redesign opens: Bastioni di Porta Volta, heading south (x, z, dx, dz) */
+const HERO_START = [-634, -1160, -0.23, 0.97];
 const CHASE = NEXT ? { d: 19, p: 1.33 } : { d: 140, p: 0.7 };
 const DRIVE_CAM = { d: 60, p: 0.95 };
 const EVO_CAM = { d: 170, p: 0.68 };
@@ -206,14 +208,14 @@ function boot(build: CityBuild, brainFile: any) {
   const trunks: number[] = [];
   if (nextCity && city.cards && build.walls) {
     const xz = (mesh: THREE.InstancedMesh, out: number[]) => { const a = mesh.instanceMatrix.array; for (let i = 0; i < mesh.count; i++) out.push(a[i * 16 + 12], a[i * 16 + 14]); };
-    const poles: number[] = furniture.poles.flat();
-    xz(lampPosts as THREE.InstancedMesh, poles);
-    if (overhead) xz(overhead.poles, poles);
+    const poles: number[] = furniture.poles.flat(), tall: number[] = [];
+    xz(lampPosts as THREE.InstancedMesh, tall);
+    if (overhead) xz(overhead.poles, tall);
     const mapped: number[] = [];
     for (let i = 0; i < build.streetTrees; i++) mapped.push(build.trees[i * 4], build.trees[i * 4 + 1]);
     const rows = avenueTrees({
       roads: build.graph.roads, nodeX: world.streets.x, nodeY: world.streets.y, degree: world.signals.degree, names,
-      raster: placeOn, surfAt: (x, z) => groundMap.surfAt(x, z), walls: build.walls, mapped, poles, crossings: crossingPts,
+      raster: placeOn, surfAt: (x, z) => groundMap.surfAt(x, z), walls: build.walls, mapped, poles, lamps: tall, crossings: crossingPts,
     });
     avenue = new AvenueRows(rows.trees, city.cards);
     avenueStats = rows.stats;
@@ -412,6 +414,8 @@ function boot(build: CityBuild, brainFile: any) {
   // ?at=x,z,dx,dz puts the car on the street nearest (x, z), facing (dx, dz): a fixed subject for review shots
   const at = params.get('at')?.split(',').map(Number);
   if (at && at.length >= 2 && at.every(Number.isFinite)) world.placeHero(at[0], at[1], at[2] ?? 1, at[3] ?? 0);
+  // (?v=next) the piece opens on a tree-lined bastione, facing the low sun: a street the map has right
+  else if (nextCity) world.placeHero(HERO_START[0], HERO_START[1], HERO_START[2], HERO_START[3]);
   const pinned = params.get('cam')?.split(',').map(Number);
   if (pinned && pinned.length >= 2) {
     const [px, pz, pd = 120, pp = 0.3, pa = -90] = pinned;

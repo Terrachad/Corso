@@ -37,6 +37,7 @@ export const LOOKS: Record<string, Look> = {
     sky: 0xd8e0e7, ground: 0xa69882, hemiIntensity: 1.95, haze: 0xe6dccd,
     horizon: [0.93, 0.87, 0.78], zenith: [0.42, 0.58, 0.74], aoColor: 0x2b2118, aoIntensity: 1.55,
     grade: { warmth: 0, saturation: 1, contrast: 1, lift: 0, gain: 1 },
+    cloud: 0.3, cloudSeed: [8.1, 4.4],
   },
   // golden hour: a low sun rakes the streets, long shadows, warm light against cool shade
   golden: {
@@ -51,6 +52,8 @@ export const LOOKS: Record<string, Look> = {
     sky: 0xe1e6ea, ground: 0xb5b0a6, hemiIntensity: 2.9, haze: 0xd8dbdc,
     horizon: [0.86, 0.87, 0.87], zenith: [0.70, 0.75, 0.79], aoColor: 0x1d2228, aoIntensity: 1.9,
     grade: { warmth: -0.025, saturation: 0.82, contrast: 1.06, lift: 0.02, gain: 1.0 },
+    // (a closed deck)
+    cloud: 0.97, skyGain: 3.2, cloudSeed: [2.2, 6.1],
   },
   // blue hour: the sun just gone, a deep blue sky, the city's lights coming on
   blue: {
@@ -58,6 +61,7 @@ export const LOOKS: Record<string, Look> = {
     sky: 0x5b74a6, ground: 0x2a2630, hemiIntensity: 1.35, haze: 0x6a7698,
     horizon: [0.80, 0.55, 0.42], zenith: [0.10, 0.17, 0.36], aoColor: 0x0d1020, aoIntensity: 1.5,
     grade: { warmth: -0.02, saturation: 1.08, contrast: 1.12, lift: 0.0, gain: 1.06 },
+    cloud: 0.22, skyGain: 3, cloudSeed: [5.5, 7.7],
   },
   // a low winter sun (the redesign's look): 25° up, just west of south. Milan's long streets run a little off that
   // line, so the sun rakes one side of each at a shallow angle (every reveal, sill and balcony throws a long shadow),

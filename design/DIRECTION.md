@@ -1,6 +1,6 @@
 # Corso: direction
 
-Status: stage 2, a vertical slice (five passes; the latest is 9.4e). Two places (camera H, Viale Monte Nero; camera S, the Via Cusani junction)
+Status: stage 2, a vertical slice (six passes; the latest is 9.4f). Two places (camera H, Viale Monte Nero; camera S, the Via Cusani junction)
 are built toward the new bar behind `?v=next`. The app that opens without the flag is unchanged. Sections 1 to 8
 are stage 1 as written; where stage 2 overturns them it says so there, and section 9 holds the stage-2 bar, what
 was built, what still falls short and the plan to roll the slice out.
@@ -253,7 +253,8 @@ so it has no filmic curve and no grade.
 ## 6. Stage-2 build plan (as planned in stage 1; superseded by 9.5)
 
 Acceptance cameras (all with `?v=next`):
-- H (hero): `&at=1208,1372,-0.35,0.94&cam=1209.3,1372.5,12,1.36,123.1` (Viale Monte Nero, looking south-west)
+- A (hero since pass 6): no `at`, `&still` (Bastioni di Porta Volta, heading south: where the app opens)
+- H (the first hero, kept as a check): `&at=1208,1372,-0.35,0.94&cam=1209.3,1372.5,12,1.36,123.1` (Viale Monte Nero, looking south-west)
 - D (diagnostic): `&cam=-936,96,140,0.7,-19`
 - C (city): `&cam=0,0,2700,0.6,-90`
 - N (night): camera H with Night on
@@ -563,6 +564,71 @@ Still wrong after pass 5:
   printed while frames were taken (23 to 56 ms) include the six probe faces and say nothing about a drive.
 - Not built: screen-space reflections, far impostors (balconies still appear near 300 m), paving laid along the
   street, the flat pale squares (`p5-S.jpg`, left), cafe tables, bike racks, signs, temporal anti-aliasing.
+
+### 9.4f Pass 6, first milestone (2026-12-08): the bastione as hero, trees up close
+
+Frames (every one looked at): `review/p6-A.jpg` (the new hero and the app's first frame: `?v=next&still`),
+`p6-motion-a-1…3.jpg` (the follow view down the bastione), `p6-S.jpg`, `p6-H.jpg` (H kept as a check),
+`p6-diag-lod-a.jpg` / `-b.jpg` (half size: tree level-of-detail switch at 150 m and at 55 m, same moment).
+Before: `p5-A.jpg`, `p5-motion-a-1…3.jpg`, `p5-S.jpg`, `p5-H.jpg`.
+
+Built:
+- **Hero A.** Under `?v=next` the car starts on Bastioni di Porta Volta heading south (`HERO_START` in
+  `src/main.ts`, through the same `placeHero` call `?at=` uses), so the first frame and the opening descent land
+  there. Acceptance camera A: `?v=next&still`. H stays as a check of a street the map has wrong. Chosen from the
+  streets looked at in pass 5 (this one and Viale Bianca Maria); no wider search was made.
+- **Leaves**: sprays of lobed plane leaves on twigs, sparse toward the card's rim, in place of overlapping
+  ovals; seen against the sun a leaf lights up (`cardTrees.ts`). **Bark** plates four times finer. **Wind**: the
+  crown sways and each spray flutters, in the shadow pass too, so the dapple on the street moves with it.
+- **Lamps and tram poles**: no stem within 5.2 m of one (1,384 spots given up). 3,308 trees on 659 streets;
+  0 on a road surface.
+- The tightest habit's stem leans about half as far.
+
+Proofs: ground hashes equal 9.3's after the last edit; `src/sim/` byte-identical to the pre-stage-2 backup.
+Backup of this pass's start: `../_milano-backups/pre-pass6-20261208`.
+
+Still wrong:
+- A lamp still stands under a crown's edge (`p6-motion-a-1.jpg`, right): 5.2 m clears the stem, not the whole
+  crown, which reaches up to 9 m over the street.
+- The tight habit still leans visibly and its crown is now thin and dark (`p6-S.jpg`).
+- Wind was judged from code and from stills that differ frame to frame, not watched. The level-of-detail pair
+  shows no difference at half size in a still; a pixel comparison was useless (wind and grain move every frame),
+  so a pop in motion is not ruled out.
+- Leaves glow by the sun's direction only: a tree in a building's shadow glows as well, and at night.
+- Not started from pass 6: the pale flat fills (traffic island in `p6-motion-a-2.jpg`, the square in `p6-S.jpg`,
+  the forecourt in `p6-A.jpg`), cloud drift and shadows, the `fog` / `afternoon` / `blue` skies, screen-space
+  reflections, far impostors, paving direction.
+
+### 9.4g Pass 6, second sitting (2026-12-08), and the owner's verdict
+
+Frames (looked at): `review/p6b-A.jpg`, `p6b-motion-a-2.jpg`, `p6b-S.jpg`, `p6b-n.jpg` (A at night, half size),
+`p6b-wind-sheet.jpg` (six moments 0.25 s apart, crowns at A).
+
+Built: leaves light up only where the shadow map says the sun reaches them and only as strongly as the sun
+shines (no glow in shade or at night: `p6b-n.jpg`); no stem within 7.2 m of a lamp or tram pole; the tightest
+habit is no longer planted (2,682 trees on 598 streets, 0 on a road surface); block ground and squares darker,
+with joints; `fog`, `afternoon` and `blue` given their own cloud cover in `looks.ts`. Ground hashes equal 9.3's.
+
+Not done or not verified: the three other skies were never seen (the review capture resets the look to the
+director's choice, so those frames showed `sera`). The island's inner field (`p6b-motion-a-2.jpg`) and the square
+at the left of `p6b-S.jpg` are still pale: they are not the surfaces that were darkened, and what they are was
+not found. The darkened block ground reads red-brown. The wind sheet shows the crowns hold their shape; the
+motion itself is too small to judge from it. No cloud drift, no cloud shadows, no reflections, impostors or
+paving direction.
+
+**Owner, on `p6-A.jpg` and `p6-motion-a-2.jpg`: "Trees are still kind of horrible, some roads too, after driving
+fix."** The map fix for the over-wide viali waits for the driving test. Trees and roads come before everything
+else. Not started; the brief for the next session:
+- Trees: card crowns on straight poles are dropped as the near tree. A plane tree with real structure (a massive
+  trunk forking low into a few limbs in a vase, branches, twigs, dense leaf clusters on the twigs), in a few
+  sizes, crowns wide enough to meet over the road, bark peeling in large irregular patches, wind on the limbs,
+  levels of detail down to an impostor. Grown in code (space colonisation) or with `tools/blender/` headless.
+  One tree judged beside the car before any roll-out. The placement rule (`avenueTrees.ts`) stays; its crown
+  sizes and the lamp clearance must be re-fitted to the new crown.
+- Roads: asphalt dark grey with fine aggregate, repairs, sealed cracks, tyre polish, manholes and drains
+  (`streetMaterial.ts`: the photographed tarmac now reads as brown gravel under the low sun); the worn marking
+  set by rule from the map's lanes and crossings (the worker already writes dashes and zebras: find why none
+  shows at A), all visual, no drivable vertex moved. Then the pale island and square.
 
 ### 9.5 Revised plan
 

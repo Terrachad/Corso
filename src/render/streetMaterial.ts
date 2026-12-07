@@ -96,8 +96,9 @@ export function streetMaterial(time: { value: number }, tile: { value: THREE.Vec
           vec2 u1 = vec2(vXZ.x, -vXZ.y) / 2.9;
           float gl = lum3(texture2D(uAsph, u1).rgb) / (lum3(textureLod(uAsph, vec2(0.5), 10.0).rgb) + 1e-3);
           vec3 n1 = texture2D(uAsphN, u1).xyz * 2.0 - 1.0;
-          c *= 0.2 * clamp(gl, 0.6, 1.5) * (0.85 + 0.3 * mid) * vec3(0.98, 1.0, 1.03);
-          gRough = 0.9;
+          // (grey granite slabs, weathered: a third of the painted tone, each slab its own, dark joints)
+          c *= 0.125 * clamp(gl, 0.6, 1.5) * (0.8 + 0.4 * mid) * (0.82 + 0.36 * h21(slab + 9.0)) * vec3(1.0, 0.99, 0.96);
+          gRough = 0.93;
           gTilt = vec2(n1.x, -n1.y) * 0.45;
           #endif
         } else if (sid == 4.0) {
@@ -161,7 +162,10 @@ export function streetMaterial(time: { value: number }, tile: { value: THREE.Vec
           if (sid == 0.0 && vc.r > 0.8 && vc.g > 0.8) {
             vec2 u1 = vec2(vXZ.y, vXZ.x) / 4.1;
             float gl = lum3(texture2D(uAsph, u1).rgb) / (lum3(textureLod(uAsph, vec2(0.5), 10.0).rgb) + 1e-3);
-            c = vec3(0.21, 0.2, 0.185) * clamp(gl, 0.6, 1.5) * (0.74 + 0.4 * big + 0.2 * (mid - 0.5));
+            // (cast in bays three metres square, a dark joint between them)
+            vec2 bay = vXZ / 3.0;
+            float bj = 1.0 - smoothstep(0.0, 0.012 + px * 0.4, min(abs(fract(bay.x) - 0.5), abs(fract(bay.y) - 0.5)) - 0.488 > 0.0 ? 0.0 : 0.5 - max(abs(fract(bay.x) - 0.5), abs(fract(bay.y) - 0.5)));
+            c = vec3(0.125, 0.12, 0.112) * clamp(gl, 0.6, 1.5) * (0.74 + 0.4 * big + 0.2 * (mid - 0.5)) * (0.86 + 0.28 * h21(floor(bay))) * (1.0 - 0.45 * bj * (1.0 - smoothstep(0.03, 0.1, px)));
             gRough = 0.92;
           }
           #endif
@@ -182,6 +186,6 @@ export function streetMaterial(time: { value: number }, tile: { value: THREE.Vec
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n metalnessFactor = gMetal;')
       .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n normal = normalize((viewMatrix * vec4(normalize(vec3(gTilt.x, 1.0, gTilt.y)), 0.0)).xyz);');
   };
-  m.customProgramCacheKey = () => (photos ? 'street-v6-photo' : 'street-v1');
+  m.customProgramCacheKey = () => (photos ? 'street-v7-photo' : 'street-v1');
   return m;
 }

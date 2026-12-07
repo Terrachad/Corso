@@ -10,7 +10,16 @@ function rnd(seed: number) {
   return () => ((s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296);
 }
 
-type Shape = { trunkH: number; trunkR: number; rx: number; ry: number; cy: number; card: number; leaf: [number, number, number]; turn: [number, number, number]; bark: number };
+type Shape = {
+  trunkH: number; trunkR: number; rx: number; ry: number; cy: number; card: number; leaf: [number, number, number]; turn: [number, number, number]; bark: number;
+  /** a crown that grows toward the light: its centre this far along +x, and its radius on the -x side (a wall stands there) */
+  reach?: number; back?: number;
+  /** leaf cards per level of detail, limbs */
+  cards?: [number, number, number]; limbs?: number;
+};
+// the plane of a Milanese viale: a clear stem to above the tram wires, the crown high over the roadway. Four
+// habits, by how close the house fronts stand: free, leaning out, and grown wholly over the street
+const VIALE = { trunkH: 7.6, trunkR: 0.4, rx: 4.7, ry: 3.9, cy: 12.1, card: 2.7, leaf: [0.2, 0.25, 0.085] as [number, number, number], turn: [0.5, 0.4, 0.1] as [number, number, number], bark: 0x6c685a, cards: [150, 64, 20] as [number, number, number], limbs: 6 };
 const SHAPES: Record<string, Shape> = {
   // plane trees: tall, broad, the leaves turning yellow at the edges of the crown
   plane: { trunkH: 4.6, trunkR: 0.32, rx: 4.3, ry: 3.6, cy: 7.6, card: 2.5, leaf: [0.2, 0.26, 0.09], turn: [0.42, 0.36, 0.1], bark: 0x8f8a74 },
@@ -19,12 +28,23 @@ const SHAPES: Record<string, Shape> = {
   ornamental: { trunkH: 2.2, trunkR: 0.16, rx: 2.1, ry: 1.8, cy: 3.8, card: 1.5, leaf: [0.22, 0.25, 0.1], turn: [0.4, 0.2, 0.12], bark: 0x4f4038 },
   // stone pine: a bare stem and a flat umbrella
   pine: { trunkH: 7.0, trunkR: 0.3, rx: 4.0, ry: 1.5, cy: 8.6, card: 2.2, leaf: [0.1, 0.17, 0.08], turn: [0.14, 0.2, 0.09], bark: 0x7a5a48 },
+  viale0: { ...VIALE },
+  viale1: { ...VIALE, reach: 1.7, back: 2.7 },
+  viale2: { ...VIALE, reach: 2.5, back: 2.0 },
+  viale3: { ...VIALE, reach: 3.3, back: 1.5 },
 };
+/** how far a habit's crown reaches behind its stem (toward the wall) and in front of it, in metres at scale 1, leaf cards included */
+export function crownExtent(species: string) {
+  const S = SHAPES[species] ?? SHAPES.plane;
+  const pad = S.card * 0.45;
+  return { back: (S.back ?? S.rx) - (S.reach ?? 0) + pad, front: S.rx + (S.reach ?? 0) + pad, bottom: S.cy - S.ry - pad };
+}
 
 /** lod 0 near, 1 mid, 2 far */
 export function cardTree(species: string, variant: number, lod: number): THREE.BufferGeometry {
   const S = SHAPES[species] ?? SHAPES.plane;
-  const r = rnd(101 + variant * 977 + species.length * 131);
+  const r = rnd(101 + variant * 977 + species.length * 131 + (species.startsWith('viale') ? species.charCodeAt(5) * 7 : 0));
+  const reach = S.reach ?? 0, back = S.back ?? S.rx;
   const pos: number[] = [], nrm: number[] = [], uv: number[] = [], col: number[] = [], idx: number[] = [];
   const bark = new THREE.Color(S.bark);
   // ---- trunk and limbs: plain tubes; their uv is negative, which the material reads as "not a leaf card"
@@ -41,14 +61,28 @@ export function cardTree(species: string, variant: number, lod: number): THREE.B
       idx.push(base + i);
     }
   };
-  const lean = (r() - 0.5) * 0.3;
-  tube(0, 0, 0, lean, S.trunkH, (r() - 0.5) * 0.3, S.trunkR, S.trunkR * 0.7, lod === 2 ? 5 : 8);
-  if (lod < 2) for (let k = 0; k < 4; k++) {
-    const a = (k / 4) * Math.PI * 2 + r() * 0.8;
-    tube(lean, S.trunkH - 0.2, 0, Math.cos(a) * S.rx * 0.55, S.cy - S.ry * 0.25 + r() * S.ry * 0.5, Math.sin(a) * S.rx * 0.55, S.trunkR * 0.45, S.trunkR * 0.16, 5);
+  // (a stem beside a wall leans out toward the light)
+  const lean = (r() - 0.5) * 0.3 + reach * 0.42, leanZ = (r() - 0.5) * 0.3;
+  // (the big street trees stand on a flared foot)
+  if (S.limbs && lod < 2) tube(0, -0.05, 0, 0, 0.75, 0, S.trunkR * 1.6, S.trunkR * 1.0, 9);
+  if (reach > 0) {
+    // two lengths, so the lean is a curve and not a tilted pole
+    tube(0, 0, 0, lean * 0.3, S.trunkH * 0.55, leanZ * 0.5, S.trunkR, S.trunkR * 0.84, lod === 2 ? 5 : 9);
+    tube(lean * 0.3, S.trunkH * 0.55, leanZ * 0.5, lean, S.trunkH, leanZ, S.trunkR * 0.84, S.trunkR * 0.7, lod === 2 ? 5 : 9);
+  } else tube(0, 0, 0, lean, S.trunkH, leanZ, S.trunkR, S.trunkR * 0.7, lod === 2 ? 5 : 8);
+  const limbs = S.limbs ?? 4;
+  if (lod < 2) for (let k = 0; k < limbs; k++) {
+    const a = (k / limbs) * Math.PI * 2 + r() * 0.8;
+    const lx = Math.cos(a), ex = reach + lx * (lx < 0 ? back : S.rx) * 0.6, ey = S.cy - S.ry * 0.25 + r() * S.ry * 0.5, ez = Math.sin(a) * S.rx * 0.6;
+    tube(lean, S.trunkH - 0.2, leanZ, ex, ey, ez, S.trunkR * 0.45, S.trunkR * 0.16, 5);
+    // (a fork on every limb of the big street trees: seen from under, the crown has a frame)
+    if (S.limbs && lod === 0) {
+      const mx = lean + (ex - lean) * 0.55, my = S.trunkH + (ey - S.trunkH) * 0.55, mz = leanZ + (ez - leanZ) * 0.55;
+      tube(mx, my, mz, mx + (r() - 0.5) * S.rx * 0.7, ey + S.ry * (0.2 + r() * 0.4), mz + (r() - 0.5) * S.rx * 0.7, S.trunkR * 0.24, S.trunkR * 0.08, 4);
+    }
   }
   // ---- crown: leaf cards on and inside an ellipsoid
-  const cards = species === 'ornamental' ? [46, 22, 9][lod] : [96, 44, 14][lod];
+  const cards = S.cards ? S.cards[lod] : species === 'ornamental' ? [46, 22, 9][lod] : [96, 44, 14][lod];
   const grow = [1, 1.35, 2.1][lod];
   const leaf = new THREE.Color().setRGB(...S.leaf), turn = new THREE.Color().setRGB(...S.turn);
   const c = new THREE.Color(), q = new THREE.Quaternion(), e = new THREE.Euler(), v = new THREE.Vector3(), nn = new THREE.Vector3();
@@ -56,7 +90,7 @@ export function cardTree(species: string, variant: number, lod: number): THREE.B
     // a point in the crown, crowded toward its surface
     const u = r() * 2 - 1, th = r() * Math.PI * 2, rad = Math.pow(r(), 0.35);
     const sx = Math.sqrt(1 - u * u) * Math.cos(th), sz = Math.sqrt(1 - u * u) * Math.sin(th);
-    const cx = sx * S.rx * rad, cy = S.cy + u * S.ry * rad, cz = sz * S.rx * rad;
+    const cx = reach + sx * (sx < 0 ? back : S.rx) * rad, cy = S.cy + u * S.ry * rad, cz = sz * S.rx * rad;
     const size = S.card * (0.75 + r() * 0.5) * grow;
     e.set(r() * Math.PI, r() * Math.PI, r() * Math.PI);
     q.setFromEuler(e);
@@ -93,14 +127,14 @@ function leafTexture() {
     const ox = (tile % 2) * N / 2, oy = Math.floor(tile / 2) * N / 2, T = N / 2;
     g.save();
     g.beginPath(); g.rect(ox + 2, oy + 2, T - 4, T - 4); g.clip();
-    for (let k = 0; k < 150; k++) {
+    for (let k = 0; k < 280; k++) {
       // leaves thin out toward the card's edge, so cards never show as squares
       const a = r() * Math.PI * 2, d = Math.pow(r(), 0.7) * T * 0.44;
       const x = ox + T / 2 + Math.cos(a) * d, y = oy + T / 2 + Math.sin(a) * d;
       const shade = 150 + Math.floor(r() * 105);
       g.fillStyle = `rgb(${shade},${shade},${shade})`;
       g.beginPath();
-      g.ellipse(x, y, 5 + r() * 5, 2.5 + r() * 2.5, r() * Math.PI, 0, Math.PI * 2);
+      g.ellipse(x, y, 3.2 + r() * 3.4, 1.8 + r() * 1.9, r() * Math.PI, 0, Math.PI * 2);
       g.fill();
     }
     g.restore();
@@ -118,22 +152,64 @@ export function leafMaterials(sunDir: { value: THREE.Vector3 }) {
   const material = new THREE.MeshStandardMaterial({ vertexColors: true, map, side: THREE.DoubleSide, roughness: 0.8, metalness: 0 });
   material.onBeforeCompile = (s) => {
     s.uniforms.uSunDir = sunDir;
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vLeafN;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvec3 leafN = normal;\n#ifdef USE_INSTANCING\nleafN = mat3(instanceMatrix) * leafN;\n#endif\nvLeafN = normalize(mat3(modelMatrix) * leafN);');
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vLeafN;\nvarying vec3 vBarkP;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvBarkP = position;\nvec3 leafN = normal;\n#ifdef USE_INSTANCING\nleafN = mat3(instanceMatrix) * leafN;\n#endif\nvLeafN = normalize(mat3(modelMatrix) * leafN);');
     s.fragmentShader = s.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform vec3 uSunDir;\nvarying vec3 vLeafN;')
+      .replace('#include <common>', `#include <common>
+        uniform vec3 uSunDir; varying vec3 vLeafN; varying vec3 vBarkP;
+        float bh(vec3 p) { p = fract(p * 0.1031); p += dot(p, p.yzx + 33.33); return fract((p.x + p.y) * p.z); }
+        float bn(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+          return mix(mix(mix(bh(i), bh(i + vec3(1, 0, 0)), f.x), mix(bh(i + vec3(0, 1, 0)), bh(i + vec3(1, 1, 0)), f.x), f.y),
+                     mix(mix(bh(i + vec3(0, 0, 1)), bh(i + vec3(1, 0, 1)), f.x), mix(bh(i + vec3(0, 1, 1)), bh(i + vec3(1, 1, 1)), f.x), f.y), f.z); }`)
       // tubes (negative uv) are solid bark; cards are cut out by the painted leaves
       .replace('#include <map_fragment>', /* glsl */ `
         if (vMapUv.x >= 0.0) {
           vec4 leafTexel = texture2D(map, vMapUv);
           if (leafTexel.a < 0.4) discard;
           diffuseColor.rgb *= leafTexel.rgb;
+        } else {
+          // bark: grey-olive plates that flake to pale cream and to darker green-brown, as a plane's does; fine fissures
+          vec3 bp = vBarkP * vec3(4.2, 1.5, 4.2);
+          float plate = bn(bp), plate2 = bn(bp * 2.3 + 7.0);
+          vec3 bark = diffuseColor.rgb;
+          bark = mix(bark, bark * vec3(1.42, 1.4, 1.3), smoothstep(0.58, 0.63, plate));
+          bark = mix(bark, bark * vec3(0.62, 0.64, 0.56), smoothstep(0.6, 0.66, plate2) * (1.0 - smoothstep(0.58, 0.63, plate)));
+          bark *= 0.86 + 0.28 * bn(vBarkP * vec3(19.0, 3.0, 19.0));
+          // darker toward the foot, where the street reaches it
+          bark *= 0.62 + 0.38 * smoothstep(0.0, 1.6, vBarkP.y);
+          diffuseColor.rgb = bark;
         }`)
       // the crown is lit by its rounded normal on both faces, and glows a little where the sun comes through it
       .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n normal = normalize((viewMatrix * vec4(vLeafN, 0.0)).xyz);')
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n if (vMapUv.x >= 0.0) totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.92, 0.55) * 0.9 * max(0.0, -dot(vLeafN, uSunDir));');
   };
-  material.customProgramCacheKey = () => 'leaf-cards-v1';
+  material.customProgramCacheKey = () => 'leaf-cards-v3';
   // shadows are cut by the same leaves
   const depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map, alphaTest: 0.4 });
+  // a crown is not a lid: the sun finds its way through in flecks. The gaps are a pattern on the plane square to the
+  // sun, so every card along one ray agrees on it and the fleck reaches the ground whatever the crown's depth
+  depth.onBeforeCompile = (s) => {
+    s.uniforms.uSunDir = sunDir;
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vSunP;\nuniform vec3 uSunDir;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        vec4 dwp = vec4(transformed, 1.0);
+        #ifdef USE_INSTANCING
+        dwp = instanceMatrix * dwp;
+        #endif
+        dwp = modelMatrix * dwp;
+        vec3 sa = normalize(cross(uSunDir, vec3(0.0, 1.0, 0.0))), sb = cross(uSunDir, sa);
+        vSunP = vec3(dot(dwp.xyz, sa), dot(dwp.xyz, sb), dwp.y);`);
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
+        varying vec3 vSunP;
+        float dh(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+        float dn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(dh(i), dh(i + vec2(1.0, 0.0)), f.x), mix(dh(i + vec2(0.0, 1.0)), dh(i + vec2(1.0, 1.0)), f.x), f.y); }`)
+      .replace('#include <alphatest_fragment>', `#include <alphatest_fragment>
+        #ifdef USE_MAP
+        if (vMapUv.x >= 0.0) {
+          float gap = 0.62 * dn(vSunP.xy * 1.15) + 0.38 * dn(vSunP.xy * 3.1 + 5.0);
+          if (gap > 0.6) discard;
+        }
+        #endif`);
+  };
+  depth.customProgramCacheKey = () => 'leaf-depth-v2';
   return { material, depth };
 }

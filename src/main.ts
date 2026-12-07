@@ -36,6 +36,7 @@ import { BRAND } from './brand';
 import { NEXT } from './flags';
 import { LOOKS } from './render/looks';
 import { tramOverhead } from './render/tramWires';
+import { avenueTrees, AvenueRows } from './render/avenueTrees';
 import { streetLife } from './render/streetLife';
 import { photoSetsReady } from './render/textures';
 
@@ -200,8 +201,28 @@ function boot(build: CityBuild, brainFile: any) {
   // (?v=next) the tram overhead: wires over every track, poles on the pavements beside them
   const overhead = nextCity ? tramOverhead(tramLines(build.trams), placeOn, furniture.poles) : null;
   if (overhead) { stage.scene.add(overhead.group); culler.add(overhead.poles); }
+  // (?v=next) the tree rows of the viali and wide streets, fitted between kerb and house fronts
+  let avenue: AvenueRows | null = null, avenueStats: ReturnType<typeof avenueTrees>['stats'] | null = null;
+  const trunks: number[] = [];
+  if (nextCity && city.cards && build.walls) {
+    const xz = (mesh: THREE.InstancedMesh, out: number[]) => { const a = mesh.instanceMatrix.array; for (let i = 0; i < mesh.count; i++) out.push(a[i * 16 + 12], a[i * 16 + 14]); };
+    const poles: number[] = furniture.poles.flat();
+    xz(lampPosts as THREE.InstancedMesh, poles);
+    if (overhead) xz(overhead.poles, poles);
+    const mapped: number[] = [];
+    for (let i = 0; i < build.streetTrees; i++) mapped.push(build.trees[i * 4], build.trees[i * 4 + 1]);
+    const rows = avenueTrees({
+      roads: build.graph.roads, nodeX: world.streets.x, nodeY: world.streets.y, degree: world.signals.degree, names,
+      raster: placeOn, surfAt: (x, z) => groundMap.surfAt(x, z), walls: build.walls, mapped, poles, crossings: crossingPts,
+    });
+    avenue = new AvenueRows(rows.trees, city.cards);
+    avenueStats = rows.stats;
+    stage.scene.add(avenue.group);
+    culler.add(avenue.pits, 0.6);
+    for (const t of rows.trees) trunks.push(t.x, t.z);
+  }
   // (?v=next) bollards and bins on the pavements
-  const life = nextCity ? streetLife(world.streets, placeOn) : null;
+  const life = nextCity ? streetLife(world.streets, placeOn, trunks) : null;
   if (life) { stage.scene.add(life.group); for (const mesh of life.meshes) culler.add(mesh, 0.55); }
   // (?v=next) the hero's contact shadow: a soft dark pool under the car, so it sits on the street in sun and in shade
   let contact: THREE.Mesh | null = null;
@@ -769,6 +790,8 @@ function boot(build: CityBuild, brainFile: any) {
     stage.camera.lookAt(0, 0, 0);
     stage.camera.far = 12000;
     stage.camera.updateProjectionMatrix();
+    // (?v=next) the other sun's sky is computed now, behind the loader, so the director's cut to it costs nothing
+    if (nextCity && !lookParam) for (const name of ['sera', 'vespro']) stage.warmSky(name);
     city.forest.update(0, 0, 3000);
     culler.update(0, 0, 800, true); // a wide set, so every prop buffer is uploaded now too
     stage.focus.set(0, 0, 0);
@@ -814,6 +837,7 @@ function boot(build: CityBuild, brainFile: any) {
     beacon.tick();
     furniture.update();
     city.forest.update(rig.target.x, rig.target.z, rig.distance);
+    avenue?.update(rig.target.x, rig.target.z, rig.distance);
     city.detail?.update(rig.target.x, rig.target.z, rig.distance);
     if (contact) { contact.position.set(hero.position.x, 0.014, hero.position.z); contact.rotation.y = hero.rotation.y; contact.visible = rig.distance < 400; }
     // (?v=next) reflections: the street around the car, re-rendered every 12 m of travel
@@ -910,5 +934,5 @@ function boot(build: CityBuild, brainFile: any) {
     const res = await fetch(`/__capture/${name}.jpg`, { method: 'POST', body: blob });
     return `${canvas.width}x${canvas.height} ${await res.text()} gpu ${stage.gpu.ms.toFixed(1)} ms`;
   };
-  (window as any).__milano = { world, stage, rig, city, build, perf, setMode, ui, advance, hold, capture, LOOKS, overhead, life, parked, modelTraffic, tramView, groundMap, furniture, lampPosts, culler };
+  (window as any).__milano = { world, stage, rig, city, build, perf, setMode, ui, advance, hold, capture, LOOKS, overhead, life, parked, modelTraffic, tramView, groundMap, furniture, lampPosts, culler, avenue, avenueStats };
 }

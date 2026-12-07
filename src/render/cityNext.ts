@@ -44,7 +44,8 @@ export function groundDepth(bounds: number[]) {
 
 /** Pavement tops in poured asphalt, kerbs and pavement edges in pale granite, jointed stone by stone along the kerb. */
 function pavementMaterial(asphalt: PhotoSet, offset: boolean) {
-  const m = new THREE.MeshStandardMaterial({ roughness: 0.85, metalness: 0, polygonOffset: offset, polygonOffsetFactor: -1, polygonOffsetUnits: -2 });
+  // (a physical material, so the mirror strength can be held down: looking into a low sun a dry pavement keeps its tone)
+  const m = new THREE.MeshPhysicalMaterial({ roughness: 0.85, metalness: 0, specularIntensity: 0.4, polygonOffset: offset, polygonOffsetFactor: -1, polygonOffsetUnits: -2 });
   m.onBeforeCompile = (s) => {
     s.uniforms.uAsph = asphalt.diff; s.uniforms.uAsphN = asphalt.nor; s.uniforms.uAsphA = asphalt.arm;
     s.vertexShader = s.vertexShader
@@ -69,8 +70,8 @@ function pavementMaterial(asphalt: PhotoSet, offset: boolean) {
           vec3 a = texture2D(uAsphA, uv1).xyz;
           vec3 n = texture2D(uAsphN, uv1).xyz * 2.0 - 1.0;
           float repair = smoothstep(0.56, 0.6, pn(xz * 0.16 + 11.0));
-          diffuseColor.rgb = vec3(0.165, 0.158, 0.15) * clamp(lum, 0.5, 1.6) * (0.82 + 0.3 * big + 0.12 * (mid - 0.5)) * mix(1.0, 0.72, repair);
-          gRough = clamp(mix(0.72, 0.95, a.g) - 0.1 * repair, 0.0, 1.0);
+          diffuseColor.rgb = vec3(0.128, 0.122, 0.115) * clamp(lum, 0.5, 1.6) * (0.82 + 0.3 * big + 0.12 * (mid - 0.5)) * mix(1.0, 0.72, repair);
+          gRough = clamp(mix(0.84, 0.98, a.g) - 0.08 * repair, 0.0, 1.0);
           gNxz = n.xy * 0.7;
         } else if (k > 4.5) {
           // masselli: granite blocks laid across the track, courses staggered, dark beside the rails
@@ -106,7 +107,7 @@ function pavementMaterial(asphalt: PhotoSet, offset: boolean) {
       .replace('#include <normal_fragment_maps>', /* glsl */ `#include <normal_fragment_maps>
         if (vPk < 0.5) normal = normalize((viewMatrix * vec4(normalize(vec3(gNxz.x, 1.0, -gNxz.y)), 0.0)).xyz);`);
   };
-  m.customProgramCacheKey = () => `pavement-next-v1-${offset}`;
+  m.customProgramCacheKey = () => `pavement-next-v2-${offset}`;
   return m;
 }
 

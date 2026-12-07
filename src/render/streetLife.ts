@@ -11,8 +11,20 @@ import { kerbDistance, offRoad, type Raster } from '../city/streetRules';
  * is clear of everything that reads as roadway or track. Nothing here is known to the simulation, so nothing
  * may stand where a car drives: `stats.onRoad` re-counts the finished set and must be 0.
  */
-export function streetLife(st: Streets, raster: Raster) {
+export function streetLife(st: Streets, raster: Raster, trunks: number[] = []) {
   const bollards: number[] = [], bins: number[] = [];
+  // tree stems (x, z): a bollard or a bin gives way to them
+  const stems = new Map<number, number[]>();
+  const sk = (x: number, y: number) => (Math.floor(x / 4) + 4096) * 8192 + (Math.floor(y / 4) + 4096);
+  for (let i = 0; i < trunks.length; i += 2) { const k = sk(trunks[i], trunks[i + 1]); let l = stems.get(k); if (!l) stems.set(k, (l = [])); l.push(trunks[i], trunks[i + 1]); }
+  const atStem = (x: number, y: number, r: number) => {
+    if (!trunks.length) return false;
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
+      const l = stems.get(sk(x + i * 4, y + j * 4));
+      if (l) for (let k = 0; k < l.length; k += 2) if (Math.hypot(l[k] - x, l[k + 1] - y) < r) return true;
+    }
+    return false;
+  };
   for (let i = 0; i < st.segA.length; i++) {
     const road = st.segRoad[i];
     if (st.roadClass[road] > 4 || st.roadTunnel[road]) continue;
@@ -30,10 +42,10 @@ export function streetLife(st: Streets, raster: Raster) {
         if (kerb >= 16) continue;
         const bx = cx + nx * (kerb + 0.45), by = cy + ny * (kerb + 0.45);
         // a pavement at least a metre and a half wide, or the post would block it
-        if (offRoad(raster, bx, by, 0.3) && offRoad(raster, cx + nx * (kerb + 1.5), cy + ny * (kerb + 1.5), 0.2)) bollards.push(bx, by);
+        if (!atStem(bx, by, 1.1) && offRoad(raster, bx, by, 0.3) && offRoad(raster, cx + nx * (kerb + 1.5), cy + ny * (kerb + 1.5), 0.2)) bollards.push(bx, by);
         if ((Math.floor(t / 6) + i) % 8 === (side > 0 ? 2 : 6)) {
           const qx = cx + nx * (kerb + 0.95) + ux * 3, qy = cy + ny * (kerb + 0.95) + uy * 3;
-          if (offRoad(raster, qx, qy, 0.45)) bins.push(qx, qy, Math.atan2(ny, nx));
+          if (!atStem(qx, qy, 1.5) && offRoad(raster, qx, qy, 0.45)) bins.push(qx, qy, Math.atan2(ny, nx));
         }
       }
     }

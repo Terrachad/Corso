@@ -282,6 +282,8 @@ export interface CityMeshes {
   chimneys: THREE.InstancedMesh;
   /** ?v=next: facade relief streamed around the camera */
   detail?: DetailStream;
+  /** ?v=next: the leaf-card tree kit (geometry maker and materials), shared with the avenue rows */
+  cards?: { make: (species: string, variant: number, lod: number) => THREE.BufferGeometry; material: THREE.Material; depth: THREE.Material };
 }
 
 /** `next`: the redesigned street surfaces and calmer roofs (?v=next); without it everything is as before. */
@@ -388,7 +390,8 @@ export function createCity(build: CityBuild, u: Uniforms, atlas: { albedo: THREE
     group.add(mesh);
   }
 
-  const forest = new Forest(build.trees, build.streetTrees, next && kit ? { make: cardTree, ...leafMaterials(kit.sunDir) } : undefined);
+  const cards = next && kit ? { make: cardTree, ...leafMaterials(kit.sunDir) } : undefined;
+  const forest = new Forest(build.trees, build.streetTrees, cards);
   group.add(forest.group);
 
   // chimney stacks on the pitched roofs
@@ -408,5 +411,5 @@ export function createCity(build: CityBuild, u: Uniforms, atlas: { albedo: THREE
   group.add(chim);
 
   group.matrixAutoUpdate = false;
-  return { group, buildingMaterial: bm, forest, chimneys: chim, detail };
+  return { group, buildingMaterial: bm, forest, chimneys: chim, detail, cards };
 }

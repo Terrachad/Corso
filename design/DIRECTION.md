@@ -1,6 +1,6 @@
 # Corso: direction
 
-Status: stage 2, a vertical slice. Two places (camera H, Viale Monte Nero; camera S, the Via Cusani junction)
+Status: stage 2, a vertical slice (five passes; the latest is 9.4e). Two places (camera H, Viale Monte Nero; camera S, the Via Cusani junction)
 are built toward the new bar behind `?v=next`. The app that opens without the flag is unchanged. Sections 1 to 8
 are stage 1 as written; where stage 2 overturns them it says so there, and section 9 holds the stage-2 bar, what
 was built, what still falls short and the plan to roll the slice out.
@@ -493,11 +493,83 @@ Still wrong after pass 4:
 - Not built: far impostors (balconies still appear near 300 m), street direction in the paving, real Milan
   pavement materials, cafe tables, bike racks, signs, temporal anti-aliasing.
 
+### 9.4e Pass 5 (2026-12-08): avenue trees, a computed sky, the stone at H, and what the map does to H
+
+Frames (every one looked at): `review/p5-H.jpg`, `p5-S.jpg`, `p5-D.jpg` with `p5-*-before.jpg` (the pass-4 build,
+re-shot in the same session), `p5-A.jpg` (a new place: Bastioni di Porta Volta, `&at=-634,-1160,-0.23,0.97&still`),
+`p5-motion-h-1…3.jpg` (the follow view down Viale Monte Nero), `p5-motion-a-1…3.jpg` (the follow view down the
+bastione), `p5-n.jpg` (H at night), `p5-classic-check.jpg` (no flag), `p5-diag-map-h.jpg` (drive mask, mapped
+pavement and building walls round H; diagnostic).
+`p5-A.jpg` and the two motion sets were taken one edit before the last: before the haze was held back toward the
+sun, and with 3,842 trees rather than 3,787 (a 1.7 m pavement minimum and a smaller road test). The re-shoot was
+dropped: the review tab stopped answering and commit headroom had fallen to 6.1 GB.
+
+**The finding that decides H.** On Viale Monte Nero the map's roadway is wider than the street. The carriageway
+carries a width of 22.7 m, so the asphalt outline runs under the house fronts: measured at H and 100 and 200 m
+on, 5.3 to 6.5 m under the west fronts (the right of the frame) and 0.4 to 4.1 m under the east ones. Between
+the walls everything is drive mask, the tram reservation with its real tree rows included (`p5-diag-map-h.jpg`:
+the red walls stand in the grey roadway; in `p5-classic-check.jpg` the car's lane runs along the wall). The kerb
+and pavement the map does have lie inside the buildings. So at H there is no ground off the drive mask on which
+a tree, a kerb or a pavement may stand, and the rule plants nothing there. City-wide, at most 15.4 km of wall
+(1.2% of 1,337 km) stand at least 2.5 m inside the drive mask outside tunnels: an upper bound, since the wall
+list includes raised building parts. The longest stretches: Viale Monte Nero 1.4 km, Viale Premuda 0.8, Viale
+Gian Galeazzo 0.7, Viale Piave 0.5. This is the map build's (road widths, a median for the viali), which is
+frozen while the driving test runs. It needs the owner.
+
+Built:
+- **Avenue rows by rule** (`src/render/avenueTrees.ts`). A street qualifies as a viale or bastione by name, or
+  with 15 m of roadway (the corsi stay bare but for the few laid out as avenues). Stems at an even 10.5 m along
+  the whole street, both sides, 0.8 to 1.7 m behind the measured kerb on a pavement at least 1.9 m wide; none
+  within 11 m of a junction, 4 m of a crossing, 1.8 m of a pole or lamp, 7.5 m of a mapped tree; none inside a
+  building footprint. The distance to the nearest wall picks one of four habits of the same plane tree (free,
+  leaning, grown over the street: `src/render/cardTrees.ts`), so no crown passes through a front or its
+  balconies; crowns start above the tram wires and the follow camera. 3,787 trees on 677 streets; 2,127 spots
+  rejected as indoors; 0 on a road surface (`stats.onRoad`: a disc the size of the stem's flared foot, 0.65 to
+  0.79 m, tested against everything that reads as roadway, at placement and again on the finished set).
+  Bollards and bins give way to stems (0 of them on a road surface either).
+- **Trees that read at street height**: plane bark, a flared foot, a pit in the pavement, smaller leaves, and
+  dappled shade. The shadow pass cuts gaps into every crown on the plane square to the sun, so a fleck of sun
+  reaches the ground through the whole depth of the crown (all card trees, the park's too: `p5-D.jpg`).
+- **A computed sky** (`src/render/skyBake.ts`): single scattering through a Rayleigh, Mie and ozone atmosphere,
+  and a layer of cumulus marched as a volume on a curved earth, lit by a second march toward the sun, faded by
+  distance, with cirrus above. Baked once per look into a 6144 x 768 half-float panorama (about one texel per
+  screen pixel at the horizon); the dome, the reflection probe and the haze read it, so nothing is marched per
+  frame. Both suns' skies are baked behind the loader. The haze takes its colour from the sky behind it.
+- **Stone at H**: porphyry setts darker, each sett its own tone, matt enough to keep their colour looking into
+  the sun; pavements, squares and the plain ground inside blocks darker and less mirror-like; lawns olive.
+
+Proofs: ground hashes with and without the flag equal 9.3's (`d74760a1`, `eaa162e0`, `a3712e06`, `2bc6fcb5`,
+`9b68628c`), taken before the first edit and after the last. `src/sim/` is byte-identical to the pre-stage-2
+backup; `src/city/streetRules.ts` unchanged. Without the flag: no rows, no wall list, no pavement, the classic
+sky. Backup of this pass's starting point: `../_milano-backups/pre-pass5-20261207`.
+
+Still wrong after pass 5:
+- **H is still an empty corridor** (`p5-H.jpg`, `p5-motion-h-1…3.jpg`): no trees, no kerb, no pavement on the
+  right, for the reason above. Its sky and stone are better; its composition is not. `p5-A.jpg` is what the same
+  rules give on a street the map has right.
+- The haze takes the colour of the sky behind it, lifted away from the sun and held back toward it by hand; at H
+  the far end of the street is still a pale wedge.
+- Near the camera the leaf cards read as painted blobs and the bark's plates are too large (`p5-A.jpg`, right
+  edge; `p5-motion-a-3.jpg`). No wind. Lamps stand inside crowns (`p5-motion-a-1.jpg`).
+- Which streets carry rows is a rule, not a survey: some real rows are missing and some streets get rows they do
+  not have. The lean of the tightest habit is strong (`p5-S.jpg`).
+- The change of tree level of detail at 150 m on a row's axis was not A/B tested for a pop in crown or shadow.
+- The sky does not drift and throws no cloud shadow on the city. The dome no longer reads a look's `horizon` and
+  `zenith`, so `afternoon`, `fog` and `blue` under `?v=next` now get a computed clear sky with cumulus (wrong for
+  fog); none of them was looked at. Night (`p5-n.jpg`) is as undesigned as before: the map-edge cloud bank
+  stays bright, a tree glows, the street is near black. The fill light from the sky is scaled by hand (x2.2, at
+  night too) to match what the materials were tuned to. The bake's time was not measured.
+- Two panoramas cost about 100 MB of GPU memory. Cost per frame is not measured (owner's rule); the readings
+  printed while frames were taken (23 to 56 ms) include the six probe faces and say nothing about a drive.
+- Not built: screen-space reflections, far impostors (balconies still appear near 300 m), paving laid along the
+  street, the flat pale squares (`p5-S.jpg`, left), cafe tables, bike racks, signs, temporal anti-aliasing.
+
 ### 9.5 Revised plan
 
 | # | Step | Files | Accept on |
 |---|---|---|---|
 | 1 | Owner looks at the slice: H, S, the drive | — | his yes on the look |
+| 1b | Owner decides H: keep it and fix the viali in the map build (road widths, the tram reservation as a median, after the driving test), or move the hero frame to a street the map has right (`p5-A.jpg`) | `tools/build-map.mjs` or section 6 | H |
 | 2 | Street life by rule: parked cars near the hero frames (needs the simulation's layout: after the driving test), bins, bollards, signs, bicycles, cafe tables under awnings | `streetFurniture.ts`, new prop builders | H, S |
 | 3 | Facade kit, second pass: three more window orders, arched and pedimented openings, quoins and corner bays, attic storeys, loggias, real shutter leaves near the camera, shop layouts by trade | `facadeRules.ts`, `facadeMaterial.ts`, `buildingsNext.ts` | H, S at 1:1 |
 | 4 | Far relief: balcony and awning impostors in the wall shader, so nothing appears as cells load | `facadeMaterial.ts` | a 60 s drive |

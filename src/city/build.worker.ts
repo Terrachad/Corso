@@ -55,6 +55,8 @@ export interface CityBuild {
   /** ?v=next only: raised pavements and kerbs, and the 120 m cells that have facade relief to stream */
   pavement?: Pavement;
   detailCells?: string[];
+  /** ?v=next only: every wall that stands on the ground, as segments (ax, az, bx, bz) in metres: what a tree's crown must clear */
+  walls?: Float32Array;
 }
 export type WorkerMsg =
   | { type: 'progress'; stage: string; value: number }
@@ -942,6 +944,25 @@ function buildTrees(f: CityFile): { trees: Float32Array; street: number } {
   return { trees: out.out(), street };
 }
 
+/** Footprint edges of the buildings (outer rings and courtyards), for clearance tests on the main thread. */
+function wallSegments(f: CityFile) {
+  const B = f.buildings, out: number[] = [];
+  for (let i = 0; i < B.rings.length; ) {
+    const start = B.rings[i], outerLen = B.rings[i + 1], hc = B.rings[i + 2];
+    const lens = [outerLen, ...B.rings.slice(i + 3, i + 3 + hc)];
+    i += 3 + hc;
+    let o = start;
+    for (const n of lens) {
+      for (let k = 0; k < n; k++) {
+        const a = (o + k) * 2, b = (o + ((k + 1) % n)) * 2;
+        out.push(B.coords[a] / 10, B.coords[a + 1] / 10, B.coords[b] / 10, B.coords[b + 1] / 10);
+      }
+      o += n;
+    }
+  }
+  return Float32Array.from(out);
+}
+
 // ?v=next keeps the worker (and the city file) alive after the build, to stream facade relief cell by cell
 let kept: CityFile | null = null;
 self.onmessage = async (e: MessageEvent<{ url?: string; next?: boolean; detail?: string }>) => {
@@ -998,6 +1019,7 @@ self.onmessage = async (e: MessageEvent<{ url?: string; next?: boolean; detail?:
       tramPts,
       trams: f.trams,
       pavement, detailCells,
+      walls: next ? wallSegments(f) : undefined,
       stats: { buildings: f.buildings.height.length, pitchedRoofs: pitched, buildingTris: tris, groundTris: ground.index.length / 3, chunks: chunks.length, trees: trees.length / 4, dashes, zebras },
     };
     const transfer: Transferable[] = [ground.position.buffer, ground.color.buffer, ground.index.buffer, ground.surf.buffer, trees.buffer, chimneys.buffer, skirt.position.buffer, skirt.alpha.buffer, skirt.index.buffer];

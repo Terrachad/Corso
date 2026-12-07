@@ -14,7 +14,7 @@ export function streetMaterial(time: { value: number }, tile: { value: THREE.Vec
   // (with the photographed sets the ground is a physical material, so its mirror strength can be halved: a low sun
   // ahead otherwise turns every dry surface into a sheet of glare)
   const m: THREE.MeshStandardMaterial = photos
-    ? new THREE.MeshPhysicalMaterial({ vertexColors: true, depthWrite: false, side: THREE.DoubleSide, roughness: 0.9, metalness: 0, envMapIntensity: 0.6, specularIntensity: photos.wet.value > 0 ? 1 : 0.5 })
+    ? new THREE.MeshPhysicalMaterial({ vertexColors: true, depthWrite: false, side: THREE.DoubleSide, roughness: 0.9, metalness: 0, envMapIntensity: 0.6, specularIntensity: photos.wet.value > 0 ? 1 : 0.4 })
     : new THREE.MeshStandardMaterial({ vertexColors: true, depthWrite: false, side: THREE.DoubleSide, roughness: 0.9, metalness: 0, envMapIntensity: 0.8 });
   if (photos) m.defines = { ...m.defines, PHOTO: '' };
   m.onBeforeCompile = (s) => {
@@ -76,6 +76,11 @@ export function streetMaterial(time: { value: number }, tile: { value: THREE.Vec
         } else if (sid == 2.0) {
           // lawn: a dry olive, mottled, blades up close
           c *= vec3(0.74, 0.78, 0.6) * (0.8 + 0.34 * big + 0.14 * (mid - 0.5));
+          #ifdef PHOTO
+          // (late in the year: worn, uneven, more olive and straw than green)
+          c *= vec3(0.74, 0.66, 0.56) * (0.8 + 0.4 * vnoise(vXZ * 0.9 + 3.0));
+          c = mix(vec3(lum3(c)), c, 0.7);
+          #endif
           c = mix(c, c * vec3(1.16, 1.04, 0.78), smoothstep(0.6, 0.9, big) * 0.6);
           c *= 1.0 + close * (fnoise(vXZ * 29.0) - 0.5) * 0.5;
           gRough = 1.0;
@@ -91,8 +96,8 @@ export function streetMaterial(time: { value: number }, tile: { value: THREE.Vec
           vec2 u1 = vec2(vXZ.x, -vXZ.y) / 2.9;
           float gl = lum3(texture2D(uAsph, u1).rgb) / (lum3(textureLod(uAsph, vec2(0.5), 10.0).rgb) + 1e-3);
           vec3 n1 = texture2D(uAsphN, u1).xyz * 2.0 - 1.0;
-          c *= 0.25 * clamp(gl, 0.6, 1.5) * (0.85 + 0.3 * mid) * vec3(0.96, 1.0, 1.05);
-          gRough = 0.8;
+          c *= 0.2 * clamp(gl, 0.6, 1.5) * (0.85 + 0.3 * mid) * vec3(0.98, 1.0, 1.03);
+          gRough = 0.9;
           gTilt = vec2(n1.x, -n1.y) * 0.45;
           #endif
         } else if (sid == 4.0) {
@@ -115,9 +120,10 @@ export function streetMaterial(time: { value: number }, tile: { value: THREE.Vec
           vec3 arm = mix(texture2D(uSettA, u1).xyz, texture2D(uSettA, u2).xyz, w);
           vec3 n1 = texture2D(uSettN, u1).xyz * 2.0 - 1.0, n2 = texture2D(uSettN, u2).xyz * 2.0 - 1.0;
           gTilt = mix(vec2(n1.x, -n1.y), vec2(n2.y, n2.x), w) * 1.1;
-          c = mix(c, vec3(lum) * vec3(1.05, 1.0, 0.95), 0.3) * mix(vec3(lum3(st)), st, 0.75) * (0.84 + 0.2 * big) * mix(1.0, arm.r, 0.6);
-          // worn smooth where tyres run
-          gRough = mix(0.36, 0.86, arm.g) - 0.12 * (mid - 0.5);
+          // (porphyry is a dark stone: red-brown and violet-grey; each sett keeps its own tone, the joints stay dark)
+          c = mix(c, vec3(lum) * vec3(1.05, 1.0, 0.95), 0.3) * mix(vec3(lum3(st)), st, 0.72) * pow(clamp(lum3(st), 0.2, 2.0), 0.5) * (0.84 + 0.2 * big) * mix(1.0, arm.r, 0.8) * 0.72;
+          // worn where tyres run, but stone, not glass: looking into the sun it keeps its colour
+          gRough = mix(0.56, 0.93, arm.g) - 0.1 * (mid - 0.5);
           #else
           vec3 laid = mix(setts(vXZ), vec3(0.92, 0.85, 0.81), smoothstep(0.03, 0.085, px));
           c = mix(c, vec3(lum) * vec3(1.05, 1.0, 0.95), 0.3) * laid * (0.84 + 0.2 * big + 0.12 * (vnoise(vXZ * 1.3 + 2.0) - 0.5));
@@ -150,6 +156,15 @@ export function streetMaterial(time: { value: number }, tile: { value: THREE.Vec
           gRough = 0.5 + 0.2 * fine; gMetal = 1.0;
         } else {
           c *= 0.92 + 0.12 * big + 0.06 * (fine - 0.5);
+          #ifdef PHOTO
+          // the plain ground inside the blocks (forecourts, yards): poured concrete and gravel, grey and stained
+          if (sid == 0.0 && vc.r > 0.8 && vc.g > 0.8) {
+            vec2 u1 = vec2(vXZ.y, vXZ.x) / 4.1;
+            float gl = lum3(texture2D(uAsph, u1).rgb) / (lum3(textureLod(uAsph, vec2(0.5), 10.0).rgb) + 1e-3);
+            c = vec3(0.21, 0.2, 0.185) * clamp(gl, 0.6, 1.5) * (0.74 + 0.4 * big + 0.2 * (mid - 0.5));
+            gRough = 0.92;
+          }
+          #endif
         }
         // the city's grime: nothing is one flat tone over a whole block
         c *= 0.93 + 0.14 * vnoise(vXZ * 0.011 + 5.0);
@@ -167,6 +182,6 @@ export function streetMaterial(time: { value: number }, tile: { value: THREE.Vec
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n metalnessFactor = gMetal;')
       .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n normal = normalize((viewMatrix * vec4(normalize(vec3(gTilt.x, 1.0, gTilt.y)), 0.0)).xyz);');
   };
-  m.customProgramCacheKey = () => (photos ? 'street-v2-photo' : 'street-v1');
+  m.customProgramCacheKey = () => (photos ? 'street-v6-photo' : 'street-v1');
   return m;
 }

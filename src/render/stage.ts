@@ -9,6 +9,7 @@ import { EdgeFadeEffect } from './edgeFade';
 import { GradeEffect, LOOKS, sunVector, type Look } from './looks';
 import { NEXT } from '../flags';
 import { skyMaterial, AirEffect, streetProbe } from './sky';
+import { SkyPanorama, panoramaSky } from './skyBake';
 
 /**
  * Renderer + the "maquette" look: soft ambient occlusion, tilt-shift focus,
@@ -35,7 +36,12 @@ export class Stage {
   private skyU = {
     uHorizon: { value: new THREE.Color().setRGB(0.93, 0.87, 0.78, THREE.LinearSRGBColorSpace) }, uZenith: { value: new THREE.Color().setRGB(0.42, 0.58, 0.74, THREE.LinearSRGBColorSpace) },
     uSunDir: { value: new THREE.Vector3(0, 1, 0) }, uSunCol: { value: new THREE.Color(0xffffff) }, uGlow: { value: 0 },
+    uPano: { value: null as THREE.Texture | null },
   };
+  /** how strongly the street takes the computed sky as its fill light (the sky is physically dimmer than the painted one the materials were tuned under) */
+  private get fill() { return this.pano ? 2.2 : 1; }
+  /** the redesign's computed sky, one panorama per look (src/render/skyBake.ts) */
+  private pano: SkyPanorama | null = null;
   private composer: EffectComposer;
   private ao: any;
   private tilt: TiltShiftEffect;
@@ -122,7 +128,8 @@ export class Stage {
           gl_FragColor = vec4(mix(day, night, uNight), 1.0);
         }`,
     });
-    this.sky = new THREE.Mesh(new THREE.SphereGeometry(5000, 32, 16), this.next ? skyMaterial({ uNight: this.uniforms.uNight, ...this.skyU, uTime: this.uniforms.uTime }) : skyMat);
+    if (this.next && !this.lite) this.pano = new SkyPanorama(this.renderer);
+    this.sky = new THREE.Mesh(new THREE.SphereGeometry(5000, 48, 24), this.pano ? panoramaSky({ uNight: this.uniforms.uNight, ...this.skyU }) : this.next ? skyMaterial({ uNight: this.uniforms.uNight, ...this.skyU, uTime: this.uniforms.uTime }) : skyMat);
     this.sky.frustumCulled = false;
     this.sky.renderOrder = -10;
     this.scene.add(this.sky);
@@ -193,6 +200,10 @@ export class Stage {
     this.skyU.uSunDir.value.copy(this.sunDir);
     this.skyU.uSunCol.value.setHex(this.look.sun);
     this.skyU.uGlow.value = this.look.sunGlow ?? 0;
+    if (this.pano) {
+      this.skyU.uPano.value = this.pano.get(this.lookName, { sunDir: this.sunDir, sunColor: new THREE.Color(this.look.sun), sunIntensity: this.look.sunIntensity, cover: this.look.cloud ?? 0.42, gain: this.look.skyGain ?? 2, seed: this.look.cloudSeed ?? [3.7, 1.9] });
+      this.air?.setPanorama(this.skyU.uPano.value);
+    }
     this.reflectSky(this.look.reflect ?? 0);
     this.skyU.uHorizon.value.setRGB(...this.look.horizon, THREE.LinearSRGBColorSpace);
     this.skyU.uZenith.value.setRGB(...this.look.zenith, THREE.LinearSRGBColorSpace);
@@ -244,7 +255,7 @@ export class Stage {
     // (the street is captured lit by the sky's own environment, never by the last capture: light must not feed on itself)
     const envNow = this.scene.environment, strengthNow = this.scene.environmentIntensity;
     this.scene.environment = this.skyEnv;
-    this.scene.environmentIntensity = (this.look.reflect ?? 0) * 0.5;
+    this.scene.environmentIntensity = (this.look.reflect ?? 0) * 0.5 * this.fill;
     const target = this.renderer.getRenderTarget();
     if (first) { this.probeCam.update(this.renderer, this.scene); this.probeFace = 6; }
     else do {
@@ -262,7 +273,7 @@ export class Stage {
     this.scene.environment = env.texture;
     this.probeEnv?.dispose();
     this.probeEnv = env;
-    this.scene.environmentIntensity = (this.look.reflect ?? 0) * (1 - 0.85 * (this.uniforms.uNight.value as number));
+    this.scene.environmentIntensity = (this.look.reflect ?? 0) * this.fill * (1 - 0.85 * (this.uniforms.uNight.value as number));
   }
 
   private reflectSky(strength: number) {
@@ -281,7 +292,14 @@ export class Stage {
     this.scene.environment = this.skyEnv = pmrem.fromScene(dome, 0, 1, 12000).texture;
     pmrem.dispose();
     this.uniforms.uNight.value = night;
-    this.scene.environmentIntensity = strength;
+    this.scene.environmentIntensity = strength * this.fill;
+  }
+
+  /** Bakes a look's sky ahead of its first use (behind the loader), so a cut to it costs nothing. */
+  warmSky(name: string) {
+    const L = LOOKS[name];
+    if (!this.pano || !L) return;
+    this.pano.get(name, { sunDir: sunVector(L, new THREE.Vector3()), sunColor: new THREE.Color(L.sun), sunIntensity: L.sunIntensity, cover: L.cloud ?? 0.42, gain: L.skyGain ?? 2, seed: L.cloudSeed ?? [3.7, 1.9] });
   }
 
   get lookName() { return Object.keys(LOOKS).find((k) => LOOKS[k] === this.look) ?? 'afternoon'; }
@@ -299,11 +317,11 @@ export class Stage {
     const hazeNow = new THREE.Color(L.haze).lerp(new THREE.Color(0x0c0e14), t);
     (this.scene.fog as THREE.Fog | null)?.color.copy(hazeNow);
     if (this.edge) this.edge.haze = hazeNow;
-    if (this.air) { this.air.uniforms.get('uGlow')!.value = (L.sunGlow ?? 0) * d; (this.air.uniforms.get('uHaze')!.value as THREE.Color).setRGB(...L.horizon, THREE.LinearSRGBColorSpace).multiplyScalar(1.5).lerp(new THREE.Color(0x0c0e14), t); }
+    if (this.air) { this.air.uniforms.get('uPanoMix')!.value = this.pano ? d : 0; this.air.uniforms.get('uGlow')!.value = (L.sunGlow ?? 0) * d; (this.air.uniforms.get('uHaze')!.value as THREE.Color).setRGB(...L.horizon, THREE.LinearSRGBColorSpace).multiplyScalar(1.5).lerp(new THREE.Color(0x0c0e14), t); }
     this.bloom.intensity = this.bloomAllowed ? Math.max(t, L.name === 'Ora blu' ? 0.6 : 0, L.glare ?? 0) * 1.4 : 0;
     this.ao.configuration.intensity = L.aoIntensity * d + 1.2 * t;
     this.grade.set(L.grade, t);
-    if (this.scene.environment) this.scene.environmentIntensity = (L.reflect ?? 0) * (1 - 0.85 * t);
+    if (this.scene.environment) this.scene.environmentIntensity = (L.reflect ?? 0) * this.fill * (1 - 0.85 * t);
   }
 
   /** Tilt-shift band strength: subtle when chasing, stronger in the miniature city view. */

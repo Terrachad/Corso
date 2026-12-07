@@ -26,6 +26,8 @@ export interface Look {
   reflect?: number;
   /** haze of the redesign's air: extinction per metre at street level (src/render/sky.ts) */
   airDensity?: number;
+  /** the computed sky (src/render/skyBake.ts): share of it under cumulus, brightness, and which clouds */
+  cloud?: number; skyGain?: number; cloudSeed?: [number, number];
 }
 
 export const LOOKS: Record<string, Look> = {

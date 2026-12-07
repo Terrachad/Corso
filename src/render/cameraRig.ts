@@ -19,6 +19,8 @@ export class CameraRig {
   following = true;
   /** overall responsiveness; lowered for the slow opening shot */
   ease = 6;
+  /** metres added to the height the camera aims at (a low follow view lifts its gaze to show the street ahead) */
+  lift = 0;
   /** seconds since the user last rotated; auto-align resumes after a pause */
   private userIdle = 99;
   private drag: { id: number; x: number; y: number; button: number; moved: number } | null = null;
@@ -162,7 +164,7 @@ export class CameraRig {
       Math.cos(this.polar) * this.distance + lookY,
       this.target.z - Math.sin(this.azimuth) * sp * this.distance,
     );
-    this.camera.lookAt(this.target.x, lookY * 0.6, this.target.z);
+    this.camera.lookAt(this.target.x, lookY * 0.6 + this.lift, this.target.z);
     const far = Math.max(2500, this.distance * 3 + 2000);
     const near = Math.max(0.5, this.distance * 0.02);
     if (Math.abs(this.camera.far - far) > 50 || Math.abs(this.camera.near - near) > 0.2) {

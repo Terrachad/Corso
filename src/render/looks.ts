@@ -14,6 +14,16 @@ export interface Look {
   horizon: [number, number, number]; zenith: [number, number, number];
   aoColor: number; aoIntensity: number;
   grade: { warmth: number; saturation: number; contrast: number; lift: number; gain: number };
+  /** filmic tone curve instead of the neutral one */
+  filmic?: boolean;
+  /** haze: metres added to the camera distance where it starts and where it is full (defaults 400 and 2600) */
+  hazeNear?: number; hazeFar?: number;
+  /** strength of the sun's glow in the sky (0: a plain gradient) */
+  sunGlow?: number;
+  /** daytime bloom around the brightest things (the sun's disc, its glint on rails and glass) */
+  glare?: number;
+  /** how much the scene reflects the sky (cars, glass, polished stone); 0: no reflections */
+  reflect?: number;
 }
 
 export const LOOKS: Record<string, Look> = {
@@ -44,6 +54,15 @@ export const LOOKS: Record<string, Look> = {
     sky: 0x5b74a6, ground: 0x2a2630, hemiIntensity: 1.35, haze: 0x6a7698,
     horizon: [0.80, 0.55, 0.42], zenith: [0.10, 0.17, 0.36], aoColor: 0x0d1020, aoIntensity: 1.5,
     grade: { warmth: -0.02, saturation: 1.08, contrast: 1.12, lift: 0.0, gain: 1.06 },
+  },
+  // late afternoon in October: a low sun from the south-west runs down the streets and rakes the stone, long soft shadows, a pale sky with haze
+  // on the horizon; a filmic curve keeps the ochres and terracotta from turning to candy
+  sera: {
+    name: 'Tardo pomeriggio', sunAzimuth: 205, sunElevation: 17, sun: 0xffd6a4, sunIntensity: 5.0,
+    sky: 0xd6d6d6, ground: 0xa89680, hemiIntensity: 2.3, haze: 0xd9d2c8,
+    horizon: [1.0, 0.86, 0.68], zenith: [0.22, 0.4, 0.7], aoColor: 0x1c1a24, aoIntensity: 1.15,
+    grade: { warmth: 0.02, saturation: 1.16, contrast: 1.14, lift: 0.012, gain: 1.04 },
+    filmic: true, hazeNear: 30, hazeFar: 1700, sunGlow: 1, reflect: 0.5, glare: 0.35,
   },
 };
 

@@ -25,11 +25,15 @@ export class Stage {
   private sunDir = new THREE.Vector3(-0.72, 0.5, -0.36).normalize();
   private look: Look = LOOKS.afternoon;
   private grade = new GradeEffect();
-  private skyU = { uHorizon: { value: new THREE.Color().setRGB(0.93, 0.87, 0.78, THREE.LinearSRGBColorSpace) }, uZenith: { value: new THREE.Color().setRGB(0.42, 0.58, 0.74, THREE.LinearSRGBColorSpace) } };
+  private skyU = {
+    uHorizon: { value: new THREE.Color().setRGB(0.93, 0.87, 0.78, THREE.LinearSRGBColorSpace) }, uZenith: { value: new THREE.Color().setRGB(0.42, 0.58, 0.74, THREE.LinearSRGBColorSpace) },
+    uSunDir: { value: new THREE.Vector3(0, 1, 0) }, uSunCol: { value: new THREE.Color(0xffffff) }, uGlow: { value: 0 },
+  };
   private composer: EffectComposer;
   private ao: any;
   private tilt: TiltShiftEffect;
   private bloom: BloomEffect;
+  private tone: ToneMappingEffect;
   private edge: EdgeFadeEffect | null = null;
   private edgePass: EffectPass | null = null;
   private dprCap: number;
@@ -75,7 +79,9 @@ export class Stage {
     this.dprFloor = this.phone ? Math.min(1, this.dprCap) : 0.75;
 
     this.sun.castShadow = true;
-    this.sun.shadow.mapSize.setScalar(this.phone ? 1024 : 2048);
+    // (?v=next: a low sun stretches every shadow texel along the street, so desktops get a finer map)
+    const fine = !this.phone && !this.lite && new URLSearchParams(location.search).get('v') === 'next';
+    this.sun.shadow.mapSize.setScalar(this.phone ? 1024 : fine ? 4096 : 2048);
     this.sun.shadow.bias = -0.0003;
     this.scene.add(this.sun, this.sun.target, this.hemi);
 
@@ -87,9 +93,23 @@ export class Stage {
         void main() { vDir = normalize(position); vec4 p = projectionMatrix * modelViewMatrix * vec4(position, 1.0); gl_Position = p.xyww; }`,
       fragmentShader: /* glsl */ `
         uniform float uNight; uniform vec3 uHorizon; uniform vec3 uZenith; varying vec3 vDir;
+        uniform vec3 uSunDir; uniform vec3 uSunCol; uniform float uGlow;
         void main() {
           float y = clamp(vDir.y, 0.0, 1.0);
           vec3 day = mix(uHorizon, uZenith, pow(y, 0.5));
+          if (uGlow > 0.0) {
+            // the sun's glow: a wide warm veil around it, a tight bright core, and a band of haze on the horizon
+            vec3 d = normalize(vDir);
+            float s = max(dot(d, uSunDir), 0.0);
+            day = mix(day, uHorizon * 1.08, (1.0 - smoothstep(0.0, 0.1, d.y)) * 0.5 * uGlow);
+            // high cirrus: long thin streaks, brighter toward the sun
+            vec2 q = d.xz / (d.y + 0.12);
+            float n1 = sin(q.x * 1.7 + sin(q.y * 0.9) * 1.4) * sin(q.y * 0.55 + 1.3) * 0.5 + 0.5;
+            float n2 = sin(q.x * 4.1 - q.y * 0.7 + 2.0) * 0.5 + 0.5;
+            float cirrus = smoothstep(0.5, 0.95, n1 * (0.6 + 0.4 * n2)) * smoothstep(0.0, 0.12, d.y);
+            day = mix(day, mix(uHorizon, vec3(1.0), 0.45) * (1.0 + 0.5 * pow(s, 4.0)), cirrus * 0.3 * uGlow);
+            day += uSunCol * uGlow * (0.22 * pow(s, 6.0) + 0.9 * pow(s, 90.0) + 6.0 * pow(s, 1800.0));
+          }
           vec3 night = mix(vec3(0.085, 0.09, 0.12), vec3(0.015, 0.02, 0.04), pow(y, 0.5));
           gl_FragColor = vec4(mix(day, night, uNight), 1.0);
         }`,
@@ -111,7 +131,7 @@ export class Stage {
     this.composer.addPass(this.ao);
     this.tilt = new TiltShiftEffect({ offset: 0.04, focusArea: 0.7, feather: 0.3, kernelSize: 2 });
     this.bloom = new BloomEffect({ intensity: 0, luminanceThreshold: 0.92, luminanceSmoothing: 0.2, mipmapBlur: true, radius: 0.6 });
-    const tone = new ToneMappingEffect({ mode: ToneMappingMode.NEUTRAL });
+    const tone = this.tone = new ToneMappingEffect({ mode: ToneMappingMode.NEUTRAL });
     const vignette = new VignetteEffect({ offset: 0.38, darkness: 0.3 });
     const grain = new NoiseEffect({ premultiply: true, blendFunction: BlendFunction.SCREEN });
     grain.blendMode.opacity.value = 0.035;
@@ -119,6 +139,8 @@ export class Stage {
     this.composer.addPass(new EffectPass(this.camera, this.bloom, tone, this.grade, vignette, grain)); // no tilt-shift: kept sharp
     this.composer.addPass(new EffectPass(this.camera, new SMAAEffect({ preset: this.phone ? SMAAPreset.MEDIUM : SMAAPreset.HIGH })));
 
+    // ?v=next: a slightly wider lens for the low follow view
+    if (new URLSearchParams(location.search).get('v') === 'next') this.camera.fov = 42;
     this.resize();
     // a resize clears the canvas: it waits for the start of the next frame, which then draws straight into the
     // new buffer (resizing between frames showed the page through the cleared canvas: a white flash on phones,
@@ -154,11 +176,38 @@ export class Stage {
   setLook(name: string) {
     this.look = LOOKS[name] ?? LOOKS.afternoon;
     sunVector(this.look, this.sunDir);
+    const mode = this.look.filmic ? ToneMappingMode.AGX : ToneMappingMode.NEUTRAL;
+    if (this.tone.mode !== mode) this.tone.mode = mode;
+    this.skyU.uSunDir.value.copy(this.sunDir);
+    this.skyU.uSunCol.value.setHex(this.look.sun);
+    this.skyU.uGlow.value = this.look.sunGlow ?? 0;
+    this.reflectSky(this.look.reflect ?? 0);
     this.skyU.uHorizon.value.setRGB(...this.look.horizon, THREE.LinearSRGBColorSpace);
     this.skyU.uZenith.value.setRGB(...this.look.zenith, THREE.LinearSRGBColorSpace);
     this.ao.configuration.color = new THREE.Color(this.look.aoColor);
     this.setNight(this.uniforms.uNight.value as number);
   }
+  /**
+   * Reflections of the sky (car paint, window glass, polished stone and rails): the sky dome alone is rendered
+   * into a small prefiltered environment map, once per look. Off (strength 0) unless the look asks for it.
+   */
+  private reflectSky(strength: number) {
+    this.scene.environment?.dispose();
+    this.scene.environment = null;
+    if (strength <= 0 || this.lite) return;
+    const night = this.uniforms.uNight.value;
+    this.uniforms.uNight.value = 0;
+    const dome = new THREE.Scene();
+    const sky = new THREE.Mesh(this.sky.geometry, this.sky.material);
+    sky.frustumCulled = false;
+    dome.add(sky);
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    this.scene.environment = pmrem.fromScene(dome, 0, 1, 12000).texture;
+    pmrem.dispose();
+    this.uniforms.uNight.value = night;
+    this.scene.environmentIntensity = strength;
+  }
+
   get lookName() { return Object.keys(LOOKS).find((k) => LOOKS[k] === this.look) ?? 'afternoon'; }
 
   /** 0 = the look's daylight, 1 = night. Moves light, sky, fog and bloom together. */
@@ -173,9 +222,10 @@ export class Stage {
     this.hemi.groundColor.setHex(L.ground).lerp(new THREE.Color(0x15141a), t);
     (this.scene.fog as THREE.Fog).color.setHex(L.haze).lerp(new THREE.Color(0x0c0e14), t);
     if (this.edge) this.edge.haze = (this.scene.fog as THREE.Fog).color;
-    this.bloom.intensity = this.bloomAllowed ? Math.max(t, L.name === 'Ora blu' ? 0.6 : 0) * 1.4 : 0;
+    this.bloom.intensity = this.bloomAllowed ? Math.max(t, L.name === 'Ora blu' ? 0.6 : 0, L.glare ?? 0) * 1.4 : 0;
     this.ao.configuration.intensity = L.aoIntensity * d + 1.2 * t;
     this.grade.set(L.grade, t);
+    if (this.scene.environment) this.scene.environmentIntensity = (L.reflect ?? 0) * (1 - 0.85 * t);
   }
 
   /** Tilt-shift band strength: subtle when chasing, stronger in the miniature city view. */
@@ -217,8 +267,8 @@ export class Stage {
     this.sun.position.set(fx + this.sunDir.x * 1500, this.sunDir.y * 1500, fz + this.sunDir.z * 1500);
     this.sun.shadow.normalBias = 0.2 + extent / 1000;
     const fog = this.scene.fog as THREE.Fog;
-    fog.near = dist * 2.2 + 400;
-    fog.far = dist * 4.5 + 2600;
+    fog.near = dist * 2.2 + (this.look.hazeNear ?? 400);
+    fog.far = dist * 4.5 + (this.look.hazeFar ?? 2600);
     this.sky.position.copy(this.camera.position);
   }
 

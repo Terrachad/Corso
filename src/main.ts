@@ -31,12 +31,15 @@ import { streetLamps, Headlights } from './render/nightLights';
 import { StreetFurniture } from './render/streetFurniture';
 import { InstanceCuller } from './render/instanceCuller';
 import { GroundMap } from './city/groundMap';
+import { BRAND } from './brand';
+import { NEXT } from './flags';
 
 const ACCENT = 0xff5b14;
 // bump whenever network inputs or the road surface change, so an old saved brain can't override a retrain
 const SAVED_KEY = 'milano-autopilot:brain:v4';
 // drone-style follow: high enough to clear Milan's ~25 m cornices
-const CHASE = { d: 140, p: 0.7 };
+// (?v=next: a low follow a few metres above the street, the road and the sky ahead of the car)
+const CHASE = NEXT ? { d: 19, p: 1.33 } : { d: 140, p: 0.7 };
 const DRIVE_CAM = { d: 60, p: 0.95 };
 const EVO_CAM = { d: 170, p: 0.68 };
 const CITY_CAM = { d: 2700, p: 0.6 };
@@ -44,6 +47,10 @@ const CITY_CAM = { d: 2700, p: 0.6 };
 const canvas = document.getElementById('scene') as HTMLCanvasElement;
 const ui = buildHud(document.getElementById('app')!);
 const stage = new Stage(canvas);
+if (NEXT) {
+  document.body.classList.add('v-next');
+  document.title = `${BRAND.name} · ${BRAND.place}`;
+}
 // ?still skips the intro motion; ?cam=x,z,distance,tilt,azimuthDeg pins the camera (for review shots)
 const params = new URLSearchParams(location.search);
 const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches || params.has('still') || params.has('cam');
@@ -112,7 +119,8 @@ function boot(build: CityBuild, brainFile: any) {
     build.trees = Float32Array.from(keep);
     build.streetTrees = street;
   }
-  const city = createCity(build, stage.uniforms, createFacadeAtlas(stage.renderer));
+  // (weak GPUs keep the lighter ground under ?v=next too)
+  const city = createCity(build, stage.uniforms, createFacadeAtlas(stage.renderer), NEXT && !stage.lite);
   stage.scene.add(city.group);
   // modelled landmarks stream in after the first frame
   placeLandmarks(stage.scene);
@@ -183,6 +191,12 @@ function boot(build: CityBuild, brainFile: any) {
   stage.scene.add(beams.mesh);
 
   const rig = new CameraRig(stage.camera, canvas);
+  if (NEXT) {
+    rig.lift = 1.7;
+    // foliage sits in the late light as dusty olive, not as fresh paint
+    city.forest.group.traverse((o) => { const mm = (o as THREE.Mesh).material as THREE.MeshLambertMaterial | undefined; if (mm?.color) mm.color.setRGB(0.6, 0.64, 0.5); });
+    routeLine.fine = true;
+  }
   const [bx0, by0, bx1, by1] = build.meta.bounds.map((v) => v / 10);
   stage.setMapBounds([bx0, by0, bx1, by1]);
   rig.bounds = { minX: bx0, maxX: bx1, minZ: by0, maxZ: by1 };
@@ -316,6 +330,10 @@ function boot(build: CityBuild, brainFile: any) {
   // lighting look (src/render/looks.ts): ?look=golden | fog | blue (afternoon by default)
   const lookParam = params.get('look');
   if (lookParam) stage.setLook(lookParam);
+  else if (NEXT) stage.setLook('sera');
+  // ?at=x,z,dx,dz puts the car on the street nearest (x, z), facing (dx, dz): a fixed subject for review shots
+  const at = params.get('at')?.split(',').map(Number);
+  if (at && at.length >= 2 && at.every(Number.isFinite)) world.placeHero(at[0], at[1], at[2] ?? 1, at[3] ?? 0);
   const pinned = params.get('cam')?.split(',').map(Number);
   if (pinned && pinned.length >= 2) {
     const [px, pz, pd = 120, pp = 0.3, pa = -90] = pinned;
@@ -443,7 +461,9 @@ function boot(build: CityBuild, brainFile: any) {
     setPressed(ui.night, !!nightGoal);
     document.body.classList.toggle('night', !!nightGoal);
   });
-  let showSensors = true;
+  // (?v=next opens on the street itself; the sensor fan is one click away)
+  let showSensors = !NEXT;
+  setPressed(ui.sensors, showSensors);
   ui.sensors.addEventListener('click', () => { showSensors = !showSensors; setPressed(ui.sensors, showSensors); });
   ui.aboutBtn.addEventListener('click', () => (ui.about as HTMLDialogElement).showModal());
   const modelCard = createModelCard(document.body);
@@ -725,6 +745,23 @@ function boot(build: CityBuild, brainFile: any) {
     setTimeout(() => ui.loader.remove(), 1400);
   }, reduceMotion ? 0 : 450);
 
+  /** Everything a frame does once the cars and the camera are placed: focus, cutaway, light, overlays, draw. */
+  const present = (pose: { x: number; z: number }, dt: number) => {
+    stage.focus.copy(rig.target);
+    stage.uniforms.uFocus.value.set(pose.x, 1.5, pose.z);
+    stage.uniforms.uCut.value = rig.following && rig.distance < 420 ? 1 : 0;
+    stage.setFocusStyle(rig.distance);
+    stage.setNight(night);
+    routeLine.width = NEXT ? Math.max(0.24, rig.distance * 0.0045) : Math.max(1.6, rig.distance * 0.0075);
+    halo.update(pose.x, pose.z, rig.distance);
+    beacon.tick();
+    furniture.update();
+    city.forest.update(rig.target.x, rig.target.z, rig.distance);
+    culler.update(rig.target.x, rig.target.z, rig.distance);
+    stage.render(dt);
+    placeLabels();
+  };
+
   const frame = (now: number) => {
     const dt = Math.min((now - last) / 1000, 0.1);
     last = now;
@@ -760,21 +797,9 @@ function boot(build: CityBuild, brainFile: any) {
     }
 
     rig.update(dt, pose.x, pose.z, pose.h);
-    stage.focus.copy(rig.target);
-    stage.uniforms.uFocus.value.set(pose.x, 1.5, pose.z);
-    stage.uniforms.uCut.value = rig.following && rig.distance < 420 ? 1 : 0;
-    stage.setFocusStyle(rig.distance);
     night += (nightGoal - night) * Math.min(1, dt * (reduceMotion ? 20 : 1.8));
     if (Math.abs(night - nightGoal) < 0.002) night = nightGoal;
-    stage.setNight(night);
-    routeLine.width = Math.max(1.6, rig.distance * 0.0075);
-    halo.update(pose.x, pose.z, rig.distance);
-    beacon.tick();
-    furniture.update();
-    city.forest.update(rig.target.x, rig.target.z, rig.distance);
-    culler.update(rig.target.x, rig.target.z, rig.distance);
-    stage.render(dt);
-    placeLabels();
+    present(pose, dt);
 
     hudClock += dt; netClock += dt;
     if (hudClock > 0.08) { hudClock = 0; updateHud(); }
@@ -789,16 +814,14 @@ function boot(build: CityBuild, brainFile: any) {
     for (let t = 0; t < seconds; t += STEP) world.step(STEP);
     const p = drawCars(1);
     for (let i = 0; i < 30; i++) rig.update(1 / 30, p.x, p.z, p.h);
-    stage.focus.copy(rig.target);
-    stage.uniforms.uFocus.value.set(p.x, 1.5, p.z);
-    stage.setFocusStyle(rig.distance);
-    city.forest.update(rig.target.x, rig.target.z, rig.distance);
-    culler.update(rig.target.x, rig.target.z, rig.distance);
-    stage.render(1 / 60);
-    placeLabels();
+    // the same frame the running app draws (a still doesn't wait for the night blend)
+    night = nightGoal;
+    present(p, 1 / 60);
     updateHud();
     net.draw(world.focus.brain);
     return { x: Math.round(p.x), z: Math.round(p.z), kmh: Math.round(world.hero.v * 3.6), crashes: world.stats.crashes, trips: world.stats.trips };
   };
-  (window as any).__milano = { world, stage, rig, city, build, perf, setMode, ui, advance, parked, modelTraffic, tramView, groundMap, furniture, lampPosts, culler };
+  /** Review helper: freezes (or releases) the simulation, so two stills taken one after the other show the same moment. */
+  const hold = (v: boolean) => { paused = v; };
+  (window as any).__milano = { world, stage, rig, city, build, perf, setMode, ui, advance, hold, parked, modelTraffic, tramView, groundMap, furniture, lampPosts, culler };
 }

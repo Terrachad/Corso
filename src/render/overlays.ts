@@ -10,7 +10,7 @@ export class RouteLine {
     this.mat = new THREE.ShaderMaterial({
       transparent: true,
       depthWrite: false,
-      uniforms: { uColor: { value: new THREE.Color(color) }, uProgress: { value: 0 }, uLength: { value: 1 }, uTime: time, uOpacity: { value: 1 }, uWidth: { value: 1.5 } },
+      uniforms: { uColor: { value: new THREE.Color(color) }, uProgress: { value: 0 }, uLength: { value: 1 }, uTime: time, uOpacity: { value: 1 }, uWidth: { value: 1.5 }, uFine: { value: 0 } },
       vertexShader: /* glsl */ `
         attribute vec2 rib;    // x: arc length, y: -1..1 across
         attribute vec2 across; // unit vector toward the rib.y = +1 edge
@@ -23,11 +23,23 @@ export class RouteLine {
         }`,
       fragmentShader: /* glsl */ `
         uniform vec3 uColor; uniform float uProgress; uniform float uLength; uniform float uTime; uniform float uOpacity; uniform float uWidth;
+        uniform float uFine;
         varying vec2 vRib;
         void main() {
           float s = vRib.x;
           if (s < uProgress - 2.0) discard;
           float across = abs(vRib.y);
+          if (uFine > 0.5) {
+            // the planned line as a surveyor would draw it: one thin stroke, a tick every 10 m, a slow pulse
+            // travelling toward the destination
+            float core = 1.0 - smoothstep(0.55, 1.0, across);
+            float lead = smoothstep(uProgress + 1.0, uProgress + 7.0, s);
+            float pulse = exp(-pow((fract(s / 60.0 - uTime * 0.25) - 0.5) * 9.0, 2.0));
+            float a = core * lead * (0.62 + 0.38 * pulse) * uOpacity;
+            gl_FragColor = vec4(mix(uColor, vec3(1.0), 0.12 + 0.5 * pulse), a);
+            #include <colorspace_fragment>
+            return;
+          }
           float edge = 1.0 - smoothstep(0.75, 1.0, across);
           // chevrons: a V shape that slides forward over time
           float c = fract((s - abs(vRib.y) * uWidth) / (uWidth * 4.6) - uTime * 0.9);
@@ -75,6 +87,8 @@ export class RouteLine {
   progress(s: number) { this.mat.uniforms.uProgress.value = s; }
   set opacity(v: number) { this.mat.uniforms.uOpacity.value = v; }
   set width(v: number) { this.mat.uniforms.uWidth.value = v; }
+  /** a thin drawn line instead of the chevron ribbon */
+  set fine(v: boolean) { this.mat.uniforms.uFine.value = v ? 1 : 0; }
 }
 
 /** Sensor rays of the focused car: short bright lines that warm up as they get close to something. */

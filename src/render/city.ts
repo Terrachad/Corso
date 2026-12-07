@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { CityBuild } from '../city/build.worker';
 import { Forest, chimney } from './props';
+import { streetMaterial } from './streetMaterial';
 
 type Uniforms = { uNight: { value: number }; uTime: { value: number }; uFocus: { value: THREE.Vector3 }; uCut: { value: number } };
 
@@ -11,7 +12,7 @@ type Uniforms = { uNight: { value: number }; uTime: { value: number }; uFocus: {
  * Normal detail from the atlas makes frames, shutters and cornices catch the light;
  * the glass mask drives reflections by day and randomly lit rooms at night.
  */
-function buildingMaterial(u: Uniforms, atlas: { albedo: THREE.Texture; detail: THREE.Texture }) {
+function buildingMaterial(u: Uniforms, atlas: { albedo: THREE.Texture; detail: THREE.Texture }, roofCalm = 0) {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0.0 });
   m.onBeforeCompile = (s) => {
     s.uniforms.uNight = u.uNight;
@@ -19,6 +20,7 @@ function buildingMaterial(u: Uniforms, atlas: { albedo: THREE.Texture; detail: T
     s.uniforms.uCut = u.uCut;
     s.uniforms.uAlbedo = { value: atlas.albedo };
     s.uniforms.uDetail = { value: atlas.detail };
+    s.uniforms.uRoofCalm = { value: roofCalm };
     s.vertexShader = s.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec4 facade;\nvarying vec4 vFacade;\nvarying vec3 vWorld;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFacade = facade;\nvWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;');
@@ -29,6 +31,7 @@ function buildingMaterial(u: Uniforms, atlas: { albedo: THREE.Texture; detail: T
         uniform float uCut;
         uniform sampler2D uAlbedo;
         uniform sampler2D uDetail;
+        uniform float uRoofCalm;
         varying vec4 vFacade;
         varying vec3 vWorld;
         float bayer4(vec2 p) {
@@ -121,6 +124,8 @@ function buildingMaterial(u: Uniforms, atlas: { albedo: THREE.Texture; detail: T
             float fw2 = fwidth(vWorld.x / 0.6);
             diffuseColor.rgb *= weather * (1.0 - 0.12 * (1.0 - smoothstep(0.0, 0.08 + fw2, seam)) * (1.0 - smoothstep(0.2, 0.5, fw2)));
           }
+          // sun-bleached roofs: pulls the tile colour toward a dusty clay (0 leaves it as painted)
+          if (uRoofCalm > 0.0) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11))) * vec3(1.14, 0.96, 0.8), uRoofCalm);
         }`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         if (kind < 29.5) {
@@ -143,19 +148,8 @@ function buildingMaterial(u: Uniforms, atlas: { albedo: THREE.Texture; detail: T
   return m;
 }
 
-/** Flat paint-ordered ground: triangle order is the layer order. Drawn in tiles, each clipped to its rectangle (uTile). */
-function groundMaterial(time: { value: number }, tile: { value: THREE.Vector4 }) {
-  // flat layers come from several sources with mixed winding; draw both faces
-  const m = new THREE.MeshLambertMaterial({ vertexColors: true, depthWrite: false, side: THREE.DoubleSide });
-  m.onBeforeCompile = (s) => {
-    s.uniforms.uTime = time;
-    s.uniforms.uTile = tile;
-    s.vertexShader = s.vertexShader
-      .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = vec3(0.0, 1.0, 0.0);')
-      .replace('#include <common>', '#include <common>\nattribute float surf;\nvarying float vSurf;\nvarying vec2 vXZ;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSurf = surf;\nvXZ = position.xz;');
-    s.fragmentShader = s.fragmentShader
-      .replace('#include <common>', `#include <common>
+/** Ground shader helpers shared by both ground materials: noise, slab joints, the sett fan and river cobbles. */
+export const GROUND_COMMON = `#include <common>
         uniform float uTime;
         uniform vec4 uTile;
         varying float vSurf;
@@ -228,7 +222,21 @@ function groundMaterial(time: { value: number }, tile: { value: THREE.Vector4 })
           vec3 tone = mix(vec3(0.84, 0.82, 0.80), vec3(1.10, 1.04, 0.96), h21(idc)) * (0.9 + 0.2 * crown);
           float detail = 1.0 - smoothstep(0.3, 0.8, fw);
           return mix(vec3(0.96, 0.93, 0.89), tone * (1.0 - 0.5 * joint), detail);
-        }`)
+        }`;
+
+/** Flat paint-ordered ground: triangle order is the layer order. Drawn in tiles, each clipped to its rectangle (uTile). */
+function groundMaterial(time: { value: number }, tile: { value: THREE.Vector4 }) {
+  // flat layers come from several sources with mixed winding; draw both faces
+  const m = new THREE.MeshLambertMaterial({ vertexColors: true, depthWrite: false, side: THREE.DoubleSide });
+  m.onBeforeCompile = (s) => {
+    s.uniforms.uTime = time;
+    s.uniforms.uTile = tile;
+    s.vertexShader = s.vertexShader
+      .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = vec3(0.0, 1.0, 0.0);')
+      .replace('#include <common>', '#include <common>\nattribute float surf;\nvarying float vSurf;\nvarying vec2 vXZ;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSurf = surf;\nvXZ = position.xz;');
+    s.fragmentShader = s.fragmentShader
+      .replace('#include <common>', GROUND_COMMON)
       .replace('#include <color_fragment>', `#include <color_fragment>
         // a ground tile paints only its own rectangle (it carries every triangle that touches it, in order)
         if (vXZ.x < uTile.x || vXZ.y < uTile.y || vXZ.x >= uTile.z || vXZ.y >= uTile.w) discard;
@@ -271,8 +279,10 @@ export interface CityMeshes {
   chimneys: THREE.InstancedMesh;
 }
 
-export function createCity(build: CityBuild, u: Uniforms, atlas: { albedo: THREE.Texture; detail: THREE.Texture }): CityMeshes {
+/** `next`: the redesigned street surfaces and calmer roofs (?v=next); without it everything is as before. */
+export function createCity(build: CityBuild, u: Uniforms, atlas: { albedo: THREE.Texture; detail: THREE.Texture }, next = false): CityMeshes {
   const group = new THREE.Group();
+  const groundMat = next ? streetMaterial : groundMaterial;
 
   // the ground in 800 m tiles, so frustum culling skips what is off screen. Every tile shares the one vertex
   // buffer and carries, in the original paint order, every triangle whose box touches it; the shader clips each
@@ -290,7 +300,7 @@ export function createCity(build: CityBuild, u: Uniforms, atlas: { albedo: THREE
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', pos); g.setAttribute('color', col); g.setAttribute('surf', surf);
     g.setIndex(new THREE.BufferAttribute(GI.slice(0, lead), 1));
-    const slab = new THREE.Mesh(g, groundMaterial(u.uTime, { value: new THREE.Vector4(-1e9, -1e9, 1e9, 1e9) }));
+    const slab = new THREE.Mesh(g, groundMat(u.uTime, { value: new THREE.Vector4(-1e9, -1e9, 1e9, 1e9) }));
     slab.receiveShadow = true; slab.renderOrder = -6; slab.frustumCulled = false; slab.matrixAutoUpdate = false;
     group.add(slab);
   }
@@ -314,7 +324,7 @@ export function createCity(build: CityBuild, u: Uniforms, atlas: { albedo: THREE
     g.boundingSphere = new THREE.Sphere(new THREE.Vector3((i + 0.5) * TILE, 0, (j + 0.5) * TILE), TILE * 0.75);
     const rect = new THREE.Vector4(i * TILE, j * TILE, (i + 1) * TILE, (j + 1) * TILE);
     // one material per tile (same program, its own rectangle)
-    const ground = new THREE.Mesh(g, groundMaterial(u.uTime, { value: rect }));
+    const ground = new THREE.Mesh(g, groundMat(u.uTime, { value: rect }));
     ground.receiveShadow = true;
     ground.renderOrder = -5;
     ground.matrixAutoUpdate = false;
@@ -348,7 +358,7 @@ export function createCity(build: CityBuild, u: Uniforms, atlas: { albedo: THREE
     group.add(skirt);
   }
 
-  const bm = buildingMaterial(u, atlas);
+  const bm = buildingMaterial(u, atlas, next ? 0.22 : 0);
   for (const c of build.buildings) {
     const bg = new THREE.BufferGeometry();
     bg.setAttribute('position', new THREE.BufferAttribute(c.position, 3));

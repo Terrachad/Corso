@@ -203,9 +203,10 @@ export class Forest {
   setShadowLods(n: number) { this.shadowLods = n; for (const ms of this.meshes) ms.forEach((m, lod) => { m.castShadow = lod < n; }); }
 
   /** `streetTrees`: how many of the leading entries are mapped street trees (the rest are park scatter). */
-  constructor(trees: Float32Array, streetTrees: number) {
-    const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
-    const modelled = treeModels.size > 0;
+  constructor(trees: Float32Array, streetTrees: number, cards?: { make: (species: string, variant: number, lod: number) => THREE.BufferGeometry; material: THREE.Material; depth: THREE.Material }) {
+    const mat = cards?.material ?? new THREE.MeshLambertMaterial({ vertexColors: true });
+    // (?v=next: crowns of leaf cards, src/render/cardTrees.ts, in the same five species and two variants)
+    const modelled = treeModels.size > 0 || !!cards;
     // streets are lined with planes and limes (and the odd purple plum); parks add poplars and stone pines
     const species: Species[] | string[] = modelled ? ['plane', 'lime', 'poplar', 'ornamental', 'pine'] : ['plane', 'lime', 'poplar', 'ornamental'];
     const pick = (inPark: boolean, t: number) => {
@@ -215,7 +216,8 @@ export class Forest {
     const variants = modelled ? 2 : 1;
     for (let k = 0; k < species.length; k++) for (let v = 0; v < variants; v++) {
       const sp = species[k];
-      if (modelled) {
+      if (cards) this.kinds.push({ lods: [cards.make(sp, v, 0), cards.make(sp, v, 1), cards.make(sp, v, 2)] });
+      else if (modelled) {
         const g = (lod: string) => treeModels.get(`tree_${sp}_${v}_${lod}`)!;
         this.kinds.push({ lods: [g('near'), g('mid'), g('far')] });
       } else {
@@ -250,6 +252,7 @@ export class Forest {
         mesh.frustumCulled = false;
         mesh.count = 0;
         mesh.castShadow = lod < 2;
+        if (cards) mesh.customDepthMaterial = cards.depth;
         this.group.add(mesh);
         return mesh;
       }));

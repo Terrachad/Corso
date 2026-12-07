@@ -1,0 +1,171 @@
+import * as THREE from 'three';
+import { Effect, EffectAttribute } from 'postprocessing';
+
+// The sky and the air of the redesign (?v=next).
+//  - skyMaterial: a clear late-afternoon sky. Deep zenith, a pale horizon that warms toward the sun, the sun's
+//    disc inside its glow, fair-weather cumulus lit from the sun's side and thin cirrus above them.
+//  - AirEffect: aerial perspective after the scene is drawn. Haze thickens with distance and thins with height,
+//    and it glows where the view runs toward the sun, so the far end of a street dissolves into light.
+//  - streetProbe: what a car's paint and a window pane mirror. Sky above, a ragged line of sunlit and shaded
+//    house fronts around the horizon and the dark street below, rendered once into the environment map.
+
+export interface SkyUniforms {
+  uNight: { value: number };
+  uHorizon: { value: THREE.Color }; uZenith: { value: THREE.Color };
+  uSunDir: { value: THREE.Vector3 }; uSunCol: { value: THREE.Color }; uGlow: { value: number };
+  uTime: { value: number };
+}
+
+export function skyMaterial(u: SkyUniforms) {
+  return new THREE.ShaderMaterial({
+    side: THREE.BackSide, depthWrite: false, fog: false,
+    uniforms: u as unknown as Record<string, THREE.IUniform>,
+    vertexShader: /* glsl */ `
+      varying vec3 vDir;
+      void main() { vDir = normalize(position); vec4 p = projectionMatrix * modelViewMatrix * vec4(position, 1.0); gl_Position = p.xyww; }`,
+    fragmentShader: /* glsl */ `
+      uniform float uNight; uniform vec3 uHorizon; uniform vec3 uZenith; varying vec3 vDir;
+      uniform vec3 uSunDir; uniform vec3 uSunCol; uniform float uGlow; uniform float uTime;
+      float hash(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+      float vnoise(vec2 p) {
+        vec2 i = floor(p), f = fract(p);
+        f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
+      }
+      float fbm(vec2 p) {
+        float s = 0.0, a = 0.5;
+        for (int i = 0; i < 5; i++) { s += a * vnoise(p); p = mat2(1.6, 1.2, -1.2, 1.6) * p + vec2(17.1, 9.2); a *= 0.5; }
+        return s;
+      }
+      void main() {
+        vec3 d = normalize(vDir);
+        float y = max(d.y, 0.0);
+        float s = max(dot(d, uSunDir), 0.0);
+        // clear air: blue from the zenith down to a few degrees above the roofs, then a pale band at the horizon
+        // that is cool away from the sun and warm and bright toward it
+        float low = pow(1.0 - y, 9.0), mid = pow(1.0 - y, 2.5);
+        vec3 day = mix(uZenith, mix(uZenith, vec3(0.3, 0.5, 0.86), 0.75) * 1.25, mid);
+        vec3 band = mix(vec3(0.66, 0.8, 1.0) * 1.35, uHorizon * vec3(2.3, 1.85, 1.35), pow(s, 4.0));
+        day = mix(day, band, low);
+        day = mix(day, uHorizon * 1.5, pow(s, 6.0) * mid * 0.5);
+        vec3 sunC = uSunCol * uGlow;
+        day += sunC * (0.1 * pow(s, 8.0) + 0.9 * pow(s, 40.0) + 3.0 * pow(s, 500.0));
+        day += sunC * 110.0 * smoothstep(0.99992, 0.99997, s);
+        // fair-weather cumulus on one sheet: bright where the sun reaches them, grey-blue underneath
+        float up = smoothstep(0.03, 0.2, d.y);
+        vec2 q = d.xz / (d.y + 0.32);
+        vec2 drift = vec2(uTime * 0.004, uTime * 0.0015);
+        vec2 cp = q * 2.3 + drift + 4.0;
+        float c = fbm(cp);
+        float body = smoothstep(0.55, 0.66, c) * up * (1.0 - 0.85 * pow(s, 1.5));
+        float c2 = fbm(cp + uSunDir.xz * 0.22);                       // a step toward the sun: thinner there means lit
+        float lit = clamp(0.55 + (c - c2) * 6.0, 0.0, 1.0) * (0.65 + 0.35 * smoothstep(0.52, 0.78, c));
+        vec3 cloudShade = mix(uZenith, vec3(0.62, 0.66, 0.74), 0.72) * 1.15;
+        vec3 cloudLit = mix(vec3(1.0), uSunCol, 0.45) * (2.1 + 2.0 * pow(s, 6.0));
+        day = mix(day, mix(cloudShade, cloudLit, lit), body * 0.9);
+        // thin cirrus above them
+        float ci = fbm(vec2(q.x * 0.7, q.y * 4.0) + 9.0) * fbm(q * 1.3 + 2.0);
+        day = mix(day, vec3(1.6, 1.55, 1.5) * (1.0 + 0.6 * pow(s, 4.0)), smoothstep(0.22, 0.44, ci) * up * 0.2 * (1.0 - body));
+        // below the horizon (seen in reflections only): the haze the city stands in
+        day = mix(day, mix(vec3(0.6, 0.66, 0.74), uHorizon, 0.5) * 1.1, smoothstep(0.0, -0.08, d.y));
+        vec3 night = mix(vec3(0.085, 0.09, 0.12), vec3(0.015, 0.02, 0.04), pow(y, 0.5));
+        gl_FragColor = vec4(mix(day, night, uNight), 1.0);
+      }`,
+  });
+}
+
+const air = /* glsl */ `
+uniform mat4 uInvProj;
+uniform mat4 uCamWorld;
+uniform vec3 uCamPos;
+uniform vec3 uSunDir;
+uniform vec3 uHaze;
+uniform vec3 uSunCol;
+uniform float uDensity;   // extinction per metre at street level
+uniform float uFall;      // how fast the haze thins with height (1/m)
+uniform float uGlow;
+
+void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth, out vec4 outputColor) {
+  if (depth >= 0.99999) { outputColor = inputColor; return; }
+  vec4 ndc = vec4(uv * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
+  vec4 view = uInvProj * ndc;
+  view /= view.w;
+  vec3 world = (uCamWorld * vec4(view.xyz, 1.0)).xyz;
+  vec3 ray = world - uCamPos;
+  float dist = length(ray);
+  vec3 dir = ray / max(dist, 1e-3);
+  // haze that thins exponentially with height, integrated along the ray
+  float a = uDensity * exp(-uFall * max(uCamPos.y, 0.0));
+  float dy = dir.y * dist * uFall;
+  float od = a * dist * (abs(dy) > 1e-3 ? (1.0 - exp(-dy)) / dy : 1.0);
+  float f = 1.0 - exp(-od);
+  float s = max(dot(dir, uSunDir), 0.0);
+  vec3 col = uHaze + uSunCol * uGlow * (0.3 * pow(s, 4.0) + 0.7 * pow(s, 24.0));
+  outputColor = vec4(mix(inputColor.rgb, col, f), inputColor.a);
+}`;
+
+export class AirEffect extends Effect {
+  constructor(private camera: THREE.PerspectiveCamera) {
+    super('AirEffect', air, {
+      attributes: EffectAttribute.DEPTH,
+      uniforms: new Map<string, THREE.Uniform>([
+        ['uInvProj', new THREE.Uniform(new THREE.Matrix4())],
+        ['uCamWorld', new THREE.Uniform(new THREE.Matrix4())],
+        ['uCamPos', new THREE.Uniform(new THREE.Vector3())],
+        ['uSunDir', new THREE.Uniform(new THREE.Vector3(0, 1, 0))],
+        ['uHaze', new THREE.Uniform(new THREE.Color(0xd9d2c8))],
+        ['uSunCol', new THREE.Uniform(new THREE.Color(0xffffff))],
+        ['uDensity', new THREE.Uniform(0.0011)],
+        ['uFall', new THREE.Uniform(1 / 140)],
+        ['uGlow', new THREE.Uniform(1)],
+      ]),
+    });
+  }
+  setSize() { /* resolution independent */ }
+  update() {
+    this.uniforms.get('uInvProj')!.value.copy(this.camera.projectionMatrixInverse);
+    this.uniforms.get('uCamWorld')!.value.copy(this.camera.matrixWorld);
+    (this.uniforms.get('uCamPos')!.value as THREE.Vector3).setFromMatrixPosition(this.camera.matrixWorld);
+  }
+  set(sunDir: THREE.Vector3, haze: THREE.Color, sun: THREE.Color, density: number, glow: number) {
+    (this.uniforms.get('uSunDir')!.value as THREE.Vector3).copy(sunDir);
+    (this.uniforms.get('uHaze')!.value as THREE.Color).copy(haze);
+    (this.uniforms.get('uSunCol')!.value as THREE.Color).copy(sun);
+    this.uniforms.get('uDensity')!.value = density;
+    this.uniforms.get('uGlow')!.value = glow;
+  }
+}
+
+/**
+ * What stands around a car in any street, for reflections: the dark roadway below and a ragged ring of house
+ * fronts 5 to 22 m high, sunlit on the side that faces the sun. Added to the scene the sky dome is rendered from.
+ */
+export function streetProbe(sunDir: THREE.Vector3, sunCol: THREE.Color) {
+  const g = new THREE.Group();
+  const ground = new THREE.Mesh(new THREE.CircleGeometry(3000, 24).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.11, 0.105, 0.1) }));
+  ground.position.y = -1.4;
+  g.add(ground);
+  const N = 96, R = 16;
+  const pos: number[] = [], col: number[] = [], idx: number[] = [];
+  const lit = new THREE.Color(0.62, 0.55, 0.45).multiply(sunCol).multiplyScalar(0.9), shade = new THREE.Color(0.2, 0.19, 0.2);
+  let h = 14;
+  for (let i = 0; i <= N; i++) {
+    const a = (i / N) * Math.PI * 2;
+    // a house every few steps, each its own height; a gap now and then where a street leaves
+    if (i % 5 === 0) h = 5 + ((Math.sin(i * 12.9898) * 43758.5453) % 1 + 1) % 1 * 17;
+    const gap = i % 23 > 19 ? 0.08 : 1;
+    const x = Math.cos(a) * R, z = Math.sin(a) * R;
+    // the wall faces inward: it is lit when the sun stands behind the viewer looking at it
+    const facing = -(Math.cos(a) * sunDir.x + Math.sin(a) * sunDir.z);
+    const c = shade.clone().lerp(lit, THREE.MathUtils.smoothstep(facing, -0.1, 0.7));
+    pos.push(x, -1.4, z, x, -1.4 + h * gap, z);
+    col.push(c.r * 0.7, c.g * 0.7, c.b * 0.7, c.r, c.g, c.b);
+    if (i < N) { const b = i * 2; idx.push(b, b + 1, b + 3, b, b + 3, b + 2); }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  geo.setIndex(idx);
+  g.add(new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide })));
+  return g;
+}

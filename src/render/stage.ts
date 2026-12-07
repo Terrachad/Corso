@@ -7,6 +7,8 @@ import { N8AOPostPass } from 'n8ao';
 import { GpuTimer } from './gpuTimer';
 import { EdgeFadeEffect } from './edgeFade';
 import { GradeEffect, LOOKS, sunVector, type Look } from './looks';
+import { NEXT } from '../flags';
+import { skyMaterial, AirEffect, streetProbe } from './sky';
 
 /**
  * Renderer + the "maquette" look: soft ambient occlusion, tilt-shift focus,
@@ -23,6 +25,11 @@ export class Stage {
   readonly focus = new THREE.Vector3();
   readonly gpu: GpuTimer;
   private sunDir = new THREE.Vector3(-0.72, 0.5, -0.36).normalize();
+  /** the redesign (?v=next): its sky, air, shadow fit and reflections */
+  readonly next = NEXT;
+  /** unit vector towards the sun, shared with the materials that shade their own relief */
+  readonly sunUniform = { value: this.sunDir };
+  private air: AirEffect | null = null;
   private look: Look = LOOKS.afternoon;
   private grade = new GradeEffect();
   private skyU = {
@@ -83,6 +90,7 @@ export class Stage {
     const fine = !this.phone && !this.lite && new URLSearchParams(location.search).get('v') === 'next';
     this.sun.shadow.mapSize.setScalar(this.phone ? 1024 : fine ? 4096 : 2048);
     this.sun.shadow.bias = -0.0003;
+    if (fine) { this.sun.shadow.bias = -0.00012; this.sun.shadow.normalBias = 0.05; }
     this.scene.add(this.sun, this.sun.target, this.hemi);
 
     const skyMat = new THREE.ShaderMaterial({
@@ -114,11 +122,12 @@ export class Stage {
           gl_FragColor = vec4(mix(day, night, uNight), 1.0);
         }`,
     });
-    this.sky = new THREE.Mesh(new THREE.SphereGeometry(5000, 32, 16), skyMat);
+    this.sky = new THREE.Mesh(new THREE.SphereGeometry(5000, 32, 16), this.next ? skyMaterial({ uNight: this.uniforms.uNight, ...this.skyU, uTime: this.uniforms.uTime }) : skyMat);
     this.sky.frustumCulled = false;
     this.sky.renderOrder = -10;
     this.scene.add(this.sky);
-    this.scene.fog = new THREE.Fog(0xe6dccd, 600, 4000);
+    // (the redesign's haze is drawn after the scene, from depth: src/render/sky.ts)
+    this.scene.fog = this.next && !this.lite ? null : new THREE.Fog(0xe6dccd, 600, 4000);
 
     // ---- post-processing chain
     this.composer = new EffectComposer(this.renderer, { frameBufferType: THREE.HalfFloatType });
@@ -129,10 +138,12 @@ export class Stage {
       halfRes: false, depthAwareUpsampling: true, gammaCorrection: false, color: new THREE.Color(0x2b2118),
     });
     this.composer.addPass(this.ao);
+    if (this.next) { this.air = new AirEffect(this.camera); this.composer.addPass(new EffectPass(this.camera, this.air)); }
     this.tilt = new TiltShiftEffect({ offset: 0.04, focusArea: 0.7, feather: 0.3, kernelSize: 2 });
-    this.bloom = new BloomEffect({ intensity: 0, luminanceThreshold: 0.92, luminanceSmoothing: 0.2, mipmapBlur: true, radius: 0.6 });
+    // (the redesign blooms only what is far brighter than a sunlit wall: the sun's disc, its glint on glass, rails and paint)
+    this.bloom = new BloomEffect({ intensity: 0, luminanceThreshold: this.next ? 2.6 : 0.92, luminanceSmoothing: this.next ? 0.5 : 0.2, mipmapBlur: true, radius: this.next ? 0.72 : 0.6 });
     const tone = this.tone = new ToneMappingEffect({ mode: ToneMappingMode.NEUTRAL });
-    const vignette = new VignetteEffect({ offset: 0.38, darkness: 0.3 });
+    const vignette = new VignetteEffect({ offset: 0.38, darkness: this.next ? 0.42 : 0.3 });
     const grain = new NoiseEffect({ premultiply: true, blendFunction: BlendFunction.SCREEN });
     grain.blendMode.opacity.value = 0.035;
     this.grain = grain;
@@ -156,6 +167,7 @@ export class Stage {
   /** Lite: tone mapping moves into the materials (no post chain to do it); every material recompiles once. */
   private applyLite() {
     this.renderer.toneMapping = this.lite ? THREE.NeutralToneMapping : THREE.NoToneMapping;
+    if (this.lite && !this.scene.fog) this.scene.fog = new THREE.Fog(0xe6dccd, 600, 4000);
     this.scene.traverse((o) => {
       const mm = (o as THREE.Mesh).material;
       if (mm) for (const m of Array.isArray(mm) ? mm : [mm]) m.needsUpdate = true;
@@ -185,14 +197,77 @@ export class Stage {
     this.skyU.uHorizon.value.setRGB(...this.look.horizon, THREE.LinearSRGBColorSpace);
     this.skyU.uZenith.value.setRGB(...this.look.zenith, THREE.LinearSRGBColorSpace);
     this.ao.configuration.color = new THREE.Color(this.look.aoColor);
+    this.air?.set(this.sunDir, new THREE.Color().setRGB(...this.look.horizon, THREE.LinearSRGBColorSpace).multiplyScalar(1.5), new THREE.Color(this.look.sun), this.look.airDensity ?? 0.0011, this.look.sunGlow ?? 0);
     this.setNight(this.uniforms.uNight.value as number);
   }
   /**
    * Reflections of the sky (car paint, window glass, polished stone and rails): the sky dome alone is rendered
    * into a small prefiltered environment map, once per look. Off (strength 0) unless the look asks for it.
    */
+  private skyEnv: THREE.Texture | null = null;
+  private probeCam: THREE.CubeCamera | null = null;
+  private probeRT: THREE.WebGLCubeRenderTarget | null = null;
+  private probeEnv: THREE.WebGLRenderTarget | null = null;
+  private pmrem: THREE.PMREMGenerator | null = null;
+  /** street surfaces after rain (0 dry, 1 wet): an optional mood, ?wet */
+  readonly wet = { value: 0 };
+  /**
+   * The redesign's reflections: the street itself, seen from (x, y, z), rendered into a cube and prefiltered as
+   * the scene's environment. Glass, paint, rails and polished stone then mirror the real house fronts, sky and
+   * roadway around the car instead of a generic probe. `hide`: what must not appear in it (the car itself).
+   */
+  private probeFace = -1;
+  /** a capture is part way through its six faces */
+  get probeBusy() { return this.probeFace >= 0; }
+  /**
+   * One call renders one face of the cube (six frames for a capture, then the prefilter), so a drive never pays
+   * for six views of the street in one frame. `whole`: all six now (review frames, a change of look).
+   */
+  updateProbe(x: number, y: number, z: number, hide: THREE.Object3D[], whole = false) {
+    if (!this.next || this.lite) return;
+    const first = !this.probeCam;
+    if (!this.probeCam) {
+      this.probeRT = new THREE.WebGLCubeRenderTarget(256, { type: THREE.HalfFloatType });
+      this.probeCam = new THREE.CubeCamera(0.3, 900, this.probeRT);
+      this.pmrem = new THREE.PMREMGenerator(this.renderer);
+    }
+    if (whole || this.probeFace < 0) {
+      this.probeCam.position.set(x, y, z);
+      this.probeCam.updateMatrixWorld(true);
+      this.probeFace = 0;
+    }
+    const vis = hide.map((o) => o.visible);
+    for (const o of hide) o.visible = false;
+    this.sky.position.copy(this.probeCam.position);
+    const auto = this.renderer.shadowMap.autoUpdate;
+    this.renderer.shadowMap.autoUpdate = false;
+    // (the street is captured lit by the sky's own environment, never by the last capture: light must not feed on itself)
+    const envNow = this.scene.environment, strengthNow = this.scene.environmentIntensity;
+    this.scene.environment = this.skyEnv;
+    this.scene.environmentIntensity = (this.look.reflect ?? 0) * 0.5;
+    const target = this.renderer.getRenderTarget();
+    if (first) { this.probeCam.update(this.renderer, this.scene); this.probeFace = 6; }
+    else do {
+      this.renderer.setRenderTarget(this.probeRT, this.probeFace);
+      this.renderer.render(this.scene, this.probeCam.children[this.probeFace] as THREE.Camera);
+      this.probeFace++;
+    } while (whole && this.probeFace < 6);
+    this.renderer.setRenderTarget(target);
+    this.renderer.shadowMap.autoUpdate = auto;
+    hide.forEach((o, i) => { o.visible = vis[i]; });
+    this.scene.environment = envNow; this.scene.environmentIntensity = strengthNow;
+    if (this.probeFace < 6) return;
+    this.probeFace = -1;
+    const env = this.pmrem!.fromCubemap(this.probeRT!.texture);
+    this.scene.environment = env.texture;
+    this.probeEnv?.dispose();
+    this.probeEnv = env;
+    this.scene.environmentIntensity = (this.look.reflect ?? 0) * (1 - 0.85 * (this.uniforms.uNight.value as number));
+  }
+
   private reflectSky(strength: number) {
-    this.scene.environment?.dispose();
+    this.skyEnv?.dispose(); this.skyEnv = null;
+    this.probeEnv?.dispose(); this.probeEnv = null; this.probeFace = -1;
     this.scene.environment = null;
     if (strength <= 0 || this.lite) return;
     const night = this.uniforms.uNight.value;
@@ -201,8 +276,9 @@ export class Stage {
     const sky = new THREE.Mesh(this.sky.geometry, this.sky.material);
     sky.frustumCulled = false;
     dome.add(sky);
+    if (this.next) dome.add(streetProbe(this.sunDir, new THREE.Color(this.look.sun)));
     const pmrem = new THREE.PMREMGenerator(this.renderer);
-    this.scene.environment = pmrem.fromScene(dome, 0, 1, 12000).texture;
+    this.scene.environment = this.skyEnv = pmrem.fromScene(dome, 0, 1, 12000).texture;
     pmrem.dispose();
     this.uniforms.uNight.value = night;
     this.scene.environmentIntensity = strength;
@@ -220,8 +296,10 @@ export class Stage {
     this.hemi.intensity = L.hemiIntensity * d + 0.22 * t;
     this.hemi.color.setHex(L.sky).lerp(new THREE.Color(0x3b4a70), t);
     this.hemi.groundColor.setHex(L.ground).lerp(new THREE.Color(0x15141a), t);
-    (this.scene.fog as THREE.Fog).color.setHex(L.haze).lerp(new THREE.Color(0x0c0e14), t);
-    if (this.edge) this.edge.haze = (this.scene.fog as THREE.Fog).color;
+    const hazeNow = new THREE.Color(L.haze).lerp(new THREE.Color(0x0c0e14), t);
+    (this.scene.fog as THREE.Fog | null)?.color.copy(hazeNow);
+    if (this.edge) this.edge.haze = hazeNow;
+    if (this.air) { this.air.uniforms.get('uGlow')!.value = (L.sunGlow ?? 0) * d; (this.air.uniforms.get('uHaze')!.value as THREE.Color).setRGB(...L.horizon, THREE.LinearSRGBColorSpace).multiplyScalar(1.5).lerp(new THREE.Color(0x0c0e14), t); }
     this.bloom.intensity = this.bloomAllowed ? Math.max(t, L.name === 'Ora blu' ? 0.6 : 0, L.glare ?? 0) * 1.4 : 0;
     this.ao.configuration.intensity = L.aoIntensity * d + 1.2 * t;
     this.grade.set(L.grade, t);
@@ -236,7 +314,8 @@ export class Stage {
     this.tilt.feather = 0.01;
     void far;
     // AO radius follows the scale of what's on screen
-    this.ao.configuration.aoRadius = THREE.MathUtils.clamp(cameraDistance * 0.035, 2.5, 22);
+    // (the redesign's street views: a tighter radius, so the occlusion sits in the corners: wall to pavement, under a car, under a balcony)
+    this.ao.configuration.aoRadius = THREE.MathUtils.clamp(cameraDistance * 0.035, this.next ? 1.5 : 2.5, 22);
     this.ao.configuration.distanceFalloff = THREE.MathUtils.clamp(cameraDistance * 0.012, 1, 8);
   }
 
@@ -253,25 +332,39 @@ export class Stage {
 
   private placeLights() {
     const dist = this.camera.position.distanceTo(this.focus);
-    const extent = THREE.MathUtils.clamp(dist * 0.95, 80, 2600);
+    // the redesign's street views: one fine map over the stretch of street ahead of the camera (about 40 m behind
+    // it to 260 m in front), with a short depth range so the bias can be centimetres
+    const street = this.next && !this.lite && dist < 160;
+    const extent = street ? 150 : THREE.MathUtils.clamp(dist * 0.95, 80, 2600);
     const cam = this.sun.shadow.camera;
+    const reach = street ? 420 : 1500;
     if (cam.right !== extent) {
       cam.left = -extent; cam.right = extent; cam.top = extent; cam.bottom = -extent;
-      cam.near = 10; cam.far = 4000;
+      cam.near = 10; cam.far = street ? 900 : 4000;
       cam.updateProjectionMatrix();
     }
+    let cx = this.focus.x, cz = this.focus.z;
+    if (street) {
+      this.camera.getWorldDirection(this.tmp);
+      const l = Math.hypot(this.tmp.x, this.tmp.z) || 1;
+      cx = this.camera.position.x + (this.tmp.x / l) * 110; cz = this.camera.position.z + (this.tmp.z / l) * 110;
+    }
     const texel = (extent * 2) / this.sun.shadow.mapSize.x;
-    const fx = Math.round(this.focus.x / texel) * texel;
-    const fz = Math.round(this.focus.z / texel) * texel;
+    const fx = Math.round(cx / texel) * texel;
+    const fz = Math.round(cz / texel) * texel;
     this.sun.target.position.set(fx, 0, fz);
-    this.sun.position.set(fx + this.sunDir.x * 1500, this.sunDir.y * 1500, fz + this.sunDir.z * 1500);
-    this.sun.shadow.normalBias = 0.2 + extent / 1000;
-    const fog = this.scene.fog as THREE.Fog;
-    fog.near = dist * 2.2 + (this.look.hazeNear ?? 400);
-    fog.far = dist * 4.5 + (this.look.hazeFar ?? 2600);
+    this.sun.position.set(fx + this.sunDir.x * reach, this.sunDir.y * reach, fz + this.sunDir.z * reach);
+    this.sun.shadow.normalBias = street ? 0.05 : 0.2 + extent / 1000;
+    this.sun.shadow.bias = street ? -0.00012 : -0.0003;
+    const fog = this.scene.fog as THREE.Fog | null;
+    if (fog) {
+      fog.near = dist * 2.2 + (this.look.hazeNear ?? 400);
+      fog.far = dist * 4.5 + (this.look.hazeFar ?? 2600);
+    }
     this.sky.position.copy(this.camera.position);
   }
 
+  private tmp = new THREE.Vector3();
   private resizePending = false;
   private frameNo = 0;
 

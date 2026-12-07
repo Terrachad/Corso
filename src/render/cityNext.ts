@@ -1,0 +1,226 @@
+import * as THREE from 'three';
+import type { CityBuild } from '../city/build.worker';
+import type { DetailMesh } from '../city/buildingsNext';
+import { DETAIL_CELL } from '../city/buildingsNext';
+import type { PaveBuffers } from '../city/pavement';
+import { photoSet, type PhotoSet } from './textures';
+import { facadeMaterial, detailMaterial, signAtlas, type FacadeInputs } from './facadeMaterial';
+
+// The parts of the city that only the redesign (?v=next) has: the facade materials, the raised pavements and
+// kerbs, the depth of the flat ground (so occlusion and haze can see it), and the stream of facade relief.
+
+type Uniforms = { uNight: { value: number }; uTime: { value: number }; uFocus: { value: THREE.Vector3 }; uCut: { value: number } };
+
+export interface NextKit {
+  u: Uniforms;
+  renderer: THREE.WebGLRenderer;
+  sunDir: { value: THREE.Vector3 };
+  /** the geometry worker, kept alive to build relief cells */
+  worker: Worker;
+  /** 0 dry, 1 after rain */
+  wet: { value: number };
+}
+
+export function facadeInputs(kit: NextKit): FacadeInputs {
+  return { plaster: photoSet('yellow_plaster_02', kit.renderer), roof: photoSet('clay_roof_tiles_02', kit.renderer), sunDir: kit.sunDir, signs: signAtlas() };
+}
+export const nextFacade = (kit: NextKit, inp: FacadeInputs) => facadeMaterial(kit.u, inp);
+
+/**
+ * The flat ground is painted in order without writing depth. This plane writes the depth it lacks (nothing else),
+ * a hair below the street, so ambient occlusion finds the corner where a wall or a wheel meets the ground and the
+ * haze knows how far away the roadway is.
+ */
+export function groundDepth(bounds: number[]) {
+  const [x0, z0, x1, z1] = bounds.map((v) => v / 10);
+  const pad = 2600;
+  const g = new THREE.PlaneGeometry(x1 - x0 + pad * 2, z1 - z0 + pad * 2).rotateX(-Math.PI / 2).translate((x0 + x1) / 2, -0.02, (z0 + z1) / 2);
+  const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: true, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 8 }));
+  m.renderOrder = -4.9;
+  m.frustumCulled = false;
+  m.matrixAutoUpdate = false;
+  return m;
+}
+
+/** Pavement tops in poured asphalt, kerbs and pavement edges in pale granite, jointed stone by stone along the kerb. */
+function pavementMaterial(asphalt: PhotoSet, offset: boolean) {
+  const m = new THREE.MeshStandardMaterial({ roughness: 0.85, metalness: 0, polygonOffset: offset, polygonOffsetFactor: -1, polygonOffsetUnits: -2 });
+  m.onBeforeCompile = (s) => {
+    s.uniforms.uAsph = asphalt.diff; s.uniforms.uAsphN = asphalt.nor; s.uniforms.uAsphA = asphalt.arm;
+    s.vertexShader = s.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float pk;\nattribute vec2 puv;\nvarying float vPk;\nvarying vec2 vPuv;\nvarying vec3 vWorld;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPk = pk;\nvPuv = puv;\nvWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    s.fragmentShader = s.fragmentShader
+      .replace('#include <common>', `#include <common>
+        uniform sampler2D uAsph; uniform sampler2D uAsphN; uniform sampler2D uAsphA;
+        varying float vPk; varying vec2 vPuv; varying vec3 vWorld;
+        float gRough = 0.85; vec2 gNxz = vec2(0.0);
+        float ph(vec2 i) { i = mod(i, 1024.0); vec3 p3 = fract(vec3(i.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+        float pn(vec2 p) { vec2 i = floor(p), f = fract(p); vec2 u = f * f * (3.0 - 2.0 * f); return mix(mix(ph(i), ph(i + vec2(1.0, 0.0)), u.x), mix(ph(i + vec2(0.0, 1.0)), ph(i + vec2(1.0, 1.0)), u.x), u.y); }`)
+      .replace('#include <color_fragment>', /* glsl */ `#include <color_fragment>
+        float k = floor(vPk + 0.5);
+        vec2 xz = vWorld.xz;
+        float big = pn(xz * 0.07), mid = pn(xz * 0.6);
+        if (k < 0.5) {
+          // poured asphalt, as Milan's pavements are: fine, warm grey, patched and stained
+          vec2 uv1 = vec2(xz.x, -xz.y) / 2.3, uv2 = vec2(xz.y, xz.x) / 5.3 + 0.41;
+          float mean = dot(textureLod(uAsph, vec2(0.5), 10.0).rgb, vec3(0.3, 0.59, 0.11)) + 1e-3;
+          float lum = (0.6 * dot(texture2D(uAsph, uv1).rgb, vec3(0.3, 0.59, 0.11)) + 0.4 * dot(texture2D(uAsph, uv2).rgb, vec3(0.3, 0.59, 0.11))) / mean;
+          vec3 a = texture2D(uAsphA, uv1).xyz;
+          vec3 n = texture2D(uAsphN, uv1).xyz * 2.0 - 1.0;
+          float repair = smoothstep(0.56, 0.6, pn(xz * 0.16 + 11.0));
+          diffuseColor.rgb = vec3(0.165, 0.158, 0.15) * clamp(lum, 0.5, 1.6) * (0.82 + 0.3 * big + 0.12 * (mid - 0.5)) * mix(1.0, 0.72, repair);
+          gRough = clamp(mix(0.72, 0.95, a.g) - 0.1 * repair, 0.0, 1.0);
+          gNxz = n.xy * 0.7;
+        } else if (k > 4.5) {
+          // masselli: granite blocks laid across the track, courses staggered, dark beside the rails
+          float course = floor(vPuv.x / 0.4);
+          float vv = vPuv.y + mod(course, 2.0) * 0.31;
+          vec2 cell = vec2(course, floor(vv / 0.62));
+          float aa = max(fwidth(vPuv.x), fwidth(vPuv.y));
+          float jx = (0.5 - abs(fract(vPuv.x / 0.4) - 0.5)) * 0.4, jy = (0.5 - abs(fract(vv / 0.62) - 0.5)) * 0.62;
+          float joint = (1.0 - smoothstep(0.008, 0.008 + aa, min(jx, jy))) * (1.0 - smoothstep(0.03, 0.1, aa));
+          float speck = pn(xz * 43.0) * pn(xz * 87.0 + 3.0);
+          float nearF = 1.0 - smoothstep(0.012, 0.05, aa);
+          vec3 g = vec3(0.095, 0.094, 0.092) * (0.95 + 0.08 * ph(cell)) * (0.88 + 0.2 * big);
+          g *= 1.0 + nearF * (speck * 1.3 - 0.3);
+          g *= 0.68 + 0.32 * smoothstep(0.0, 0.3, abs(abs(vPuv.y) - 0.72) - 0.08);
+          diffuseColor.rgb = g * (1.0 - 0.35 * joint);
+          gRough = 0.86;
+        } else {
+          // granite: pale, salt and pepper, a joint between stones every metre along the kerb
+          float stoneId = floor(vPuv.x / 1.0);
+          float aa = fwidth(vPuv.x);
+          float jd = 0.5 - abs(fract(vPuv.x) - 0.5);   // metres to the nearest joint (stones a metre long)
+          float joint = (1.0 - smoothstep(0.006, 0.006 + aa, jd)) * (1.0 - smoothstep(0.02, 0.08, aa));
+          float speck = pn(xz * 43.0) * pn(xz * 87.0 + 3.0);
+          float close = 1.0 - smoothstep(0.012, 0.05, max(fwidth(xz.x), fwidth(xz.y)));
+          vec3 g = vec3(0.47, 0.455, 0.43) * (0.86 + 0.2 * ph(vec2(stoneId, 3.0))) * (0.9 + 0.16 * big);
+          g *= 1.0 + close * (speck * 1.3 - 0.3);
+          // the foot of the kerb is dark with what the street leaves there
+          if (k < 2.5) g *= 0.55 + 0.45 * smoothstep(0.0, 0.12, vWorld.y);
+          diffuseColor.rgb = g * (1.0 - 0.6 * joint);
+          gRough = k > 2.5 ? 0.5 : 0.62;
+        }`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = gRough;')
+      .replace('#include <normal_fragment_maps>', /* glsl */ `#include <normal_fragment_maps>
+        if (vPk < 0.5) normal = normalize((viewMatrix * vec4(normalize(vec3(gNxz.x, 1.0, -gNxz.y)), 0.0)).xyz);`);
+  };
+  m.customProgramCacheKey = () => `pavement-next-v1-${offset}`;
+  return m;
+}
+
+const TILE = 800;
+/** Splits one indexed buffer into 800 m tiles by triangle centroid, each its own mesh over the shared attributes. */
+function tiled(P: Float32Array, I: Uint32Array, attrs: [string, THREE.BufferAttribute][], material: THREE.Material, each: (m: THREE.Mesh) => void) {
+  const tiles = new Map<string, number[]>();
+  for (let t = 0; t < I.length; t += 3) {
+    const a = I[t] * 3, b = I[t + 1] * 3, c = I[t + 2] * 3;
+    const k = `${Math.floor((P[a] + P[b] + P[c]) / 3 / TILE)},${Math.floor((P[a + 2] + P[b + 2] + P[c + 2]) / 3 / TILE)}`;
+    let l = tiles.get(k);
+    if (!l) tiles.set(k, (l = []));
+    l.push(I[t], I[t + 1], I[t + 2]);
+  }
+  const v = new THREE.Vector3();
+  for (const list of tiles.values()) {
+    const g = new THREE.BufferGeometry();
+    for (const [name, at] of attrs) g.setAttribute(name, at);
+    g.setIndex(new THREE.BufferAttribute(new Uint32Array(list), 1));
+    const box = new THREE.Box3();
+    for (const i of list) box.expandByPoint(v.set(P[i * 3], P[i * 3 + 1], P[i * 3 + 2]));
+    g.boundingSphere = box.getBoundingSphere(new THREE.Sphere());
+    const mesh = new THREE.Mesh(g, material);
+    mesh.matrixAutoUpdate = false;
+    each(mesh);
+  }
+}
+
+export function pavements(build: CityBuild, kit: NextKit) {
+  const group = new THREE.Group();
+  const pv = build.pavement;
+  if (!pv) return group;
+  const asphalt = photoSet('asphalt_03', kit.renderer);
+  const add = (b: PaveBuffers, offset: boolean, order: number) => {
+    const attrs: [string, THREE.BufferAttribute][] = [
+      ['position', new THREE.BufferAttribute(b.position, 3)], ['normal', new THREE.BufferAttribute(b.normal, 3)],
+      ['puv', new THREE.BufferAttribute(b.uv, 2)], ['pk', new THREE.BufferAttribute(b.kind, 1)],
+    ];
+    tiled(b.position, b.index, attrs, pavementMaterial(asphalt, offset), (m) => { m.receiveShadow = true; m.renderOrder = order; group.add(m); });
+  };
+  add(pv.pave, false, -4.2);
+  add(pv.kerb, true, -4.1);
+  add(pv.bed, true, -4.45);
+  // gutters: a soft dark band on the roadway at the kerb's foot
+  const G = pv.gutter;
+  const gm = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide });
+  tiled(G.position, G.index, [['position', new THREE.BufferAttribute(G.position, 3)], ['color', new THREE.BufferAttribute(G.alpha, 4, true)]], gm, (m) => { m.renderOrder = -4.4; group.add(m); });
+  group.matrixAutoUpdate = false;
+  return group;
+}
+
+/**
+ * Facade relief near the camera: the worker builds one 120 m cell at a time; cells within `near` metres of the
+ * view's target are kept, cells beyond `far` are freed. In the city view nothing is streamed.
+ */
+export class DetailStream {
+  readonly group = new THREE.Group();
+  near = 300; far = 430;
+  private have = new Map<string, THREE.Mesh | null>();
+  private cells = new Set<string>();
+  private pending = 0;
+  private material: THREE.Material;
+  /** triangles currently held */
+  tris = 0;
+
+  constructor(private worker: Worker, cells: string[], kit: NextKit, inp: FacadeInputs) {
+    for (const c of cells) this.cells.add(c);
+    this.material = detailMaterial(kit.u, inp);
+    this.group.matrixAutoUpdate = false;
+  }
+
+  /** nothing asked for is still being built */
+  get settled() { return this.pending === 0; }
+
+  accept(d: DetailMesh) {
+    this.pending--;
+    if (!this.have.has(d.key) || d.index.length === 0) return;
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(d.position, 3));
+    g.setAttribute('normal', new THREE.BufferAttribute(d.normal, 3));
+    g.setAttribute('color', new THREE.BufferAttribute(d.color, 3, true));
+    g.setAttribute('matl', new THREE.BufferAttribute(d.matl, 4, true));
+    g.setAttribute('duv', new THREE.BufferAttribute(d.uv, 2));
+    g.setIndex(new THREE.BufferAttribute(d.index, 1));
+    g.computeBoundingSphere();
+    const mesh = new THREE.Mesh(g, this.material);
+    mesh.castShadow = true; mesh.receiveShadow = true; mesh.matrixAutoUpdate = false;
+    this.have.set(d.key, mesh);
+    this.group.add(mesh);
+    this.tris += d.index.length / 3;
+  }
+
+  update(x: number, z: number, cameraDistance: number) {
+    const on = cameraDistance < 420;
+    this.group.visible = on;
+    if (!on) return;
+    const c0 = Math.floor((x - this.near) / DETAIL_CELL), c1 = Math.floor((x + this.near) / DETAIL_CELL);
+    const r0 = Math.floor((z - this.near) / DETAIL_CELL), r1 = Math.floor((z + this.near) / DETAIL_CELL);
+    for (let i = c0; i <= c1; i++) for (let j = r0; j <= r1; j++) {
+      const key = `${i},${j}`;
+      if (this.have.has(key) || !this.cells.has(key)) continue;
+      if (Math.hypot((i + 0.5) * DETAIL_CELL - x, (j + 0.5) * DETAIL_CELL - z) > this.near + DETAIL_CELL * 0.7) continue;
+      this.have.set(key, null);
+      this.pending++;
+      this.worker.postMessage({ detail: key });
+    }
+    for (const [key, mesh] of this.have) {
+      if (!mesh) continue;
+      const [i, j] = key.split(',').map(Number);
+      if (Math.hypot((i + 0.5) * DETAIL_CELL - x, (j + 0.5) * DETAIL_CELL - z) < this.far + DETAIL_CELL) continue;
+      this.group.remove(mesh);
+      this.tris -= mesh.geometry.index!.count / 3;
+      mesh.geometry.dispose();
+      this.have.delete(key);
+    }
+  }
+}

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GROUND_COMMON } from './city';
+import type { PhotoSet } from './textures';
 
 /**
  * The street surfaces of the redesign (?v=next): the same flat, paint-ordered ground mesh, lit as stone and
@@ -9,17 +10,29 @@ import { GROUND_COMMON } from './city';
  * Surfaces are told apart by the ids and palette colours the geometry worker already writes (nothing is added
  * to the mesh).
  */
-export function streetMaterial(time: { value: number }, tile: { value: THREE.Vector4 }) {
-  const m = new THREE.MeshStandardMaterial({ vertexColors: true, depthWrite: false, side: THREE.DoubleSide, roughness: 0.9, metalness: 0, envMapIntensity: 0.8 });
+export function streetMaterial(time: { value: number }, tile: { value: THREE.Vector4 }, photos?: { asphalt: PhotoSet; setts: PhotoSet; wet: { value: number } }) {
+  // (with the photographed sets the ground is a physical material, so its mirror strength can be halved: a low sun
+  // ahead otherwise turns every dry surface into a sheet of glare)
+  const m: THREE.MeshStandardMaterial = photos
+    ? new THREE.MeshPhysicalMaterial({ vertexColors: true, depthWrite: false, side: THREE.DoubleSide, roughness: 0.9, metalness: 0, envMapIntensity: 0.6, specularIntensity: photos.wet.value > 0 ? 1 : 0.5 })
+    : new THREE.MeshStandardMaterial({ vertexColors: true, depthWrite: false, side: THREE.DoubleSide, roughness: 0.9, metalness: 0, envMapIntensity: 0.8 });
+  if (photos) m.defines = { ...m.defines, PHOTO: '' };
   m.onBeforeCompile = (s) => {
     s.uniforms.uTime = time;
     s.uniforms.uTile = tile;
+    if (photos) {
+      s.uniforms.uWet = photos.wet;
+      s.uniforms.uAsph = photos.asphalt.diff; s.uniforms.uAsphN = photos.asphalt.nor; s.uniforms.uAsphA = photos.asphalt.arm;
+      s.uniforms.uSett = photos.setts.diff; s.uniforms.uSettN = photos.setts.nor; s.uniforms.uSettA = photos.setts.arm;
+    }
     s.vertexShader = s.vertexShader
       .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = vec3(0.0, 1.0, 0.0);')
       .replace('#include <common>', '#include <common>\nattribute float surf;\nvarying float vSurf;\nvarying vec2 vXZ;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSurf = surf;\nvXZ = position.xz;');
     s.fragmentShader = s.fragmentShader
-      .replace('#include <common>', GROUND_COMMON + '\nfloat gRough = 0.9; float gMetal = 0.0;\n'
+      .replace('#include <common>', GROUND_COMMON + '\nfloat gRough = 0.9; float gMetal = 0.0; vec2 gTilt = vec2(0.0);\n'
+        + '#ifdef PHOTO\nuniform float uWet; uniform sampler2D uAsph; uniform sampler2D uAsphN; uniform sampler2D uAsphA; uniform sampler2D uSett; uniform sampler2D uSettN; uniform sampler2D uSettA;\n#endif\n'
+        + 'float lum3(vec3 c) { return dot(c, vec3(0.3, 0.59, 0.11)); }\n'
         // two turns of the noise lattice, so fine grain never lines up with the world axes
         + 'const mat2 R1 = mat2(0.8, -0.6, 0.6, 0.8); const mat2 R2 = mat2(0.28, 0.96, -0.96, 0.28);\n'
         // fine grain: noise on a wrapped lattice. The shared hash loses its precision at centimetre scale a
@@ -41,10 +54,25 @@ export function streetMaterial(time: { value: number }, tile: { value: THREE.Vec
           float fresh = smoothstep(0.57, 0.6, vnoise(vXZ * 0.085 + 7.0));
           float blot = vnoise(vXZ * 1.3 + 2.0);
           c *= mix(1.0, 0.66, fresh) * (0.84 + 0.26 * big + 0.14 * (mid - 0.5) + 0.07 * (blot - 0.5));
+          #ifdef PHOTO
+          c *= vec3(0.93, 1.0, 1.1);   // (cooler than the classic ground's sun-bleached grey: the low sun warms it again)
+          // the photographed tarmac at two scales and two turns, cross-faded in patches so no repeat can be followed
+          vec2 p1 = R1 * vXZ / 3.4, p2 = R2 * vXZ / 7.9 + 0.31;
+          vec2 u1 = vec2(p1.x, -p1.y), u2 = vec2(p2.x, -p2.y);
+          float w = smoothstep(0.3, 0.7, vnoise(vXZ * 0.17 + 21.0));
+          float mean = lum3(textureLod(uAsph, vec2(0.5), 10.0).rgb) + 1e-3;
+          float pl = mix(lum3(texture2D(uAsph, u1).rgb), lum3(texture2D(uAsph, u2).rgb), w) / mean;
+          vec3 arm = mix(texture2D(uAsphA, u1).xyz, texture2D(uAsphA, u2).xyz, w);
+          vec3 n1 = texture2D(uAsphN, u1).xyz * 2.0 - 1.0, n2 = texture2D(uAsphN, u2).xyz * 2.0 - 1.0;
+          gTilt = mix(vec2(0.8, 0.6) * n1.x + vec2(0.6, -0.8) * n1.y, vec2(0.28, -0.96) * n2.x + vec2(-0.96, -0.28) * n2.y, w) * 1.5;
+          c *= pow(clamp(pl, 0.4, 1.8), 1.25) * mix(1.0, arm.r, 0.6) * 0.86;
+          gRough = mix(0.74, 1.0, arm.g) - 0.1 * fresh - 0.08 * smoothstep(0.5, 0.8, vnoise(vXZ * 0.4 + 9.0));
+          #else
           float stones = fnoise(R1 * vXZ * 37.0) * fnoise(R2 * vXZ * 71.0 + 3.0);
           c *= 1.0 + close * (stones * 1.1 - 0.27);
           // dry and matt, with polished patches where traffic has worn the binder smooth
           gRough = mix(1.0, 0.86, fresh) - 0.07 * smoothstep(0.5, 0.8, vnoise(vXZ * 0.4 + 9.0)) - 0.05 * (blot - 0.5) + close * 0.4 * (stones - 0.25);
+          #endif
         } else if (sid == 2.0) {
           // lawn: a dry olive, mottled, blades up close
           c *= vec3(0.74, 0.78, 0.6) * (0.8 + 0.34 * big + 0.14 * (mid - 0.5));
@@ -58,6 +86,15 @@ export function streetMaterial(time: { value: number }, tile: { value: THREE.Vec
           c = mix(c, vec3(lum), 0.3) * (0.9 + 0.12 * h21(slab) - 0.2 * joints(vXZ, vec2(1.2, 0.8))) * (0.92 + 0.12 * big);
           c *= 1.0 + close * (speck * 0.9 - 0.2);
           gRough = 0.7 - 0.12 * h21(slab + 3.0) * close;
+          #ifdef PHOTO
+          // squares and flat paving: the stone's grain and relief from the photographed set, a calmer, darker tone
+          vec2 u1 = vec2(vXZ.x, -vXZ.y) / 2.9;
+          float gl = lum3(texture2D(uAsph, u1).rgb) / (lum3(textureLod(uAsph, vec2(0.5), 10.0).rgb) + 1e-3);
+          vec3 n1 = texture2D(uAsphN, u1).xyz * 2.0 - 1.0;
+          c *= 0.25 * clamp(gl, 0.6, 1.5) * (0.85 + 0.3 * mid) * vec3(0.96, 1.0, 1.05);
+          gRough = 0.8;
+          gTilt = vec2(n1.x, -n1.y) * 0.45;
+          #endif
         } else if (sid == 4.0) {
           // water: dark, slow ripples, the sky on it
           float r = vnoise(vXZ * 0.45 + vec2(uTime * 0.25, uTime * 0.12)) * vnoise(vXZ * 0.9 - vec2(uTime * 0.18, 0.0));
@@ -69,9 +106,23 @@ export function streetMaterial(time: { value: number }, tile: { value: THREE.Vec
         } else if (sid == 6.0) {
           // porphyry setts: greyer than painted, polished where tyres run
           // (the stone-by-stone pattern gives way to its mean tone before single setts fall under a pixel)
+          #ifdef PHOTO
+          // porphyry setts in their fans, photographed; two placements cross-faded in patches
+          vec2 u1 = vec2(vXZ.x, -vXZ.y) / 3.3, u2 = vec2(vXZ.y, vXZ.x) / 3.3 + 0.43;
+          float w = smoothstep(0.42, 0.58, vnoise(vXZ * 0.09 + 31.0));
+          float mean = lum3(textureLod(uSett, vec2(0.5), 10.0).rgb) + 1e-3;
+          vec3 st = mix(texture2D(uSett, u1).rgb, texture2D(uSett, u2).rgb, w) / mean;
+          vec3 arm = mix(texture2D(uSettA, u1).xyz, texture2D(uSettA, u2).xyz, w);
+          vec3 n1 = texture2D(uSettN, u1).xyz * 2.0 - 1.0, n2 = texture2D(uSettN, u2).xyz * 2.0 - 1.0;
+          gTilt = mix(vec2(n1.x, -n1.y), vec2(n2.y, n2.x), w) * 1.1;
+          c = mix(c, vec3(lum) * vec3(1.05, 1.0, 0.95), 0.3) * mix(vec3(lum3(st)), st, 0.75) * (0.84 + 0.2 * big) * mix(1.0, arm.r, 0.6);
+          // worn smooth where tyres run
+          gRough = mix(0.36, 0.86, arm.g) - 0.12 * (mid - 0.5);
+          #else
           vec3 laid = mix(setts(vXZ), vec3(0.92, 0.85, 0.81), smoothstep(0.03, 0.085, px));
           c = mix(c, vec3(lum) * vec3(1.05, 1.0, 0.95), 0.3) * laid * (0.84 + 0.2 * big + 0.12 * (vnoise(vXZ * 1.3 + 2.0) - 0.5));
           gRough = 0.66 - 0.2 * (mid - 0.5) - 0.14 * (vnoise(vXZ * 1.3 + 2.0) - 0.5) + close * 0.2 * (fine - 0.5);
+          #endif
         } else if (sid == 7.0) {
           c *= cobbles(vXZ) * (0.9 + 0.12 * big);
           gRough = 0.62;
@@ -94,18 +145,28 @@ export function streetMaterial(time: { value: number }, tile: { value: THREE.Vec
           gRough = 0.5;
         } else if (abs(vc.r - 0.706) < 0.015 && vc.b > vc.r) {
           // rail heads: polished steel
-          c = vec3(0.95, 0.96, 0.98);
-          gRough = 0.26; gMetal = 1.0;
+          // rail heads: worn steel, bright only where the sun's mirror ray meets the eye
+          c = vec3(0.42, 0.43, 0.45) * (0.8 + 0.3 * mid);
+          gRough = 0.5 + 0.2 * fine; gMetal = 1.0;
         } else {
           c *= 0.92 + 0.12 * big + 0.06 * (fine - 0.5);
         }
         // the city's grime: nothing is one flat tone over a whole block
         c *= 0.93 + 0.14 * vnoise(vXZ * 0.011 + 5.0);
+        #ifdef PHOTO
+        // after rain: everything darker, a film of water that pools in the hollows and mirrors the street
+        if (uWet > 0.0 && sid != 2.0 && sid != 4.0) {
+          float pool = smoothstep(0.38, 0.62, vnoise(vXZ * 0.23 + 40.0));
+          c *= mix(1.0, 0.5, uWet);
+          gRough = mix(gRough, mix(0.3, 0.05, pool), uWet);
+          gTilt *= mix(1.0, mix(0.6, 0.04, pool), uWet);
+        }
+        #endif
         diffuseColor.rgb = c;`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = clamp(gRough, 0.05, 1.0);')
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n metalnessFactor = gMetal;')
-      .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n normal = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);');
+      .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n normal = normalize((viewMatrix * vec4(normalize(vec3(gTilt.x, 1.0, gTilt.y)), 0.0)).xyz);');
   };
-  m.customProgramCacheKey = () => 'street-v1';
+  m.customProgramCacheKey = () => (photos ? 'street-v2-photo' : 'street-v1');
   return m;
 }

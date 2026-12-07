@@ -24,6 +24,8 @@ export interface Look {
   glare?: number;
   /** how much the scene reflects the sky (cars, glass, polished stone); 0: no reflections */
   reflect?: number;
+  /** haze of the redesign's air: extinction per metre at street level (src/render/sky.ts) */
+  airDensity?: number;
 }
 
 export const LOOKS: Record<string, Look> = {
@@ -55,16 +57,21 @@ export const LOOKS: Record<string, Look> = {
     horizon: [0.80, 0.55, 0.42], zenith: [0.10, 0.17, 0.36], aoColor: 0x0d1020, aoIntensity: 1.5,
     grade: { warmth: -0.02, saturation: 1.08, contrast: 1.12, lift: 0.0, gain: 1.06 },
   },
-  // late afternoon in October: a low sun from the south-west runs down the streets and rakes the stone, long soft shadows, a pale sky with haze
-  // on the horizon; a filmic curve keeps the ochres and terracotta from turning to candy
+  // a low winter sun (the redesign's look): 25° up, just west of south. Milan's long streets run a little off that
+  // line, so the sun rakes one side of each at a shallow angle (every reveal, sill and balcony throws a long shadow),
+  // lies along the roadway and the rails, and leaves the other side in open shade lit by the bounce; a clear sky
+  // with fair-weather cloud, haze that glows toward the sun, a filmic curve and a firm grade
   sera: {
-    name: 'Tardo pomeriggio', sunAzimuth: 205, sunElevation: 17, sun: 0xffd6a4, sunIntensity: 5.0,
-    sky: 0xd6d6d6, ground: 0xa89680, hemiIntensity: 2.3, haze: 0xd9d2c8,
-    horizon: [1.0, 0.86, 0.68], zenith: [0.22, 0.4, 0.7], aoColor: 0x1c1a24, aoIntensity: 1.15,
-    grade: { warmth: 0.02, saturation: 1.16, contrast: 1.14, lift: 0.012, gain: 1.04 },
-    filmic: true, hazeNear: 30, hazeFar: 1700, sunGlow: 1, reflect: 0.5, glare: 0.35,
+    name: 'Sole d’inverno', sunAzimuth: 188, sunElevation: 25, sun: 0xffd9ae, sunIntensity: 7.2,
+    sky: 0xb2c6e4, ground: 0x80786c, hemiIntensity: 1.05, haze: 0xd9d2c8,
+    horizon: [1.0, 0.86, 0.7], zenith: [0.07, 0.19, 0.5], aoColor: 0x0a0a12, aoIntensity: 3.0,
+    grade: { warmth: 0.01, saturation: 1.04, contrast: 1.27, lift: 0.0, gain: 1.07 },
+    filmic: true, hazeNear: 30, hazeFar: 1700, sunGlow: 1, reflect: 1.0, glare: 0.3, airDensity: 0.0006,
   },
 };
+// the same air later in the day: the sun lower and further west, for streets that run east to west (the director
+// may cut to it between places; it is never blended while driving)
+LOOKS.vespro = { ...LOOKS.sera, name: 'Tardo pomeriggio', sunAzimuth: 250, sunElevation: 20, sun: 0xffc890, sunIntensity: 7.6 };
 
 /** Light grade on the tone-mapped image: warmth (+ amber / − blue), saturation, contrast, lift and gain. */
 export class GradeEffect extends Effect {

@@ -1,0 +1,527 @@
+// Buildings of the redesign (?v=next). Two products, both made by rule from the same footprints:
+//
+//  1. The city's building mesh (walls, cornice, roofs), like the classic one, with what the facade shader
+//     needs to cut real openings into the walls: storeys, ground-floor height, bay width and the table row
+//     each wall reads (src/city/facadeRules.ts). Walls that stand against a neighbour stay blind.
+//  2. Relief that projects from the walls (sills, hoods, balconies and their railings, awnings, shop signs,
+//     string courses, bed moulds and modillions under the cornice, gutters and downpipes), built on request
+//     for one 120 m cell at a time, so only the streets near the camera carry it.
+import earcut from 'earcut';
+import type { CityFile } from './data';
+import { replacedBuildings } from './landmarkSites';
+import { F32, U8, U32, rand, hex, offsetRing, signedArea, ringsTangle, pushUp, type Ring } from './geomUtil';
+import { BAY, planFacade, wallSalt, openingAt, AWNINGS, type FacadePlan } from './facadeRules';
+
+export interface NextChunk {
+  position: Float32Array; normal: Float32Array; color: Uint8Array;
+  facade: Float32Array; fac2: Float32Array; index: Uint32Array;
+  center: [number, number]; radius: number;
+}
+export interface DetailMesh {
+  key: string;
+  position: Float32Array; normal: Float32Array; color: Uint8Array;
+  /** kind, roughness, metalness, spare (bytes) */
+  matl: Uint8Array; uv: Float32Array; index: Uint32Array;
+}
+
+const WALLS = [0xd8b26a, 0xe1c287, 0xcf9f68, 0xe6d7ba, 0xdcc49c, 0xd39c7e, 0xc88a66, 0xe2cfae, 0xbcb1a0, 0xe9e1d1, 0xd5b48a, 0xc9a27a, 0xb98f6e, 0xdfc8a8].map(hex);
+const MODERN = [0xc9cdcf, 0xb8bec2, 0xd6d4ce, 0xa9b1b8, 0xcfc9bf].map(hex);
+const TERRACOTTA = [0xb4603f, 0xa85a3c, 0xbd6c48, 0x9e5540, 0xae6a4e, 0x93574a, 0xb87a5c, 0xa04a32, 0x8f6152, 0xc27a55].map(hex);
+const BRICK = [0xa65c42, 0x9b5440, 0xb0664a].map(hex);
+const FLAT_ROOFS = [0x8f8a82, 0x9b968d, 0x86827c, 0xa39d92].map(hex);
+const LANDMARK_WALL = hex(0xeee7da);
+const STONE: [number, number, number] = [214, 205, 190];
+const STONE_DARK: [number, number, number] = [186, 177, 162];
+const IRON: [number, number, number] = [34, 33, 32];
+const COPPER: [number, number, number] = [74, 58, 48];
+
+const CHUNK = 400;
+export const DETAIL_CELL = 120;
+/** how far the cornice and the eaves stand out from the wall (m) */
+const EAVE = 0.5;
+const CORNICE_H = 0.55;
+
+interface Prep {
+  bi: number; h: number; mh: number; kind: number; flags: number;
+  wall: [number, number, number]; style: number;
+  rings: Ring[]; signs: number[];
+  corniceH: number; wallTop: number; plan: FacadePlan;
+  tall: boolean; sacred: boolean; isPart: boolean; spire: boolean; canopy: boolean;
+}
+
+interface Site { start: number; outerLen: number; holeLens: number[]; bi: number }
+
+class Sites {
+  list: Site[] = [];
+  replaced: Set<number>;
+  /** footprints by 32 m cell, for the party-wall test */
+  private grid = new Map<number, number[]>();
+  private outer: (Ring | null)[] = [];
+  constructor(readonly f: CityFile) {
+    const B = f.buildings;
+    this.replaced = replacedBuildings(f);
+    let bi = 0;
+    for (let i = 0; i < B.rings.length; bi++) {
+      const start = B.rings[i], outerLen = B.rings[i + 1], hc = B.rings[i + 2];
+      const holeLens = B.rings.slice(i + 3, i + 3 + hc);
+      i += 3 + hc;
+      this.list.push({ start, outerLen, holeLens, bi });
+      // only buildings that stand on the ground hide a neighbour's wall
+      if (this.replaced.has(bi) || B.minHeight[bi] > 0 || (B.kind[bi] & 7) === 5) { this.outer.push(null); continue; }
+      const r: Ring = { x: [], z: [] };
+      let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
+      for (let k = 0; k < outerLen; k++) {
+        const x = B.coords[(start + k) * 2] / 10, z = B.coords[(start + k) * 2 + 1] / 10;
+        r.x.push(x); r.z.push(z);
+        if (x < x0) x0 = x; if (x > x1) x1 = x; if (z < z0) z0 = z; if (z > z1) z1 = z;
+      }
+      this.outer.push(r);
+      for (let cx = Math.floor(x0 / 32); cx <= Math.floor(x1 / 32); cx++) for (let cz = Math.floor(z0 / 32); cz <= Math.floor(z1 / 32); cz++) {
+        const key = (cx + 4096) * 8192 + (cz + 4096);
+        let l = this.grid.get(key);
+        if (!l) this.grid.set(key, (l = []));
+        l.push(bi);
+      }
+    }
+  }
+  /** height of another building standing at (x, z), or 0 */
+  heightAt(x: number, z: number, self: number) {
+    const l = this.grid.get((Math.floor(x / 32) + 4096) * 8192 + (Math.floor(z / 32) + 4096));
+    if (!l) return 0;
+    let best = 0;
+    for (const b of l) {
+      if (b === self) continue;
+      const r = this.outer[b]!;
+      let inside = false;
+      for (let k = 0, j = r.x.length - 1; k < r.x.length; j = k++) {
+        if ((r.z[k] > z) !== (r.z[j] > z) && x < ((r.x[j] - r.x[k]) * (z - r.z[k])) / (r.z[j] - r.z[k]) + r.x[k]) inside = !inside;
+      }
+      if (inside) best = Math.max(best, this.f.buildings.height[b] / 10);
+    }
+    return best;
+  }
+  /** a wall is blind where a neighbour at least 70% as tall stands right against it along its whole length */
+  party(p: Prep, ax: number, az: number, bx: number, bz: number, nx: number, nz: number) {
+    for (const t of [0.2, 0.5, 0.8]) {
+      const x = ax + (bx - ax) * t + nx * 0.6, z = az + (bz - az) * t + nz * 0.6;
+      if (this.heightAt(x, z, p.bi) < p.h * 0.7) return false;
+    }
+    return true;
+  }
+
+  prep(s: Site): Prep | null {
+    const B = this.f.buildings, C = B.coords, bi = s.bi;
+    if (this.replaced.has(bi)) return null;
+    const h = B.height[bi] / 10, mh = B.minHeight[bi] / 10;
+    const kind = B.kind[bi] & 7, flags = B.kind[bi];
+    const r = rand(bi * 7919 + 13);
+    const rings: Ring[] = [], signs: number[] = [];
+    let st = s.start;
+    for (const len of [s.outerLen, ...s.holeLens]) {
+      const rr: Ring = { x: [], z: [] };
+      for (let k = 0; k < len; k++) { rr.x.push(C[(st + k) * 2] / 10); rr.z.push(C[(st + k) * 2 + 1] / 10); }
+      let sign = signedArea(rr) > 0 ? 1 : -1;
+      if (rings.length > 0) sign = -sign;
+      rings.push(rr); signs.push(sign);
+      st += len;
+    }
+    if (flags & 32) for (let ri = 0; ri < rings.length; ri++) rings[ri] = offsetRing(rings[ri], signs[ri], -0.08);
+    const area = Math.abs(signedArea(rings[0]));
+    const historic = kind === 4;
+    // a fortress is bare brick; an ordinary old house tagged historic is a palazzo like its neighbours
+    const fortress = historic && (area > 2500 || h > 30);
+    const tall = !historic && kind !== 1 && (kind === 3 || h > 45);
+    const taggedPart = (flags & 16) !== 0;
+    const spire = kind === 1 && taggedPart && area < 45 && h > 14;
+    const sacred = kind === 1 || B.wall[bi] === 0xece6dc;
+    let wall: [number, number, number];
+    if (B.wall[bi] === 0xece6dc || spire) wall = LANDMARK_WALL;
+    else if (fortress) wall = BRICK[Math.floor(r * BRICK.length)];
+    else if (B.wall[bi] >= 0) wall = hex(B.wall[bi]);
+    else if (tall) wall = MODERN[Math.floor(r * MODERN.length)];
+    else if (kind === 1) wall = LANDMARK_WALL;
+    else wall = WALLS[Math.floor(r * WALLS.length)];
+    const isPart = mh > 0;
+    // sheds, kiosks and garden walls carry no storeys
+    const low = h - mh < 4.5;
+    const style = sacred || fortress || low ? 30 : tall ? 3 : rand(bi + 77) < 0.16 ? 2 : rand(bi + 5) < 0.5 ? 0 : 1;
+    const corniceH = tall || h < 6 ? 0 : CORNICE_H;
+    const wallTop = h - corniceH;
+    return {
+      bi, h, mh, kind, flags, wall, style, rings, signs, corniceH, wallTop,
+      plan: planFacade(bi, style, wallTop - mh, isPart), tall, sacred, isPart, spire, canopy: kind === 5,
+    };
+  }
+}
+
+let sites: Sites | null = null;
+const sitesOf = (f: CityFile) => (sites ??= new Sites(f));
+const cellIndex = new Map<string, Site[]>();
+
+/** The city's building mesh for the redesign. Roofs follow the classic builder's rules. */
+export function buildBuildingsNext(f: CityFile, chimneys: F32): { chunks: NextChunk[]; tris: number; pitched: number; cells: string[] } {
+  const S = sitesOf(f);
+  type Acc = { p: F32; nrm: F32; col: U8; fac: F32; f2: F32; idx: U32; minX: number; maxX: number; minZ: number; maxZ: number };
+  const acc = new Map<string, Acc>();
+  let tris = 0, pitched = 0;
+
+  for (const site of S.list) {
+    const P = S.prep(site);
+    if (!P) continue;
+    const { bi, h, mh, rings, signs, wall, style, corniceH, wallTop, plan } = P;
+    const x0 = rings[0].x[0], z0 = rings[0].z[0];
+    if (!P.canopy && !P.spire && style !== 30 && style !== 3) {
+      const ck = `${Math.floor(x0 / DETAIL_CELL)},${Math.floor(z0 / DETAIL_CELL)}`;
+      let l = cellIndex.get(ck);
+      if (!l) cellIndex.set(ck, (l = []));
+      l.push(site);
+    }
+    const key = `${Math.floor(x0 / CHUNK)},${Math.floor(z0 / CHUNK)}`;
+    let a = acc.get(key);
+    if (!a) acc.set(key, (a = { p: new F32(), nrm: new F32(), col: new U8(), fac: new F32(), f2: new F32(), idx: new U32(), minX: 1e9, maxX: -1e9, minZ: 1e9, maxZ: -1e9 }));
+    const A = a;
+    let g0 = 0, g1 = 0, g2 = 0, g3 = 0;
+    const v = (x: number, y: number, z: number, nx: number, ny: number, nz: number, c: [number, number, number], fx: number, fy: number, fz: number, fw: number) => {
+      A.p.p3(x, y, z); A.nrm.p3(nx, ny, nz); A.col.push3(c); A.fac.p4(fx, fy, fz, fw); A.f2.p4(g0, g1, g2, g3);
+      if (x < A.minX) A.minX = x; if (x > A.maxX) A.maxX = x;
+      if (z < A.minZ) A.minZ = z; if (z > A.maxZ) A.maxZ = z;
+      return A.p.n / 3 - 1;
+    };
+    const quad = (p: number[][], n: [number, number, number], c: [number, number, number], fc: number[][], fw: number) => {
+      const ids = p.map((q, k) => v(q[0], q[1], q[2], n[0], n[1], n[2], c, fc[k][0], fc[k][1], fc[k][2], fw));
+      const e1 = [p[1][0] - p[0][0], p[1][1] - p[0][1], p[1][2] - p[0][2]];
+      const e2 = [p[2][0] - p[0][0], p[2][1] - p[0][1], p[2][2] - p[0][2]];
+      const cx = e1[1] * e2[2] - e1[2] * e2[1], cy = e1[2] * e2[0] - e1[0] * e2[2], cz = e1[0] * e2[1] - e1[1] * e2[0];
+      if (cx * n[0] + cy * n[1] + cz * n[2] >= 0) A.idx.quad(ids[0], ids[1], ids[2], ids[3]);
+      else A.idx.quad(ids[0], ids[3], ids[2], ids[1]);
+      tris += 2;
+    };
+    const Z4 = [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]];
+
+    if (P.canopy) {
+      const top = h, bottom = Math.max(mh, h - 0.3);
+      const flat: number[] = [], holesIdx: number[] = [];
+      for (let ri = 0; ri < rings.length; ri++) {
+        if (ri > 0) holesIdx.push(flat.length / 2);
+        for (let k = 0; k < rings[ri].x.length; k++) flat.push(rings[ri].x[k], rings[ri].z[k]);
+      }
+      const tri = earcut(flat, holesIdx, 2);
+      const canopy: [number, number, number] = [150, 152, 150];
+      const base = A.p.n / 3;
+      for (let k = 0; k < flat.length / 2; k++) v(flat[k * 2], top, flat[k * 2 + 1], 0, 1, 0, canopy, flat[k * 2], flat[k * 2 + 1], 0, 23);
+      pushUp(A.idx, tri, flat, base);
+      for (let ri = 0; ri < rings.length; ri++) {
+        const rr = rings[ri], n = rr.x.length;
+        for (let k = 0; k < n; k++) {
+          const j = (k + 1) % n, dx = rr.x[j] - rr.x[k], dz = rr.z[j] - rr.z[k], l = Math.hypot(dx, dz);
+          if (l < 0.05) continue;
+          const nx = (signs[ri] * dz) / l, nz = (-signs[ri] * dx) / l;
+          quad([[rr.x[k], bottom, rr.z[k]], [rr.x[j], bottom, rr.z[j]], [rr.x[j], top, rr.z[j]], [rr.x[k], top, rr.z[k]]], [nx, 0, nz], STONE_DARK, Z4, 30);
+        }
+      }
+      tris += tri.length / 3;
+      continue;
+    }
+
+    // ---- walls
+    for (let ri = 0; ri < rings.length; ri++) {
+      const rr = rings[ri], sign = signs[ri], n = rr.x.length;
+      let along = 0;
+      for (let k = 0; k < n; k++) {
+        const j = (k + 1) % n;
+        const ax = rr.x[k], az = rr.z[k], bx = rr.x[j], bz = rr.z[j];
+        const dx = bx - ax, dz = bz - az, len = Math.hypot(dx, dz);
+        if (len < 0.05) continue;
+        const nx = (sign * dz) / len, nz = (-sign * dx) / len;
+        const forward = (dx * nz - dz * nx) > 0;
+        if (style === 30) {
+          // plain wall: metres along and up, for the plaster and stone detail
+          g0 = g1 = g2 = g3 = 0;
+          const ua = forward ? along : along + len, ub = forward ? along + len : along;
+          quad([[ax, mh, az], [bx, mh, bz], [bx, wallTop, bz], [ax, wallTop, az]], [nx, 0, nz], wall,
+            [[ua, 0, wallTop - mh], [ub, 0, wallTop - mh], [ub, wallTop - mh, wallTop - mh], [ua, wallTop - mh, wallTop - mh]], 30);
+        } else {
+          const bays = Math.max(1, Math.round(len / BAY));
+          const blind = !P.isPart && S.party(P, ax, az, bx, bz, nx, nz);
+          g0 = plan.seedRow + 64 * wallSalt(bi, ri, k); g1 = plan.floors; g2 = plan.groundH; g3 = blind ? 0 : len / bays;
+          const ua = forward ? 0 : bays, ub = forward ? bays : 0;
+          quad([[ax, mh, az], [bx, mh, bz], [bx, wallTop, bz], [ax, wallTop, az]], [nx, 0, nz], wall,
+            [[ua, 0, plan.top], [ub, 0, plan.top], [ub, plan.top, plan.top], [ua, plan.top, plan.top]], style);
+        }
+        g0 = g1 = g2 = g3 = 0;
+        if (corniceH > 0) {
+          const o = EAVE;
+          const cax = ax + nx * o, caz = az + nz * o, cbx = bx + nx * o, cbz = bz + nz * o;
+          quad([[cax, wallTop, caz], [cbx, wallTop, cbz], [cbx, h, cbz], [cax, h, caz]], [nx, 0, nz], STONE,
+            [[along, 0, 0], [along + len, 0, 0], [along + len, corniceH, 0], [along, corniceH, 0]], 30);
+          quad([[ax, wallTop, az], [bx, wallTop, bz], [cbx, wallTop, cbz], [cax, wallTop, caz]], [0, -1, 0], STONE_DARK,
+            [[along, 0, 0], [along + len, 0, 0], [along + len, o, 0], [along, o, 0]], 30);
+        }
+        along += len;
+      }
+    }
+    g0 = g1 = g2 = g3 = 0;
+
+    // ---- roof (the classic builder's rules, with the wider eaves)
+    const seed = rand(bi * 31 + 1);
+    const tileCol = TERRACOTTA[Math.floor(rand(bi * 5 + 3) * TERRACOTTA.length)];
+    let area = Math.abs(signedArea(rings[0]));
+    let perim = 0;
+    for (let ri = 0; ri < rings.length; ri++) {
+      if (ri > 0) area -= Math.abs(signedArea(rings[ri]));
+      const rr = rings[ri];
+      for (let k = 0, n = rr.x.length; k < n; k++) { const j = (k + 1) % n; perim += Math.hypot(rr.x[j] - rr.x[k], rr.z[j] - rr.z[k]); }
+    }
+    const thickness = (2 * area) / Math.max(perim, 1);
+    if (P.spire) {
+      const apex = h + Math.min(14, Math.max(2.5, Math.sqrt(area) * 1.7));
+      let cx = 0, cz = 0;
+      const o = rings[0];
+      for (let k = 0; k < o.x.length; k++) { cx += o.x[k]; cz += o.z[k]; }
+      cx /= o.x.length; cz /= o.x.length;
+      for (let k = 0, n = o.x.length; k < n; k++) {
+        const j = (k + 1) % n;
+        const ax = o.x[k], az = o.z[k], bx = o.x[j], bz = o.z[j];
+        const e1 = [bx - ax, 0, bz - az], e2 = [cx - ax, apex - h, cz - az];
+        let nx = e1[1] * e2[2] - e1[2] * e2[1], ny = e1[2] * e2[0] - e1[0] * e2[2], nz = e1[0] * e2[1] - e1[1] * e2[0];
+        const out = (ax + bx) / 2 - cx, outz = (az + bz) / 2 - cz;
+        const facesOut = nx * out + nz * outz > 0;
+        if (!facesOut) { nx = -nx; ny = -ny; nz = -nz; }
+        const l = Math.hypot(nx, ny, nz) || 1;
+        const ia = v(ax, h, az, nx / l, ny / l, nz / l, LANDMARK_WALL, 0, 0, 0, 30);
+        const ib = v(bx, h, bz, nx / l, ny / l, nz / l, LANDMARK_WALL, 0, 0, 0, 30);
+        const ic = v(cx, apex, cz, nx / l, ny / l, nz / l, LANDMARK_WALL, 0, 0, 0, 30);
+        if (facesOut) A.idx.p3(ia, ib, ic); else A.idx.p3(ia, ic, ib);
+        tris++;
+      }
+      continue;
+    }
+    const styleOld = P.sacred || P.kind === 4 ? 30 : P.tall ? 3 : rand(bi + 77) < 0.16 ? 2 : 0;
+    const wantPitch = !P.tall && !P.isPart && h >= 6 && styleOld !== 2 && !(P.sacred && h > 30) && thickness > 2.2 && rand(bi + 41) < 0.92;
+    const overhang = corniceH > 0 ? EAVE : 0;
+    const eaves = rings.map((rr, ri) => offsetRing(rr, signs[ri], overhang));
+    let depth = 0;
+    let inset: Ring[] = [];
+    if (wantPitch) {
+      for (const k of [0.42, 0.28, 0.16]) {
+        const d = Math.min(5.5, thickness * k);
+        if (d < 0.9) break;
+        const ins = rings.map((rr, ri) => offsetRing(rr, signs[ri], -d));
+        if (!ringsTangle(ins) && ins.every((rr, ri) => Math.sign(signedArea(rr)) === Math.sign(signedArea(rings[ri])) && Math.abs(signedArea(rr)) > 1)) { depth = d; inset = ins; break; }
+      }
+    }
+    if (depth > 0) {
+      const ridge = h + (depth + overhang) * 0.62;
+      const mat = 10 + (rand(bi + 3) < 0.7 ? 0 : 1);
+      for (let ri = 0; ri < rings.length; ri++) {
+        const e = eaves[ri], t = inset[ri], n = e.x.length;
+        let along = 0;
+        for (let k = 0; k < n; k++) {
+          const j = (k + 1) % n;
+          const ex = e.x[j] - e.x[k], ez = e.z[j] - e.z[k];
+          const len = Math.hypot(ex, ez);
+          if (len < 0.05) continue;
+          const ox = (signs[ri] * ez) / len, oz = (-signs[ri] * ex) / len;
+          const run = depth + overhang, rise = ridge - h;
+          const sl = Math.hypot(run, rise);
+          const nrm: [number, number, number] = [(ox * rise) / sl, run / sl, (oz * rise) / sl];
+          quad([[e.x[k], h, e.z[k]], [e.x[j], h, e.z[j]], [t.x[j], ridge, t.z[j]], [t.x[k], ridge, t.z[k]]], nrm, tileCol,
+            [[along, 0, seed], [along + len, 0, seed], [along + len, sl, seed], [along, sl, seed]], mat);
+          along += len;
+        }
+      }
+      const flat: number[] = [], holesIdx: number[] = [];
+      for (let ri = 0; ri < inset.length; ri++) {
+        if (ri > 0) holesIdx.push(flat.length / 2);
+        for (let k = 0; k < inset[ri].x.length; k++) flat.push(inset[ri].x[k], inset[ri].z[k]);
+      }
+      const tri = earcut(flat, holesIdx, 2);
+      const base = A.p.n / 3;
+      for (let k = 0; k < flat.length / 2; k++) v(flat[k * 2], ridge, flat[k * 2 + 1], 0, 1, 0, tileCol, flat[k * 2], flat[k * 2 + 1], seed, 21);
+      pushUp(A.idx, tri, flat, base);
+      tris += tri.length / 3;
+      pitched++;
+      const t0 = inset[0], nChim = 1 + Math.floor(rand(bi + 61) * Math.min(4, t0.x.length / 2));
+      for (let c = 0; c < nChim; c++) {
+        const k = Math.floor(rand(bi * 13 + c) * t0.x.length);
+        const j = (k + 1) % t0.x.length, u = 0.2 + rand(bi * 17 + c) * 0.6;
+        chimneys.p4(t0.x[k] + (t0.x[j] - t0.x[k]) * u, ridge - 0.35, t0.z[k] + (t0.z[j] - t0.z[k]) * u, 1.1 + rand(bi + c) * 1.1);
+        chimneys.p4(Math.atan2(t0.z[j] - t0.z[k], t0.x[j] - t0.x[k]), 0, 0, 0);
+      }
+    } else {
+      const flat: number[] = [], holesIdx: number[] = [];
+      for (let ri = 0; ri < eaves.length; ri++) {
+        if (ri > 0) holesIdx.push(flat.length / 2);
+        for (let k = 0; k < eaves[ri].x.length; k++) flat.push(eaves[ri].x[k], eaves[ri].z[k]);
+      }
+      const tri = earcut(flat, holesIdx, 2);
+      const mat = P.sacred ? 23 : P.tall || style === 2 || P.isPart ? (rand(bi + 19) < 0.7 ? 22 : 23) : 21;
+      const base = A.p.n / 3;
+      const roofTint = mat === 21 ? tileCol : FLAT_ROOFS[Math.floor(rand(bi + 9) * FLAT_ROOFS.length)];
+      for (let k = 0; k < flat.length / 2; k++) v(flat[k * 2], h, flat[k * 2 + 1], 0, 1, 0, roofTint, flat[k * 2], flat[k * 2 + 1], seed, mat);
+      pushUp(A.idx, tri, flat, base);
+      tris += tri.length / 3;
+    }
+  }
+  const chunks: NextChunk[] = [];
+  for (const a of acc.values()) {
+    const cx = (a.minX + a.maxX) / 2, cz = (a.minZ + a.maxZ) / 2;
+    chunks.push({
+      position: a.p.out(), normal: a.nrm.out(), color: a.col.out(), facade: a.fac.out(), fac2: a.f2.out(), index: a.idx.out(),
+      center: [cx, cz], radius: Math.hypot(a.maxX - a.minX, a.maxZ - a.minZ) / 2 + 10,
+    });
+  }
+  return { chunks, tris, pitched, cells: [...cellIndex.keys()] };
+}
+
+// ---------------------------------------------------------------- relief for one cell
+
+/** detail material kinds (matl.x) */
+export const enum DK { Stone = 0, Metal = 1, Railing = 2, Awning = 3, Sign = 4, Plaster = 5 }
+
+export function buildDetail(f: CityFile, key: string): DetailMesh {
+  const S = sitesOf(f);
+  const Pp = new F32(), Nn = new F32(), Cc = new U8(), Mm = new U8(), Uv = new F32(), I = new U32();
+  // a wall's frame: o = the end where the bay coordinate is 0, t along the wall, n outward
+  let ox = 0, oz = 0, tx = 0, tz = 0, nx = 0, nz = 0, by = 0;
+  const vert = (u: number, y: number, out: number, ln: [number, number, number], c: ArrayLike<number>, kind: number, rough: number, metal: number, uu: number, vv: number) => {
+    Pp.p3(ox + tx * u + nx * out, by + y, oz + tz * u + nz * out);
+    // local normal (along, up, out) to world
+    Nn.p3(tx * ln[0] + nx * ln[2], ln[1], tz * ln[0] + nz * ln[2]);
+    Cc.push3(c); Mm.p4(kind, Math.round(rough * 255), Math.round(metal * 255), 0); Uv.p2(uu, vv);
+    return Pp.n / 3 - 1;
+  };
+  type V3 = [number, number, number];
+  /** quad from four local points (u, y, out), wound to face the local normal ln; uv per corner optional */
+  const face = (p: V3[], ln: V3, c: ArrayLike<number>, kind: number, rough: number, metal: number, uv?: number[][], both = false) => {
+    const ids = p.map((q, k) => vert(q[0], q[1], q[2], ln, c, kind, rough, metal, uv ? uv[k][0] : 0, uv ? uv[k][1] : 0));
+    // the local frame (along, up, out) is right-handed (t × up = n), so the local cross product decides the winding
+    const e1 = [p[1][0] - p[0][0], p[1][1] - p[0][1], p[1][2] - p[0][2]], e2 = [p[2][0] - p[0][0], p[2][1] - p[0][1], p[2][2] - p[0][2]];
+    const cx = e1[1] * e2[2] - e1[2] * e2[1], cy = e1[2] * e2[0] - e1[0] * e2[2], cz = e1[0] * e2[1] - e1[1] * e2[0];
+    const facing = cx * ln[0] + cy * ln[1] + cz * ln[2];
+    if (facing >= 0) I.quad(ids[0], ids[1], ids[2], ids[3]); else I.quad(ids[0], ids[3], ids[2], ids[1]);
+    if (both) {
+      const back: V3 = [-ln[0], -ln[1], -ln[2]];
+      const id2 = p.map((q, k) => vert(q[0], q[1], q[2], back, c, kind, rough, metal, uv ? uv[k][0] : 0, uv ? uv[k][1] : 0));
+      if (facing >= 0) I.quad(id2[0], id2[3], id2[2], id2[1]); else I.quad(id2[0], id2[1], id2[2], id2[3]);
+    }
+  };
+  /** a box standing out from the wall: front, top, underside and both ends (the back is against the wall) */
+  const box = (u0: number, u1: number, y0: number, y1: number, o0: number, o1: number, c: ArrayLike<number>, kind = DK.Stone, rough = 0.85, metal = 0, ends = true) => {
+    const dark: [number, number, number] = [c[0] * 0.84, c[1] * 0.84, c[2] * 0.84];
+    face([[u0, y0, o1], [u1, y0, o1], [u1, y1, o1], [u0, y1, o1]], [0, 0, 1], c, kind, rough, metal);
+    face([[u0, y1, o0], [u1, y1, o0], [u1, y1, o1], [u0, y1, o1]], [0, 1, 0], c, kind, rough, metal);
+    face([[u0, y0, o0], [u1, y0, o0], [u1, y0, o1], [u0, y0, o1]], [0, -1, 0], dark, kind, rough, metal);
+    if (ends) {
+      face([[u0, y0, o0], [u0, y0, o1], [u0, y1, o1], [u0, y1, o0]], [-1, 0, 0], c, kind, rough, metal);
+      face([[u1, y0, o0], [u1, y0, o1], [u1, y1, o1], [u1, y1, o0]], [1, 0, 0], c, kind, rough, metal);
+    }
+  };
+
+  for (const site of cellIndex.get(key) ?? []) {
+    const P = S.prep(site);
+    if (!P) continue;
+    const { bi, h, mh, rings, signs, plan, style, corniceH, wallTop, wall } = P;
+    by = mh;
+    const top = wallTop - mh;
+    const trim: [number, number, number] = style === 2 ? [Math.min(255, wall[0] * 1.06), Math.min(255, wall[1] * 1.06), Math.min(255, wall[2] * 1.06)] : STONE;
+    for (let ri = 0; ri < rings.length; ri++) {
+      const rr = rings[ri], sign = signs[ri], n = rr.x.length;
+      for (let k = 0; k < n; k++) {
+        const j = (k + 1) % n;
+        const ax = rr.x[k], az = rr.z[k], bx = rr.x[j], bz = rr.z[j];
+        const dx = bx - ax, dz = bz - az, len = Math.hypot(dx, dz);
+        if (len < 0.6) continue;
+        nx = (sign * dz) / len; nz = (-sign * dx) / len;
+        if (!P.isPart && S.party(P, ax, az, bx, bz, nx, nz)) continue;
+        const forward = (dx * nz - dz * nx) > 0;
+        tx = nz; tz = -nx;
+        ox = forward ? ax : bx; oz = forward ? az : bz;
+        const bays = Math.max(1, Math.round(len / BAY)), bayW = len / bays, salt = wallSalt(bi, ri, k);
+
+        // ---- along the whole wall: courses, the bed mould and modillions under the cornice, the gutter
+        if (style < 2 && plan.floors >= 1 && plan.groundH > 0 && plan.groundH < top - 1) {
+          box(-0.1, len + 0.1, plan.groundH - 0.14, plan.groundH + 0.1, 0, 0.1, STONE);
+          for (let s = 2; s <= plan.floors; s++) {
+            const y = plan.groundH + (s - 1) * plan.floorH;
+            box(-0.05, len + 0.05, y - 0.07, y + 0.05, 0, 0.05, STONE);
+          }
+        }
+        if (corniceH > 0) {
+          box(-0.1, len + 0.1, top - 0.36, top - 0.22, 0, 0.1, STONE);
+          if (style < 2) {
+            const m = Math.max(1, Math.round(len / 0.95));
+            for (let q = 0; q < m; q++) {
+              const u = ((q + 0.5) / m) * len;
+              box(u - 0.09, u + 0.09, top - 0.22, top, 0, 0.4, STONE_DARK);
+            }
+          }
+          // gutter along the eave, in weathered copper
+          box(-EAVE, len + EAVE, h - mh - 0.11, h - mh + 0.02, EAVE, EAVE + 0.13, COPPER, DK.Metal, 0.45, 0.8);
+          if (len > 5 && rand(bi * 131 + k * 7 + ri) < 0.45) {
+            box(0.16, 0.27, 0.0, top - 0.36, 0.02, 0.13, COPPER, DK.Metal, 0.45, 0.8);
+            box(0.16, 0.27, top - 0.36, h - mh - 0.11, 0.1, EAVE + 0.1, COPPER, DK.Metal, 0.45, 0.8);
+          }
+        }
+
+        // ---- bay by bay
+        for (let b = 0; b < bays; b++) {
+          const uc = (b + 0.5) * bayW;
+          for (let s = plan.groundH > 0 ? 0 : 1; s <= plan.floors; s++) {
+            const o = openingAt(plan, bayW, b, salt, s);
+            if (o.kind === 0) continue;
+            const fy = s === 0 ? 0 : plan.groundH + (s - 1) * plan.floorH;
+            if (o.kind === 1 || o.kind === 5) {
+              box(uc - o.hw - 0.16, uc + o.hw + 0.16, fy + o.y0 - 0.08, fy + o.y0, 0, 0.11, trim);
+              if (style < 2 && s === 1) box(uc - o.hw - 0.24, uc + o.hw + 0.24, fy + o.y1 + 0.2, fy + o.y1 + 0.3, 0, 0.13, STONE);
+            } else if (o.kind === 2) {
+              const w = o.hw + 0.5;
+              // slab, two brackets, railing
+              box(uc - w, uc + w, fy - 0.1, fy + 0.07, 0, 0.9, style === 2 ? trim : STONE);
+              if (style < 2) {
+                box(uc - o.hw - 0.36, uc - o.hw - 0.22, fy - 0.42, fy - 0.1, 0, 0.5, STONE_DARK);
+                box(uc + o.hw + 0.22, uc + o.hw + 0.36, fy - 0.42, fy - 0.1, 0, 0.5, STONE_DARK);
+                if (s === 1) box(uc - o.hw - 0.24, uc + o.hw + 0.24, fy + o.y1 + 0.2, fy + o.y1 + 0.3, 0, 0.13, STONE);
+              }
+              const r0 = fy + 0.07, r1 = fy + 1.07, e = 0.86, rw = w - 0.04;
+              if (style === 2 && o.k[0] < 128) {
+                // post-war: a rendered parapet
+                box(uc - w, uc + w, r0, r1 - 0.1, 0.8, 0.9, wall, DK.Plaster, 0.9, 0, false);
+                box(uc - w, uc - w + 0.1, r0, r1 - 0.1, 0, 0.8, wall, DK.Plaster);
+                box(uc + w - 0.1, uc + w, r0, r1 - 0.1, 0, 0.8, wall, DK.Plaster);
+              } else {
+                const span = 2 * rw;
+                face([[uc - rw, r0, e], [uc + rw, r0, e], [uc + rw, r1, e], [uc - rw, r1, e]], [0, 0, 1], IRON, DK.Railing, 0.5, 0.6, [[0, 0], [span, 0], [span, 1], [0, 1]], true);
+                face([[uc - rw, r0, 0], [uc - rw, r0, e], [uc - rw, r1, e], [uc - rw, r1, 0]], [-1, 0, 0], IRON, DK.Railing, 0.5, 0.6, [[0, 0], [e, 0], [e, 1], [0, 1]], true);
+                face([[uc + rw, r0, 0], [uc + rw, r0, e], [uc + rw, r1, e], [uc + rw, r1, 0]], [1, 0, 0], IRON, DK.Railing, 0.5, 0.6, [[0, 0], [e, 0], [e, 1], [0, 1]], true);
+              }
+            } else if (o.kind === 3) {
+              // fascia with the shop's name, and for some an awning over the window
+              const sy0 = fy + o.y1 + 0.14, sy1 = fy + o.y1 + 0.66;
+              const dark = o.k[0] < 150;
+              const bg: [number, number, number] = dark ? [AWNINGS[o.k[3] % AWNINGS.length][0] * 0.55, AWNINGS[o.k[3] % AWNINGS.length][1] * 0.55, AWNINGS[o.k[3] % AWNINGS.length][2] * 0.55] : [222, 214, 198];
+              const row = o.c[2] & 31;
+              box(uc - o.hw, uc + o.hw, sy0, sy1, 0, 0.05, bg, DK.Stone, 0.6);
+              face([[uc - o.hw, sy0, 0.052], [uc + o.hw, sy0, 0.052], [uc + o.hw, sy1, 0.052], [uc - o.hw, sy1, 0.052]], [0, 0, 1], dark ? [232, 224, 206] : [40, 36, 32], DK.Sign, 0.6, 0,
+                [[0, row], [1, row], [1, row + 1], [0, row + 1]]);
+              if (o.awning) {
+                const col = AWNINGS[o.k[3] % AWNINGS.length];
+                const a0 = fy + o.y1 + 0.1, a1 = fy + o.y1 - 0.42, reach = 1.25, aw = o.hw + 0.12;
+                const sl = Math.hypot(reach, a0 - a1);
+                const ln: V3 = [0, reach / sl, (a0 - a1) / sl];
+                face([[uc - aw, a0, 0.03], [uc + aw, a0, 0.03], [uc + aw, a1, reach], [uc - aw, a1, reach]], ln, col, DK.Awning, 0.85, 0, [[0, 0], [2 * aw, 0], [2 * aw, sl], [0, sl]], true);
+                face([[uc - aw, a1 - 0.2, reach], [uc + aw, a1 - 0.2, reach], [uc + aw, a1, reach], [uc - aw, a1, reach]], [0, 0, 1], col, DK.Awning, 0.85, 0, [[0, 0], [2 * aw, 0], [2 * aw, 0.2], [0, 0.2]], true);
+              }
+            } else if (o.kind === 4) {
+              // street door: stone pilasters and a lintel
+              box(uc - o.hw - 0.3, uc - o.hw - 0.02, 0, fy + o.y1 + 0.1, 0, 0.07, STONE);
+              box(uc + o.hw + 0.02, uc + o.hw + 0.3, 0, fy + o.y1 + 0.1, 0, 0.07, STONE);
+              box(uc - o.hw - 0.38, uc + o.hw + 0.38, fy + o.y1 + 0.1, fy + o.y1 + 0.38, 0, 0.13, STONE);
+            }
+          }
+        }
+      }
+    }
+  }
+  return { key, position: Pp.out(), normal: Nn.out(), color: Cc.out(), matl: Mm.out(), uv: Uv.out(), index: I.out() };
+}

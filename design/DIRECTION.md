@@ -1,7 +1,9 @@
-# Corso: direction (stage 1)
+# Corso: direction
 
-Status: stage 1. The diagnosis, the direction and one hero shot behind `?v=next`. Nothing here changes the app
-that opens without the flag.
+Status: stage 2, a vertical slice. Two places (camera H, Viale Monte Nero; camera S, the Via Cusani junction)
+are built toward the new bar behind `?v=next`. The app that opens without the flag is unchanged. Sections 1 to 8
+are stage 1 as written; where stage 2 overturns them it says so there, and section 9 holds the stage-2 bar, what
+was built, what still falls short and the plan to roll the slice out.
 
 All saved frames are the WebGL canvas at 1891 × 884 (the owner's window), captured right after a render through
 the dev-only endpoint in `vite.config.ts`. They do not include the HTML overlay. Traffic is seeded from the
@@ -176,6 +178,8 @@ but not orange (`#ffd6a4`), neutral sky fill. At that height the sun runs down t
 leaves the cross streets in open shade, so a drive alternates between the two. Other looks stay (`afternoon`
 for the city view if the low sun leaves it too dark, `fog`, `blue`); `golden` is retired (orange on orange).
 The owner's "any sun position" becomes a time-of-day control in stage 2 (step 9).
+(Stage 2 moved this look's sun to 25° at azimuth 188°, a low winter sun, after a sweep at H: see 9.2. The
+look's key is still `sera`; its label is now *Sole d’inverno*.)
 
 **Sky and air.** A sun glow and horizon haze in the sky shader, thin cirrus, and haze that starts 30 m past the
 camera distance so the far end of a street lightens (`hazeNear`/`hazeFar` on a look). The cloud bank at the map
@@ -203,10 +207,8 @@ No tilt-shift, lighter vignette, grain kept at 3.5%.
 - With the approved CC0 photo textures: asphalt, granite, porphyry and plaster detail come from tiled 1K–2K
   sets blended with the procedural masks (never a visible repeat: two scales, rotated, broken by the masks).
 
-**Buildings and roofs (kept cheap).** No new geometry classes. Photo plaster and stone detail multiplied into
-the painted atlas; a roughness channel so window glass and stone bases read apart; shop fronts get awnings and
-signs from a second atlas row; roofs get the tile texture and calmer colour (`uRoofCalm`, built). Balconies
-and cornices stay as they are.
+**Buildings and roofs.** Stage 1 said "kept cheap, no new geometry classes". The owner overturned that on
+2026-12-07 ("the world looks extremely flat"): buildings need real relief. Stage 2 builds it by rule; see 9.2.
 
 **Trees.** Replace the clumps with card-cluster crowns (planes, limes, the park species) with alpha-tested
 leaves, two-sided translucency and wind in the vertex shader; the far level stays one sculpted crown.
@@ -248,7 +250,7 @@ Lite and phone tiers: `?v=next` on a weak GPU keeps the old Lambert ground, the 
 reflection map; it gets the camera, the look's sun, sky and haze, and the drawn route line. The lite tier has no post chain,
 so it has no filmic curve and no grade.
 
-## 6. Stage-2 build plan
+## 6. Stage-2 build plan (as planned in stage 1; superseded by 9.5)
 
 Acceptance cameras (all with `?v=next`):
 - H (hero): `&at=1208,1372,-0.35,0.94&cam=1209.3,1372.5,12,1.36,123.1` (Viale Monte Nero, looking south-west)
@@ -303,9 +305,206 @@ look like a good game, not a photograph.
 
 ## 8. Proposals that need the owner
 
-- **The hero car.** The Outlaw (green, roof rack, spare wheel) is the one object that still reads as a toy in
+- **The hero car.** *Declined by the owner on 2026-12-07: the Outlaw stays. Not to be proposed again.* The Outlaw (green, roof rack, spare wheel) is the one object that still reads as a toy in
   the hero frame. Proposal: a plain current Fiat 500 in a single deep colour. The traffic already uses a
   modern Fiat 500 model (`public/models/cars/fiat_500.glb`), so this needs no download.
 - **Photo textures**: listed in `models/SHOPPING.md`.
 - **Map data** (frozen): lane counts, parking bays and the tram overhead network would come from a new map
   build. Not needed for stage 2; listed only so it is on record.
+
+## 9. Stage 2: the bar, the slice, what is left
+
+### 9.1 The bar
+
+An Awwwards Site of the Day, not a careful game city (owner, 2026-12-07). Every frame is judged against that,
+not against stage 1. The hero car stays the Outlaw. Everything is built by rules that hold for every street and
+building; nothing in the slice is placed by hand.
+
+### 9.2 What the slice builds (all behind `?v=next`, desktop tier)
+
+- **Facade relief, cut in.** A wall is still one quad. `src/render/facadeMaterial.ts` cuts every opening into it
+  with true parallax: reveals 14 to 45 cm deep, a stone sill, then glass with frame and bars, closed louvred
+  shutters, a roller blind, a shopfront with a stall riser and a door, a panelled street door, or a grilled
+  ground-floor window. Behind the glass is a room (walls, floor, ceiling, curtains; a shop has shelves, a counter
+  and lamps). The sun enters an opening only where its ray clears the opening's edge, so reveal shadows are exact
+  at any distance and for any sun. Courses, sills, hoods, balcony slabs and the cornice shade the wall beneath
+  them analytically. Rusticated ground floors, plinth, splash and rain streaks; plaster grain and relief from the
+  photographed set, colour from the Milan palette.
+- **Facade relief, standing out.** `src/city/buildingsNext.ts` builds what projects: sills, hoods, balcony slabs
+  with brackets and iron railings (or rendered parapets on post-war blocks), awnings, shop fascias with names set
+  in Bodoni Moda and Schibsted Grotesk, street-door pilasters and lintels, string courses, a bed mould and
+  modillions under the cornice, copper gutters and downpipes. It is built in the geometry worker one 120 m cell
+  at a time and streamed around the camera (`DetailStream`, `src/render/cityNext.ts`): about 1.1 to 1.4 million
+  triangles held near H, none in the city view.
+- **One source of truth for bays.** `src/city/facadeRules.ts`: a building's storeys, ground-floor height and bay
+  width, and a 64 × 64 table of bytes that says what each bay of each storey holds. The worker reads the table;
+  the shader reads the same bytes as a texture.
+- **Blind party walls.** A wall with a neighbour at least 70% as tall standing against it gets no openings and
+  no relief.
+- **Roofs.** Eaves 50 cm out, the photographed coppi along the eave with relief, each roof its own clay.
+- **Streets.** Raised pavements and granite kerbs 15 cm high as new geometry (`src/city/pavement.ts`: pavement
+  band minus roadway minus tram corridors; a kerb prism on every roadway edge, jointed stone by stone; a dark
+  gutter band). Photographed asphalt and porphyry setts with relief and roughness, two placements cross-faded so
+  no repeat can be followed (`src/render/streetMaterial.ts`). A depth-only plane gives the flat ground the depth
+  it never wrote, so ambient occlusion finds the wall-to-street corner.
+- **Light and air.** One low sun (25° up, azimuth 188°), chosen by a sweep at H: it rakes the near facade, lies
+  along the roadway and the rails, and throws the far side's shadow on the far pavement. A fine shadow map fitted
+  to the 300 m of street ahead of the camera with a centimetre-scale bias. A sky with a sun disc, glow, lit
+  cumulus and cirrus; aerial perspective from depth that glows toward the sun (`src/render/sky.ts`); reflections
+  from a generic street probe (sky, a ragged ring of house fronts, the dark roadway); bloom only on what is far
+  brighter than a sunlit wall; a firmer grade.
+- **Furniture.** The tram overhead by rule (`src/render/tramWires.ts`): a contact wire over every track, 3,355
+  poles on pavements, span wires. Zero poles on a roadway surface (counted after placement).
+- **Trees.** Crowns of leaf cards with alpha-cut leaves, lit as one soft mass, three levels of detail
+  (`src/render/cardTrees.ts`), in place of the clumps.
+- **The Outlaw.** A clear coat on the paint, chrome that mirrors the street probe, a soft contact shadow.
+
+### 9.3 Proofs
+
+- The ground the car drives on is untouched. FNV-1a hashes of the ground buffers, taken before any stage-2 edit
+  and after the last one, with and without the flag: position `d74760a1` (3,490,725 floats), index `eaa162e0`,
+  surface ids `a3712e06`, colour `2bc6fcb5`; the asphalt outline `9b68628c`. All equal.
+- `src/sim/` is byte-identical to the pre-stage-2 backup. Nothing under `tools/`, `public/data/`,
+  `public/brains/`, `data-raw/` or `research/` was edited. `src/city/streetRules.ts` (imported by the simulation)
+  was not edited.
+- Without the flag: no pavement, no relief stream, the classic materials, look and fog
+  (`review/s2-classic-check.jpg`).
+
+### 9.4 What still falls short of the bar
+
+Frames: `review/s2-H.jpg`, `s2-S.jpg`, `s2-D.jpg`, `s2-C.jpg` (and `-before`), `s2-motion-h-0…4.jpg`.
+
+- **Not yet a Site of the Day.** The slice no longer reads as a toy or as flat, and H in motion reads as a
+  street. It does not yet read as a place: the list below is why.
+- The streets are still nearly empty. No parked cars within 70 m of H or S (the simulation's layout), no bins,
+  signs, bollards, bicycles, cafe tables, kiosks or people. Lamps exist but are thin and sparse.
+- Facade variety is two palazzo types and one post-war type with one window proportion each. No arches, no
+  quoins, no pediments, no loggias, no attic storeys, no corner treatment; every shop has the same layout.
+  Painted shutters beside open windows are flat (they only throw a painted shadow).
+- Beyond about 300 m only the cut-in relief remains (no balconies, no awnings); balconies appear as a cell
+  loads. At H this is hidden by haze; from a long lens it would show.
+- Shop windows are schematic: a room with shelves, not a shop. Glass mirrors a generic probe, not the street
+  opposite.
+- Flat fills remain: squares and parking (the grey patch at the left of S), lawns, the fortress roof in D. No
+  street direction in any surface: masselli and trottatoie along the street are not built, pavements are poured
+  asphalt everywhere (true for most of Milan, wrong for the centre).
+- The pavement at H's right side is under a metre wide in the map data, so the raised kerb barely shows there.
+- Looking toward the sun (H) the sky is a backlit grey deck with a bright horizon; away from it (S) it is blue
+  with cumulus. The cloud layer does not cast shadows on the city.
+- The rails glare as two white lines at H. It is the image the direction asked for, and it is on the edge of
+  too much.
+- The city view (C) keeps one clay tone across districts, and its haze is thinner than stage 1's.
+- Night is untouched: lamp pools lie under the raised pavements, lit rooms are not designed.
+- Motion was judged from stills taken along a drive and from frame differences, not from watching at 60 fps
+  (the review pane runs in the background at about 10 fps). There is no temporal anti-aliasing: fine louvres and
+  railings on near facades can crawl. Far-field change for a 1 cm camera move measured 0.5 to 1.2 of 255.
+- Cost is not measured (owner's rule). In passing, with quality pinned to the full tier at 1×, the app's GPU
+  timer read 11 to 14 ms in the follow view at H once settled: over the 10 ms budget. Likely first cuts: relief
+  shadows only within 120 m, the facade shader's room behind far windows, the 4096 shadow map.
+- Lite and phone tiers get none of this (they keep the stage-1 fallbacks).
+- The building pass and the pavement clip run at load in the worker (clipper over the whole city); they belong
+  in the map build, which is frozen while the driving test runs.
+
+### 9.4b Pass 2 (2026-12-07, after the owner's "build and perfect the world first")
+
+Frames: `review/p2-H.jpg`, `p2-S.jpg`, `p2-D.jpg` (with `p2-*-before.jpg` = the pass-1 frames) and
+`p2-motion-h-0…4.jpg`. Note: `p2-D.jpg` predates the last change (the calmer reflection probe).
+
+Built:
+- Rails are worn steel with a glint, not glowing lines (`streetMaterial.ts`; bloom threshold raised in `stage.ts`).
+- A city that has lived, by rule (`facadeMaterial.ts`): one age per building from its table row and colour drives
+  faded and greyed render, repaired patches, dirt run-off under every sill, stronger grime at the foot and
+  streaks from the eaves, sun-faded shutters. Brown shutters no longer turn red in sun.
+- Shops: dark interiors, more roller shutters down (`facadeRules.ts` and the shader, same threshold), a calmer
+  reflection probe (`sky.ts`).
+- Street life (`streetLife.ts`): 49,593 cast-iron bollards and 6,156 litter bins on pavements, each spot measured
+  from the kerb and tested against the roadway raster; 0 on a road surface. None at H's right side, where the
+  pavement is under 1.5 m.
+- Fewer clouds toward the sun.
+
+Still wrong after pass 2:
+- Shop windows and shaded upper windows now read as black holes (`p2-S.jpg`, right): the interiors were turned
+  down too far and the probe gives them nothing to mirror. Worse than pass 1 for shops; needs real reflections.
+- Closed brown shutters in shade are close to black.
+- Not built in this pass: the tram bed's build-up at H, one light that serves both H and S (or a look per place),
+  far impostors against pop-in, street direction and real paving materials, bike racks, cafe tables, signs,
+  real reflections, temporal anti-aliasing, a richer sky toward the sun.
+- Ageing touches upper storeys and the foot of walls; rusticated bases keep one clean stone.
+
+### 9.4c Pass 3 (2026-12-07): reflections, value structure, the tram bed, a second sun
+
+Frames (every one looked at before reporting): `review/p3-H.jpg`, `p3-S.jpg` (look `vespro`), `p3-D.jpg`,
+`p3-motion-h-1…3.jpg`, `p3-H-wet.jpg`. Before: the pass-1 frames `s2-H.jpg`, `s2-S.jpg`, `s2-D.jpg`.
+
+Built:
+- **Real reflections.** `Stage.updateProbe` renders the street around the car into a cube every 12 m of travel
+  and prefilters it as the scene's environment; the car, the route line and the other interface marks are left
+  out, and the capture is lit by the sky's own environment so light cannot feed on itself. Glass, paint, rails
+  and stone now mirror the actual house fronts and sky. Shop windows show a reflection over a lit interior again.
+- **Value structure.** Lower, more neutral sky fill, stronger occlusion, a firmer curve; less of the invented
+  bounce on shaded walls.
+- **A second sun.** Look `vespro` (*Tardo pomeriggio*: azimuth 250°, 20° up) for streets that run east to west;
+  `sera` stays the default. S is shown with `&look=vespro`: its foreground is half in sun, half in long shadow.
+  The director may cut between the two between places; nothing chooses automatically yet.
+- **The tram bed.** Granite blocks laid across every track in three strips that leave the rails showing, with a
+  coordinate along the track, so they follow curves (`pavement.ts`, `cityNext.ts`). New geometry 4 mm over the
+  ground; the ground buffers are unchanged (same hashes).
+- **After rain** (`?wet`, optional; dry is the default): every street surface darker, a water film that pools
+  in hollows and mirrors the probe.
+- The Outlaw's paint is paint under lacquer (the model's was pure metal and went black once it mirrored a real
+  street).
+
+Still wrong after pass 3:
+- The tram bed's blocks read as pale chequered tiles in sun (`p3-H.jpg`, left): too light, too much tone per
+  block, too regular. The wide paved area around the tracks is still one flat surface.
+- Reflections come from one probe at the car: correct in kind, wrong in position. In the wet frame the facade's
+  mirror image is stretched columns, not the facade. No screen-space or planar pass.
+- The probe costs six extra scene renders each time it updates; a hitch every 12 m is likely and not measured.
+- Window reveals and frames in shade take a pale blue cast from the sky fill (`p3-motion-h-1.jpg`, right).
+- Toward the sun the sky is still a grey deck.
+- H and S each have a sun that suits them, but picking it is manual (`?look=`).
+- Not built: far impostors (balconies still appear near 300 m), street direction in the paving and real pavement
+  materials, cafe tables, bike racks, signs, temporal anti-aliasing.
+
+### 9.4d Pass 4 (2026-12-07): the tram bed, the director's sun, a sliced probe
+
+Frames (every one looked at): `review/p4-H.jpg`, `p4-S.jpg`, `p4-D.jpg`, `p4-motion-h-1…3.jpg`. Before: the
+pass-3 frames `p3-H.jpg`, `p3-S.jpg`, `p3-D.jpg`.
+
+Built:
+- The tram bed's granite is dark, matt and calm (no per-block roughness, a tenth of the tone spread, fainter
+  joints): two quiet bands with the rails in them, not a chequer (`cityNext.ts`). Flat paving is darker and matt.
+- The director chooses the sun (`main.ts`, `pickLook`): of `sera` and `vespro`, the one whose azimuth lies closer
+  to the axis of the street the car is on, decided when a trip starts or the car is placed. H gets `sera` and S
+  gets `vespro` with no `look` in the address.
+- The street probe renders one cube face a frame (six frames, then the prefilter) while driving; review frames
+  and a change of look still take all six at once (`stage.ts`).
+- Reveals and window frames in shade are warm, not sky-blue (`facadeMaterial.ts`). Toward the sun the warm band
+  is tighter and the cloud thinner (`sky.ts`).
+
+Still wrong after pass 4:
+- The wide surface around the tram bed at H is still pale and flat in the glare (it is the sett surface, washed
+  out looking into the sun); nothing was built up there beyond the bed itself.
+- Toward the sun the sky is still a pale grey deck, lighter than before but without depth.
+- No screen-space reflections: wet and glass still mirror one cube taken at the car, so the wet mirror is still
+  wrong in position. `?wet` was not re-shot.
+- The probe's prefilter still lands in one frame after the sixth face; whether that shows as a hitch is not
+  measured. The look can change at a trip's start, which is a visible cut.
+- Not built: far impostors (balconies still appear near 300 m), street direction in the paving, real Milan
+  pavement materials, cafe tables, bike racks, signs, temporal anti-aliasing.
+
+### 9.5 Revised plan
+
+| # | Step | Files | Accept on |
+|---|---|---|---|
+| 1 | Owner looks at the slice: H, S, the drive | — | his yes on the look |
+| 2 | Street life by rule: parked cars near the hero frames (needs the simulation's layout: after the driving test), bins, bollards, signs, bicycles, cafe tables under awnings | `streetFurniture.ts`, new prop builders | H, S |
+| 3 | Facade kit, second pass: three more window orders, arched and pedimented openings, quoins and corner bays, attic storeys, loggias, real shutter leaves near the camera, shop layouts by trade | `facadeRules.ts`, `facadeMaterial.ts`, `buildingsNext.ts` | H, S at 1:1 |
+| 4 | Far relief: balcony and awning impostors in the wall shader, so nothing appears as cells load | `facadeMaterial.ts` | a 60 s drive |
+| 5 | Street direction: tangent from the road graph for masselli, trottatoie, slab pavements in the centre; squares, lawns | `streetMaterial.ts`, `pavement.ts`, the map build | S, a centre street |
+| 6 | Reflections of the real street (a probe re-rendered along the drive, or screen-space on glass and wet stone) | `stage.ts` | H |
+| 7 | Temporal anti-aliasing in place of SMAA; cloud shadows | `stage.ts`, `sky.ts` | a 60 s drive |
+| 8 | Night for the new city: lamps that light stone and facades, rooms | `nightLights.ts`, `facadeMaterial.ts` | N |
+| 9 | Move the building, pavement and overhead passes into the map build; lite and phone fallbacks | `tools/build-map.mjs` (after the driving test) | load time, phones |
+| 10 | Make `?v=next` the default; overlay redesign, perception layer, camera library (stage-1 steps 6 to 8) | `flags.ts`, `hud.ts`, `cameraRig.ts` | F |
+| 11 | One performance sitting | — | 60 fps at H, D, C |

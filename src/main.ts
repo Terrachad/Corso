@@ -13,13 +13,14 @@ import { createModelCard } from './ui/modelCard';
 import { ParkedCars } from './render/parkedCars';
 import { ModelFleet } from './render/modelFleet';
 import { TramView } from './render/tramView';
-import { setupLikeApp } from './sim/appSetup';
+import { setupLikeApp, tramLines } from './sim/appSetup';
 import { createFacadeAtlas } from './render/facadeAtlas';
 import { CameraRig } from './render/cameraRig';
 import { Fleet, heroMesh, loadCarModels, loadHeroModel, poseWheels, WHEEL_R } from './render/vehicles';
 import { loadTreeModels } from './render/props';
 import { RouteLine, Rays, Beacon, Halo } from './render/overlays';
 import type { CityBuild, WorkerMsg } from './city/build.worker';
+import type { DetailMesh } from './city/buildingsNext';
 import BuildWorker from './city/build.worker?worker';
 import { World, STEP, type Mode, type Destination } from './sim/world';
 import { Brain } from './sim/brain';
@@ -33,6 +34,10 @@ import { InstanceCuller } from './render/instanceCuller';
 import { GroundMap } from './city/groundMap';
 import { BRAND } from './brand';
 import { NEXT } from './flags';
+import { LOOKS } from './render/looks';
+import { tramOverhead } from './render/tramWires';
+import { streetLife } from './render/streetLife';
+import { photoSetsReady } from './render/textures';
 
 const ACCENT = 0xff5b14;
 // bump whenever network inputs or the road surface change, so an old saved brain can't override a retrain
@@ -76,13 +81,17 @@ const furniturePromise = loadCarModels(new URL('models/furniture.glb', document.
 const heroPromise = loadHeroModel(new URL('models/hero.glb', document.baseURI).href).catch(() => false);
 const treesPromise = loadTreeModels(new URL('models/trees.glb', document.baseURI).href).catch(() => 0);
 const worker = new BuildWorker();
-worker.postMessage({ url: new URL('data/milano.json', document.baseURI).href });
+// (?v=next on a desktop GPU: the worker also builds the redesign's facades and pavements, and stays to stream relief)
+const nextCity = NEXT && !stage.lite;
+let onDetail: ((mesh: DetailMesh) => void) | null = null;
+worker.postMessage({ url: new URL('data/milano.json', document.baseURI).href, next: nextCity });
 worker.onmessage = async (e: MessageEvent<WorkerMsg>) => {
   const m = e.data;
   if (m.type === 'progress') setLoad(m.stage, m.value);
   else if (m.type === 'error') { setLoad(`Could not load the map: ${m.message}`, 1); ui.loader.classList.add('failed'); }
+  else if (m.type === 'detail') onDetail?.(m.mesh);
   else {
-    worker.terminate();
+    if (!nextCity) worker.terminate();
     setLoad('Starting the engine', 0.97);
     const [brainFile] = await Promise.all([brainPromise, carsPromise, treesPromise, furniturePromise, heroPromise]);
     boot(m.build, brainFile);
@@ -120,7 +129,8 @@ function boot(build: CityBuild, brainFile: any) {
     build.streetTrees = street;
   }
   // (weak GPUs keep the lighter ground under ?v=next too)
-  const city = createCity(build, stage.uniforms, createFacadeAtlas(stage.renderer), NEXT && !stage.lite);
+  const city = createCity(build, stage.uniforms, createFacadeAtlas(stage.renderer), nextCity, nextCity ? { u: stage.uniforms, renderer: stage.renderer, sunDir: stage.sunUniform, worker, wet: stage.wet } : undefined);
+  if (city.detail) onDetail = (mesh) => city.detail!.accept(mesh);
   stage.scene.add(city.group);
   // modelled landmarks stream in after the first frame
   placeLandmarks(stage.scene);
@@ -187,6 +197,41 @@ function boot(build: CityBuild, brainFile: any) {
   if (stage.phone) culler.scale = 0.6;
   furniture.cullWith(culler);
   culler.add(lampPosts); culler.add(lamps); culler.add(city.chimneys, 0.8);
+  // (?v=next) the tram overhead: wires over every track, poles on the pavements beside them
+  const overhead = nextCity ? tramOverhead(tramLines(build.trams), placeOn, furniture.poles) : null;
+  if (overhead) { stage.scene.add(overhead.group); culler.add(overhead.poles); }
+  // (?v=next) bollards and bins on the pavements
+  const life = nextCity ? streetLife(world.streets, placeOn) : null;
+  if (life) { stage.scene.add(life.group); for (const mesh of life.meshes) culler.add(mesh, 0.55); }
+  // (?v=next) the hero's contact shadow: a soft dark pool under the car, so it sits on the street in sun and in shade
+  let contact: THREE.Mesh | null = null;
+  if (nextCity) {
+    const c = document.createElement('canvas');
+    c.width = c.height = 128;
+    const g = c.getContext('2d')!;
+    const grad = g.createRadialGradient(64, 64, 6, 64, 64, 64);
+    grad.addColorStop(0, 'rgba(0,0,0,0.82)'); grad.addColorStop(0.55, 'rgba(0,0,0,0.5)'); grad.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = grad; g.fillRect(0, 0, 128, 128);
+    contact = new THREE.Mesh(new THREE.PlaneGeometry(4.3, 2.3).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false, color: 0x000000 }));
+    contact.renderOrder = -4.3;
+    stage.scene.add(contact);
+    // the Outlaw's paint: a clear coat over the colour, chrome that mirrors the street
+    hero.traverse((o) => {
+      const mm = (o as THREE.Mesh).material as THREE.MeshPhysicalMaterial | THREE.MeshPhysicalMaterial[] | undefined;
+      if (!mm) return;
+      for (const mat of Array.isArray(mm) ? mm : [mm]) {
+        if (/Body_Paint|Fenders|Bumpers/.test(mat.name)) {
+          if ('clearcoat' in mat) { mat.clearcoat = 1; mat.clearcoatRoughness = 0.07; }
+          // (the model's paint is pure metal, which is only as green as what it mirrors: here it is paint under lacquer)
+          mat.metalness = Math.min(mat.metalness, 0.25);
+          mat.roughness = Math.min(mat.roughness, 0.45); mat.envMapIntensity = 1.5; mat.needsUpdate = true;
+        } else if (/Chrome|Metal$/.test(mat.name)) { mat.metalness = 1; mat.roughness = Math.max(mat.roughness, 0.06); mat.envMapIntensity = 1.8; }
+      }
+    });
+  }
+  const probe = { x: 1e9, z: 1e9, force: false };
+  let pickLook: () => void = () => {};
+  if (params.has('wet')) stage.wet.value = 1;
   const beams = new Headlights(220, stage.uniforms.uNight);
   stage.scene.add(beams.mesh);
 
@@ -194,7 +239,7 @@ function boot(build: CityBuild, brainFile: any) {
   if (NEXT) {
     rig.lift = 1.7;
     // foliage sits in the late light as dusty olive, not as fresh paint
-    city.forest.group.traverse((o) => { const mm = (o as THREE.Mesh).material as THREE.MeshLambertMaterial | undefined; if (mm?.color) mm.color.setRGB(0.6, 0.64, 0.5); });
+    if (!nextCity) city.forest.group.traverse((o) => { const mm = (o as THREE.Mesh).material as THREE.MeshLambertMaterial | undefined; if (mm?.color) mm.color.setRGB(0.6, 0.64, 0.5); });
     routeLine.fine = true;
   }
   const [bx0, by0, bx1, by1] = build.meta.bounds.map((v) => v / 10);
@@ -232,6 +277,7 @@ function boot(build: CityBuild, brainFile: any) {
   let currentRoute: Route | null = null;
   world.on((e) => {
     if (e.type === 'route') {
+      pickLook();
       currentRoute = e.route;
       routeLine.set(e.route);
       const end = e.route.size - 1;
@@ -331,6 +377,17 @@ function boot(build: CityBuild, brainFile: any) {
   const lookParam = params.get('look');
   if (lookParam) stage.setLook(lookParam);
   else if (NEXT) stage.setLook('sera');
+  // (?v=next) the director's light: of the two suns, the one that lies closer to the axis of the street the car
+  // is on, so it rakes one side and runs along the roadway. Chosen when a trip starts or the car is placed: a cut,
+  // never a blend while driving
+  pickLook = () => {
+    if (!nextCity || lookParam) return;
+    const h = world.hero.h;
+    const axis = ((Math.atan2(Math.cos(h), -Math.sin(h)) * 180) / Math.PI + 360) % 180;
+    const off = (name: string) => Math.abs((((LOOKS[name].sunAzimuth - axis) % 180) + 270) % 180 - 90);
+    const want = off('vespro') < off('sera') ? 'vespro' : 'sera';
+    if (stage.lookName !== want) { stage.setLook(want); probe.force = true; }
+  };
   // ?at=x,z,dx,dz puts the car on the street nearest (x, z), facing (dx, dz): a fixed subject for review shots
   const at = params.get('at')?.split(',').map(Number);
   if (at && at.length >= 2 && at.every(Number.isFinite)) world.placeHero(at[0], at[1], at[2] ?? 1, at[3] ?? 0);
@@ -757,6 +814,15 @@ function boot(build: CityBuild, brainFile: any) {
     beacon.tick();
     furniture.update();
     city.forest.update(rig.target.x, rig.target.z, rig.distance);
+    city.detail?.update(rig.target.x, rig.target.z, rig.distance);
+    if (contact) { contact.position.set(hero.position.x, 0.014, hero.position.z); contact.rotation.y = hero.rotation.y; contact.visible = rig.distance < 400; }
+    // (?v=next) reflections: the street around the car, re-rendered every 12 m of travel
+    if (nextCity && rig.distance < 400 && (probe.force || stage.probeBusy || Math.hypot(hero.position.x - probe.x, hero.position.z - probe.z) > 12)) {
+      if (probe.force || !stage.probeBusy) { probe.x = hero.position.x; probe.z = hero.position.z; }
+      // (the car and the interface's own marks are not part of the street)
+      stage.updateProbe(probe.x, 1.6, probe.z, [hero, halo.mesh, routeLine.mesh, rays.lines, beacon.group, ...(contact ? [contact] : [])], probe.force);
+      probe.force = false;
+    }
     culler.update(rig.target.x, rig.target.z, rig.distance);
     stage.render(dt);
     placeLabels();
@@ -823,5 +889,26 @@ function boot(build: CityBuild, brainFile: any) {
   };
   /** Review helper: freezes (or releases) the simulation, so two stills taken one after the other show the same moment. */
   const hold = (v: boolean) => { paused = v; };
-  (window as any).__milano = { world, stage, rig, city, build, perf, setMode, ui, advance, hold, parked, modelTraffic, tramView, groundMap, furniture, lampPosts, culler };
+  /** Review helper (dev server only): pins the full desktop tier, waits for textures and facade relief, draws, and saves the canvas to review/<name>.jpg. */
+  const capture = async (name: string, scale = 1) => {
+    const s = stage as any;
+    s.adapt = () => {}; s.dpr = 1; s.setQuality(4); stage.resize();
+    pickLook();
+    await photoSetsReady();
+    advance(0);
+    probe.force = true;
+    for (let i = 0; i < 150 && city.detail && !city.detail.settled; i++) await new Promise((r) => setTimeout(r, 100));
+    advance(0); probe.force = true; advance(0); advance(0);
+    let shot: HTMLCanvasElement = canvas;
+    if (scale < 1) {
+      // (a smaller copy, for quick comparisons)
+      shot = document.createElement('canvas');
+      shot.width = Math.round(canvas.width * scale); shot.height = Math.round(canvas.height * scale);
+      shot.getContext('2d')!.drawImage(canvas, 0, 0, shot.width, shot.height);
+    }
+    const blob = await new Promise<Blob | null>((r) => shot.toBlob(r, 'image/jpeg', 0.93));
+    const res = await fetch(`/__capture/${name}.jpg`, { method: 'POST', body: blob });
+    return `${canvas.width}x${canvas.height} ${await res.text()} gpu ${stage.gpu.ms.toFixed(1)} ms`;
+  };
+  (window as any).__milano = { world, stage, rig, city, build, perf, setMode, ui, advance, hold, capture, LOOKS, overhead, life, parked, modelTraffic, tramView, groundMap, furniture, lampPosts, culler };
 }

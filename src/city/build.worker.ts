@@ -9,12 +9,17 @@ import { Signals } from '../sim/signals';
 import { tramLines as tramLinesOf } from '../sim/appSetup';
 import { kerbDistance, settle, offRoad, neighbours, type Mouth } from './streetRules';
 import { replacedBuildings } from './landmarkSites';
+import { buildBuildingsNext, buildDetail, type DetailMesh } from './buildingsNext';
+import { buildPavement, type Pavement } from './pavement';
+import { F32 as NextF32 } from './geomUtil';
 
 export interface BuildingChunk {
   position: Float32Array;
   normal: Float32Array;
   color: Uint8Array;
   facade: Float32Array; // u along wall (m), v height (m), seed, style
+  /** ?v=next only: what the facade shader needs to cut the openings (src/city/buildingsNext.ts) */
+  fac2?: Float32Array;
   index: Uint32Array;
   center: [number, number];
   radius: number;
@@ -47,10 +52,14 @@ export interface CityBuild {
   /** tram track polylines as in the city file: [n, x0, y0, ...] in decimetres */
   trams: number[];
   stats: Record<string, number>;
+  /** ?v=next only: raised pavements and kerbs, and the 120 m cells that have facade relief to stream */
+  pavement?: Pavement;
+  detailCells?: string[];
 }
 export type WorkerMsg =
   | { type: 'progress'; stage: string; value: number }
   | { type: 'done'; build: CityBuild }
+  | { type: 'detail'; mesh: DetailMesh }
   | { type: 'error'; message: string };
 
 const post = (m: WorkerMsg, t?: Transferable[]) => (self as DedicatedWorkerGlobalScope).postMessage(m, t ?? []);
@@ -933,20 +942,39 @@ function buildTrees(f: CityFile): { trees: Float32Array; street: number } {
   return { trees: out.out(), street };
 }
 
-self.onmessage = async (e: MessageEvent<{ url: string }>) => {
+// ?v=next keeps the worker (and the city file) alive after the build, to stream facade relief cell by cell
+let kept: CityFile | null = null;
+self.onmessage = async (e: MessageEvent<{ url?: string; next?: boolean; detail?: string }>) => {
+  if (e.data.detail !== undefined) {
+    if (!kept) return;
+    const mesh = buildDetail(kept, e.data.detail);
+    post({ type: 'detail', mesh }, [mesh.position.buffer, mesh.normal.buffer, mesh.color.buffer, mesh.matl.buffer, mesh.uv.buffer, mesh.index.buffer]);
+    return;
+  }
   try {
+    const next = e.data.next === true;
     post({ type: 'progress', stage: 'Downloading map', value: 0.05 });
-    const res = await fetch(e.data.url);
+    const res = await fetch(e.data.url!);
     if (!res.ok) throw new Error(`Map data failed to load (${res.status})`);
     const f: CityFile = await res.json();
     post({ type: 'progress', stage: 'Raising buildings', value: 0.35 });
-    const { chunks, tris, pitched } = buildBuildings(f);
+    let detailCells: string[] | undefined;
+    let nextChimneys: NextF32 | null = null;
+    let built: { chunks: BuildingChunk[]; tris: number; pitched: number };
+    if (next) {
+      kept = f;
+      nextChimneys = new NextF32();
+      const b = buildBuildingsNext(f, nextChimneys);
+      built = b; detailCells = b.cells;
+    } else built = buildBuildings(f);
+    const { chunks, tris, pitched } = built;
     post({ type: 'progress', stage: 'Paving streets', value: 0.7 });
     const { ground, dashes, zebras } = buildGround(f);
     const skirt = buildSkirts(f);
     post({ type: 'progress', stage: 'Planting trees', value: 0.88 });
     const { trees, street: streetTrees } = buildTrees(f);
-    const chimneys = CHIM.out();
+    const chimneys = nextChimneys ? nextChimneys.out() : CHIM.out();
+    const pavement = next ? buildPavement(f, tramLinesOf(f.trams)) : undefined;
     const tp: number[] = [];
     for (const p of tramLinesOf(f.trams)) {
       for (let k = 0; k + 3 < p.length; k += 2) {
@@ -969,10 +997,13 @@ self.onmessage = async (e: MessageEvent<{ url: string }>) => {
       chimneys,
       tramPts,
       trams: f.trams,
+      pavement, detailCells,
       stats: { buildings: f.buildings.height.length, pitchedRoofs: pitched, buildingTris: tris, groundTris: ground.index.length / 3, chunks: chunks.length, trees: trees.length / 4, dashes, zebras },
     };
     const transfer: Transferable[] = [ground.position.buffer, ground.color.buffer, ground.index.buffer, ground.surf.buffer, trees.buffer, chimneys.buffer, skirt.position.buffer, skirt.alpha.buffer, skirt.index.buffer];
-    for (const c of chunks) transfer.push(c.position.buffer, c.normal.buffer, c.color.buffer, c.facade.buffer, c.index.buffer);
+    for (const c of chunks) { transfer.push(c.position.buffer, c.normal.buffer, c.color.buffer, c.facade.buffer, c.index.buffer); if (c.fac2) transfer.push(c.fac2.buffer); }
+    if (pavement) for (const m of [pavement.pave, pavement.kerb]) transfer.push(m.position.buffer, m.normal.buffer, m.uv.buffer, m.kind.buffer, m.index.buffer);
+    if (pavement) transfer.push(pavement.gutter.position.buffer, pavement.gutter.alpha.buffer, pavement.gutter.index.buffer);
     post({ type: 'done', build }, transfer);
   } catch (err) {
     post({ type: 'error', message: (err as Error).message });

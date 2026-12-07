@@ -2,6 +2,9 @@ import * as THREE from 'three';
 import type { CityBuild } from '../city/build.worker';
 import { Forest, chimney } from './props';
 import { streetMaterial } from './streetMaterial';
+import { type NextKit, facadeInputs, nextFacade, groundDepth, pavements, DetailStream } from './cityNext';
+import { photoSet } from './textures';
+import { cardTree, leafMaterials } from './cardTrees';
 
 type Uniforms = { uNight: { value: number }; uTime: { value: number }; uFocus: { value: THREE.Vector3 }; uCut: { value: number } };
 
@@ -277,12 +280,15 @@ export interface CityMeshes {
   buildingMaterial: THREE.Material;
   forest: Forest;
   chimneys: THREE.InstancedMesh;
+  /** ?v=next: facade relief streamed around the camera */
+  detail?: DetailStream;
 }
 
 /** `next`: the redesigned street surfaces and calmer roofs (?v=next); without it everything is as before. */
-export function createCity(build: CityBuild, u: Uniforms, atlas: { albedo: THREE.Texture; detail: THREE.Texture }, next = false): CityMeshes {
+export function createCity(build: CityBuild, u: Uniforms, atlas: { albedo: THREE.Texture; detail: THREE.Texture }, next = false, kit?: NextKit): CityMeshes {
   const group = new THREE.Group();
-  const groundMat = next ? streetMaterial : groundMaterial;
+  const photos = next && kit ? { asphalt: photoSet('worn_asphalt', kit.renderer), setts: photoSet('patterned_cobblestone', kit.renderer), wet: kit.wet } : undefined;
+  const groundMat = next ? (time: { value: number }, tile: { value: THREE.Vector4 }) => streetMaterial(time, tile, photos) : groundMaterial;
 
   // the ground in 800 m tiles, so frustum culling skips what is off screen. Every tile shares the one vertex
   // buffer and carries, in the original paint order, every triangle whose box touches it; the shader clips each
@@ -358,13 +364,21 @@ export function createCity(build: CityBuild, u: Uniforms, atlas: { albedo: THREE
     group.add(skirt);
   }
 
-  const bm = buildingMaterial(u, atlas, next ? 0.22 : 0);
+  const inputs = next && kit ? facadeInputs(kit) : null;
+  const bm = inputs && kit ? nextFacade(kit, inputs) : buildingMaterial(u, atlas, next ? 0.22 : 0);
+  let detail: DetailStream | undefined;
+  if (inputs && kit) {
+    group.add(groundDepth(build.meta.bounds), pavements(build, kit));
+    detail = new DetailStream(kit.worker, build.detailCells ?? [], kit, inputs);
+    group.add(detail.group);
+  }
   for (const c of build.buildings) {
     const bg = new THREE.BufferGeometry();
     bg.setAttribute('position', new THREE.BufferAttribute(c.position, 3));
     bg.setAttribute('normal', new THREE.BufferAttribute(c.normal, 3));
     bg.setAttribute('color', new THREE.BufferAttribute(c.color, 3, true));
     bg.setAttribute('facade', new THREE.BufferAttribute(c.facade, 4));
+    if (c.fac2) bg.setAttribute('fac2', new THREE.BufferAttribute(c.fac2, 4));
     bg.setIndex(new THREE.BufferAttribute(c.index, 1));
     bg.computeBoundingSphere();
     const mesh = new THREE.Mesh(bg, bm);
@@ -374,7 +388,7 @@ export function createCity(build: CityBuild, u: Uniforms, atlas: { albedo: THREE
     group.add(mesh);
   }
 
-  const forest = new Forest(build.trees, build.streetTrees);
+  const forest = new Forest(build.trees, build.streetTrees, next && kit ? { make: cardTree, ...leafMaterials(kit.sunDir) } : undefined);
   group.add(forest.group);
 
   // chimney stacks on the pitched roofs
@@ -394,5 +408,5 @@ export function createCity(build: CityBuild, u: Uniforms, atlas: { albedo: THREE
   group.add(chim);
 
   group.matrixAutoUpdate = false;
-  return { group, buildingMaterial: bm, forest, chimneys: chim };
+  return { group, buildingMaterial: bm, forest, chimneys: chim, detail };
 }

@@ -1,0 +1,65 @@
+{
+ "state": "finished",
+ "run": "Input test in17-s802",
+ "pid": 19916,
+ "started": "2026-12-07T20:37:07.096Z",
+ "gens": 20,
+ "population": 200,
+ "trips": 6,
+ "done": 20,
+ "work": null,
+ "recent": [
+  "gen   9  L4  best  1093  arrived 5/6  crashed 1  red 0  close 9s  σ 0.050/0.15  top 10: explore 3, fine 7  1583s  steer 118/km",
+  "gen  10  L4  best  1176  arrived 6/6  crashed 0  red 0  close 5s  σ 0.050/0.15  top 10: explore 3, fine 7  1704s  steer 120/km",
+  "gen  11  L4  best  1078  arrived 5/6  crashed 1  red 0  close 4s  σ 0.050/0.15  top 10: explore 3, fine 5, elite 2  1857s  steer 120/km",
+  "gen  12  L4  best  1341  arrived 6/6  crashed 0  red 0  close 3s  σ 0.050/0.15  top 10: fine 7, explore 2, elite 1  1985s  steer 108/km  | validation best 40/48 score 1153, run's best 40/48 1153 (gen 12), app -",
+  "gen  13  L4  best  1442  arrived 6/6  crashed 0  red 0  close 1s  σ 0.050/0.15  top 10: fine 10  2219s  steer 96/km",
+  "gen  14  L4  best  1366  arrived 6/6  crashed 0  red 0  close 6s  σ 0.050/0.15  top 10: fine 9, explore 1  2404s  steer 102/km",
+  "gen  15  L4  best  1288  arrived 6/6  crashed 0  red 0  close 10s  σ 0.050/0.15  top 10: explore 5, fine 5  2551s  steer 100/km",
+  "gen  16  L4  best  1073  arrived 5/6  crashed 1  red 0  close 0s  σ 0.050/0.15  top 10: fine 8, explore 1, elite 1  2721s  steer 100/km",
+  "gen  17  L4  best  1374  arrived 6/6  crashed 0  red 0  close 2s  σ 0.050/0.15  top 10: fine 9, explore 1  2859s  steer 102/km",
+  "gen  18  L4  best  1315  arrived 6/6  crashed 0  red 0  close 2s  σ 0.050/0.15  top 10: elite 2, fine 6, explore 2  3037s  steer 104/km  | validation best 37/48 score 1130, run's best 40/48 1153 (gen 12), app -",
+  "gen  19  L4  best  1283  arrived 6/6  crashed 0  red 0  close 9s  σ 0.050/0.15  top 10: fine 6, explore 4  3204s  steer 102/km",
+  "gen  20  L4  best  1381  arrived 6/6  crashed 0  red 0  close 3s  σ 0.050/0.15  top 10: fine 7, explore 2, fame 1  3420s  steer 99/km  | validation best 39/48 score 1169, run's best 39/48 1169 (gen 20), app -"
+ ],
+ "validationTrips": 48,
+ "newNetwork": false,
+ "bar": null,
+ "champion": null,
+ "champions": [],
+ "resumedAt": null,
+ "statsFile": "research/driving/arms/in17-s802/record.json",
+ "gen": 20,
+ "tripLength": 1400,
+ "updated": "2026-12-07T21:34:48.284Z",
+ "secondsPerGen": 172.1,
+ "secondsLeft": 0,
+ "eta": "2026-12-07T21:34:48.255Z",
+ "elapsedSeconds": 3461,
+ "sigma": 0.05,
+ "phase": "ga",
+ "level": 4,
+ "levelName": "the full world",
+ "last": {
+  "best": 1380.6,
+  "arrived": 6,
+  "topArrivedRate": 0.9567,
+  "topCrashRate": 0.0383,
+  "topMean": 1336.5
+ },
+ "trend": {
+  "arrivedRate10": 0.8441699999999999,
+  "arrivedRatePrev10": 0.78782,
+  "crashRate10": 0.13117000000000004,
+  "crashRatePrev10": 0.17667000000000002
+ },
+ "runBest": {
+  "arrived": 39,
+  "score": 1169,
+  "gen": 20
+ },
+ "lastValidation": {
+  "gen": 20,
+  "champion": 39
+ }
+}

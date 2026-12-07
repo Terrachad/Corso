@@ -1,0 +1,18 @@
+research/driving/arms/in27-s801/ckpt.json hof0 (gen 6, recorded 45/48 2260): 33/48 score 1037  crashed 13  red 0  (87 s)
+research/driving/arms/in27-s801/ckpt.json hof1 (gen 6, recorded 44/48 2100): 33/48 score 1019  crashed 14  red 0  (82 s)
+research/driving/arms/in27-s801/ckpt.json hof2 (gen 12, recorded 43/48 2092): 33/48 score 1024  crashed 11  red 0  (71 s)
+research/driving/arms/in27-s801/ckpt.json pop0 (gen 20): 34/48 score 1052  crashed 11  red 1  (69 s)
+research/driving/arms/in27-s801/ckpt.json pop1 (gen 20): 34/48 score 1035  crashed 11  red 0  (82 s)
+research/driving/arms/in27-s801/ckpt.json pop2 (gen 20): 36/48 score 1061  crashed 10  red 0  (128 s)
+research/driving/arms/in27-s801/ckpt.json pop3 (gen 20): 33/48 score 997  crashed 13  red 1  (98 s)
+research/driving/arms/in27-s801/ckpt.json pop4 (gen 20): 34/48 score 1056  crashed 11  red 0  (91 s)
+research/driving/arms/in27-s801/ckpt.json pop5 (gen 20): 34/48 score 1024  crashed 12  red 0  (98 s)
+research/driving/arms/in27-s801/ckpt.json pop6 (gen 20): 30/48 score 903  crashed 12  red 4  (71 s)
+research/driving/arms/in27-s801/ckpt.json pop7 (gen 20): 36/48 score 1069  crashed 8  red 1  (100 s)
+research/driving/arms/in27-s801/ckpt.json pop8 (gen 20): 32/48 score 953  crashed 11  red 2  (104 s)
+research/driving/arms/in27-s801/ckpt.json pop9 (gen 20): 38/48 score 1119  crashed 8  red 1  (104 s)
+research/driving/arms/in17-s801.json: 37/48 score 1131  crashed 7  red 1  (76 s)
+research/driving/arms/start-g288.json: 32/48 score 967  crashed 12  red 2  (73 s)
+best: research/driving/arms/in27-s801/ckpt.json pop9 (gen 20) -> research/driving/arms/in27-s801.rescored.json
+
+[exited with code 0]

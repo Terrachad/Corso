@@ -1,0 +1,62 @@
+{
+ "state": "paused",
+ "run": "Input test in27-s802",
+ "pid": 8128,
+ "started": "2026-12-07T21:34:50.205Z",
+ "gens": 20,
+ "population": 200,
+ "trips": 6,
+ "done": 8,
+ "work": null,
+ "recent": [
+  "gen   1  L4  best  1331  arrived 6/6  crashed 0  red 0  close 4s  σ 0.050/0.15  top 10: start 10  138s  steer 145/km",
+  "gen   2  L4  best  1263  arrived 6/6  crashed 0  red 0  close 3s  σ 0.050/0.15  top 10: explore 2, fine 8  289s  steer 137/km",
+  "gen   3  L4  best  1340  arrived 6/6  crashed 0  red 0  close 5s  σ 0.050/0.15  top 10: fine 6, explore 3, elite 1  481s  steer 144/km",
+  "gen   4  L4  best  1062  arrived 5/6  crashed 1  red 0  close 3s  σ 0.050/0.15  top 10: fine 7, elite 2, explore 1  620s  steer 142/km",
+  "gen   5  L4  best  1243  arrived 6/6  crashed 0  red 0  close 5s  σ 0.050/0.15  top 10: explore 2, fine 8  836s  steer 151/km",
+  "gen   6  L4  best  1272  arrived 6/6  crashed 0  red 0  close 2s  σ 0.050/0.15  top 10: fine 7, explore 3  1047s  steer 151/km  | validation best 37/48 score 1152, run's best 37/48 1152 (gen 6), app -",
+  "gen   7  L4  best  1150  arrived 6/6  crashed 0  red 0  close 1s  σ 0.050/0.15  top 10: fine 5, explore 4, elite 1  1237s  steer 144/km",
+  "gen   8  L4  best  1334  arrived 6/6  crashed 0  red 0  close 3s  σ 0.050/0.15  top 10: fine 10  1447s  steer 135/km"
+ ],
+ "validationTrips": 48,
+ "newNetwork": false,
+ "bar": null,
+ "champion": null,
+ "champions": [],
+ "resumedAt": null,
+ "statsFile": "research/driving/arms/in27-s802/record.json",
+ "gen": 8,
+ "tripLength": 1400,
+ "updated": "2026-12-07T21:58:57.671Z",
+ "secondsPerGen": 180.8,
+ "secondsLeft": 2170,
+ "eta": "2026-12-07T22:35:07.410Z",
+ "elapsedSeconds": 1447,
+ "sigma": 0.05,
+ "phase": "ga",
+ "level": 4,
+ "levelName": "the full world",
+ "last": {
+  "best": 1334.3,
+  "arrived": 6,
+  "topArrivedRate": 0.925,
+  "topCrashRate": 0.0717,
+  "topMean": 1236.4
+ },
+ "trend": {
+  "arrivedRate10": 0.7679125,
+  "arrivedRatePrev10": null,
+  "crashRate10": 0.19938750000000002,
+  "crashRatePrev10": null
+ },
+ "runBest": {
+  "arrived": 37,
+  "score": 1152,
+  "gen": 6
+ },
+ "lastValidation": {
+  "gen": 6,
+  "champion": 37
+ },
+ "pausedAt": "2026-12-07T21:58:57.671Z"
+}

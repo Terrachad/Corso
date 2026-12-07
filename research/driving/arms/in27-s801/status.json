@@ -1,0 +1,56 @@
+{
+ "state": "finished",
+ "run": "Input test in27-s801",
+ "pid": 24236,
+ "started": "2026-12-07T20:26:29.564Z",
+ "gens": 20,
+ "population": 200,
+ "trips": 6,
+ "done": 20,
+ "work": null,
+ "recent": [
+  "gen  18  L4  best  1238  arrived 6/6  crashed 0  red 0  close 2s  σ 0.050/0.15  top 10: fine 7, elite 2, fame 1  3144s  steer 139/km  | validation best 36/48 score 1077, run's best 45/48 2260 (gen 6), app -",
+  "gen  19  L4  best  1091  arrived 5/6  crashed 0  red 0  close 1s  σ 0.050/0.15  top 10: fine 8, explore 2  3335s  steer 133/km",
+  "gen  20  L4  best  1407  arrived 6/6  crashed 0  red 0  close 1s  σ 0.050/0.15  top 10: fine 9, explore 1  3541s  steer 131/km  | validation best 36/48 score 1061, run's best 45/48 2260 (gen 6), app -"
+ ],
+ "validationTrips": 48,
+ "newNetwork": false,
+ "bar": null,
+ "champion": null,
+ "champions": [],
+ "resumedAt": 17,
+ "statsFile": "research/driving/arms/in27-s801/record.json",
+ "updated": "2026-12-07T20:37:05.347Z",
+ "gen": 20,
+ "tripLength": 1400,
+ "secondsPerGen": 191.2,
+ "secondsLeft": 0,
+ "eta": "2026-12-07T20:37:05.312Z",
+ "elapsedSeconds": 3571,
+ "sigma": 0.05,
+ "phase": "ga",
+ "level": 4,
+ "levelName": "the full world",
+ "last": {
+  "best": 1407.5,
+  "arrived": 6,
+  "topArrivedRate": 0.8417,
+  "topCrashRate": 0.055,
+  "topMean": 1294.6
+ },
+ "trend": {
+  "arrivedRate10": 0.8725099999999998,
+  "arrivedRatePrev10": 0.7354999999999999,
+  "crashRate10": 0.07267000000000001,
+  "crashRatePrev10": 0.25449
+ },
+ "runBest": {
+  "arrived": 45,
+  "score": 2260,
+  "gen": 6
+ },
+ "lastValidation": {
+  "gen": 20,
+  "champion": 45
+ }
+}

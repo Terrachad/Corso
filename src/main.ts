@@ -39,6 +39,7 @@ import { tramOverhead } from './render/tramWires';
 import { avenueTrees, AvenueRows } from './render/avenueTrees';
 import { streetLife } from './render/streetLife';
 import { photoSetsReady } from './render/textures';
+import { ROAD } from './render/streetMaterial';
 
 const ACCENT = 0xff5b14;
 // bump whenever network inputs or the road surface change, so an old saved brain can't override a retrain
@@ -938,5 +939,27 @@ function boot(build: CityBuild, brainFile: any) {
     const res = await fetch(`/__capture/${name}.jpg`, { method: 'POST', body: blob });
     return `${canvas.width}x${canvas.height} ${await res.text()} gpu ${stage.gpu.ms.toFixed(1)} ms`;
   };
-  (window as any).__milano = { world, stage, rig, city, build, perf, setMode, ui, advance, hold, capture, LOOKS, overhead, life, parked, modelTraffic, tramView, groundMap, furniture, lampPosts, culler, avenue, avenueStats };
+  /** Review helper: the acceptance views by name (design/DIRECTION.md, section 6) and a shot of one of them, or of any { at, cam | follow }. */
+  const VIEWS: Record<string, { at?: number[]; cam?: number[]; follow?: { d: number; p: number; az?: number } }> = {
+    A: { at: HERO_START }, S: { at: [-410, 134, 1, -0.27], cam: [-409, 139, 14, 1.36, -4] },
+    H: { at: [1208, 1372, -0.35, 0.94], cam: [1209.3, 1372.5, 12, 1.36, 123.1] }, D: { cam: [-936, 96, 140, 0.7, -19] },
+    // (a street in open shade seen from the drive camera, and a zebra junction from close)
+    M: { at: [-470, -864, 0.96, 0.27], follow: { d: 40, p: 0.8 } },
+  };
+  const shot = async (name: string, view: string | (typeof VIEWS)[string], scale = 1) => {
+    const v = typeof view === 'string' ? VIEWS[view] : view;
+    paused = true;
+    if (v.at) world.placeHero(v.at[0], v.at[1], v.at[2] ?? 1, v.at[3] ?? 0);
+    const h = world.hero;
+    if (v.cam) {
+      const [px, pz, pd = 120, pp = 0.3, pa = -90] = v.cam;
+      rig.following = false; rig.jumpTo(px, pz); rig.distance = pd; rig.polar = pp; rig.frame(pd, pp); rig.setAzimuth((pa * Math.PI) / 180);
+    } else {
+      const f = v.follow ?? CHASE;
+      rig.follow(); rig.jumpTo(h.x, h.y); rig.distance = f.d; rig.polar = f.p; rig.frame(f.d, f.p); rig.setAzimuth(h.h + (v.follow?.az ?? 0)); rig.follow();
+    }
+    advance(0);
+    return `${name} ${await capture(name, scale)} look ${stage.lookName} hero ${h.x.toFixed(0)},${h.y.toFixed(0)}`;
+  };
+  (window as any).__milano = { world, stage, rig, city, build, perf, setMode, ui, advance, hold, capture, shot, VIEWS, ROAD, LOOKS, overhead, life, parked, modelTraffic, tramView, groundMap, furniture, lampPosts, culler, avenue, avenueStats };
 }

@@ -1,0 +1,1 @@
+g288-cars15 fresh: clean 77/96, arrived 94, crashes 21, stalls 3, red 0, steer rev/km 77, thr rev/km 34 (moving 31), lag m/km 143, standing 15%, graded 2369

@@ -1,0 +1,26 @@
+{
+ "state": "training",
+ "run": "Session 1: g288 fine-tune, graded, smoothness up, crash 1000",
+ "pid": 29248,
+ "started": "2026-12-08T02:33:31.141Z",
+ "gens": 400,
+ "population": 100,
+ "trips": 12,
+ "done": 0,
+ "work": {
+  "what": "the better 50, trips 7-12",
+  "done": 277,
+  "total": 300
+ },
+ "recent": [],
+ "validationTrips": 48,
+ "newNetwork": false,
+ "bar": null,
+ "champion": null,
+ "champions": [],
+ "resumedAt": null,
+ "statsFile": "research/driving/night1/record.json",
+ "gen": 1,
+ "tripLength": 1400,
+ "updated": "2026-12-08T02:36:31.181Z"
+}

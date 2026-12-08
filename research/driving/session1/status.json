@@ -1,0 +1,919 @@
+{
+ "state": "paused",
+ "gen": 272,
+ "hours": 12.124,
+ "reviewHours": 12,
+ "tau": [
+  51,
+  29
+ ],
+ "elites": 8,
+ "probation": 2,
+ "fame": 4,
+ "genRunning": 272,
+ "genSeconds": 5412,
+ "work": {
+  "elites and g288, 12 trips": {
+   "done": 132,
+   "total": 132
+  },
+  "stage 1: 118 children, trips 1-4": {
+   "done": 472,
+   "total": 472
+  },
+  "stage 2: best 30, trips 5-8": {
+   "done": 120,
+   "total": 120
+  },
+  "stage 3: best 8, trips 9-12": {
+   "done": 32,
+   "total": 32
+  }
+ },
+ "summary": {
+  "best": {
+   "cost": 485,
+   "weaving": 59,
+   "stopGo": 31,
+   "crashPerTrip": 0.08,
+   "lagPerKm": 113,
+   "trips": 12
+  },
+  "yardstickThisGen": {
+   "cost": 733,
+   "weaving": 75,
+   "stopGo": 28,
+   "crashPerTrip": 0.17,
+   "lagPerKm": 138,
+   "trips": 12
+  },
+  "bestVsYardstickThisGen": -24.7,
+  "note": "probation passed -> elite 5"
+ },
+ "trend": [
+  {
+   "gen": 233,
+   "best": 698,
+   "yardstick": 1417,
+   "rel": -25.7,
+   "weaving": 54,
+   "stopGo": 31
+  },
+  {
+   "gen": 234,
+   "best": 752,
+   "yardstick": 1325,
+   "rel": -18.6,
+   "weaving": 55,
+   "stopGo": 31
+  },
+  {
+   "gen": 235,
+   "best": 718,
+   "yardstick": 1018,
+   "rel": -23.6,
+   "weaving": 57,
+   "stopGo": 28
+  },
+  {
+   "gen": 236,
+   "best": 366,
+   "yardstick": 1103,
+   "rel": -55.3,
+   "weaving": 48,
+   "stopGo": 28
+  },
+  {
+   "gen": 237,
+   "best": 628,
+   "yardstick": 965,
+   "rel": -16.7,
+   "weaving": 55,
+   "stopGo": 30
+  },
+  {
+   "gen": 238,
+   "best": 636,
+   "yardstick": 1245,
+   "rel": -31.1,
+   "weaving": 58,
+   "stopGo": 30
+  },
+  {
+   "gen": 239,
+   "best": 710,
+   "yardstick": 1334,
+   "rel": -29.9,
+   "weaving": 56,
+   "stopGo": 30
+  },
+  {
+   "gen": 240,
+   "best": 758,
+   "yardstick": 1082,
+   "rel": -30.5,
+   "weaving": 53,
+   "stopGo": 29
+  },
+  {
+   "gen": 241,
+   "best": 723,
+   "yardstick": 837,
+   "rel": -47.7,
+   "weaving": 50,
+   "stopGo": 32
+  },
+  {
+   "gen": 242,
+   "best": 421,
+   "yardstick": 692,
+   "rel": -6.4,
+   "weaving": 42,
+   "stopGo": 28
+  },
+  {
+   "gen": 243,
+   "best": 550,
+   "yardstick": 971,
+   "rel": -28.8,
+   "weaving": 48,
+   "stopGo": 30
+  },
+  {
+   "gen": 244,
+   "best": 614,
+   "yardstick": 1374,
+   "rel": -46.4,
+   "weaving": 50,
+   "stopGo": 30
+  },
+  {
+   "gen": 245,
+   "best": 567,
+   "yardstick": 751,
+   "rel": -44.6,
+   "weaving": 50,
+   "stopGo": 30
+  },
+  {
+   "gen": 246,
+   "best": 543,
+   "yardstick": 927,
+   "rel": -35.9,
+   "weaving": 55,
+   "stopGo": 32
+  },
+  {
+   "gen": 247,
+   "best": 546,
+   "yardstick": 809,
+   "rel": -6,
+   "weaving": 52,
+   "stopGo": 29
+  },
+  {
+   "gen": 248,
+   "best": 512,
+   "yardstick": 969,
+   "rel": -1.2,
+   "weaving": 58,
+   "stopGo": 32
+  },
+  {
+   "gen": 249,
+   "best": 530,
+   "yardstick": 949,
+   "rel": -42.5,
+   "weaving": 59,
+   "stopGo": 29
+  },
+  {
+   "gen": 250,
+   "best": 524,
+   "yardstick": 837,
+   "rel": -27.3,
+   "weaving": 55,
+   "stopGo": 32
+  },
+  {
+   "gen": 251,
+   "best": 547,
+   "yardstick": 1063,
+   "rel": -45.4,
+   "weaving": 54,
+   "stopGo": 32
+  },
+  {
+   "gen": 252,
+   "best": 526,
+   "yardstick": 830,
+   "rel": -34.3,
+   "weaving": 52,
+   "stopGo": 29
+  },
+  {
+   "gen": 253,
+   "best": 449,
+   "yardstick": 810,
+   "rel": -26.3,
+   "weaving": 43,
+   "stopGo": 28
+  },
+  {
+   "gen": 254,
+   "best": 569,
+   "yardstick": 1132,
+   "rel": -37.8,
+   "weaving": 48,
+   "stopGo": 28
+  },
+  {
+   "gen": 255,
+   "best": 550,
+   "yardstick": 798,
+   "rel": -33.4,
+   "weaving": 50,
+   "stopGo": 29
+  },
+  {
+   "gen": 256,
+   "best": 568,
+   "yardstick": 1135,
+   "rel": -44.1,
+   "weaving": 50,
+   "stopGo": 29
+  },
+  {
+   "gen": 257,
+   "best": 508,
+   "yardstick": 777,
+   "rel": -43.9,
+   "weaving": 47,
+   "stopGo": 29
+  },
+  {
+   "gen": 258,
+   "best": 445,
+   "yardstick": 829,
+   "rel": -55.7,
+   "weaving": 51,
+   "stopGo": 28
+  },
+  {
+   "gen": 259,
+   "best": 503,
+   "yardstick": 1018,
+   "rel": -41,
+   "weaving": 50,
+   "stopGo": 32
+  },
+  {
+   "gen": 260,
+   "best": 498,
+   "yardstick": 972,
+   "rel": -56.9,
+   "weaving": 49,
+   "stopGo": 30
+  },
+  {
+   "gen": 261,
+   "best": 531,
+   "yardstick": 1315,
+   "rel": -40.9,
+   "weaving": 51,
+   "stopGo": 30
+  },
+  {
+   "gen": 262,
+   "best": 315,
+   "yardstick": 836,
+   "rel": -42,
+   "weaving": 42,
+   "stopGo": 30
+  },
+  {
+   "gen": 263,
+   "best": 494,
+   "yardstick": 932,
+   "rel": -27.4,
+   "weaving": 47,
+   "stopGo": 32
+  },
+  {
+   "gen": 264,
+   "best": 546,
+   "yardstick": 935,
+   "rel": -23.4,
+   "weaving": 51,
+   "stopGo": 31
+  },
+  {
+   "gen": 265,
+   "best": 557,
+   "yardstick": 721,
+   "rel": -25.5,
+   "weaving": 51,
+   "stopGo": 31
+  },
+  {
+   "gen": 266,
+   "best": 588,
+   "yardstick": 1208,
+   "rel": -49.9,
+   "weaving": 51,
+   "stopGo": 31
+  },
+  {
+   "gen": 267,
+   "best": 580,
+   "yardstick": 991,
+   "rel": -51.3,
+   "weaving": 50,
+   "stopGo": 30
+  },
+  {
+   "gen": 268,
+   "best": 421,
+   "yardstick": 812,
+   "rel": -13.8,
+   "weaving": 48,
+   "stopGo": 31
+  },
+  {
+   "gen": 269,
+   "best": 587,
+   "yardstick": 916,
+   "rel": -16.2,
+   "weaving": 48,
+   "stopGo": 30
+  },
+  {
+   "gen": 270,
+   "best": 442,
+   "yardstick": 970,
+   "rel": -50.9,
+   "weaving": 55,
+   "stopGo": 30
+  },
+  {
+   "gen": 271,
+   "best": 573,
+   "yardstick": 870,
+   "rel": -32,
+   "weaving": 51,
+   "stopGo": 29
+  },
+  {
+   "gen": 272,
+   "best": 485,
+   "yardstick": 733,
+   "rel": -24.7,
+   "weaving": 59,
+   "stopGo": 31
+  }
+ ],
+ "valHist": [
+  {
+   "gen": 80,
+   "best": {
+    "cost": 726,
+    "weaving": 66,
+    "stopGo": 32,
+    "crashPerTrip": 0.32,
+    "lagPerKm": 141,
+    "trips": 96
+   },
+   "ref": {
+    "cost": 811,
+    "weaving": 82,
+    "stopGo": 34,
+    "crashPerTrip": 0.25,
+    "lagPerKm": 174,
+    "trips": 96
+   },
+   "famePooled": {
+    "cost": 632,
+    "weaving": 65,
+    "stopGo": 33,
+    "crashPerTrip": 0.23,
+    "lagPerKm": 162,
+    "trips": 288
+   }
+  },
+  {
+   "gen": 90,
+   "best": {
+    "cost": 686,
+    "weaving": 61,
+    "stopGo": 36,
+    "crashPerTrip": 0.25,
+    "lagPerKm": 161,
+    "trips": 96
+   },
+   "ref": {
+    "cost": 921,
+    "weaving": 83,
+    "stopGo": 35,
+    "crashPerTrip": 0.35,
+    "lagPerKm": 170,
+    "trips": 96
+   },
+   "famePooled": {
+    "cost": 639,
+    "weaving": 64,
+    "stopGo": 33,
+    "crashPerTrip": 0.24,
+    "lagPerKm": 158,
+    "trips": 384
+   }
+  },
+  {
+   "gen": 100,
+   "best": {
+    "cost": 807,
+    "weaving": 64,
+    "stopGo": 35,
+    "crashPerTrip": 0.34,
+    "lagPerKm": 198,
+    "trips": 96
+   },
+   "ref": {
+    "cost": 1020,
+    "weaving": 85,
+    "stopGo": 37,
+    "crashPerTrip": 0.34,
+    "lagPerKm": 208,
+    "trips": 96
+   },
+   "famePooled": {
+    "cost": 659,
+    "weaving": 65,
+    "stopGo": 34,
+    "crashPerTrip": 0.25,
+    "lagPerKm": 164,
+    "trips": 480
+   }
+  },
+  {
+   "gen": 110,
+   "best": {
+    "cost": 798,
+    "weaving": 57,
+    "stopGo": 31,
+    "crashPerTrip": 0.42,
+    "lagPerKm": 152,
+    "trips": 96
+   },
+   "ref": {
+    "cost": 830,
+    "weaving": 82,
+    "stopGo": 34,
+    "crashPerTrip": 0.26,
+    "lagPerKm": 170,
+    "trips": 96
+   },
+   "famePooled": {
+    "cost": 677,
+    "weaving": 63,
+    "stopGo": 35,
+    "crashPerTrip": 0.27,
+    "lagPerKm": 167,
+    "trips": 96
+   }
+  },
+  {
+   "gen": 120,
+   "best": {
+    "cost": 689,
+    "weaving": 65,
+    "stopGo": 36,
+    "crashPerTrip": 0.24,
+    "lagPerKm": 174,
+    "trips": 96
+   },
+   "ref": {
+    "cost": 856,
+    "weaving": 82,
+    "stopGo": 36,
+    "crashPerTrip": 0.23,
+    "lagPerKm": 186,
+    "trips": 96
+   },
+   "famePooled": {
+    "cost": 563,
+    "weaving": 62,
+    "stopGo": 33,
+    "crashPerTrip": 0.13,
+    "lagPerKm": 182,
+    "trips": 96
+   }
+  },
+  {
+   "gen": 130,
+   "best": {
+    "cost": 671,
+    "weaving": 59,
+    "stopGo": 31,
+    "crashPerTrip": 0.21,
+    "lagPerKm": 217,
+    "trips": 96
+   },
+   "ref": {
+    "cost": 929,
+    "weaving": 87,
+    "stopGo": 35,
+    "crashPerTrip": 0.26,
+    "lagPerKm": 193,
+    "trips": 96
+   },
+   "famePooled": {
+    "cost": 592,
+    "weaving": 61,
+    "stopGo": 33,
+    "crashPerTrip": 0.15,
+    "lagPerKm": 184,
+    "trips": 192
+   }
+  },
+  {
+   "gen": 140,
+   "best": {
+    "cost": 638,
+    "weaving": 63,
+    "stopGo": 32,
+    "crashPerTrip": 0.25,
+    "lagPerKm": 143,
+    "trips": 96
+   },
+   "ref": {
+    "cost": 901,
+    "weaving": 84,
+    "stopGo": 35,
+    "crashPerTrip": 0.26,
+    "lagPerKm": 189,
+    "trips": 96
+   },
+   "famePooled": {
+    "cost": 612,
+    "weaving": 61,
+    "stopGo": 33,
+    "crashPerTrip": 0.18,
+    "lagPerKm": 179,
+    "trips": 288
+   }
+  },
+  {
+   "gen": 150,
+   "best": {
+    "cost": 810,
+    "weaving": 53,
+    "stopGo": 37,
+    "crashPerTrip": 0.33,
+    "lagPerKm": 195,
+    "trips": 96
+   },
+   "ref": {
+    "cost": 972,
+    "weaving": 83,
+    "stopGo": 35,
+    "crashPerTrip": 0.32,
+    "lagPerKm": 193,
+    "trips": 96
+   },
+   "famePooled": {
+    "cost": 669,
+    "weaving": 61,
+    "stopGo": 32,
+    "crashPerTrip": 0.27,
+    "lagPerKm": 151,
+    "trips": 288
+   }
+  },
+  {
+   "gen": 160,
+   "best": {
+    "cost": 669,
+    "weaving": 55,
+    "stopGo": 29,
+    "crashPerTrip": 0.28,
+    "lagPerKm": 166,
+    "trips": 96
+   },
+   "ref": {
+    "cost": 843,
+    "weaving": 81,
+    "stopGo": 34,
+    "crashPerTrip": 0.24,
+    "lagPerKm": 167,
+    "trips": 96
+   },
+   "famePooled": {
+    "cost": 669,
+    "weaving": 55,
+    "stopGo": 29,
+    "crashPerTrip": 0.28,
+    "lagPerKm": 166,
+    "trips": 96
+   }
+  },
+  {
+   "gen": 170,
+   "best": {
+    "cost": 749,
+    "weaving": 55,
+    "stopGo": 30,
+    "crashPerTrip": 0.3,
+    "lagPerKm": 223,
+    "trips": 96
+   },
+   "ref": {
+    "cost": 986,
+    "weaving": 84,
+    "stopGo": 36,
+    "crashPerTrip": 0.31,
+    "lagPerKm": 186,
+    "trips": 96
+   },
+   "famePooled": {
+    "cost": 630,
+    "weaving": 57,
+    "stopGo": 30,
+    "crashPerTrip": 0.21,
+    "lagPerKm": 195,
+    "trips": 192
+   }
+  },
+  {
+   "gen": 180,
+   "best": {
+    "cost": 799,
+    "weaving": 63,
+    "stopGo": 31,
+    "crashPerTrip": 0.31,
+    "lagPerKm": 175,
+    "trips": 96
+   },
+   "ref": {
+    "cost": 996,
+    "weaving": 83,
+    "stopGo": 34,
+    "crashPerTrip": 0.3,
+    "lagPerKm": 192,
+    "trips": 96
+   },
+   "famePooled": {
+    "cost": 702,
+    "weaving": 58,
+    "stopGo": 30,
+    "crashPerTrip": 0.26,
+    "lagPerKm": 208,
+    "trips": 288
+   }
+  },
+  {
+   "gen": 190,
+   "best": {
+    "cost": 605,
+    "weaving": 48,
+    "stopGo": 27,
+    "crashPerTrip": 0.23,
+    "lagPerKm": 144,
+    "trips": 96
+   },
+   "ref": {
+    "cost": 862,
+    "weaving": 81,
+    "stopGo": 33,
+    "crashPerTrip": 0.22,
+    "lagPerKm": 168,
+    "trips": 96
+   },
+   "famePooled": {
+    "cost": 534,
+    "weaving": 51,
+    "stopGo": 30,
+    "crashPerTrip": 0.14,
+    "lagPerKm": 174,
+    "trips": 96
+   }
+  },
+  {
+   "gen": 200,
+   "best": {
+    "cost": 720,
+    "weaving": 57,
+    "stopGo": 30,
+    "crashPerTrip": 0.26,
+    "lagPerKm": 179,
+    "trips": 96
+   },
+   "ref": {
+    "cost": 1033,
+    "weaving": 84,
+    "stopGo": 35,
+    "crashPerTrip": 0.28,
+    "lagPerKm": 213,
+    "trips": 96
+   },
+   "famePooled": {
+    "cost": 636,
+    "weaving": 54,
+    "stopGo": 30,
+    "crashPerTrip": 0.22,
+    "lagPerKm": 189,
+    "trips": 192
+   }
+  },
+  {
+   "gen": 210,
+   "best": {
+    "cost": 647,
+    "weaving": 52,
+    "stopGo": 29,
+    "crashPerTrip": 0.26,
+    "lagPerKm": 171,
+    "trips": 96
+   },
+   "ref": {
+    "cost": 975,
+    "weaving": 82,
+    "stopGo": 33,
+    "crashPerTrip": 0.3,
+    "lagPerKm": 179,
+    "trips": 96
+   },
+   "famePooled": {
+    "cost": 610,
+    "weaving": 55,
+    "stopGo": 29,
+    "crashPerTrip": 0.23,
+    "lagPerKm": 141,
+    "trips": 96
+   }
+  },
+  {
+   "gen": 220,
+   "best": {
+    "cost": 872,
+    "weaving": 52,
+    "stopGo": 38,
+    "crashPerTrip": 0.36,
+    "lagPerKm": 199,
+    "trips": 96
+   },
+   "ref": {
+    "cost": 1006,
+    "weaving": 83,
+    "stopGo": 35,
+    "crashPerTrip": 0.32,
+    "lagPerKm": 159,
+    "trips": 96
+   },
+   "famePooled": {
+    "cost": 636,
+    "weaving": 53,
+    "stopGo": 30,
+    "crashPerTrip": 0.26,
+    "lagPerKm": 162,
+    "trips": 192
+   }
+  },
+  {
+   "gen": 230,
+   "best": {
+    "cost": 639,
+    "weaving": 50,
+    "stopGo": 30,
+    "crashPerTrip": 0.24,
+    "lagPerKm": 147,
+    "trips": 96
+   },
+   "ref": {
+    "cost": 942,
+    "weaving": 82,
+    "stopGo": 33,
+    "crashPerTrip": 0.27,
+    "lagPerKm": 164,
+    "trips": 96
+   },
+   "famePooled": {
+    "cost": 614,
+    "weaving": 51,
+    "stopGo": 33,
+    "crashPerTrip": 0.17,
+    "lagPerKm": 184,
+    "trips": 96
+   }
+  },
+  {
+   "gen": 240,
+   "best": {
+    "cost": 950,
+    "weaving": 53,
+    "stopGo": 31,
+    "crashPerTrip": 0.52,
+    "lagPerKm": 150,
+    "trips": 96
+   },
+   "ref": {
+    "cost": 1052,
+    "weaving": 85,
+    "stopGo": 36,
+    "crashPerTrip": 0.3,
+    "lagPerKm": 186,
+    "trips": 96
+   },
+   "famePooled": {
+    "cost": 692,
+    "weaving": 51,
+    "stopGo": 32,
+    "crashPerTrip": 0.28,
+    "lagPerKm": 158,
+    "trips": 192
+   }
+  },
+  {
+   "gen": 250,
+   "best": {
+    "cost": 709,
+    "weaving": 53,
+    "stopGo": 34,
+    "crashPerTrip": 0.24,
+    "lagPerKm": 184,
+    "trips": 96
+   },
+   "ref": {
+    "cost": 1077,
+    "weaving": 82,
+    "stopGo": 35,
+    "crashPerTrip": 0.35,
+    "lagPerKm": 174,
+    "trips": 96
+   },
+   "famePooled": {
+    "cost": 653,
+    "weaving": 50,
+    "stopGo": 31,
+    "crashPerTrip": 0.26,
+    "lagPerKm": 157,
+    "trips": 96
+   }
+  },
+  {
+   "gen": 260,
+   "best": {
+    "cost": 782,
+    "weaving": 49,
+    "stopGo": 30,
+    "crashPerTrip": 0.35,
+    "lagPerKm": 195,
+    "trips": 96
+   },
+   "ref": {
+    "cost": 1065,
+    "weaving": 82,
+    "stopGo": 36,
+    "crashPerTrip": 0.33,
+    "lagPerKm": 196,
+    "trips": 96
+   },
+   "famePooled": {
+    "cost": 694,
+    "weaving": 51,
+    "stopGo": 32,
+    "crashPerTrip": 0.29,
+    "lagPerKm": 165,
+    "trips": 192
+   }
+  },
+  {
+   "gen": 270,
+   "best": {
+    "cost": 636,
+    "weaving": 53,
+    "stopGo": 31,
+    "crashPerTrip": 0.25,
+    "lagPerKm": 133,
+    "trips": 96
+   },
+   "ref": {
+    "cost": 1022,
+    "weaving": 80,
+    "stopGo": 33,
+    "crashPerTrip": 0.36,
+    "lagPerKm": 162,
+    "trips": 96
+   },
+   "famePooled": {
+    "cost": 636,
+    "weaving": 53,
+    "stopGo": 31,
+    "crashPerTrip": 0.25,
+    "lagPerKm": 133,
+    "trips": 96
+   }
+  }
+ ],
+ "lastValidation": "gen 270: fame best 636/km pooled over 96 trips (weaving 53/km, stop-go 31/km, crashes 0.25/trip) | g288 this round 1022/km (weaving 80/km, stop-go 33/km, crashes 0.36/trip)",
+ "updated": "2026-12-08T16:28:33.118Z"
+}

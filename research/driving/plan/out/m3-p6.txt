@@ -1,0 +1,3 @@
+g36 val: clean 37/48, arrived 44, crashes 10, stalls 3, red 1, steer rev/km 72, thr rev/km 40 (moving 38), lag m/km 146, standing 17%, graded 2390
+g16 val: clean 38/48, arrived 46, crashes 12, stalls 2, red 1, steer rev/km 78, thr rev/km 41 (moving 38), lag m/km 179, standing 19%, graded 2377
+g3 val: clean 30/48, arrived 43, crashes 18, stalls 4, red 2, steer rev/km 85, thr rev/km 45 (moving 42), lag m/km 139, standing 19%, graded 2208

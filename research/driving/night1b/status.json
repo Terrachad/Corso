@@ -1,0 +1,51 @@
+{
+ "state": "training",
+ "run": "Session 1: g288 fine-tune, cost per km with weaving and stop-go limits, whole map, varied traffic, crash 1000",
+ "pid": 22812,
+ "started": "2026-12-08T02:36:37.249Z",
+ "gens": 400,
+ "population": 100,
+ "trips": 12,
+ "done": 1,
+ "work": {
+  "what": "the better 50, trips 7-12",
+  "done": 118,
+  "total": 300
+ },
+ "recent": [
+  "gen   1  L4  best  -575  arrived 11/12  crashed 1  red 0  close 22s  σ 0.050/0.15  top 10: start 10  211s  steer 15/km"
+ ],
+ "validationTrips": 48,
+ "newNetwork": false,
+ "bar": null,
+ "champion": null,
+ "champions": [],
+ "resumedAt": null,
+ "statsFile": "research/driving/night1b/record.json",
+ "gen": 2,
+ "tripLength": 1400,
+ "updated": "2026-12-08T02:42:25.790Z",
+ "secondsPerGen": 211.5,
+ "secondsLeft": 84373,
+ "eta": "2026-12-09T02:06:22.026Z",
+ "elapsedSeconds": 211,
+ "sigma": 0.05,
+ "phase": "ga",
+ "level": 4,
+ "levelName": "the full world",
+ "last": {
+  "best": -575.1,
+  "arrived": 11,
+  "topArrivedRate": 0.9317,
+  "topCrashRate": 0.1383,
+  "topMean": -688.6
+ },
+ "trend": {
+  "arrivedRate10": 0.9317,
+  "arrivedRatePrev10": null,
+  "crashRate10": 0.1383,
+  "crashRatePrev10": null
+ },
+ "runBest": null,
+ "lastValidation": null
+}

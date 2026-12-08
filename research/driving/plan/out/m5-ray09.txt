@@ -1,0 +1,1 @@
+g288-ray09 fresh: clean 82/96, arrived 94, crashes 16, stalls 1, red 1, steer rev/km 71, thr rev/km 36 (moving 33), lag m/km 156, standing 16%, graded 2321

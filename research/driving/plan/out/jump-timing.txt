@@ -1,0 +1,20 @@
+== g288-46of48 (80 min, 8 drives): 21.6 km/h, 5.3 arrivals an hour
+   incidents an hour: crash: kerb 0.8, stall: 90 s wait, traffic moving 0.8, crash: traffic car 2.3
+   weaving: 83.0 steering reversals a km, steering work 107.5 a km; stop-go: 38.3 throttle reversals a km; lane 0.20 m
+   PLAN steering reversals a km: within 1 s of a side-ray jump 177.0 (on 25.6% of the distance, 54.6% of reversals), elsewhere 50.6; on straight streets 54.0 (54.1% of the distance)
+   PLAN jump timing: reversals in the 1 s after a side-ray jump 1288, in the 1 s before one 1029 (of 2386)
+   PLAN throttle reversals a km by situation: standing 3.6, behind a car 18.8, at a line 3.5, clear 12.3; output change a step while moving: steer 0.050, pedal 0.031; incidents 5 in 1.3 h
+   hanging back: 233.8 m behind a good driver a km (the good driver would have covered 8.2% more); standing 22.6% of the time, waits over 90 s 0.8 an hour
+   where it hangs back (m a km): behind a standing queue 26.9, following traffic 29.5, at a light or line 157.7, giving way 0.0, clear way or a gap not taken 19.8
+   standing behind a standing car: mean gap 6.0 m, over 4 m 70.8%, over 8 m 29.0% | following a moving car: mean headway 1.61 s, over 3 s 8.9%, under 0.8 s 8.0% | clear straight street: 46.6 km/h (limit 50)
+== in27-s801.rescored (80 min, 8 drives): 21.0 km/h, 4.5 arrivals an hour
+   incidents an hour: crash: tram 1.5, crash: traffic car 2.3, stall: jam, nothing moving 0.8
+   weaving: 146.4 steering reversals a km, steering work 156.2 a km; stop-go: 66.8 throttle reversals a km; lane 0.26 m
+   PLAN steering reversals a km: within 1 s of a side-ray jump 226.6 (on 26.1% of the distance, 40.3% of reversals), elsewhere 118.1; on straight streets 94.1 (51.4% of the distance)
+   PLAN jump timing: reversals in the 1 s after a side-ray jump 1649, in the 1 s before one 1520 (of 4108)
+   PLAN throttle reversals a km by situation: standing 5.8, behind a car 37.0, at a line 7.2, clear 16.8; output change a step while moving: steer 0.074, pedal 0.046; incidents 6 in 1.3 h
+   hanging back: 253.6 m behind a good driver a km (the good driver would have covered 20.0% more); standing 20.9% of the time, waits over 90 s 0.8 an hour
+   where it hangs back (m a km): behind a standing queue 19.7, following traffic 36.3, at a light or line 170.4, giving way 0.0, clear way or a gap not taken 27.2
+   standing behind a standing car: mean gap 9.0 m, over 4 m 79.7%, over 8 m 62.8% | following a moving car: mean headway 2.09 s, over 3 s 12.3%, under 0.8 s 0.3% | clear straight street: 46.5 km/h (limit 50)
+repeat spots:
+   2x g288-46of48 crash: traffic car @ 860,-1720

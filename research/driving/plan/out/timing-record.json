@@ -1,0 +1,1 @@
+{"name":"Plan timing (one generation, nothing promoted)","note":"","finished":"2026-12-08T02:03:47.488Z","gens":1,"seconds":253,"baseline":null,"champion":null,"validationTrips":48,"tight":true,"setup":{},"series":{"gen":[1],"best":[2006],"bestArrived":[12],"topMean":[1880.8],"topArrivedRate":[0.9948],"topCrashRate":[0.3802]},"validation":{"gen":[],"champion":[]}}

@@ -1,0 +1,1 @@
+g288-ray11 fresh: clean 75/96, arrived 92, crashes 24, stalls 1, red 2, steer rev/km 86, thr rev/km 37 (moving 33), lag m/km 176, standing 17%, graded 2201

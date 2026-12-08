@@ -1,0 +1,51 @@
+##### HOURS=96
+== incidents over 96 h of app driving (pass if count <= c; c set so a capable network (CAP x the gate) fails <= FALSE_FAIL)
+all driver incidents   gate 2/h: pass if <= 162 (1.69/h). Passes a capable network 99.1%, a 1.25x one 0.0%, a 1.5x 0.0%, a 2x 0.0%
+kerb                   gate 0.5/h: pass if <= 48 (0.50/h). Passes a capable network 99.3%, a 1.25x one 6.5%, a 1.5x 0.2%, a 2x 0.0%
+traffic car            gate 1/h: pass if <= 87 (0.91/h). Passes a capable network 99.1%, a 1.25x one 0.1%, a 1.5x 0.0%, a 2x 0.0%
+tram                   gate 0.3/h: pass if <= 31 (0.32/h). Passes a capable network 99.1%, a 1.25x one 23.0%, a 1.5x 3.3%, a 2x 0.0%
+parked car             gate 0.1/h: pass if <= 13 (0.14/h). Passes a capable network 99.1%, a 1.25x one 68.2%, a 1.5x 42.3%, a 2x 9.1%
+red light              gate 0.1/h: pass if <= 13 (0.14/h). Passes a capable network 99.1%, a 1.25x one 68.2%, a 1.5x 42.3%, a 2x 9.1%
+lost + network stalls  gate 0.05/h: pass if <= 8 (0.08/h). Passes a capable network 99.2%, a 1.25x one 84.7%, a 1.5x 70.3%, a 2x 38.0%
+clean arrivals overall      gate 90% on 768 trips: pass if >= 697 (90.8%). Passes a network at 93%: 99.2%; one at 87%: 0.1%; at 84%: 0.0%
+clean arrivals each stratum gate 85% on 128 trips: pass if >= 104 (81.3%). Passes a network at 88%: 99.1% each, 94.4% all 6; one at 82%: 64.0%; at 79%: 30.8%
+robustness on 384 trips a condition (base 0.08 crashes a trip), rule ratio <= 1.4: passes a true 1.0x 90.4%, 1.1x 83.1% (all 4 conditions 47.7%), 1.8x 12.9%, 2x 4.8%
+robustness on 768 trips a condition (base 0.08 crashes a trip), rule ratio <= 1.4: passes a true 1.0x 96.9%, 1.1x 91.5% (all 4 conditions 70.1%), 1.8x 5.3%, 2x 0.9%
+robustness on 1536 trips a condition (base 0.08 crashes a trip), rule ratio <= 1.4: passes a true 1.0x 99.6%, 1.1x 97.4% (all 4 conditions 90.0%), 1.8x 1.1%, 2x 0.1%
+
+joint chance a capable network (incidents at CAP x the gates, arrivals 3 points above, robustness 1.0x) passes every gate (1536-trip robustness): 87%
+a 15% crash cut beyond 2 SE needs about 356 crashes per network: 2374 trips at 0.15 a trip = 8.7 min of desktop each
+a 15% crash cut beyond 2 SE needs about 356 crashes per network: 1187 trips at 0.3 a trip = 4.4 min of desktop each
+##### HOURS=192
+== incidents over 192 h of app driving (pass if count <= c; c set so a capable network (CAP x the gate) fails <= FALSE_FAIL)
+all driver incidents   gate 2/h: pass if <= 308 (1.60/h). Passes a capable network 99.1%, a 1.25x one 0.0%, a 1.5x 0.0%, a 2x 0.0%
+kerb                   gate 0.5/h: pass if <= 87 (0.45/h). Passes a capable network 99.1%, a 1.25x one 0.1%, a 1.5x 0.0%, a 2x 0.0%
+traffic car            gate 1/h: pass if <= 162 (0.84/h). Passes a capable network 99.1%, a 1.25x one 0.0%, a 1.5x 0.0%, a 2x 0.0%
+tram                   gate 0.3/h: pass if <= 56 (0.29/h). Passes a capable network 99.2%, a 1.25x one 3.0%, a 1.5x 0.0%, a 2x 0.0%
+parked car             gate 0.1/h: pass if <= 23 (0.12/h). Passes a capable network 99.4%, a 1.25x one 47.3%, a 1.5x 16.2%, a 2x 0.5%
+red light              gate 0.1/h: pass if <= 23 (0.12/h). Passes a capable network 99.4%, a 1.25x one 47.3%, a 1.5x 16.2%, a 2x 0.5%
+lost + network stalls  gate 0.05/h: pass if <= 13 (0.07/h). Passes a capable network 99.1%, a 1.25x one 68.2%, a 1.5x 42.3%, a 2x 9.1%
+clean arrivals overall      gate 90% on 768 trips: pass if >= 697 (90.8%). Passes a network at 93%: 99.2%; one at 87%: 0.1%; at 84%: 0.0%
+clean arrivals each stratum gate 85% on 128 trips: pass if >= 104 (81.3%). Passes a network at 88%: 99.1% each, 94.4% all 6; one at 82%: 64.0%; at 79%: 30.8%
+robustness on 384 trips a condition (base 0.08 crashes a trip), rule ratio <= 1.4: passes a true 1.0x 90.5%, 1.1x 82.8% (all 4 conditions 47.0%), 1.8x 12.4%, 2x 4.9%
+robustness on 768 trips a condition (base 0.08 crashes a trip), rule ratio <= 1.4: passes a true 1.0x 96.8%, 1.1x 91.0% (all 4 conditions 68.7%), 1.8x 5.6%, 2x 1.0%
+robustness on 1536 trips a condition (base 0.08 crashes a trip), rule ratio <= 1.4: passes a true 1.0x 99.5%, 1.1x 97.3% (all 4 conditions 89.8%), 1.8x 1.1%, 2x 0.1%
+
+joint chance a capable network (incidents at CAP x the gates, arrivals 3 points above, robustness 1.0x) passes every gate (1536-trip robustness): 87%
+a 15% crash cut beyond 2 SE needs about 356 crashes per network: 2374 trips at 0.15 a trip = 8.7 min of desktop each
+a 15% crash cut beyond 2 SE needs about 356 crashes per network: 1187 trips at 0.3 a trip = 4.4 min of desktop each
+all c 384 pass@0.7x 100.00 pass@1.3x 0.00
+kerb c 96 pass@0.7x 99.96 pass@1.3x 0.43
+car c 192 pass@0.7x 100.00 pass@1.3x 0.01
+tram c 57 pass@0.7x 99.49 pass@1.3x 1.90
+rare c 48 pass@0.7x 99.26 pass@1.3x 3.52
+overall pass@93 99.999 pass@87 0.0146 stratum pass@88 99.80 all6 98.78 stratum pass@79 13.2
+joint 95.6
+pooled 48 trips, true ratio 1: one round drops 0.9%, three rounds running 0.00%
+pooled 48 trips, true ratio 1.5: one round drops 11.3%, three rounds running 0.14%
+pooled 48 trips, true ratio 2: one round drops 38.0%, three rounds running 5.48%
+pooled 48 trips, true ratio 2.5: one round drops 69.3%, three rounds running 33.28%
+pooled 96 trips, true ratio 1: one round drops 1.4%, three rounds running 0.00%
+pooled 96 trips, true ratio 1.5: one round drops 24.3%, three rounds running 1.43%
+pooled 96 trips, true ratio 2: one round drops 71.8%, three rounds running 36.98%
+pooled 96 trips, true ratio 2.5: one round drops 95.4%, three rounds running 86.85%

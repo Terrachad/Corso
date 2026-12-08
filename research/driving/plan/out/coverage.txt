@@ -1,0 +1,18 @@
+== graph:  routes, 388 km of route
+   by class (% of metres): trunk 0.0, primary 0.3, secondary 10.8, tertiary 12.9, residential 65.4, living 0.1, service 10.5
+   tram streets (one-way with tracks) 5.0%, tunnels 0.9%, the four viali 1.6%
+== training trips: 1500 routes, 1549 km of route, distinct directed edges 14387 of 24024 (62.0% of the graph's length), tight-bend routes 77.1%
+   by class (% of metres): trunk 0.0, primary 0.0, secondary 13.1, tertiary 22.9, residential 63.2, living 0.0, service 0.8
+   tram streets (one-way with tracks) 7.5%, tunnels 0.3%, the four viali 1.9%
+== landmark plans: 306 routes, 833 km of route, distinct directed edges 5008 of 24024 (20.4% of the graph's length), tight-bend routes 76.8%
+   by class (% of metres): trunk 0.0, primary 0.0, secondary 17.2, tertiary 27.7, residential 53.1, living 0.0, service 2.0
+   tram streets (one-way with tracks) 3.7%, tunnels 0.4%, the four viali 0.1%
+training metres share / graph length share, per cell of an 8 x 8 grid (rows from high y to low y; . = almost no streets):
+ 0.0  0.3  0.3  0.5  0.2  0.3  0.4  0.1
+ 0.4  1.2  2.5  1.6  0.9  1.2  1.9  0.4
+ 1.1  1.9  2.2  1.4  1.6  2.2  1.8  0.3
+ 0.4  2.0  1.9  1.9  2.0  2.2  2.0  0.4
+ 0.5  0.8  1.2  1.6  1.6  1.9  2.0  0.5
+ 0.5  0.8  1.8  2.2  1.2  1.7  2.3  0.6
+ 0.5  1.4  1.2  0.9  1.4  1.7  1.0  0.3
+ 0.1  0.4  0.3  0.4  0.3  0.4  0.3  0.1

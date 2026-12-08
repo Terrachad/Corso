@@ -1,0 +1,2 @@
+g288 val: clean 32/48, arrived 45, crashes 19, stalls 3, red 2, steer rev/km 81, thr rev/km 37 (moving 35), lag m/km 151, standing 17%, graded 2312
+g288 fresh: clean 77/96, arrived 92, crashes 22, stalls 2, red 1, steer rev/km 83, thr rev/km 38 (moving 34), lag m/km 168, standing 17%, graded 2231

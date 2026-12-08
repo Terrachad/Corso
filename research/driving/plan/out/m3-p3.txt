@@ -1,0 +1,2 @@
+in17-s802 val: clean 39/48, arrived 46, crashes 9, stalls 2, red 0, steer rev/km 85, thr rev/km 44 (moving 40), lag m/km 223, standing 17%, graded 2427
+in17-s802 fresh: clean 77/96, arrived 94, crashes 19, stalls 4, red 0, steer rev/km 85, thr rev/km 44 (moving 39), lag m/km 243, standing 19%, graded 2170

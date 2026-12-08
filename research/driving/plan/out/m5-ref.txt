@@ -1,0 +1,1 @@
+refdriver fresh: clean 73/96, arrived 93, crashes 27, stalls 3, red 1, steer rev/km 3, thr rev/km 14 (moving 13), lag m/km 38, standing 16%, graded 2305

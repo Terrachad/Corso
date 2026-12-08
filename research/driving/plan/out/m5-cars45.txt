@@ -1,0 +1,1 @@
+g288-cars45 fresh: clean 72/96, arrived 94, crashes 33, stalls 3, red 0, steer rev/km 91, thr rev/km 44 (moving 40), lag m/km 218, standing 23%, graded 2024

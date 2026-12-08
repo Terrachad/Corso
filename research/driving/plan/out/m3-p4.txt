@@ -1,0 +1,2 @@
+in27-s801 val: clean 38/48, arrived 46, crashes 11, stalls 3, red 1, steer rev/km 142, thr rev/km 55 (moving 52), lag m/km 184, standing 15%, graded 2410
+in27-s801 fresh: clean 81/96, arrived 95, crashes 21, stalls 0, red 1, steer rev/km 140, thr rev/km 60 (moving 56), lag m/km 188, standing 14%, graded 2290

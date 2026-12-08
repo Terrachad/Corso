@@ -1,0 +1,12 @@
+npm notice run milano-autopilot@1.0.0 npx
+npm notice run tsx research/driving/plan/view.ts research/driving/arms/in17-s802.json
+== in17-s802 (160 min, 16 drives): 21.0 km/h, 4.5 arrivals an hour
+   incidents an hour: crash: traffic car 1.1, crash: kerb 1.1
+   weaving: 84.7 steering reversals a km, steering work 105.4 a km; stop-go: 43.2 throttle reversals a km; lane 0.18 m
+   PLAN steering reversals a km: within 1 s of a side-ray jump 203.2 (on 22.9% of the distance, 54.9% of reversals), elsewhere 49.5; on straight streets 51.0 (55.1% of the distance)
+   PLAN throttle reversals a km by situation: standing 3.6, behind a car 23.4, at a line 3.8, clear 12.4; output change a step while moving: steer 0.049, pedal 0.037; incidents 6 in 2.7 h
+   hanging back: 331.9 m behind a good driver a km (the good driver would have covered 32.1% more); standing 20.4% of the time, waits over 90 s 0.0 an hour
+   where it hangs back (m a km): behind a standing queue 35.6, following traffic 89.0, at a light or line 182.5, giving way 0.0, clear way or a gap not taken 24.8
+   standing behind a standing car: mean gap 12.9 m, over 4 m 98.6%, over 8 m 98.2% | following a moving car: mean headway 2.38 s, over 3 s 16.9%, under 0.8 s 0.0% | clear straight street: 46.3 km/h (limit 50)
+repeat spots:
+   2x in17-s802 crash: kerb @ 40,-1500

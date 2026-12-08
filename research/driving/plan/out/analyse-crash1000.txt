@@ -1,0 +1,16 @@
+k= 6 trips: graded sd 295, crash/trip sd 0.21, steerRev/km sd 7.6, thrRev/km sd 4.8, lag/km sd 43
+k=12 trips: graded sd 208, crash/trip sd 0.15, steerRev/km sd 5.5, thrRev/km sd 3.6, lag/km sd 32
+k=24 trips: graded sd 144, crash/trip sd 0.11, steerRev/km sd 3.8, thrRev/km sd 2.5, lag/km sd 26
+between networks (48 trips each): graded sd 177, crash/trip sd 0.09, steerRev/km sd 34.8, thrRev/km sd 26.7, lag/km sd 64
+cost per km (lag, incidents, work) + hinges                     0.26            0.95            0.71            0.07            0.41            0.17
+cost per km without hinges                                      0.35            0.79            0.46            0.13            0.27            0.05
+ranks by cost per km + hinges (lower better): g36 663, g16 738, in17-s802 785, g652 824, g288 836, in17-s801 873, g3 940, g20 944, g24 1213, g728 1218, g624 1279, in27-s801 1405, g318 2205, g509 2205, g264 2688
+k= 4 trips, g288: cost/km mean 755 sd 306 (cv 41%); graded mean 2036 sd 366 (cv 18%)
+k= 6 trips, g288: cost/km mean 717 sd 241 (cv 34%); graded mean 1988 sd 310 (cv 16%)
+k=12 trips, g288: cost/km mean 724 sd 169 (cv 23%); graded mean 2012 sd 204 (cv 10%)
+k=24 trips, g288: cost/km mean 704 sd 123 (cv 18%); graded mean 2004 sd 139 (cv 7%)
+between networks (48 trips): cost/km sd 601
+fresh g288: cost/km 703 (without hinges 690), crashes 22
+fresh in17-s801: cost/km 923 (without hinges 717), crashes 20
+fresh in17-s802: cost/km 823 (without hinges 740), crashes 19
+fresh in27-s801: cost/km 1423 (without hinges 813), crashes 21

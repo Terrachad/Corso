@@ -17,12 +17,13 @@ export function randomTrip(st: Streets, rng: Rng, names: string[], o: TripOption
   const cx = o.centerX ?? 0, cy = o.centerY ?? 0, rad = o.radius ?? 1700;
   for (let t = 0; t < tries; t++) {
     const a = st.nearest(cx + rng.range(-rad, rad), cy + rng.range(-rad, rad), 80);
-    if (a < 0) continue;
+    // (trips begin and end on open streets: never on one closed to cars or with limited access, Streets.openNode)
+    if (a < 0 || !st.openNode[a]) continue;
     const ang = rng.range(0, Math.PI * 2), dist = rng.range(o.min * 0.7, o.max * 0.8);
     // (the end on a street a car can leave without a U-turn: traffic whose trip ended in a cul-de-sac could never
     // plan on, and stood in the lane there for good, in view)
     const b = st.nearest(st.x[a] + Math.cos(ang) * dist, st.y[a] + Math.sin(ang) * dist, 120, true);
-    if (b < 0 || b === a) continue;
+    if (b < 0 || b === a || !st.openNode[b]) continue;
     const nodes = st.route(a, b);
     if (!nodes || nodes.length < 3) continue;
     if (o.bounds && !inside(st, nodes, o.bounds)) continue; // trips never leave the mapped area

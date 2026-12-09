@@ -1,8 +1,10 @@
 // Street network: directed graph with one-way rules, A* routing, nearest-node lookup.
 // Units are metres, x east, y south.
 
-import { laneOffset } from './route';
-export interface GraphSource { nodes: number[]; roads: number[] }
+import { laneOffset, URBAN_LIMIT } from './route';
+export { URBAN_LIMIT };
+/** bans: the turn bans, [fromRoad, viaNode, toRoad, only] (research/driving/plan/world-rules-build.md) */
+export interface GraphSource { nodes: number[]; roads: number[]; bans?: number[] }
 
 const enum Flag { Oneway = 1, Reverse = 2 }
 
@@ -28,6 +30,20 @@ export class Streets {
   readonly ringEdge: Uint8Array;
   /** 1 on a one-way edge that is one carriageway of a divided road: its twin, same name, runs the other way alongside */
   readonly twinEdge: Uint8Array;
+  /** per road: the speed limit (m/s), URBAN_LIMIT where the map gives none */
+  readonly roadLimit: Float32Array;
+  /** per road: 0 open, 1 limited access (only to reach a place on it), 2 closed to cars */
+  readonly roadAccess: Uint8Array;
+  /** per road: 1 for a two-way road one lane wide, taken in turn */
+  readonly roadOneLane: Uint8Array;
+  /** per road: bus lanes, 1 on the right going the cars' way, 2 coming the other way (bits) */
+  readonly roadBus: Uint8Array;
+  /** per node: 1 where a trip may begin or end (an exit onto an open road) */
+  readonly openNode: Uint8Array;
+  /** per out-edge: its from-node */
+  readonly edgeFrom: Int32Array;
+  /** turn bans keyed fromRoad * count + via: the roads one may not turn onto, or the only ones one may */
+  private bans = new Map<number, { only: number[]; no: number[] }>();
   /** undirected segment list for the drivable mask: a, b, road */
   readonly segA: Int32Array;
   readonly segB: Int32Array;
@@ -45,6 +61,7 @@ export class Streets {
 
     const R = src.roads;
     const widths: number[] = [], twoWay: number[] = [], cls: number[] = [], names: number[] = [], round: number[] = [], tunnel: number[] = [];
+    const limit: number[] = [], access: number[] = [], oneLane: number[] = [], bus: number[] = [], ends: number[] = [];
     const edges: [number, number, number][] = [];
     const segs: number[] = [];
     let ri = 0;
@@ -52,6 +69,13 @@ export class Streets {
       const c = R[i], w = R[i + 1] / 10, f = R[i + 2], name = R[i + 3], k = R[i + 4];
       widths.push(w); cls.push(c); names.push(name); round.push(f & 8 ? 1 : 0); tunnel.push(f & 32 ? 1 : 0);
       twoWay.push(f & (Flag.Oneway | Flag.Reverse) ? 0 : 1);
+      // the road rules (bits 6-10, limit in bits 16-23; see tools/build-map.mjs)
+      const kmh = (f >> 16) & 255;
+      limit.push(kmh ? Math.min(URBAN_LIMIT, kmh / 3.6) : URBAN_LIMIT);
+      access.push(f & 128 ? 2 : f & 64 ? 1 : 0);
+      oneLane.push(f & 256 ? 1 : 0);
+      bus.push((f & 512 ? 1 : 0) | (f & 1024 ? 2 : 0));
+      ends.push(R[i + 5], R[i + 4 + k]);
       for (let j = 0; j + 1 < k; j++) {
         const a = R[i + 5 + j], b = R[i + 6 + j];
         if (a === b) continue;
@@ -71,21 +95,46 @@ export class Streets {
     this.segRoad = new Int32Array(segs.length / 3);
     for (let i = 0; i < segs.length / 3; i++) { this.segA[i] = segs[i * 3]; this.segB[i] = segs[i * 3 + 1]; this.segRoad[i] = segs[i * 3 + 2]; }
 
+    this.roadLimit = Float32Array.from(limit);
+    this.roadAccess = Uint8Array.from(access);
+    this.roadOneLane = Uint8Array.from(oneLane);
+    this.roadBus = Uint8Array.from(bus);
+
     // class preference: arterials are cheaper per metre, alleys dearer, like a real router
+    // (and the road rules: slower streets cost more, by the square root of the limit; a street with limited access is
+    // used only to reach a place on it, one closed to cars only where there is no other way, a one-lane road reluctantly)
     const classCost = [0.8, 0.85, 0.9, 0.95, 1.0, 1.35, 1.8];
     edges.sort((p, q) => p[0] - q[0]);
     this.off = new Int32Array(n + 1);
     this.adj = new Int32Array(edges.length);
     this.cost = new Float32Array(edges.length);
     this.edgeRoad = new Int32Array(edges.length);
+    this.edgeFrom = new Int32Array(edges.length);
     for (let e = 0; e < edges.length; e++) {
       const [a, b, r] = edges[e];
       this.off[a + 1]++;
       this.adj[e] = b;
       this.edgeRoad[e] = r;
-      this.cost[e] = Math.hypot(this.x[b] - this.x[a], this.y[b] - this.y[a]) * (classCost[cls[r]] ?? 1);
+      this.edgeFrom[e] = a;
+      let c = Math.hypot(this.x[b] - this.x[a], this.y[b] - this.y[a]) * (classCost[cls[r]] ?? 1) * Math.sqrt(URBAN_LIMIT / limit[r]);
+      if (access[r] === 1) c = c * 4 + 100;
+      else if (access[r] === 2) c = c * 4 + 3000;
+      if (oneLane[r]) c *= 1.6;
+      this.cost[e] = c;
     }
     for (let i = 0; i < n; i++) this.off[i + 1] += this.off[i];
+    this.openNode = new Uint8Array(n);
+    for (let e = 0; e < edges.length; e++) if (!access[edges[e][2]]) this.openNode[edges[e][0]] = 1;
+    // turn bans: only where the from-road really ends at the via node (a road through it has two ways in)
+    const B = src.bans ?? [];
+    for (let i = 0; i + 3 < B.length; i += 4) {
+      const fr = B[i], v = B[i + 1], tr = B[i + 2], only = B[i + 3];
+      if (ends[fr * 2] !== v && ends[fr * 2 + 1] !== v) continue;
+      const key = fr * n + v;
+      let b = this.bans.get(key);
+      if (!b) this.bans.set(key, (b = { only: [], no: [] }));
+      (only ? b.only : b.no).push(tr);
+    }
     this.ringEdge = this.findRings(edges, round);
     this.twinEdge = this.findTwins(edges);
 
@@ -439,7 +488,16 @@ export class Streets {
     return -1;
   }
 
-  // reusable A* buffers
+  /** May a car on road rIn turn at node v onto road rOut? (the turn bans; rIn < 0: no road in) */
+  turnAllowed(rIn: number, v: number, rOut: number) {
+    if (rIn < 0 || !this.bans.size) return true;
+    const b = this.bans.get(rIn * this.count + v);
+    if (!b) return true;
+    if (b.only.length && !b.only.includes(rOut)) return false;
+    return !b.no.includes(rOut);
+  }
+
+  // reusable A* buffers (per directed edge)
   private g?: Float64Array;
   private from?: Int32Array;
   private stamp?: Uint32Array;
@@ -447,13 +505,16 @@ export class Streets {
   private gen = 0;
 
   /**
-   * A* over the directed graph. `noFirst` forbids the first hop to that node (no U-turn on departure);
-   * `turnWeight` scales the cost of turning (higher = detours around the block rather than sharp turns).
+   * A* over the directed edges, so that turns can be banned (the turn bans: a turn from one road onto another at a
+   * node). `noFirst` is the node the car comes from: no U-turn back to it on departure, and its turn bans hold at the
+   * start; `turnWeight` scales the cost of turning (higher = detours around the block rather than sharp turns).
    * `avoid`: nodes that cost 300 m more to pass through (World.plan: where a bend came out too tight to drive).
+   * A route never turns straight back the way it came (as before, when no node was ever visited twice).
    */
   route(start: number, goal: number, noFirst = -1, turnWeight = 1, avoid: Set<number> | null = null): number[] | null {
-    const n = this.count;
-    if (!this.g) { this.g = new Float64Array(n); this.from = new Int32Array(n); this.stamp = new Uint32Array(n); this.closed = new Uint32Array(n); }
+    if (start === goal) return [start];
+    const E = this.adj.length;
+    if (!this.g) { this.g = new Float64Array(E); this.from = new Int32Array(E); this.stamp = new Uint32Array(E); this.closed = new Uint32Array(E); }
     const g = this.g!, from = this.from!, stamp = this.stamp!, closed = this.closed!;
     const gen = ++this.gen;
     const gx = this.x[goal], gy = this.y[goal];
@@ -488,39 +549,45 @@ export class Streets {
       }
       return v;
     };
-    g[start] = 0; stamp[start] = gen; from[start] = -1;
-    push(h(start), start);
+    const relax = (f: number, ng: number, via: number) => {
+      if (closed[f] === gen) return;
+      if (stamp[f] !== gen || ng < g[f]) { stamp[f] = gen; g[f] = ng; from[f] = via; push(ng + h(this.adj[f]), f); }
+    };
+    // departure: every way out of the start, but back to where the car came from, or a turn banned from its road
+    const rIn0 = noFirst >= 0 ? this.roadBetween(noFirst, start) : -1;
+    for (let f = this.off[start]; f < this.off[start + 1]; f++) {
+      const v = this.adj[f];
+      if (v === noFirst || !this.turnAllowed(rIn0, start, this.edgeRoad[f])) continue;
+      let ng = this.cost[f];
+      if (avoid && v !== goal && avoid.has(v)) ng += AVOID;
+      if (noFirst >= 0) ng += turnWeight * turnCost(this.x[noFirst], this.y[noFirst], this.x[start], this.y[start], this.x[v], this.y[v]);
+      relax(f, ng, -1);
+    }
     while (heapF.length) {
-      const u = pop();
-      if (closed[u] === gen) continue;
-      closed[u] = gen;
-      if (u === goal) {
-        const path: number[] = [];
-        for (let v = goal; v !== -1; v = from[v]) path.push(v);
+      const e = pop();
+      if (closed[e] === gen) continue;
+      closed[e] = gen;
+      const u = this.edgeFrom[e], v = this.adj[e];
+      if (v === goal) {
+        const path: number[] = [v];
+        for (let k = e; k !== -1; k = from[k]) path.push(this.edgeFrom[k]);
         return path.reverse();
       }
       // incoming direction over the last ~8 m (short OSM stubs would hide a U-turn from a one-hop view)
-      let px = 0, py = 0, has = false;
-      {
-        let p = u === start ? noFirst : from[u], end = u === start;
-        for (let hops = 0; p >= 0 && hops < 3; hops++) {
-          px = this.x[p]; py = this.y[p]; has = true;
-          if (end || Math.hypot(this.x[u] - px, this.y[u] - py) >= 8) break;
-          if (p === start) { p = noFirst; end = true; } else p = from[p];
-        }
+      let px = this.x[u], py = this.y[u];
+      for (let k = from[e], hops = 0; hops < 2 && Math.hypot(this.x[v] - px, this.y[v] - py) < 8; hops++) {
+        if (k >= 0) { px = this.x[this.edgeFrom[k]]; py = this.y[this.edgeFrom[k]]; k = from[k]; }
+        else { if (noFirst >= 0) { px = this.x[noFirst]; py = this.y[noFirst]; } break; }
       }
-      for (let e = this.off[u]; e < this.off[u + 1]; e++) {
-        const v = this.adj[e];
-        if (closed[v] === gen) continue;
-        if (u === start && v === noFirst) continue;
-        let ng = g[u] + this.cost[e];
+      const rIn = this.edgeRoad[e];
+      for (let f = this.off[v]; f < this.off[v + 1]; f++) {
+        const w = this.adj[f];
+        if (w === u || closed[f] === gen || !this.turnAllowed(rIn, v, this.edgeRoad[f])) continue;
+        let ng = g[e] + this.cost[f];
         // (avoid: junctions where a plan needed a bend no car can turn; going round is worth up to 300 m)
-        if (avoid && v !== goal && avoid.has(v)) ng += AVOID;
-        if (has) ng += turnWeight * turnCost(px, py, this.x[u], this.y[u], this.x[v], this.y[v]);
-        if (stamp[v] !== gen || ng < g[v]) {
-          stamp[v] = gen; g[v] = ng; from[v] = u;
-          push(ng + h(v), v);
-        }
+        if (avoid && w !== goal && avoid.has(w)) ng += AVOID;
+        ng += turnWeight * turnCost(px, py, this.x[v], this.y[v], this.x[w], this.y[w]);
+        relax(f, ng, e);
       }
     }
     return null;

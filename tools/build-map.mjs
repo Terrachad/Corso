@@ -305,6 +305,36 @@ const nameId = (n) => {
   return i;
 };
 const roads = [];
+/** the OSM way of each road (for the turn bans) */
+const roadWay = [];
+/**
+ * The road rules (research/driving/plan/world-rules-build.md), on by default; RULES=0 builds the world of tag world-v1.
+ * Extra road flag bits: 64 limited access (no through traffic), 128 no cars, 256 one lane taken in turn (two-way),
+ * 512 a bus lane on the right going the cars' way, 1024 a bus lane coming the other way (contraflow); bits 16-23 the
+ * speed limit in km/h (0: untagged, Italy's urban 50).
+ */
+const RULES = process.env.RULES !== '0';
+const LIMITED = /^(destination|customers|delivery|private|permit|residents)$/;
+const NO_CARS = /^(no|psv|bus)$/;
+const ruleFlags = (t, oneway) => {
+  let f = 0;
+  // the most specific access tag for a private car
+  const acc = t.motorcar ?? t.motor_vehicle ?? t.vehicle ?? t.access ?? '';
+  if (NO_CARS.test(acc)) f |= t.taxi === 'yes' || t.taxi === 'designated' ? 64 : 128;
+  else if (LIMITED.test(acc)) f |= 64;
+  if (!oneway && t.junction !== 'roundabout' && t.lanes === '1') f |= 256;
+  if (oneway) {
+    const back = t['oneway:psv'] === 'no' || t['oneway:bus'] === 'no' || num(t['lanes:psv:backward']) > 0 || num(t['lanes:bus:backward']) > 0 ||
+      /designated/.test(t['psv:lanes:backward'] ?? t['bus:lanes:backward'] ?? '');
+    const fwd = t['busway:right'] === 'lane' || t.busway === 'lane' || num(t['lanes:psv:forward']) > 0 || num(t['lanes:bus:forward']) > 0 ||
+      /designated/.test(t['psv:lanes'] ?? t['bus:lanes'] ?? t['psv:lanes:forward'] ?? t['bus:lanes:forward'] ?? '');
+    if (fwd) f |= 512;
+    if (back) f |= 1024;
+  }
+  const kmh = num(t.maxspeed);
+  if (kmh > 0 && kmh < 256) f |= Math.round(kmh) << 16;
+  return f;
+};
 // street surface per road, by the OSM surface tag: 0 asphalt, 1 porphyry setts, 2 cobbles, 3 stone slabs
 const roadSurf = [];
 const roadMeta = [];
@@ -334,8 +364,10 @@ for (const w of ways.values()) {
     let oneway = 0;
     if (/^(yes|1|true)$/.test(t.oneway || '') || t.junction === 'roundabout' || t.highway === 'motorway') oneway = 1;
     if (t.oneway === '-1') oneway = 2;
-    const flags = oneway | (t.bridge && t.bridge !== 'no' ? 4 : 0) | (t.junction === 'roundabout' ? 8 : 0) | (t.highway === 'living_street' ? 16 : 0) | (tunnel ? 32 : 0);
+    let flags = oneway | (t.bridge && t.bridge !== 'no' ? 4 : 0) | (t.junction === 'roundabout' ? 8 : 0) | (t.highway === 'living_street' ? 16 : 0) | (tunnel ? 32 : 0);
+    if (RULES) flags |= ruleFlags(t, oneway);
     roads.push([cls, Math.round(width * 10), flags, nameId(t.name), w.nodes.map(gi)]);
+    roadWay.push(w.id);
     roadSurf.push(surfKind(t.surface));
     roadMeta.push({ tagged: num(t.width) > 2 && num(t.width) < 40, lanes, sidewalk: t.sidewalk || '', highway: t.highway, tunnel, bridge: !!(t.bridge && t.bridge !== 'no') });
   } else if (t.highway && PATH[t.highway] && t.area !== 'yes') {
@@ -848,6 +880,39 @@ for (const a of areas) {
 }
 const rOut = [];
 for (const [cls, w, f, n, ids] of roads) rOut.push(cls, w, f, n, ids.length, ...ids);
+// ---------- turn bans: [fromRoad, viaNode, toRoad, only] (only = 1 for only_* turns) ----------
+const bans = [];
+const banLog = { relations: 0, kept: 0, viaWay: 0, conditional: 0, notInMap: 0, notAtVia: 0 };
+if (RULES) {
+  const rel = JSON.parse(readFileSync('data-raw/restrictions/restrictions.json', 'utf8')).elements;
+  const roadsOfWay = new Map();
+  roadWay.forEach((id, i) => { const l = roadsOfWay.get(id); if (l) l.push(i); else roadsOfWay.set(id, [i]); });
+  for (const r of rel) {
+    banLog.relations++;
+    const t = r.tags ?? {};
+    const kind = t.restriction ?? t['restriction:motorcar'];
+    if (!kind || !/^(no|only)_/.test(kind)) { banLog.conditional++; continue; }
+    const via = r.members.filter((m) => m.role === 'via'), from = r.members.filter((m) => m.role === 'from'), to = r.members.filter((m) => m.role === 'to');
+    if (via.length !== 1 || via[0].type !== 'node') { banLog.viaWay++; continue; }
+    const v = nodeIndex.get(via[0].ref);
+    if (v === undefined) { banLog.notInMap++; continue; }
+    let any = false;
+    for (const f of from) for (const tt of to) {
+      for (const fr of roadsOfWay.get(f.ref) ?? []) for (const tr of roadsOfWay.get(tt.ref) ?? []) {
+        // both ways must touch the via node
+        if (!roads[fr][4].includes(v) || !roads[tr][4].includes(v)) { banLog.notAtVia++; continue; }
+        bans.push(fr, v, tr, kind.startsWith('only_') ? 1 : 0); any = true;
+      }
+    }
+    if (any) banLog.kept++; else banLog.notInMap++;
+  }
+  const lim = { limited: 0, noCars: 0, oneLane: 0, busFwd: 0, busBack: 0, at30: 0, at50: 0, untagged: 0 };
+  for (const [, , f] of roads) {
+    if (f & 64) lim.limited++; if (f & 128) lim.noCars++; if (f & 256) lim.oneLane++; if (f & 512) lim.busFwd++; if (f & 1024) lim.busBack++;
+    const k = (f >> 16) & 255; if (!k) lim.untagged++; else if (k <= 30) lim.at30++; else lim.at50++;
+  }
+  console.log('road rules:', lim, 'turn bans:', banLog, 'entries', bans.length / 4);
+}
 const pOut = [];
 for (const [w, pts] of paths) pOut.push(w, pts.length / 2, ...pts);
 const tOut = [];
@@ -862,7 +927,7 @@ const out = {
   origin: [LAT0, LON0],
   bounds: [minX, minY, maxX, maxY],
   names,
-  graph: { nodes: gNodes, roads: rOut },
+  graph: RULES ? { nodes: gNodes, roads: rOut, bans } : { nodes: gNodes, roads: rOut },
   buildings: { coords: bOut.c, rings: bRings, height: bOut.h, minHeight: bOut.m, wall: bOut.w, roof: bOut.r, kind: bOut.k },
   areas: { kind: aOut.k, coords: aOut.c, rings: aOut.rings },
   furniture,

@@ -4,6 +4,9 @@ import type { Streets } from './streets';
 
 const STEP = 2;
 
+/** the speed limit where the map gives none: Italy's urban 50 km/h (m/s; the car's top speed, CAR.vmax) */
+export const URBAN_LIMIT = 13.9;
+
 /** Drivable surface used to validate turning arcs (set once by whoever builds the world). */
 let ROAD: { isRoad(x: number, y: number): boolean } | null = null;
 /** audits: corners whose arc was cut short or not found (tools/audit/tightplans.ts) */
@@ -34,6 +37,10 @@ export class Route {
   readonly minRadius: number;
   /** per sample: 1 on a ring (roundabout or gyratory) */
   readonly ring: Uint8Array;
+  /** per sample: the speed limit there (m/s) */
+  readonly vlim: Float32Array;
+  /** per sample: 1 on a two-way road one lane wide, taken in turn */
+  readonly oneLane: Uint8Array;
   /** distances along the route where it enters a ring from a street that isn't one (merges) */
   readonly merges: number[] = [];
   /** half the width of the ring street at each merge: the give-way line is that far before the merge node */
@@ -55,7 +62,14 @@ export class Route {
       // oncoming cars pass ~1.6 m apart instead of meeting head-on on the centre line
       // (off the track of trams coming the other way, where the map put the lane on it: Streets.markTramLanes)
       const moved = TRAM_LANE_MOVE ? streets.tramLaneOf(a, b) : NaN;
-      lane.push(Number.isNaN(moved) ? laneOffset(w, two) : moved);
+      let off = Number.isNaN(moved) ? laneOffset(w, two) : moved;
+      // (a one-way street with a bus lane: cars keep off it, right of the centre with the buses coming the other way
+      // on their left, left of it with a bus lane on their right; only where both fit with parking, 9 m and over)
+      if (Number.isNaN(moved) && !two && road >= 0 && w >= 9 && (streets.roadBus[road] === 1 || streets.roadBus[road] === 2)) {
+        const sh = Math.min(1.6, w / 2 - 3.3);
+        off = streets.roadBus[road] === 2 ? sh : -sh;
+      }
+      lane.push(off);
       const nm = road >= 0 && streets.roadName[road] >= 0 ? names[streets.roadName[road]] : undefined;
       if (nm && seen[seen.length - 1] !== nm) seen.push(nm);
       const dx = streets.x[b] - streets.x[a], dy = streets.y[b] - streets.y[a];
@@ -296,6 +310,15 @@ export class Route {
       if (k === n - 1) best = m - 1;
       this.nodeSample.push(best);
       from = best;
+    }
+    // the speed limit and one-lane roads along the way (a road's limit holds from the node where it begins)
+    this.vlim = new Float32Array(m).fill(URBAN_LIMIT);
+    this.oneLane = new Uint8Array(m);
+    for (let k = 0; k + 1 < n; k++) {
+      const rd = streets.roadBetween(nodes[k], nodes[k + 1]);
+      if (rd < 0) continue;
+      this.vlim.fill(streets.roadLimit[rd], this.nodeSample[k], this.nodeSample[k + 1] + 1);
+      this.oneLane.fill(streets.roadOneLane[rd], this.nodeSample[k] + (k > 0 ? 1 : 0), this.nodeSample[k + 1] + 1);
     }
     this.ring = new Uint8Array(m);
     for (let k = 0; k + 1 < n; k++) {

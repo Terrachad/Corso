@@ -1,0 +1,9811 @@
+{
+  "version": 0.6,
+  "generator": "Overpass API 0.7.62.11 87bfad18",
+  "osm3s": {
+    "timestamp_osm_base": "2026-12-09T19:59:02Z",
+    "copyright": "The data included in this document is from www.openstreetmap.org. The data is made available under ODbL."
+  },
+  "elements": [
+
+{
+  "type": "relation",
+  "id": 80054,
+  "members": [
+    {
+      "type": "node",
+      "ref": 242937554,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 172037450,
+      "role": "to"
+    },
+    {
+      "type": "way",
+      "ref": 270663437,
+      "role": "from"
+    }
+  ],
+  "tags": {
+    "restriction": "only_right_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 80056,
+  "members": [
+    {
+      "type": "node",
+      "ref": 1935893981,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 41998833,
+      "role": "to"
+    },
+    {
+      "type": "way",
+      "ref": 273253074,
+      "role": "from"
+    }
+  ],
+  "tags": {
+    "restriction": "no_left_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 116008,
+  "members": [
+    {
+      "type": "way",
+      "ref": 4520083,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 27654224,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 145019303,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 116807,
+  "members": [
+    {
+      "type": "node",
+      "ref": 21663193,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 255702045,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 285282356,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "only_right_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 280786,
+  "members": [
+    {
+      "type": "way",
+      "ref": 41998833,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 1935893981,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 41998835,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 280797,
+  "members": [
+    {
+      "type": "node",
+      "ref": 242938867,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 41999686,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 162797947,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "no_left_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 280799,
+  "members": [
+    {
+      "type": "way",
+      "ref": 257928563,
+      "role": "to"
+    },
+    {
+      "type": "way",
+      "ref": 1221116374,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 251564543,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 280800,
+  "members": [
+    {
+      "type": "way",
+      "ref": 41998835,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 251563428,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 1221116369,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 286106,
+  "members": [
+    {
+      "type": "node",
+      "ref": 96891756,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 168748705,
+      "role": "to"
+    },
+    {
+      "type": "way",
+      "ref": 1221116384,
+      "role": "from"
+    }
+  ],
+  "tags": {
+    "restriction": "no_left_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 286107,
+  "members": [
+    {
+      "type": "way",
+      "ref": 1221116379,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 245054289,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 294996486,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "no_left_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 286109,
+  "members": [
+    {
+      "type": "way",
+      "ref": 42336028,
+      "role": "to"
+    },
+    {
+      "type": "way",
+      "ref": 41998838,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 253242452,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 286110,
+  "members": [
+    {
+      "type": "way",
+      "ref": 1221116373,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 251630028,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 41998836,
+      "role": "from"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 286111,
+  "members": [
+    {
+      "type": "way",
+      "ref": 1221116371,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 1221116370,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 242937535,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 286112,
+  "members": [
+    {
+      "type": "way",
+      "ref": 41998833,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 2933870244,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 289845402,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 286113,
+  "members": [
+    {
+      "type": "node",
+      "ref": 242938867,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 23301260,
+      "role": "to"
+    },
+    {
+      "type": "way",
+      "ref": 289845402,
+      "role": "from"
+    }
+  ],
+  "tags": {
+    "restriction": "no_left_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 1444923,
+  "members": [
+    {
+      "type": "node",
+      "ref": 1171155334,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 101434626,
+      "role": "to"
+    },
+    {
+      "type": "way",
+      "ref": 269827083,
+      "role": "from"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 2018625,
+  "members": [
+    {
+      "type": "way",
+      "ref": 111767996,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 1930611235,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 4868888,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "except": "taxi",
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 2018633,
+  "members": [
+    {
+      "type": "node",
+      "ref": 78456350,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 149764466,
+      "role": "to"
+    },
+    {
+      "type": "way",
+      "ref": 172453238,
+      "role": "from"
+    }
+  ],
+  "tags": {
+    "except": "psv",
+    "restriction": "only_right_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 2086537,
+  "members": [
+    {
+      "type": "node",
+      "ref": 251435167,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 152453981,
+      "role": "to"
+    },
+    {
+      "type": "way",
+      "ref": 267471121,
+      "role": "from"
+    }
+  ],
+  "tags": {
+    "restriction": "only_right_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 2147628,
+  "members": [
+    {
+      "type": "node",
+      "ref": 1725740922,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 268617269,
+      "role": "to"
+    },
+    {
+      "type": "way",
+      "ref": 278540727,
+      "role": "from"
+    }
+  ],
+  "tags": {
+    "restriction": "only_right_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 2193357,
+  "members": [
+    {
+      "type": "way",
+      "ref": 164473827,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 253288768,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 25687511,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "except": "psv;taxi",
+    "restriction": "only_right_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 2220975,
+  "members": [
+    {
+      "type": "node",
+      "ref": 306427877,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 275518496,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 275518565,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "no_left_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 2236629,
+  "members": [
+    {
+      "type": "way",
+      "ref": 167819132,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 1677491063,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 267457728,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "no_left_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 2236630,
+  "members": [
+    {
+      "type": "node",
+      "ref": 1656851864,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 229291150,
+      "role": "to"
+    },
+    {
+      "type": "way",
+      "ref": 267457722,
+      "role": "from"
+    }
+  ],
+  "tags": {
+    "restriction": "only_right_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 2236632,
+  "members": [
+    {
+      "type": "way",
+      "ref": 167683583,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 1790586954,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 200664686,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "only_right_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 2236633,
+  "members": [
+    {
+      "type": "way",
+      "ref": 288800516,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 1677491063,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 167819132,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "fixme": "Add exception \"svolta adestra consentita agli autobus dalle 00:00 alle 06:30\"",
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 2236634,
+  "members": [
+    {
+      "type": "way",
+      "ref": 167683585,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 1652774779,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 167683581,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 2236636,
+  "members": [
+    {
+      "type": "node",
+      "ref": 1790586917,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 273511264,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 288800516,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 2236637,
+  "members": [
+    {
+      "type": "node",
+      "ref": 1677491063,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 152408920,
+      "role": "to"
+    },
+    {
+      "type": "way",
+      "ref": 267457728,
+      "role": "from"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 2237846,
+  "members": [
+    {
+      "type": "way",
+      "ref": 167819132,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 1791764116,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 4018789,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 2302331,
+  "members": [
+    {
+      "type": "way",
+      "ref": 183217907,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 1935856947,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 172453237,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "no_left_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 2302332,
+  "members": [
+    {
+      "type": "way",
+      "ref": 183217905,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 1935856946,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 183217907,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "comment:it": "eccetto mezzi Atm (dell'Azienda Trasporti Milanesi)",
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 2327175,
+  "members": [
+    {
+      "type": "way",
+      "ref": 174325905,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 255322436,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 272794312,
+      "role": "from"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 2328887,
+  "members": [
+    {
+      "type": "way",
+      "ref": 168770497,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 53896956,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 90563684,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 2337740,
+  "members": [
+    {
+      "type": "way",
+      "ref": 369267849,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 109299806,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 21226456,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 2340151,
+  "members": [
+    {
+      "type": "way",
+      "ref": 444404990,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 95769557,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 271079954,
+      "role": "from"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 2348427,
+  "members": [
+    {
+      "type": "way",
+      "ref": 164111020,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 21555362,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 272532296,
+      "role": "from"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 2410755,
+  "members": [
+    {
+      "type": "way",
+      "ref": 22817409,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 21227057,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 285282335,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "no_left_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 2410756,
+  "members": [
+    {
+      "type": "way",
+      "ref": 180690251,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 21227057,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 180690255,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "no_left_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 2410758,
+  "members": [
+    {
+      "type": "way",
+      "ref": 180690253,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 1911373030,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 180690251,
+      "role": "from"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 2410759,
+  "members": [
+    {
+      "type": "way",
+      "ref": 33455026,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 1911373046,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 180690252,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 2424779,
+  "members": [
+    {
+      "type": "node",
+      "ref": 29797373,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 272783645,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 272783623,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "fixme": "exceptions to be added",
+    "restriction": "no_right_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 2428063,
+  "members": [
+    {
+      "type": "way",
+      "ref": 182246025,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 1851461987,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 254834351,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 2428064,
+  "members": [
+    {
+      "type": "way",
+      "ref": 182246024,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 145014439,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 1584826236,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 2428065,
+  "members": [
+    {
+      "type": "way",
+      "ref": 182246025,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 182246023,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 1584812980,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 2428068,
+  "members": [
+    {
+      "type": "way",
+      "ref": 174463167,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 145014439,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 1584826236,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 2448545,
+  "members": [
+    {
+      "type": "way",
+      "ref": 274826204,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 1942968966,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 148126806,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "no_u_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 2453282,
+  "members": [
+    {
+      "type": "way",
+      "ref": 184228412,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 1479249878,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 1210972750,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "no_right_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 2455038,
+  "members": [
+    {
+      "type": "node",
+      "ref": 1938444227,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "no_u_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 2455105,
+  "members": [
+    {
+      "type": "way",
+      "ref": 166616185,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 183435587,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "comment": "except authorized veichle",
+    "except": "psv",
+    "restriction": "no_right_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 2514367,
+  "members": [
+    {
+      "type": "way",
+      "ref": 161606062,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 1974252435,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 286603668,
+      "role": "from"
+    }
+  ],
+  "tags": {
+    "restriction": "no_left_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 2514369,
+  "members": [
+    {
+      "type": "way",
+      "ref": 186684397,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 161606062,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 1974252435,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "except": "psv;tram;moped;motorcycle",
+    "restriction": "only_right_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 2514371,
+  "members": [
+    {
+      "type": "way",
+      "ref": 161606062,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 1974252435,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 1512628311,
+      "role": "from"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 2620722,
+  "members": [
+    {
+      "type": "way",
+      "ref": 194635664,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 3911250732,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 275499881,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "only_right_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 2649263,
+  "members": [
+    {
+      "type": "way",
+      "ref": 188742270,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 1988995341,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 915113199,
+      "role": "from"
+    }
+  ],
+  "tags": {
+    "restriction": "only_right_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 2672548,
+  "members": [
+    {
+      "type": "way",
+      "ref": 198968260,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 193783481,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 2042971295,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 2688777,
+  "members": [
+    {
+      "type": "way",
+      "ref": 200080751,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 2042971298,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 198968260,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 2696170,
+  "members": [
+    {
+      "type": "way",
+      "ref": 117374504,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 29797362,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 266881229,
+      "role": "from"
+    }
+  ],
+  "tags": {
+    "restriction": "no_left_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 2696172,
+  "members": [
+    {
+      "type": "way",
+      "ref": 167683564,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 1790586951,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 1204642207,
+      "role": "from"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 2696173,
+  "members": [
+    {
+      "type": "way",
+      "ref": 167683574,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 29797362,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 284861298,
+      "role": "from"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 2696245,
+  "members": [
+    {
+      "type": "way",
+      "ref": 200669369,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 1941210508,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 229871473,
+      "role": "from"
+    }
+  ],
+  "tags": {
+    "restriction": "only_right_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 2696249,
+  "members": [
+    {
+      "type": "way",
+      "ref": 183706074,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 1938444209,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 362943738,
+      "role": "from"
+    }
+  ],
+  "tags": {
+    "restriction": "no_u_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 2696250,
+  "members": [
+    {
+      "type": "way",
+      "ref": 142655188,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 183217906,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 1935856941,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_right_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 2696252,
+  "members": [
+    {
+      "type": "way",
+      "ref": 200669369,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 1502816340,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 277319768,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 2696253,
+  "members": [
+    {
+      "type": "way",
+      "ref": 183471563,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 183550558,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 1938444221,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 2696254,
+  "members": [
+    {
+      "type": "way",
+      "ref": 183217905,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 183217904,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 1935856943,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 2696352,
+  "members": [
+    {
+      "type": "way",
+      "ref": 86072915,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 9093668157,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "no_u_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 2726777,
+  "members": [
+    {
+      "type": "way",
+      "ref": 197252535,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 203177427,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 1942874519,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "note": "Do not remove. please keep this restriction. It is not superfulous as the one way has some exceptions",
+    "restriction": "no_left_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 2726779,
+  "members": [
+    {
+      "type": "way",
+      "ref": 203177427,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 203177429,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 1942874519,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "except": "taxi",
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 2757629,
+  "members": [
+    {
+      "type": "way",
+      "ref": 1134087071,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 9788472818,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 183876913,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 3081969,
+  "members": [
+    {
+      "type": "way",
+      "ref": 229871473,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 299014169,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 274092509,
+      "role": "from"
+    }
+  ],
+  "tags": {
+    "restriction": "only_right_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 3119486,
+  "members": [
+    {
+      "type": "way",
+      "ref": 56302955,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 539462816,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 286234846,
+      "role": "from"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 3145691,
+  "members": [
+    {
+      "type": "node",
+      "ref": 1843088179,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 251231855,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 173512371,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "except": "psv",
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 3145692,
+  "members": [
+    {
+      "type": "way",
+      "ref": 173512376,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 173512371,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 1843088179,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 3161029,
+  "members": [
+    {
+      "type": "way",
+      "ref": 256092603,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 30656122,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 206144162,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "no_u_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 3171951,
+  "members": [
+    {
+      "type": "way",
+      "ref": 235640910,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 2437179669,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 274938341,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "only_right_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 3220884,
+  "members": [
+    {
+      "type": "way",
+      "ref": 4875764,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 31489452,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 270308084,
+      "role": "from"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 3235380,
+  "members": [
+    {
+      "type": "way",
+      "ref": 164919480,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 21226711,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 294977623,
+      "role": "from"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 3235381,
+  "members": [
+    {
+      "type": "way",
+      "ref": 115319729,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 115319740,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 1303432793,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 3235382,
+  "members": [
+    {
+      "type": "way",
+      "ref": 164919476,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 1765142933,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 285282371,
+      "role": "from"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 3235383,
+  "members": [
+    {
+      "type": "node",
+      "ref": 21226763,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 285282378,
+      "role": "to"
+    },
+    {
+      "type": "way",
+      "ref": 294977621,
+      "role": "from"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 3241035,
+  "members": [
+    {
+      "type": "way",
+      "ref": 185302894,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 1939485364,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 269513848,
+      "role": "from"
+    }
+  ],
+  "tags": {
+    "restriction": "no_u_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 3241036,
+  "members": [
+    {
+      "type": "way",
+      "ref": 1206095447,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 160520492,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 1602512864,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "no_u_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 3241037,
+  "members": [
+    {
+      "type": "way",
+      "ref": 160520492,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 183549402,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 3521852594,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 3251810,
+  "members": [
+    {
+      "type": "way",
+      "ref": 4519593,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 4519592,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 21227132,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 3251811,
+  "members": [
+    {
+      "type": "way",
+      "ref": 4615477,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 4615476,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 21389433,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 3335447,
+  "members": [
+    {
+      "type": "node",
+      "ref": 21227064,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 275186725,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 1491107214,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 3347326,
+  "members": [
+    {
+      "type": "way",
+      "ref": 23254055,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 2542326968,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 283805096,
+      "role": "from"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 3351019,
+  "members": [
+    {
+      "type": "way",
+      "ref": 33177326,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 232886575,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 1546728109,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "except": "bicycle;taxi;bus;moped;motorcycle",
+    "restriction:conditional": "only_right_turn @ (Mo-Fr 07:30-09:30)",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 3357078,
+  "members": [
+    {
+      "type": "way",
+      "ref": 183448127,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 1938165334,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 278808328,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 3357079,
+  "members": [
+    {
+      "type": "way",
+      "ref": 183448121,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 162729508,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 31509003,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 3358259,
+  "members": [
+    {
+      "type": "way",
+      "ref": 4012108,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 28099610,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 21226781,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 3461947,
+  "members": [
+    {
+      "type": "node",
+      "ref": 9470916476,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 257917213,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 1221116385,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "no_left_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 3461948,
+  "members": [
+    {
+      "type": "node",
+      "ref": 9470916476,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 42326897,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 133888272,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "no_left_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 3461949,
+  "members": [
+    {
+      "type": "node",
+      "ref": 9470916476,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 1221116385,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 42326897,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "no_left_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 3461954,
+  "members": [
+    {
+      "type": "node",
+      "ref": 251698023,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 41998838,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 41998839,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 3461958,
+  "members": [
+    {
+      "type": "way",
+      "ref": 42336028,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 21555657,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 1042948606,
+      "role": "from"
+    }
+  ],
+  "tags": {
+    "restriction": "no_left_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 3461959,
+  "members": [
+    {
+      "type": "node",
+      "ref": 21555657,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 257928563,
+      "role": "to"
+    },
+    {
+      "type": "way",
+      "ref": 1135395816,
+      "role": "from"
+    }
+  ],
+  "tags": {
+    "restriction": "no_left_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 3462012,
+  "members": [
+    {
+      "type": "node",
+      "ref": 1479438305,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 257933657,
+      "role": "to"
+    },
+    {
+      "type": "way",
+      "ref": 315432088,
+      "role": "from"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 3462016,
+  "members": [
+    {
+      "type": "node",
+      "ref": 1931981435,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 257933864,
+      "role": "to"
+    },
+    {
+      "type": "way",
+      "ref": 270663649,
+      "role": "from"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 3496356,
+  "members": [
+    {
+      "type": "node",
+      "ref": 234735615,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 260495348,
+      "role": "to"
+    },
+    {
+      "type": "way",
+      "ref": 270381106,
+      "role": "from"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 3526975,
+  "members": [
+    {
+      "type": "way",
+      "ref": 1131601149,
+      "role": "to"
+    },
+    {
+      "type": "way",
+      "ref": 1131601148,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 264368350,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 196771281,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "no_u_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 3527176,
+  "members": [
+    {
+      "type": "way",
+      "ref": 247329446,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 2542331127,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 275489081,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 3527248,
+  "members": [
+    {
+      "type": "way",
+      "ref": 247329320,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 148358575,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 2542326956,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 3567960,
+  "members": [
+    {
+      "type": "node",
+      "ref": 2633722461,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 270822879,
+      "role": "to"
+    },
+    {
+      "type": "way",
+      "ref": 1449885493,
+      "role": "from"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 3576819,
+  "members": [
+    {
+      "type": "way",
+      "ref": 85906504,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 966264634,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 266234833,
+      "role": "from"
+    }
+  ],
+  "tags": {
+    "restriction": "no_u_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 3576821,
+  "members": [
+    {
+      "type": "way",
+      "ref": 171958754,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 12999651229,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 283787586,
+      "role": "from"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 3583210,
+  "members": [
+    {
+      "type": "way",
+      "ref": 243763246,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 243763247,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 2511317384,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 3585654,
+  "members": [
+    {
+      "type": "way",
+      "ref": 256301098,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 256301099,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 2619696033,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 3608302,
+  "members": [
+    {
+      "type": "node",
+      "ref": 1479249878,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 288509051,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 1210972750,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "no_left_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 3609504,
+  "members": [
+    {
+      "type": "way",
+      "ref": 83058766,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 83058780,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 966264638,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 3636564,
+  "members": [
+    {
+      "type": "node",
+      "ref": 3706551499,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 274825181,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 300981654,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 3636566,
+  "members": [
+    {
+      "type": "node",
+      "ref": 21225902,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 286220827,
+      "role": "to"
+    },
+    {
+      "type": "way",
+      "ref": 286220828,
+      "role": "from"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 3636567,
+  "members": [
+    {
+      "type": "way",
+      "ref": 10516168,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 53896958,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 344804865,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 3636568,
+  "members": [
+    {
+      "type": "way",
+      "ref": 4519601,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 21226590,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 286239492,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 3636674,
+  "members": [
+    {
+      "type": "way",
+      "ref": 44423033,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 263386392,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 564684695,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 3636680,
+  "members": [
+    {
+      "type": "way",
+      "ref": 44423030,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 44423025,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 564684732,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 3640803,
+  "members": [
+    {
+      "type": "way",
+      "ref": 183860222,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 1942775864,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 277338454,
+      "role": "from"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 3653665,
+  "members": [
+    {
+      "type": "way",
+      "ref": 4017886,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 21298439,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 277519154,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 3655433,
+  "members": [
+    {
+      "type": "node",
+      "ref": 272714832,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 115346438,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 3662340,
+  "members": [
+    {
+      "type": "way",
+      "ref": 275258954,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 560870319,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 234305177,
+      "role": "from"
+    }
+  ],
+  "tags": {
+    "restriction": "no_left_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 3662341,
+  "members": [
+    {
+      "type": "node",
+      "ref": 560870319,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 275258954,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "no_left_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 3662342,
+  "members": [
+    {
+      "type": "node",
+      "ref": 1479196115,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 3662343,
+  "members": [
+    {
+      "type": "node",
+      "ref": 1477913088,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 1528227527,
+      "role": "to"
+    },
+    {
+      "type": "way",
+      "ref": 275186724,
+      "role": "from"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 3706113,
+  "members": [
+    {
+      "type": "way",
+      "ref": 8432333,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 160520504,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 1523604745,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 3728643,
+  "members": [
+    {
+      "type": "way",
+      "ref": 278808328,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 272658806,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 1938165333,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 3728706,
+  "members": [
+    {
+      "type": "way",
+      "ref": 4868888,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 21226225,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 447962316,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "except": "taxi",
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 3729319,
+  "members": [
+    {
+      "type": "way",
+      "ref": 22811723,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 277213246,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 2817417795,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 3737236,
+  "members": [
+    {
+      "type": "way",
+      "ref": 273375866,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 273375867,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 2782354239,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 3737237,
+  "members": [
+    {
+      "type": "way",
+      "ref": 273375864,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 172819166,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 2782354234,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 3779488,
+  "members": [
+    {
+      "type": "way",
+      "ref": 145018315,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 284970401,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 1584878455,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 3779489,
+  "members": [
+    {
+      "type": "way",
+      "ref": 273714456,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 1584878380,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 286242733,
+      "role": "from"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 3779490,
+  "members": [
+    {
+      "type": "way",
+      "ref": 145018316,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 284970400,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 1584878401,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 3810473,
+  "members": [
+    {
+      "type": "node",
+      "ref": 2909145019,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 268589337,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 257925704,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 3820331,
+  "members": [
+    {
+      "type": "node",
+      "ref": 2915802648,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 148358574,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 285070031,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 3850106,
+  "members": [
+    {
+      "type": "node",
+      "ref": 2933870244,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 289845407,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 41998833,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "no_left_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 3868823,
+  "members": [
+    {
+      "type": "way",
+      "ref": 23969945,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 23969946,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 259845987,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 3870969,
+  "members": [
+    {
+      "type": "way",
+      "ref": 149765128,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 4875782,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 21555835,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "no_u_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 3872967,
+  "members": [
+    {
+      "type": "way",
+      "ref": 274980273,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 303381450,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 1232861599,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "no_u_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 3872968,
+  "members": [
+    {
+      "type": "way",
+      "ref": 281321476,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 274980266,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 1112456214,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 3872986,
+  "members": [
+    {
+      "type": "way",
+      "ref": 270375503,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 162729505,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 1598193910,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 3872987,
+  "members": [
+    {
+      "type": "way",
+      "ref": 112358109,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 112358110,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 1957305974,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 3873012,
+  "members": [
+    {
+      "type": "way",
+      "ref": 267437344,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 32226292,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 2066845477,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 3873032,
+  "members": [
+    {
+      "type": "way",
+      "ref": 287295800,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 257924258,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 2633688582,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "no_u_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 3873147,
+  "members": [
+    {
+      "type": "way",
+      "ref": 275503415,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 275503419,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 2778465388,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 3873148,
+  "members": [
+    {
+      "type": "way",
+      "ref": 164070433,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 276480507,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 28848512,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 3873191,
+  "members": [
+    {
+      "type": "way",
+      "ref": 43062001,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 286234846,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 539454670,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "no_u_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 3873229,
+  "members": [
+    {
+      "type": "way",
+      "ref": 174443898,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 42453343,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 3873239,
+  "members": [
+    {
+      "type": "way",
+      "ref": 286042733,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 168770548,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 21226757,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 3873240,
+  "members": [
+    {
+      "type": "way",
+      "ref": 286042722,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 21226833,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 616121260,
+      "role": "from"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 3873241,
+  "members": [
+    {
+      "type": "way",
+      "ref": 164111022,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 286042727,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 2898864727,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 3894864,
+  "members": [
+    {
+      "type": "way",
+      "ref": 174443896,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 344804869,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 1134083923,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "no_left_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 3927926,
+  "members": [
+    {
+      "type": "way",
+      "ref": 168553891,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 277338453,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 1502802058,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "no_u_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 3927994,
+  "members": [
+    {
+      "type": "way",
+      "ref": 288313993,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 56935336,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 90563688,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 3929568,
+  "members": [
+    {
+      "type": "way",
+      "ref": 185302894,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 183549402,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 1939485364,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "except": "bus",
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 3929579,
+  "members": [
+    {
+      "type": "way",
+      "ref": 290006623,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 4875787,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 283108110,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "no_u_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 3929580,
+  "members": [
+    {
+      "type": "way",
+      "ref": 283108112,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 4875789,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 266642610,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "no_u_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 3929581,
+  "members": [
+    {
+      "type": "way",
+      "ref": 167819142,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 167819140,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 1791764145,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "no_u_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 3929582,
+  "members": [
+    {
+      "type": "way",
+      "ref": 290006623,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 4875787,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 266881234,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 168742786,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "no_u_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 3929583,
+  "members": [
+    {
+      "type": "way",
+      "ref": 283108112,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 4875789,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 266881236,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 52707109,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "no_u_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 3929599,
+  "members": [
+    {
+      "type": "way",
+      "ref": 278686965,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 278686966,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 1479259661,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "no_u_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 3949434,
+  "members": [
+    {
+      "type": "way",
+      "ref": 27625572,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 303381450,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 1232861599,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 3956131,
+  "members": [
+    {
+      "type": "way",
+      "ref": 255726906,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 255726907,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 2614057261,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 3956340,
+  "members": [
+    {
+      "type": "way",
+      "ref": 273451155,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 273452945,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 2783005267,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 3956341,
+  "members": [
+    {
+      "type": "way",
+      "ref": 255242775,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 23301122,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 252222514,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 3956342,
+  "members": [
+    {
+      "type": "way",
+      "ref": 168773939,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 273261862,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 2606083668,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 3956350,
+  "members": [
+    {
+      "type": "way",
+      "ref": 168734407,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 1479162081,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 362976078,
+      "role": "from"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 3956355,
+  "members": [
+    {
+      "type": "way",
+      "ref": 290492830,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 290492831,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 21226354,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "no_u_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 3956357,
+  "members": [
+    {
+      "type": "way",
+      "ref": 290492828,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 290492825,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 2940260710,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 3956358,
+  "members": [
+    {
+      "type": "way",
+      "ref": 277217683,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 277217682,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 1836391621,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 3956359,
+  "members": [
+    {
+      "type": "way",
+      "ref": 274826030,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 9734713495,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 183879206,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 3956361,
+  "members": [
+    {
+      "type": "way",
+      "ref": 183879219,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 272783645,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 21225833,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_left_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 3956384,
+  "members": [
+    {
+      "type": "way",
+      "ref": 277216233,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 277217682,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 21225938,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 3963167,
+  "members": [
+    {
+      "type": "way",
+      "ref": 183876916,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 2925717078,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 289022597,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "no_left_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 3965227,
+  "members": [
+    {
+      "type": "way",
+      "ref": 183873025,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 279157858,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 1942874551,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 3968063,
+  "members": [
+    {
+      "type": "way",
+      "ref": 23227347,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 273365286,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 1584842191,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_right_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 3970477,
+  "members": [
+    {
+      "type": "way",
+      "ref": 286239499,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 32013351,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 2898886775,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_right_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 3970478,
+  "members": [
+    {
+      "type": "way",
+      "ref": 286239500,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 4519603,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 2898886782,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_right_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 3983995,
+  "members": [
+    {
+      "type": "way",
+      "ref": 273455651,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 4520083,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 1584878382,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "no_u_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 3984604,
+  "members": [
+    {
+      "type": "way",
+      "ref": 291766247,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 291766248,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 90563688,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "no_u_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 3984605,
+  "members": [
+    {
+      "type": "way",
+      "ref": 288313992,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 53896956,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 2918756665,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 3984606,
+  "members": [
+    {
+      "type": "way",
+      "ref": 291766250,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 54643434,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 2952597861,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 3985964,
+  "members": [
+    {
+      "type": "way",
+      "ref": 4868903,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 299735473,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 27654249,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "no_right_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 3985965,
+  "members": [
+    {
+      "type": "way",
+      "ref": 274938342,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 23227427,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 2497238688,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_right_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 3986070,
+  "members": [
+    {
+      "type": "way",
+      "ref": 1072254389,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 145019300,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 1550346022,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "except": "taxi",
+    "restriction": "only_right_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 4012792,
+  "members": [
+    {
+      "type": "way",
+      "ref": 41999686,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 242938867,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 41999686,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "no_u_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 4012793,
+  "members": [
+    {
+      "type": "way",
+      "ref": 289845402,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 242938867,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 289845402,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "no_u_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 4012794,
+  "members": [
+    {
+      "type": "way",
+      "ref": 273261216,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 31013184,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 273261216,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "no_u_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 4012796,
+  "members": [
+    {
+      "type": "way",
+      "ref": 8465658,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 31013185,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 8465658,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "no_u_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 4012797,
+  "members": [
+    {
+      "type": "way",
+      "ref": 273736101,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 232855786,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 22652363,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "no_left_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 4019647,
+  "members": [
+    {
+      "type": "way",
+      "ref": 1221116367,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 31013185,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 1221116367,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "no_u_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 4019648,
+  "members": [
+    {
+      "type": "way",
+      "ref": 8465658,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 31013184,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 8465658,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "no_u_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 4019649,
+  "members": [
+    {
+      "type": "way",
+      "ref": 8465657,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 31013185,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 8465658,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "no_left_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 4019650,
+  "members": [
+    {
+      "type": "way",
+      "ref": 8465656,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 31013184,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 8465658,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "no_left_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 4019651,
+  "members": [
+    {
+      "type": "way",
+      "ref": 23301170,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 306424257,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 203149708,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "no_left_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 4019652,
+  "members": [
+    {
+      "type": "way",
+      "ref": 203149708,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 306424257,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 203149708,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "no_u_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 4019653,
+  "members": [
+    {
+      "type": "way",
+      "ref": 8465658,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 31013185,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 273261228,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "no_left_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 4019654,
+  "members": [
+    {
+      "type": "way",
+      "ref": 8465658,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 31013184,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 273261225,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "no_left_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 4019655,
+  "members": [
+    {
+      "type": "way",
+      "ref": 8465659,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 306424257,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 8465659,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "no_u_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 4019656,
+  "members": [
+    {
+      "type": "way",
+      "ref": 203149708,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 306424257,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 183709237,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "no_left_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 4019657,
+  "members": [
+    {
+      "type": "way",
+      "ref": 273736101,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 232855786,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 273736101,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "no_u_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 4042259,
+  "members": [
+    {
+      "type": "way",
+      "ref": 4875752,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 303030694,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 1111714806,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 4042260,
+  "members": [
+    {
+      "type": "way",
+      "ref": 268617293,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 268617269,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 2739493091,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_right_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 4056224,
+  "members": [
+    {
+      "type": "way",
+      "ref": 15243387,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 182821974,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 1931890106,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 4106004,
+  "members": [
+    {
+      "type": "way",
+      "ref": 289980113,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 242940355,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 171826001,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "no_left_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 4106945,
+  "members": [
+    {
+      "type": "way",
+      "ref": 4011946,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 277213243,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 21226742,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "no_u_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 4106946,
+  "members": [
+    {
+      "type": "way",
+      "ref": 4615474,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 277213243,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 21226742,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 4116142,
+  "members": [
+    {
+      "type": "way",
+      "ref": 4893449,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 191147357,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 1993620498,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "except": "bicycle;psv",
+    "hour_off": "06:00",
+    "hour_on": "22:00",
+    "restriction": "only_right_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 4119179,
+  "members": [
+    {
+      "type": "way",
+      "ref": 1007383230,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 274416153,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 1843088178,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "except": "tram",
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 4119204,
+  "members": [
+    {
+      "type": "way",
+      "ref": 272802063,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 272802059,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 258003506,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 4122794,
+  "members": [
+    {
+      "type": "way",
+      "ref": 5110229,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 191147357,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 1993620498,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "except": "bicycle;psv",
+    "hour_off": "06:00",
+    "hour_on": "22:00",
+    "restriction": "only_left_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 4139665,
+  "members": [
+    {
+      "type": "way",
+      "ref": 1414865489,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 286603668,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 1974252439,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "no_left_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 4139666,
+  "members": [
+    {
+      "type": "way",
+      "ref": 1414865489,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 1414865490,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 1974252439,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "except": "bus;taxi;motorcycle;moped",
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 4219215,
+  "members": [
+    {
+      "type": "way",
+      "ref": 8311376,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 268617256,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 8364732,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "no_u_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 4219216,
+  "members": [
+    {
+      "type": "way",
+      "ref": 4875748,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 25543813,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 8364732,
+      "role": "from"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 4219217,
+  "members": [
+    {
+      "type": "way",
+      "ref": 268617265,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 8311376,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 268617256,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "no_u_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 4219233,
+  "members": [
+    {
+      "type": "way",
+      "ref": 264202979,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 264202980,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 2698591271,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 4247415,
+  "members": [
+    {
+      "type": "way",
+      "ref": 303030692,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 306799128,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 3073232885,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 4247417,
+  "members": [
+    {
+      "type": "way",
+      "ref": 278695814,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 147059274,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 2830218246,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 4257446,
+  "members": [
+    {
+      "type": "way",
+      "ref": 141634886,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 251231855,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 2574820392,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "no_u_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 4267074,
+  "members": [
+    {
+      "type": "way",
+      "ref": 4858681,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 4858686,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 27552401,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "fixme": "Exceptions to be added",
+    "restriction": "only_right_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 4274838,
+  "members": [
+    {
+      "type": "way",
+      "ref": 23192684,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 31489450,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 266640546,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "except": "psv",
+    "restriction": "only_right_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 4452081,
+  "members": [
+    {
+      "type": "way",
+      "ref": 268400865,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 8432333,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 28848502,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 4513576,
+  "members": [
+    {
+      "type": "way",
+      "ref": 15243421,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 160520504,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 2494980684,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 4513577,
+  "members": [
+    {
+      "type": "way",
+      "ref": 255235305,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 184228411,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 1946779135,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 4514827,
+  "members": [
+    {
+      "type": "way",
+      "ref": 45325027,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 285554262,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 2892146080,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 4514828,
+  "members": [
+    {
+      "type": "way",
+      "ref": 285554265,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 224420645,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 2892146094,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 4522077,
+  "members": [
+    {
+      "type": "way",
+      "ref": 256499238,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 270308078,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 252637843,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_right_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 4549515,
+  "members": [
+    {
+      "type": "way",
+      "ref": 1146984579,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 1146984578,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 245474386,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "no_left_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 4549516,
+  "members": [
+    {
+      "type": "way",
+      "ref": 275948487,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 56299285,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 245474386,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "no_left_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 4562862,
+  "members": [
+    {
+      "type": "way",
+      "ref": 288311237,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 56935336,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 1932040076,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 4562863,
+  "members": [
+    {
+      "type": "way",
+      "ref": 288311236,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 288311235,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 2918721825,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 4562864,
+  "members": [
+    {
+      "type": "way",
+      "ref": 291766251,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 295415114,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 1512690634,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 4630066,
+  "members": [
+    {
+      "type": "way",
+      "ref": 278540726,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 4875761,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 21225885,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "description:it": "La restrizione è implicita nel codice della strada, non c'è un segnale verticale. Serve ad evitare inversioni ad U",
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 4630496,
+  "members": [
+    {
+      "type": "node",
+      "ref": 306425827,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 270379632,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 183475014,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "only_right_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 4630513,
+  "members": [
+    {
+      "type": "node",
+      "ref": 3373243353,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 138732568,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 273719250,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "only_left_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 4632820,
+  "members": [
+    {
+      "type": "node",
+      "ref": 1550365213,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 143276335,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 165990904,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "no_left_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 4643969,
+  "members": [
+    {
+      "type": "node",
+      "ref": 1584849044,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 168553861,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 165990910,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "no_left_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 4645198,
+  "members": [
+    {
+      "type": "node",
+      "ref": 29137418,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 164013606,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 58666556,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "no_left_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 4649234,
+  "members": [
+    {
+      "type": "node",
+      "ref": 232868023,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 43061432,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 43062000,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "only_right_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 4649235,
+  "members": [
+    {
+      "type": "node",
+      "ref": 27588812,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 4519603,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 168770506,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "no_left_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 4649245,
+  "members": [
+    {
+      "type": "node",
+      "ref": 539454670,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 53771531,
+      "role": "to"
+    },
+    {
+      "type": "way",
+      "ref": 1449513569,
+      "role": "from"
+    }
+  ],
+  "tags": {
+    "restriction": "only_right_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 4659720,
+  "members": [
+    {
+      "type": "node",
+      "ref": 2902502456,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 286564817,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 286564816,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "no_left_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 4669420,
+  "members": [
+    {
+      "type": "way",
+      "ref": 289037508,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 277209389,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 21226261,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "no_u_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 4669421,
+  "members": [
+    {
+      "type": "way",
+      "ref": 116883173,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 286239497,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 245476638,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 4669986,
+  "members": [
+    {
+      "type": "way",
+      "ref": 280775060,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 27653924,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 352975912,
+      "role": "from"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 4709928,
+  "members": [
+    {
+      "type": "way",
+      "ref": 257934144,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 269831448,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 2633770183,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 4713041,
+  "members": [
+    {
+      "type": "way",
+      "ref": 285282387,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 857775769,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 2889616524,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "except": "bicycle;psv",
+    "restriction": "no_right_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 4713042,
+  "members": [
+    {
+      "type": "way",
+      "ref": 285282387,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 285282328,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "no_u_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 4713043,
+  "members": [
+    {
+      "type": "way",
+      "ref": 285282328,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 285282382,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "no_u_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 4713044,
+  "members": [
+    {
+      "type": "way",
+      "ref": 285282328,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 285282382,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 2889616524,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "except": "bicycle;psv",
+    "restriction": "only_left_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 4713045,
+  "members": [
+    {
+      "type": "way",
+      "ref": 285282356,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 285282361,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 308670931,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "comment": "divieto senza cartello ma per presenza spartitraffico",
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 4713046,
+  "members": [
+    {
+      "type": "way",
+      "ref": 285282374,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 285282373,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 21226800,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "comment": "divieto senza cartello ma per presenza spartitraffico",
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 4868209,
+  "members": [
+    {
+      "type": "way",
+      "ref": 313672930,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 297207167,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 3163047205,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 5149951,
+  "members": [
+    {
+      "type": "way",
+      "ref": 22811621,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 139764157,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 1531740605,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 5300447,
+  "members": [
+    {
+      "type": "way",
+      "ref": 152920261,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 171826000,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 1652242699,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 5328343,
+  "members": [
+    {
+      "type": "way",
+      "ref": 279157862,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 279157861,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 1942908039,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "access": "destination",
+    "bicycle": "yes",
+    "foot": "yes",
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 5362875,
+  "members": [
+    {
+      "type": "way",
+      "ref": 290040954,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 248095968,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 2549409090,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 5467719,
+  "members": [
+    {
+      "type": "node",
+      "ref": 251563428,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 273253050,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 1221116369,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "only_right_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 5473857,
+  "members": [
+    {
+      "type": "way",
+      "ref": 294806242,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 268590714,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 2549405372,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 5473922,
+  "members": [
+    {
+      "type": "way",
+      "ref": 83058769,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 83058782,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 966264613,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 5473924,
+  "members": [
+    {
+      "type": "node",
+      "ref": 21226136,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 308598218,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 8311379,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 5473925,
+  "members": [
+    {
+      "type": "node",
+      "ref": 21226136,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 173139871,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 273261222,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 5473928,
+  "members": [
+    {
+      "type": "way",
+      "ref": 269853318,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 267434648,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 2749782467,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 5473929,
+  "members": [
+    {
+      "type": "way",
+      "ref": 290040953,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 248094362,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 2549409082,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 5473930,
+  "members": [
+    {
+      "type": "way",
+      "ref": 305125687,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 248094362,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 2549397396,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 5473931,
+  "members": [
+    {
+      "type": "way",
+      "ref": 356907478,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 270822881,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 2757984292,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 5473958,
+  "members": [
+    {
+      "type": "way",
+      "ref": 270822885,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 270815032,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 2757984290,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 5473962,
+  "members": [
+    {
+      "type": "node",
+      "ref": 232855786,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 22652363,
+      "role": "to"
+    },
+    {
+      "type": "way",
+      "ref": 445140075,
+      "role": "from"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 5473983,
+  "members": [
+    {
+      "type": "way",
+      "ref": 295215284,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 248099619,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 2549436312,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 5514001,
+  "members": [
+    {
+      "type": "way",
+      "ref": 260437782,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 13471057145,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 1468794366,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 5514040,
+  "members": [
+    {
+      "type": "way",
+      "ref": 1499672707,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 226594765,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 2353702506,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 5536488,
+  "members": [
+    {
+      "type": "way",
+      "ref": 267055505,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 251437009,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 267052694,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 5554119,
+  "members": [
+    {
+      "type": "way",
+      "ref": 268590275,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 98866300,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 3660335531,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "no_u_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 5554120,
+  "members": [
+    {
+      "type": "way",
+      "ref": 24842281,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 248201605,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 2550332251,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 5554121,
+  "members": [
+    {
+      "type": "way",
+      "ref": 267697630,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 83058781,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 966264635,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 5554151,
+  "members": [
+    {
+      "type": "way",
+      "ref": 1019827306,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 179244689,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 469526715,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "no_left_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 5554152,
+  "members": [
+    {
+      "type": "way",
+      "ref": 281277980,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 8364732,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 25543769,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 5639531,
+  "members": [
+    {
+      "type": "way",
+      "ref": 270822889,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 270822885,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 1521065924,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "no_u_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 5657341,
+  "members": [
+    {
+      "type": "node",
+      "ref": 3832199525,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 196929000,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 379872550,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 5676260,
+  "members": [
+    {
+      "type": "node",
+      "ref": 232855786,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 381211307,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 22652363,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 5676261,
+  "members": [
+    {
+      "type": "node",
+      "ref": 232855786,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 273736101,
+      "role": "to"
+    },
+    {
+      "type": "way",
+      "ref": 445140075,
+      "role": "from"
+    }
+  ],
+  "tags": {
+    "restriction": "no_left_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 5676262,
+  "members": [
+    {
+      "type": "node",
+      "ref": 232855786,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 381211307,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 273736101,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "no_left_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 5676263,
+  "members": [
+    {
+      "type": "node",
+      "ref": 3062660715,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 302032753,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 381211515,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 5676339,
+  "members": [
+    {
+      "type": "node",
+      "ref": 27552403,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 280230106,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 168734407,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 5676340,
+  "members": [
+    {
+      "type": "node",
+      "ref": 1479157467,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 286736886,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 276501584,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 5680940,
+  "members": [
+    {
+      "type": "way",
+      "ref": 19786371,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 284650677,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 206144491,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 5894166,
+  "members": [
+    {
+      "type": "way",
+      "ref": 1221082226,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 11436894967,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 1232861593,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "except": "bicycle;moped;taxi;bus;motorcycle",
+    "restriction": "only_right_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 5896019,
+  "members": [
+    {
+      "type": "way",
+      "ref": 289022596,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 2925717088,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 396875175,
+      "role": "from"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 5896020,
+  "members": [
+    {
+      "type": "way",
+      "ref": 183874239,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 2925717088,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 289022596,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 5927333,
+  "members": [
+    {
+      "type": "way",
+      "ref": 310822017,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 268299499,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 1942795236,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 5951678,
+  "members": [
+    {
+      "type": "way",
+      "ref": 279157050,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 288931912,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 2072182670,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 6087344,
+  "members": [
+    {
+      "type": "node",
+      "ref": 3448551014,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 270372918,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 305124923,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "no_u_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 6194552,
+  "members": [
+    {
+      "type": "way",
+      "ref": 112610996,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 189272425,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 1993816471,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 6194553,
+  "members": [
+    {
+      "type": "way",
+      "ref": 275190405,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 1993822966,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 6197979,
+  "members": [
+    {
+      "type": "way",
+      "ref": 182821974,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 4059820335,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 1028717471,
+      "role": "from"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 6197980,
+  "members": [
+    {
+      "type": "way",
+      "ref": 168770473,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 168770476,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 1596494671,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 6213416,
+  "members": [
+    {
+      "type": "way",
+      "ref": 24277589,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 24277590,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 206144052,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 6254251,
+  "members": [
+    {
+      "type": "way",
+      "ref": 122481051,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 118386580,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 31367751,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "no_u_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 6254252,
+  "members": [
+    {
+      "type": "way",
+      "ref": 4615533,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 267296913,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 2575601458,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 6254253,
+  "members": [
+    {
+      "type": "way",
+      "ref": 225919463,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 225919464,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 1944826425,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 6254254,
+  "members": [
+    {
+      "type": "way",
+      "ref": 267296912,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 4615531,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 2575601463,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 6325819,
+  "members": [
+    {
+      "type": "way",
+      "ref": 138760678,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 273258754,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 1521649984,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 6376252,
+  "members": [
+    {
+      "type": "way",
+      "ref": 385960473,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 268591903,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 3893024168,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 6416225,
+  "members": [
+    {
+      "type": "way",
+      "ref": 12543634,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 226576327,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 1584826190,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "hour_off": "20:00",
+    "hour_on": "07:30",
+    "restriction": "only_left_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 6610990,
+  "members": [
+    {
+      "type": "node",
+      "ref": 590907107,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 200080751,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 37338981,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "no_left_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 6684344,
+  "members": [
+    {
+      "type": "way",
+      "ref": 290059592,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 288026996,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 2915773313,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 6684351,
+  "members": [
+    {
+      "type": "way",
+      "ref": 288306846,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 183224053,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 1931981430,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "no_u_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 6747073,
+  "members": [
+    {
+      "type": "way",
+      "ref": 247383286,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 275489088,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 2542782607,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_right_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 6747074,
+  "members": [
+    {
+      "type": "node",
+      "ref": 2542782616,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 275489078,
+      "role": "to"
+    },
+    {
+      "type": "way",
+      "ref": 247383284,
+      "role": "from"
+    }
+  ],
+  "tags": {
+    "restriction": "only_right_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 7013394,
+  "members": [
+    {
+      "type": "way",
+      "ref": 317341354,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 286594147,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 2392720163,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 7082635,
+  "members": [
+    {
+      "type": "way",
+      "ref": 481168730,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 5110290,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 4741101314,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 7082636,
+  "members": [
+    {
+      "type": "way",
+      "ref": 481168724,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 5110290,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 4741101314,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 7082637,
+  "members": [
+    {
+      "type": "way",
+      "ref": 481168729,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 4857494,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 35081018,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 7082638,
+  "members": [
+    {
+      "type": "way",
+      "ref": 4857494,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 481168725,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 35081018,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 7141781,
+  "members": [
+    {
+      "type": "way",
+      "ref": 4860852,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 44423032,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 564684696,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 7340585,
+  "members": [
+    {
+      "type": "node",
+      "ref": 726905043,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 57870225,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 181274771,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 7407931,
+  "members": [
+    {
+      "type": "way",
+      "ref": 267394120,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 28683603,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 315275969,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "no_left_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 7706794,
+  "members": [
+    {
+      "type": "way",
+      "ref": 285530480,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 97802215,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 726905038,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "name": "Obbligo andare dritti",
+    "restriction": "only_straight_on",
+    "source": "survey",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 7790524,
+  "members": [
+    {
+      "type": "way",
+      "ref": 545268460,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 5270092035,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 545268461,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "no_left_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 8187982,
+  "members": [
+    {
+      "type": "way",
+      "ref": 274781613,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 28848523,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 1240732912,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "only_right_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 8289722,
+  "members": [
+    {
+      "type": "way",
+      "ref": 4018835,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 2045244649,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 8311378,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "no_left_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 8489900,
+  "members": [
+    {
+      "type": "way",
+      "ref": 270379635,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 1931981424,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 182830456,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "no_right_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 8754702,
+  "members": [
+    {
+      "type": "way",
+      "ref": 294956075,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 285857309,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 2894903549,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 8908634,
+  "members": [
+    {
+      "type": "way",
+      "ref": 4011790,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 21226446,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 285272469,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "only_right_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 8908635,
+  "members": [
+    {
+      "type": "way",
+      "ref": 285282386,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 21226567,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 285282362,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "only_right_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 8908636,
+  "members": [
+    {
+      "type": "way",
+      "ref": 285282384,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 2889616965,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 285282352,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "only_right_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 8908637,
+  "members": [
+    {
+      "type": "way",
+      "ref": 285272434,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 21226908,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 285282357,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "only_right_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 11138396,
+  "members": [
+    {
+      "type": "way",
+      "ref": 56502504,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 21293706,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 58444804,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "no_left_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 11872346,
+  "members": [
+    {
+      "type": "way",
+      "ref": 273263632,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 232855786,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 444871840,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "no_left_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 11873025,
+  "members": [
+    {
+      "type": "way",
+      "ref": 254802961,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 1939485364,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 183549402,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "no_u_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 11964098,
+  "members": [
+    {
+      "type": "way",
+      "ref": 879379887,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 4230457952,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 879379886,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "no_u_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 12086506,
+  "members": [
+    {
+      "type": "way",
+      "ref": 31860181,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 21226515,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 160540746,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 12230925,
+  "members": [
+    {
+      "type": "way",
+      "ref": 899740833,
+      "role": "from"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 12230935,
+  "members": [
+    {
+      "type": "way",
+      "ref": 183706078,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 2818603483,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 183471570,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "no_left_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 12378465,
+  "members": [
+    {
+      "type": "way",
+      "ref": 168748705,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 96891756,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 1221116379,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "no_left_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 12647414,
+  "members": [
+    {
+      "type": "way",
+      "ref": 361579148,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 314610268,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 168748683,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "only_right_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 13020540,
+  "members": [
+    {
+      "type": "way",
+      "ref": 273712494,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 27738480,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 273712496,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "only_right_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 13390693,
+  "members": [
+    {
+      "type": "way",
+      "ref": 997950392,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 7011453544,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 247982121,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 13507451,
+  "members": [
+    {
+      "type": "way",
+      "ref": 267294087,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 31367752,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 122481052,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "no_left_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 13643912,
+  "members": [
+    {
+      "type": "way",
+      "ref": 4018789,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 21293707,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 273517362,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 13643913,
+  "members": [
+    {
+      "type": "way",
+      "ref": 273517362,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 21293707,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 273517362,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "no_u_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 13644087,
+  "members": [
+    {
+      "type": "way",
+      "ref": 329465989,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 252635778,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 160520489,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "no_right_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 13644088,
+  "members": [
+    {
+      "type": "way",
+      "ref": 268412495,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 184228412,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "no_left_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 13729143,
+  "members": [
+    {
+      "type": "way",
+      "ref": 280237925,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 21226835,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 280237919,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "only_left_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 13729144,
+  "members": [
+    {
+      "type": "way",
+      "ref": 4519598,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 245396090,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 4519599,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "no_left_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 13895772,
+  "members": [
+    {
+      "type": "node",
+      "ref": 21227037,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "no_u_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 14400887,
+  "members": [
+    {
+      "type": "way",
+      "ref": 345750341,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 1988745180,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 263386373,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "only_right_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 15666968,
+  "members": [
+    {
+      "type": "way",
+      "ref": 164247790,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 1942874506,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 286606814,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "no_left_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 16091776,
+  "members": [
+    {
+      "type": "way",
+      "ref": 28100365,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 308674317,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 275253907,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "only_right_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 16107863,
+  "members": [
+    {
+      "type": "way",
+      "ref": 164247792,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 1942874504,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 286606815,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "only_right_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 16115966,
+  "members": [
+    {
+      "type": "way",
+      "ref": 163757284,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 1584826185,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 1191244697,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "except": "bicycle;taxi;motorcycle;moped",
+    "restriction": "no_left_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 16115967,
+  "members": [
+    {
+      "type": "way",
+      "ref": 1000653589,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 9236561044,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 163757284,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "no_u_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 17546522,
+  "members": [
+    {
+      "type": "way",
+      "ref": 270388251,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 356695343,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 146537838,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "no_right_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 17546681,
+  "members": [
+    {
+      "type": "way",
+      "ref": 270388262,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 232855776,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 146537836,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "no_right_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 17546694,
+  "members": [
+    {
+      "type": "way",
+      "ref": 254836388,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 232855765,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 25946803,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "no_right_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 18001617,
+  "members": [
+    {
+      "type": "way",
+      "ref": 276495633,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 1930606354,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 276480575,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "except": "psv",
+    "restriction": "only_right_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 18274751,
+  "members": [
+    {
+      "type": "way",
+      "ref": 31901719,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 21555669,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 271087563,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "except": "taxi",
+    "restriction:conditional": "only_straight_on @ (Mo-Fr 07:30-09:30)",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 18304107,
+  "members": [
+    {
+      "type": "way",
+      "ref": 276502108,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 21226841,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 8311405,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "no_left_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 18724027,
+  "members": [
+    {
+      "type": "way",
+      "ref": 352969043,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 352969033,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "no_left_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 18736135,
+  "members": [
+    {
+      "type": "way",
+      "ref": 310989762,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 250557010,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 3054612839,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "no_left_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 18799040,
+  "members": [
+    {
+      "type": "way",
+      "ref": 117421467,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 29137365,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 174955749,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "except": "psv",
+    "restriction": "only_left_turn @ 00:00-06:00",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 19111961,
+  "members": [
+    {
+      "type": "way",
+      "ref": 63696249,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 267046506,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 787822236,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "no_left_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 19165517,
+  "members": [
+    {
+      "type": "way",
+      "ref": 266784166,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 4875787,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 266881234,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 168742786,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "no_left_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 19180754,
+  "members": [
+    {
+      "type": "way",
+      "ref": 1232861592,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 303381556,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 274980272,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "no_u_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 19288229,
+  "members": [
+    {
+      "type": "way",
+      "ref": 270663653,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 270663652,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 1958759118,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 19337652,
+  "members": [
+    {
+      "type": "way",
+      "ref": 1413461325,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 114317300,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 15239886,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "except": "taxi",
+    "restriction": "no_left_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 19343742,
+  "members": [
+    {
+      "type": "way",
+      "ref": 167683581,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 1652774812,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 167683567,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "no_left_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 19386874,
+  "members": [
+    {
+      "type": "way",
+      "ref": 272669068,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 114317320,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 31898373,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "only_left_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 19386875,
+  "members": [
+    {
+      "type": "way",
+      "ref": 145469497,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 1588766948,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 272669067,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 19386876,
+  "members": [
+    {
+      "type": "way",
+      "ref": 145469493,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 95771085,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 247912671,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "only_straight_on",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 19407802,
+  "members": [
+    {
+      "type": "way",
+      "ref": 183697135,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 13036801531,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 183697130,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "no_left_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 19613542,
+  "members": [
+    {
+      "type": "way",
+      "ref": 272802847,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 164632187,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 21226464,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "no_left_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 19613550,
+  "members": [
+    {
+      "type": "way",
+      "ref": 272928449,
+      "role": "from"
+    },
+    {
+      "type": "way",
+      "ref": 276506042,
+      "role": "to"
+    },
+    {
+      "type": "node",
+      "ref": 21225900,
+      "role": "via"
+    }
+  ],
+  "tags": {
+    "restriction": "no_left_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 19768582,
+  "members": [
+    {
+      "type": "way",
+      "ref": 1445922854,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 2696103832,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 184332818,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "no_right_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 19768583,
+  "members": [
+    {
+      "type": "way",
+      "ref": 1445922854,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 2696103832,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 184332822,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "no_left_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 19768584,
+  "members": [
+    {
+      "type": "way",
+      "ref": 1445922855,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 13266396373,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 184332818,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "no_left_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 19768585,
+  "members": [
+    {
+      "type": "way",
+      "ref": 183474088,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 2696103832,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 184332813,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "no_left_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 19768586,
+  "members": [
+    {
+      "type": "way",
+      "ref": 183474088,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 2696103832,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 184332822,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "no_left_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 19768587,
+  "members": [
+    {
+      "type": "way",
+      "ref": 184332822,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 2696103832,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 184332813,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "no_left_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 19768588,
+  "members": [
+    {
+      "type": "way",
+      "ref": 184332822,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 2696103832,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 184332822,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "no_u_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 19768589,
+  "members": [
+    {
+      "type": "way",
+      "ref": 184332818,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 13266396373,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 184332818,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "no_u_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 19768590,
+  "members": [
+    {
+      "type": "way",
+      "ref": 184332818,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 2696103832,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 184332818,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "no_u_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 19779755,
+  "members": [
+    {
+      "type": "way",
+      "ref": 286220819,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 308668493,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 286220824,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "no_right_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 19841734,
+  "members": [
+    {
+      "type": "way",
+      "ref": 271087563,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 21555669,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 271087563,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "no_u_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 19841735,
+  "members": [
+    {
+      "type": "way",
+      "ref": 31901719,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 21555669,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 31901719,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "no_u_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 19841736,
+  "members": [
+    {
+      "type": "way",
+      "ref": 184332819,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 1938444227,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 184332819,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "no_u_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 19841737,
+  "members": [
+    {
+      "type": "way",
+      "ref": 31901719,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 1938444227,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 31901719,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "no_u_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 19841738,
+  "members": [
+    {
+      "type": "way",
+      "ref": 263925482,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 1938444227,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 184332822,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "no_left_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 19841739,
+  "members": [
+    {
+      "type": "way",
+      "ref": 263925482,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 1938444227,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 183474088,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "no_left_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 19841740,
+  "members": [
+    {
+      "type": "way",
+      "ref": 184332822,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 1938444227,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 184332822,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "no_u_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 19841741,
+  "members": [
+    {
+      "type": "way",
+      "ref": 184332822,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 1938444227,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 183474088,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "no_left_turn",
+    "type": "restriction"
+  }
+},
+{
+  "type": "relation",
+  "id": 19946094,
+  "members": [
+    {
+      "type": "way",
+      "ref": 286578768,
+      "role": "from"
+    },
+    {
+      "type": "node",
+      "ref": 6438797308,
+      "role": "via"
+    },
+    {
+      "type": "way",
+      "ref": 286578768,
+      "role": "to"
+    }
+  ],
+  "tags": {
+    "restriction": "no_u_turn",
+    "type": "restriction"
+  }
+}
+
+  ]
+}

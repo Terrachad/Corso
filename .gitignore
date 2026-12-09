@@ -23,6 +23,6 @@ overnight-report.txt
 data-raw/*
 !data-raw/milano.json
 !data-raw/furniture.json
-!data-raw/restrictions.json
+!data-raw/restrictions/
 !data-raw/drives/
 !data-raw/champions/

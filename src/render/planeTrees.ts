@@ -46,6 +46,8 @@ export interface TreeUniforms {
   uWind: { value: THREE.Vector3 };
   /** toward the sun, world space */
   uSunDir: { value: THREE.Vector3 };
+  /** the depth of the sun's shadow map in metres (far minus near), so a shader can ask "is anything more than n metres toward the sun?" */
+  uShadowSpan: { value: number };
 }
 export interface TreeMaterials { bark: THREE.MeshStandardMaterial; leaf: THREE.MeshStandardMaterial; barkDepth: THREE.MeshDepthMaterial; leafDepth: THREE.MeshDepthMaterial }
 export interface PlaneTrees {
@@ -165,6 +167,9 @@ function barkMaterials(plane: THREE.Texture, planeN: THREE.Texture, rough: THREE
           vec3 soft = texture2D(map, vMapUv, 2.0).rgb;
           vec3 bk = mix(soft, diffuseColor.rgb, 0.55);
           bk = mix(vec3(dot(bk, vec3(0.299, 0.587, 0.114))), bk, 0.7);
+          // the darkest plates are old bark about to fall, a grey-olive, never the near-black that reads as camouflage
+          float bl = dot(bk, vec3(0.299, 0.587, 0.114));
+          bk = mix(bk, bk * (0.30 / max(bl, 0.05)), 0.6 * (1.0 - smoothstep(0.16, 0.34, bl)));
           diffuseColor.rgb = mix(vec3(0.5, 0.49, 0.42), bk, 0.72);
         }` : ''}
         barkFoot = ${kind === 'plane' ? '1.0 - smoothstep(0.5, 1.9, vBarkP.y + 1.6 * bkn(vBarkP * 2.2) - 0.8)' : '0.0'};
@@ -177,7 +182,7 @@ function barkMaterials(plane: THREE.Texture, planeN: THREE.Texture, rough: THREE
         mapN.xy *= normalScale * (1.0 - 0.7 * vTreeB.w);
         normal = normalize(tbn * mapN);`);
   };
-  bark.customProgramCacheKey = () => 'tree-bark-v2-' + kind;
+  bark.customProgramCacheKey = () => 'tree-bark-v3-' + kind;
   const barkDepth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
   barkDepth.onBeforeCompile = (s) => {
     s.uniforms.uTime = u.uTime; s.uniforms.uWind = u.uWind;
@@ -191,7 +196,7 @@ function leafMaterials(map: THREE.Texture, aux: THREE.Texture, u: TreeUniforms) 
   const leaf = new THREE.MeshStandardMaterial({ map, normalMap: aux, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.5, metalness: 0 });
   leaf.normalScale.set(1, -1);
   leaf.onBeforeCompile = (s) => {
-    s.uniforms.uTime = u.uTime; s.uniforms.uWind = u.uWind; s.uniforms.uSunDir = u.uSunDir;
+    s.uniforms.uTime = u.uTime; s.uniforms.uWind = u.uWind; s.uniforms.uSunDir = u.uSunDir; s.uniforms.uShadowSpan = u.uShadowSpan;
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\n' + WIND + '\nvarying vec4 vTreeL; varying vec3 vLeafN;')
       .replace('#include <begin_vertex>', WIND_APPLY + `
         vTreeL = _tree;
@@ -201,8 +206,14 @@ function leafMaterials(map: THREE.Texture, aux: THREE.Texture, u: TreeUniforms) 
         #endif
         vLeafN = normalize(mat3(modelMatrix) * leafN);`);
     s.fragmentShader = s.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform vec3 uSunDir; varying vec4 vTreeL; varying vec3 vLeafN; float leafThrough;')
+      .replace('#include <common>', '#include <common>\nuniform vec3 uSunDir; uniform float uShadowSpan; varying vec4 vTreeL; varying vec3 vLeafN; float leafThrough;')
       .replace('#include <map_fragment>', `#include <map_fragment>
+        // the atlas carries a few turned leaves: lit from behind they read as red dots, so they are held to a yellow-olive
+        {
+          float turned = clamp((diffuseColor.r - diffuseColor.g) * 5.0 + 0.15, 0.0, 1.0);
+          float ll = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
+          diffuseColor.rgb = mix(diffuseColor.rgb, ll * vec3(1.12, 1.0, 0.42), 0.8 * turned);
+        }
         // card by card a little yellower or deeper, and darker inside the crown
         diffuseColor.rgb *= mix(vec3(0.86, 0.94, 0.80), vec3(1.16, 1.06, 0.82), vTreeL.w) * (0.42 + 0.58 * vTreeL.z);
         leafThrough = texture2D(normalMap, vNormalMapUv).a;`)
@@ -211,23 +222,44 @@ function leafMaterials(map: THREE.Texture, aux: THREE.Texture, u: TreeUniforms) 
         vec3 normal = normalize((viewMatrix * vec4(vLeafN, 0.0)).xyz);
         vec3 nonPerturbedNormal = normal;
         mat3 tbn = getTangentFrame(-vViewPosition, normal, vNormalMapUv);`)
-      // seen against the sun a leaf is a lit pane: only where the shadow map says the sun reaches it
+      // Seen against the sun a leaf is a lit pane, and a crown is not a solid: the sun comes through several layers
+      // of leaves, so the underside of a crown in sunlight is a luminous yellow-green, not a shadow. The shadow map
+      // is asked twice: the usual test (is this leaf in direct sun), and one with a bias as deep as a row of crowns
+      // (is anything more than 26 m toward the sun: a low sun along an avenue comes through the crowns ahead, and
+      // a solid test leaves the whole canopy black). A leaf under the canopy gets the light that has filtered down
+      // to it, less the deeper it hangs. The cost: a house closer than that does not shade the leaves' glow.
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         {
           vec3 sunV = normalize((viewMatrix * vec4(uSunDir, 0.0)).xyz);
           float through = pow(max(dot(-normalize(vViewPosition), sunV), 0.0), 2.5);
           vec3 sunNow = vec3(0.0);
+          float direct = 1.0, open = 1.0;
           #if NUM_DIR_LIGHTS > 0
           sunNow = directionalLights[0].color * 0.139;
           #if defined(USE_SHADOWMAP) && NUM_DIR_LIGHT_SHADOWS > 0
           DirectionalLightShadow ls = directionalLightShadows[0];
-          if (receiveShadow) sunNow *= getShadow(directionalShadowMap[0], ls.shadowMapSize, ls.shadowIntensity, ls.shadowBias, ls.shadowRadius, vDirectionalShadowCoord[0]);
+          if (receiveShadow) {
+            direct = getShadow(directionalShadowMap[0], ls.shadowMapSize, ls.shadowIntensity, ls.shadowBias, ls.shadowRadius, vDirectionalShadowCoord[0]);
+            vec3 sc = vDirectionalShadowCoord[0].xyz / vDirectionalShadowCoord[0].w;
+            if (sc.x > 0.0 && sc.x < 1.0 && sc.y > 0.0 && sc.y < 1.0 && sc.z < 1.0) {
+              vec2 px = 1.5 / ls.shadowMapSize;
+              float zc = sc.z + ls.shadowBias - 26.0 / uShadowSpan;
+              open = 0.25 * (texture2DCompare(directionalShadowMap[0], sc.xy + px, zc) + texture2DCompare(directionalShadowMap[0], sc.xy - px, zc)
+                + texture2DCompare(directionalShadowMap[0], sc.xy + vec2(px.x, -px.y), zc) + texture2DCompare(directionalShadowMap[0], sc.xy + vec2(-px.x, px.y), zc));
+            }
+          }
           #endif
           #endif
-          totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.92, 0.45) * sunNow * leafThrough * (0.5 * max(0.0, -dot(vLeafN, uSunDir)) + 1.5 * through);
+          // what reaches a leaf through the crown above it: most of it near the crown's skin, a third deep inside
+          float filtered = open * (1.0 - direct) * (0.30 + 0.45 * vTreeL.z);
+          float reach = direct + filtered;
+          vec3 pane = diffuseColor.rgb * vec3(1.0, 0.92, 0.45) * sunNow * leafThrough;
+          totalEmissiveRadiance += pane * reach * (0.5 * max(0.0, -dot(vLeafN, uSunDir)) + 1.5 * through);
+          // and the light scattered about inside a sunlit crown, whichever way a leaf faces
+          totalEmissiveRadiance += diffuseColor.rgb * vec3(0.95, 1.0, 0.55) * sunNow * (0.55 * filtered + 0.06 * open);
         }`);
   };
-  leaf.customProgramCacheKey = () => 'tree-leaf-v1';
+  leaf.customProgramCacheKey = () => 'tree-leaf-v4';
   const leafDepth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map, alphaTest: 0.5 });
   leafDepth.onBeforeCompile = (s) => {
     s.uniforms.uTime = u.uTime; s.uniforms.uWind = u.uWind;
@@ -310,12 +342,16 @@ export async function loadPlaneTrees(opts: LoadOptions = {}): Promise<PlaneTrees
     uTime: opts.uniforms?.uTime ?? { value: 0 },
     uWind: opts.uniforms?.uWind ?? { value: new THREE.Vector3(0.8, 0.5, 0.6) },
     uSunDir: opts.uniforms?.uSunDir ?? { value: new THREE.Vector3(0.4, 0.5, 0.3).normalize() },
+    uShadowSpan: opts.uniforms?.uShadowSpan ?? { value: 890 },
   };
   const loader = new THREE.TextureLoader();
   const an = opts.anisotropy ?? 8;
   const owned: THREE.Texture[] = [];
   const tex = (name: string, colour: boolean, repeat: boolean) => { const t = texture(loader, base + name, colour, repeat, an); owned.push(t); return t; };
   const bp = tex(man.bark.plane[0], true, true), bpn = tex(man.bark.plane[1], false, true), br = tex(man.bark.rough[0], true, true), brn = tex(man.bark.rough[1], false, true);
+  // (the painted plates are 20 to 40 cm across; a plane's flakes are half that. The tubes wrap a whole number of
+  // times, so doubling keeps the seam closed)
+  for (const t of [bp, bpn, br, brn]) t.repeat.set(2, 2);
   const materials = {} as Record<'plane' | 'lime', TreeMaterials>;
   for (const kind of ['plane', 'lime'] as const) {
     materials[kind] = { ...barkMaterials(bp, bpn, br, brn, kind, uniforms), ...leafMaterials(tex(man.leaves[kind][0], true, false), tex(man.leaves[kind][1], false, false), uniforms) };

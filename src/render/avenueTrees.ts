@@ -12,8 +12,8 @@ import type { PlaneTrees } from './planeTrees';
  *  - trees stand at an even spacing along the whole street (not per segment), on both sides, in the pavement:
  *    the kerb is measured from the centre line, the pavement must be at least 1.9 m wide, and the stem stands
  *    0.8 to 1.7 m behind the kerb;
- *  - no tree within 11 m of a junction, 4 m of a crossing, 1.8 m of a signal pole, 7.2 m of a lamp or tram pole
- *    (their heads would stand inside the crown), or 7.5 m of a mapped tree
+ *  - no tree within 11 m of a junction, 4 m of a crossing, 1.8 m of a signal pole, 5 m of a lamp or tram pole
+ *    (they would stand among the limbs), or 7.5 m of a mapped tree
  *    or of another row's tree;
  *  - the crown is fitted to the room: the distance to the nearest wall picks the habit (free, leaning, grown
  *    over the street), so no crown passes through a house front or its balconies. Crowns start above the tram
@@ -30,8 +30,10 @@ const HABITS = ['viale0', 'viale1', 'viale2'];
 /** how far balconies, awnings and cornices stand out from a wall (m) */
 const PROJECTION = 1.15;
 const GAP = 10.5;
-/** a lamp or a tram pole nearer than this to a stem would stand under its crown (the crown's reach along the street, with air) */
-const LAMP_CLEAR = 7.2;
+/** a lamp or a tram pole nearer than this to a stem would stand among its limbs. The grown plane forks at 3 m and
+ *  its limbs stand 3 to 4 m out at a lamp's height; beyond that a lamp's head hangs in the leaves at the crown's
+ *  edge, as Milan's do. (The card crowns were kept 7.2 m off: it cost the rows two trees in five.) */
+const LAMP_CLEAR = 5.0;
 /** radius of a stem's flared foot at scale 1 (cardTrees: trunk 0.4 m x 1.6), with a little air */
 const FOOT = 0.68;
 

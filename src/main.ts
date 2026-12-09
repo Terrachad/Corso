@@ -38,7 +38,7 @@ import { NEXT } from './flags';
 import { LOOKS } from './render/looks';
 import { tramOverhead } from './render/tramWires';
 import { avenueTrees, AvenueRows } from './render/avenueTrees';
-import { loadPlaneTrees } from './render/planeTrees';
+import { loadPlaneTrees, type PlaneTrees } from './render/planeTrees';
 import { streetLife } from './render/streetLife';
 import { photoSetsReady } from './render/textures';
 import { ROAD } from './render/streetMaterial';
@@ -219,6 +219,7 @@ function boot(build: CityBuild, brainFile: any) {
   const overhead = nextCity ? tramOverhead(tramLines(build.trams), placeOn, furniture.poles) : null;
   if (overhead) { stage.scene.add(overhead.group); culler.add(overhead.poles); }
   // (?v=next) the tree rows of the viali and wide streets, fitted between kerb and house fronts
+  let planeTrees: PlaneTrees | null = null;
   let avenue: AvenueRows | null = null, avenueStats: ReturnType<typeof avenueTrees>['stats'] | null = null;
   const trunks: number[] = [];
   if (nextCity && city.cards && build.walls) {
@@ -245,7 +246,7 @@ function boot(build: CityBuild, brainFile: any) {
     if (extents) {
       const rowsRef = avenue;
       loadPlaneTrees({ base: new URL('models/trees-next/', document.baseURI).href, anisotropy: stage.renderer.capabilities.getMaxAnisotropy(), uniforms: { uTime: stage.uniforms.uTime, uSunDir: stage.sunUniform } })
-        .then((pt) => { rowsRef.usePlaneTrees(pt); city.forest.usePlaneTrees(pt); })
+        .then((pt) => { planeTrees = pt; rowsRef.usePlaneTrees(pt); city.forest.usePlaneTrees(pt); })
         .catch((e) => console.warn('plane trees not loaded', e));
     }
     culler.add(avenue.pits, 0.6);
@@ -881,6 +882,7 @@ function boot(build: CityBuild, brainFile: any) {
       probe.force = false;
     }
     culler.update(rig.target.x, rig.target.z, rig.distance);
+    if (planeTrees) { const sc = stage.sun.shadow.camera; planeTrees.uniforms.uShadowSpan.value = sc.far - sc.near; }
     stage.render(dt);
     placeLabels();
   };
@@ -947,10 +949,11 @@ function boot(build: CityBuild, brainFile: any) {
   /** Review helper: freezes (or releases) the simulation, so two stills taken one after the other show the same moment. */
   const hold = (v: boolean) => { paused = v; };
   /** Review helper (dev server only): pins the full desktop tier, waits for textures and facade relief, draws, and saves the canvas to review/<name>.jpg. */
+  let reviewLook: string | null = null;
   const capture = async (name: string, scale = 1) => {
     const s = stage as any;
     s.adapt = () => {}; s.dpr = 1; s.setQuality(4); stage.resize();
-    pickLook();
+    if (!reviewLook) pickLook();
     await photoSetsReady();
     advance(0);
     probe.force = true;
@@ -974,10 +977,14 @@ function boot(build: CityBuild, brainFile: any) {
     // (a street in open shade seen from the drive camera, and a zebra junction from close)
     M: { at: [-470, -864, 0.96, 0.27], follow: { d: 40, p: 0.8 } },
     Z: { at: [-446, -858, 0.96, 0.27], follow: { d: 13, p: 1.22 } },
+    // (one tree beside the car, from the pavement's height)
+    T: { at: HERO_START, follow: { d: 15, p: 1.5, az: 1.25 } },
   };
-  const shot = async (name: string, view: string | (typeof VIEWS)[string], scale = 1) => {
+  /** `look`: a look by name (looks.ts) held for this and later shots; '' hands the choice back to the director */
+  const shot = async (name: string, view: string | (typeof VIEWS)[string], scale = 1, look?: string) => {
     const v = typeof view === 'string' ? VIEWS[view] : view;
     paused = true;
+    if (look !== undefined) { reviewLook = look || null; if (look) { stage.setLook(look); probe.force = true; } }
     if (v.at) world.placeHero(v.at[0], v.at[1], v.at[2] ?? 1, v.at[3] ?? 0);
     const h = world.hero;
     if (v.cam) {
@@ -986,6 +993,8 @@ function boot(build: CityBuild, brainFile: any) {
     } else {
       const f = v.follow ?? CHASE;
       rig.follow(); rig.jumpTo(h.x, h.y); rig.distance = f.d; rig.polar = f.p; rig.frame(f.d, f.p); rig.setAzimuth(h.h + (v.follow?.az ?? 0)); rig.follow();
+      // (a view from the side holds its own azimuth: the follow camera swings back behind the car)
+      if (v.follow?.az) { rig.following = false; rig.jumpTo(h.x, h.y); rig.setAzimuth(h.h + v.follow.az); }
     }
     advance(0);
     return `${name} ${await capture(name, scale)} look ${stage.lookName} hero ${h.x.toFixed(0)},${h.y.toFixed(0)}`;

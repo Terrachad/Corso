@@ -1,0 +1,15 @@
+== react-g288: 47 drives of 15 min, 20.9 km/h (drives 20.9 ± 0.4), standing 23.6% of the time
+   incidents (88, 7.5 an hour): crash: traffic car 39, crash: tram 16, crash: kerb 14, red 7, stall: jam, nothing moving 6, crash: parked car 5, stall: 90 s wait, traffic moving 1
+   hanging back: 217.7 m behind a good driver a km (4.3% more distance for the good driver); standing behind a standing car: mean gap 6.4 m
+   weaving: 84.8 steering reversals a km; lane 0.20 m; clear straight street 46.6 km/h
+   spots hit in more than one drive:
+     8x crash: kerb @ -1141,656 in 5 drives: 253@332s 253@341s 305@703s 305@709s 325@164s 344@828s 379@171s 379@181s
+     4x crash: tram @ -669,240 in 3 drives: 315@412s 315@419s 355@391s 387@430s
+     4x crash: traffic car @ -752,1883 in 2 drives: 343@779s 343@782s 343@786s 379@555s
+     3x crash: tram @ -325,323 in 3 drives: 239@535s 257@354s 275@500s
+     3x crash: traffic car @ -1104,446 in 2 drives: 253@105s 253@155s 379@104s
+     3x red @ -7,301 in 3 drives: 257@478s 327@128s 371@232s
+     2x crash: kerb @ 506,-322 in 2 drives: 204@748s 348@668s
+     2x crash: parked car @ -948,1904 in 2 drives: 279@782s 297@654s
+     2x crash: traffic car @ -475,-214 in 2 drives: 293@321s 311@314s
+   drives: 201 22.5, 203 19.3, 204 23.5, 205 17.4, 210 20.7, 211 22.2, 212 20.3, 216 21.3, 220 20.3, 230 23.6, 239 15.7, 246 17.6, 247 16.5, 253 14.3, 254 24.2, 257 23.7, 267 23.6, 274 19.5, 275 18.3, 279 21.9, 293 18.8, 297 21.2, 305 21.4, 311 20.2, 314 18.4, 315 25.2, 316 19.6, 318 22.7, 325 23.6, 327 14.6, 336 22.4, 343 16.6, 344 23.9, 348 23.6, 355 23.8, 363 20.0, 366 22.4, 367 20.7, 371 19.6, 372 20.9, 375 20.6, 379 24.7, 381 24.0, 385 18.0, 387 22.5, 390 20.5, 392 24.6

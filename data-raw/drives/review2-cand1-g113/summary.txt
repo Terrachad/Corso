@@ -1,0 +1,13 @@
+== review2-cand1-g113: 48 drives of 15 min, 20.7 km/h (drives 20.7 ± 0.6), standing 24.5% of the time
+   incidents (77, 6.4 an hour): crash: traffic car 26, crash: kerb 14, crash: tram 12, red 11, stall: jam, nothing moving 11, stall: 90 s wait, traffic moving 3
+   hanging back: 252.2 m behind a good driver a km (15.0% more distance for the good driver); standing behind a standing car: mean gap 8.2 m
+   weaving: 48.0 steering reversals a km; lane 0.17 m; clear straight street 46.7 km/h
+   spots hit in more than one drive:
+     8x crash: kerb @ 339,-1763 in 4 drives: 214@466s 214@472s 227@710s 227@715s 234@425s 234@430s 236@873s 236@878s
+     4x crash: traffic car @ 1158,-471 in 3 drives: 211@847s 211@891s 220@283s 229@1s
+     4x crash: traffic car @ 29,-1674 in 2 drives: 227@778s 227@791s 231@60s 231@116s
+     3x crash: tram @ 37,-1194 in 2 drives: 204@205s 204@233s 224@329s
+     3x crash: kerb @ -1120,662 in 2 drives: 204@769s 235@150s 235@157s
+     2x red @ -566,-1247 in 2 drives: 204@305s 240@309s
+     2x crash: traffic car @ 32,-1640 in 2 drives: 209@803s 231@69s
+   drives: 201 25.3, 202 23.5, 203 20.3, 204 23.4, 205 20.8, 206 15.1, 207 21.7, 208 20.2, 209 17.5, 210 19.2, 211 21.6, 212 25.1, 213 19.0, 214 20.3, 215 21.9, 216 13.8, 217 18.4, 218 26.4, 219 24.2, 220 19.7, 221 18.4, 222 22.6, 223 19.9, 224 21.2, 225 26.5, 226 23.5, 227 17.8, 228 20.6, 229 21.4, 230 23.3, 231 20.3, 232 21.1, 233 23.7, 234 25.0, 235 18.2, 236 27.3, 237 18.4, 238 25.5, 239 17.6, 240 23.3, 241 17.0, 242 20.1, 243 21.4, 244 13.9, 245 10.9, 246 10.5, 247 20.5, 248 26.7

@@ -1,0 +1,6 @@
+== recheck-g288: 1 drives of 15 min, 20.3 km/h (drives 20.3 ± 0.0), standing 30.5% of the time
+   incidents (2, 8.0 an hour): crash: tram 1, crash: traffic car 1
+   hanging back: 257.5 m behind a good driver a km (10.3% more distance for the good driver); standing behind a standing car: mean gap 5.9 m
+   weaving: 103.2 steering reversals a km; lane 0.19 m; clear straight street 46.6 km/h
+   spots hit in more than one drive: none
+   drives: 201 20.3

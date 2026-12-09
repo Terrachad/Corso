@@ -5,6 +5,7 @@ import {
 } from 'postprocessing';
 import { N8AOPostPass } from 'n8ao';
 import { GpuTimer } from './gpuTimer';
+import { FrameStats } from './frameStats';
 import { EdgeFadeEffect } from './edgeFade';
 import { GradeEffect, LOOKS, sunVector, type Look } from './looks';
 import { NEXT } from '../flags';
@@ -25,6 +26,10 @@ export class Stage {
   readonly uniforms = { uNight: { value: 0 }, uTime: { value: 0 }, uFocus: { value: new THREE.Vector3() }, uCut: { value: 1 } };
   readonly focus = new THREE.Vector3();
   readonly gpu: GpuTimer;
+  /** (?v=next, desktop tier) GPU time, draw calls and triangles pass by pass */
+  stats: FrameStats | null = null;
+  /** called round the shadow pass (true before it, false after): the city swaps in what may cast a shadow into view */
+  shadowHook: ((on: boolean) => void) | null = null;
   private sunDir = new THREE.Vector3(-0.72, 0.5, -0.36).normalize();
   /** the redesign (?v=next): its sky, air, shadow fit and reflections */
   readonly next = NEXT;
@@ -169,6 +174,40 @@ export class Stage {
     canvas.addEventListener('webglcontextrestored', () => location.reload(), false);
     this.setQuality(this.phone ? 2 : 4);
     if (this.lite) this.applyLite();
+    if (this.next && !this.lite) this.measure();
+  }
+
+  /** Cuts the frame into timed segments: the shadow pass, the scene, and each full-screen pass by name. */
+  private measure() {
+    const stats = this.stats = new FrameStats(this.renderer.getContext() as WebGL2RenderingContext, this.renderer.info);
+    const sm = this.renderer.shadowMap;
+    const drawShadows = sm.render.bind(sm);
+    sm.render = (lights, scene, camera) => {
+      // (nothing is drawn unless the map is due: leave the running segment alone)
+      if (!sm.enabled || (!sm.autoUpdate && !sm.needsUpdate) || lights.length === 0) return drawShadows(lights, scene, camera);
+      const was = stats.current;
+      stats.mark('shadow');
+      this.shadowHook?.(true);
+      drawShadows(lights, scene, camera);
+      this.shadowHook?.(false);
+      stats.mark(was);
+    };
+    this.timePasses();
+  }
+  private timePasses() {
+    const stats = this.stats;
+    if (!stats) return;
+    const names = new Map<string, number>();
+    for (const pass of this.composer.passes as any[]) {
+      let name: string = pass === this.ao ? 'ao' : pass === this.edgePass ? 'edge' : pass instanceof RenderPass ? 'scene' : pass.effects?.some((e: unknown) => e === this.air) ? 'air' : pass.effects?.some((e: unknown) => e === this.bloom) ? 'grade' : 'smaa';
+      const n = names.get(name) ?? 0;
+      names.set(name, n + 1);
+      if (n) name += n;
+      if (pass.__timed) { pass.__timed.name = name; continue; }
+      const tag = pass.__timed = { name };
+      const render = pass.render.bind(pass);
+      pass.render = (...a: unknown[]) => { stats.mark(tag.name); render(...a); };
+    }
   }
 
   /** Lite: tone mapping moves into the materials (no post chain to do it); every material recompiles once. */
@@ -257,12 +296,14 @@ export class Stage {
     this.scene.environment = this.skyEnv;
     this.scene.environmentIntensity = (this.look.reflect ?? 0) * 0.5 * this.fill;
     const target = this.renderer.getRenderTarget();
+    this.stats?.mark('probe');
     if (first) { this.probeCam.update(this.renderer, this.scene); this.probeFace = 6; }
     else do {
       this.renderer.setRenderTarget(this.probeRT, this.probeFace);
       this.renderer.render(this.scene, this.probeCam.children[this.probeFace] as THREE.Camera);
       this.probeFace++;
     } while (whole && this.probeFace < 6);
+    this.stats?.mark('');
     this.renderer.setRenderTarget(target);
     this.renderer.shadowMap.autoUpdate = auto;
     hide.forEach((o, i) => { o.visible = vis[i]; });
@@ -348,6 +389,7 @@ export class Stage {
     this.edgePass = new EffectPass(this.camera, this.edge);
     // right after ambient occlusion, before tone mapping
     this.composer.addPass(this.edgePass, 2);
+    this.timePasses();
     this.resize();
   }
 
@@ -420,10 +462,18 @@ export class Stage {
     const every = this.lite && this.quality <= 1 ? 3 : (this.phone || this.lite) && this.quality <= 2 ? 2 : 1;
     if (every > 1) { sm.autoUpdate = false; if (this.frameNo % every === 0) sm.needsUpdate = true; }
     else sm.autoUpdate = true;
-    this.gpu.begin();
-    if (this.lite) this.renderer.render(this.scene, this.camera);
-    else this.composer.render(dt);
-    this.gpu.end();
+    if (this.stats && !this.lite) {
+      const t0 = performance.now();
+      this.composer.render(dt);
+      this.stats.cpu('draw', performance.now() - t0);
+      this.stats.endFrame();
+      this.gpu.ms = this.stats.ms;
+    } else {
+      this.gpu.begin();
+      if (this.lite) this.renderer.render(this.scene, this.camera);
+      else this.composer.render(dt);
+      this.gpu.end();
+    }
     const timed = this.gpu.supported && this.gpu.ms > 0;
     this.adapt(timed ? this.gpu.ms * 1.15 : dt * 1000, timed);
   }

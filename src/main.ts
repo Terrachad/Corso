@@ -895,7 +895,10 @@ function boot(build: CityBuild, brainFile: any) {
     placeLabels();
   };
 
+  /** a measurement is stepping the frames itself */
+  let stepping = false;
   const frame = (now: number) => {
+    if (stepping) { last = now; requestAnimationFrame(frame); return; }
     const dt = Math.min((now - last) / 1000, 0.1);
     last = now;
     fps += (1 / Math.max(dt, 1e-3) - fps) * 0.05;
@@ -991,9 +994,15 @@ function boot(build: CityBuild, brainFile: any) {
   };
   /** `look`: a look by name (looks.ts) held for this and later shots; '' hands the choice back to the director */
   const shot = async (name: string, view: string | (typeof VIEWS)[string], scale = 1, look?: string) => {
-    const v = typeof view === 'string' ? VIEWS[view] : view;
     paused = true;
     if (look !== undefined) { reviewLook = look || null; if (look) { stage.setLook(look); probe.force = true; } }
+    const h = place(view);
+    advance(0);
+    return `${name} ${await capture(name, scale)} look ${stage.lookName} hero ${h.x.toFixed(0)},${h.y.toFixed(0)}`;
+  };
+  /** puts the car and the camera where a named view has them */
+  const place = (view: string | (typeof VIEWS)[string]) => {
+    const v = typeof view === 'string' ? VIEWS[view] : view;
     if (v.at) world.placeHero(v.at[0], v.at[1], v.at[2] ?? 1, v.at[3] ?? 0);
     const h = world.hero;
     if (v.cam) {
@@ -1005,8 +1014,54 @@ function boot(build: CityBuild, brainFile: any) {
       // (a view from the side holds its own azimuth: the follow camera swings back behind the car)
       if (v.follow?.az) { rig.following = false; rig.jumpTo(h.x, h.y); rig.setAzimuth(h.h + v.follow.az); }
     }
-    advance(0);
-    return `${name} ${await capture(name, scale)} look ${stage.lookName} hero ${h.x.toFixed(0)},${h.y.toFixed(0)}`;
+    return h;
   };
-  (window as any).__milano = { world, stage, rig, city, build, perf, setMode, ui, advance, hold, capture, shot, VIEWS, ROAD, roadLayer, LOOKS, overhead, life, parked, modelTraffic, tramView, groundMap, furniture, lampPosts, culler, avenue, avenueStats };
+  /**
+   * Measurement helper: the full desktop tier held (as for a still), `settle` seconds of frames let go by, then
+   * `seconds` of frames recorded: GPU time per pass (timer queries), draw calls and triangles per pass, frame
+   * intervals. `view`: a named view, held still; `drive`: the network drives on from there.
+   * The frames are stepped here, one every 15 ms or slower at a sixtieth of a second of driving each (never
+   * uncapped), so it measures the same in a pane that is hidden; `live` leaves them to the page's own loop
+   * instead, for real frame intervals, and records nothing unless the pane is on screen.
+   */
+  const bench = async (opts: { seconds?: number; settle?: number; view?: string; drive?: boolean; live?: boolean } = {}) => {
+    const st = stage.stats;
+    if (!st) return { error: 'no frame statistics on this tier' };
+    const s = stage as any;
+    s.adapt = () => {}; s.dpr = 1; s.setQuality(4); stage.resize();
+    await photoSetsReady();
+    if (opts.view) { place(opts.view); pickLook(); probe.force = true; }
+    paused = !opts.drive;
+    const wait = (sec: number) => new Promise((r) => setTimeout(r, sec * 1000));
+    let from = { x: world.hero.x, y: world.hero.y, crashes: world.stats.crashes };
+    const run = async (sec: number) => {
+      if (opts.live) return wait(sec);
+      stepping = true;
+      let a = 0;
+      for (let f = 0; f < sec * 60; f++) {
+        const t0 = performance.now();
+        if (!paused) { a += 1 / 60; while (a >= STEP) { world.step(STEP); a -= STEP; } }
+        const pose = drawCars(paused ? 1 : a / STEP);
+        rig.update(1 / 60, pose.x, pose.z, pose.h);
+        present(pose, 1 / 60);
+        stage.stats?.cpu('frame', performance.now() - t0);
+        await new Promise((r) => setTimeout(r, 15));
+      }
+      stepping = false;
+    };
+    await run(opts.settle ?? 4);
+    for (let i = 0; i < 100 && city.detail && !city.detail.settled; i++) await wait(0.1);
+    await run(0.5);
+    st.clear();
+    from = { x: world.hero.x, y: world.hero.y, crashes: world.stats.crashes };
+    await run(opts.seconds ?? 10);
+    await wait(0.3);
+    const sum = st.summary();
+    return {
+      view: opts.view ?? null, drive: !!opts.drive, hidden: document.hidden, size: `${canvas.width}x${canvas.height}`, gpuName: stage.gpuName,
+      look: stage.lookName, metres: Math.round(Math.hypot(world.hero.x - from.x, world.hero.y - from.y)), crashes: world.stats.crashes - from.crashes,
+      ...sum, stream: city.stream ? { ...city.stream.stats } : null, reliefTris: city.detail?.tris ?? 0,
+    };
+  };
+  (window as any).__milano = { world, stage, rig, city, build, perf, setMode, ui, advance, hold, capture, shot, place, bench, VIEWS, ROAD, roadLayer, LOOKS, overhead, life, parked, modelTraffic, tramView, groundMap, furniture, lampPosts, culler, avenue, avenueStats };
 }

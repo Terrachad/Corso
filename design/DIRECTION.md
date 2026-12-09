@@ -814,6 +814,29 @@ with elbows in the limbs, a gentler lean, and the lean habit's underside lifted 
 performance sitting once the drives are gone (GPU timer in the follow view at A, vsync on), then the cuts
 above; (4) the marking layer on the lanes as driven, bus lanes by the map's flags; (5) relief impostors.
 
+**The owner, late in the pass: "Culling and other game techniques should be implemented."** To be built with the
+cell stream and reported with it as one milestone, with numbers before and after (GPU time per pass by timer
+query, draw calls and triangles per frame from `renderer.info`, at A and on the drive), once the driving
+measurement is done. Not started. Where the app stands, read from the code, nothing measured:
+- *Frustum culling.* House blocks are one mesh per 400 m cell with their own bounds, ground and pavements per
+  800 m tile, relief per 120 m cell: culled by three.js. Not culled: the tree rows and the forest (instanced,
+  `frustumCulled = false`, split by distance only), the ground's base slab, the sky. A 400 m cell is coarse for a
+  street canyon: 120 to 200 m cells would drop more.
+- *Occlusion.* None, and likely the largest win: from the drive camera most of the 54 held cells stand behind
+  the fronts either side. The wall list (`build.walls`) and the street graph give the occluders. Two ways:
+  a potentially-visible set per street segment, computed in the worker by casting rays along the graph's sight
+  lines against the walls; or occlusion queries on each cell's box against last frame's depth, with a frame of
+  grace. The first has no latency and no pop.
+- *Distance.* Props go through `InstanceCuller`, trees and relief by radius. No fade: relief and props appear
+  at a radius, and the grown tree hands over to the card tree at 320 m (the impostor bake was never run).
+- *Shadows.* One 4096 map over 300 m of street; every mesh with `castShadow` inside the light's box is drawn
+  into it, the near and mid trees included. Casters are not limited to what can throw a shadow into view, and
+  the map is redrawn every frame though the sun never moves (only wind and cars change it).
+- *Draw calls.* One material per ground tile (same program), rows as habit x variant x level x wood and leaf
+  instanced meshes; not counted.
+- The cell stream above is the base for all of it: `CityStream` holds the cells and is where a visible set or a
+  query result would switch them.
+
 ### 9.5 Revised plan
 
 | # | Step | Files | Accept on |

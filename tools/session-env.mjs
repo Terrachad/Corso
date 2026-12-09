@@ -34,10 +34,11 @@ export const CURRENT = 'session2';
 //   the same (research/driving/plan/stage-b-prep.md).
 const stageB = {
   ...SESSIONS.session2, POP: '64', THREADS: '4', VAL_BASE: '2900000',
-  INIT_FROM: 'research/driving/session2/ckpt.json', REF2: 'research/driving/session2/cand-1.json',
+  INIT_FROM: 'research/driving/session2/ckpt.json', REF2: 'research/driving/session2/review/cand-3.json',
 };
 export const ARMS = {
   b0: { ...stageB, DIR: 'research/driving/stageB/b0', SEED: '9301' },
   b1: { ...stageB, DIR: 'research/driving/stageB/b1', SEED: '9302', SMOOTH_GENES: '1' },
-  b2: { ...stageB, DIR: 'research/driving/stageB/b2', SEED: '9303', INPUTS: '45', HONEST: '1', RADAR: 'path', TRIP_MIX: 'tramturn' },
+  // (b2 has 47 inputs since the road rules: 45 the speed limit that matters now, 46 give way ahead, both from the sat-nav)
+  b2: { ...stageB, DIR: 'research/driving/stageB/b2', SEED: '9303', INPUTS: '47', HONEST: '1', RADAR: 'path', TRIP_MIX: 'tramturn' },
 };

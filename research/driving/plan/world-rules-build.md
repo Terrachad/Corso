@@ -74,6 +74,14 @@ to its nose.
 
 **The knot-breaker:** it sees the network's car's lead out to 25 m (was 12 m).
 
+**Forks (the Via Turati fault):**
+- **The fault:** Via Filippo Turati is a two-way street. At one node it meets the corner of the Piazza della Repubblica
+  gyratory: one one-way carriageway in, one out, close together. One-way roads drive their centre line, so the car
+  coming out of the piazza and the car going in both aimed at that node and met nose to nose.
+- **The fix:** where a two-way street splits at one node into a carriageway going on and one coming back, leaving
+  close together on the far side (`Streets.markForks`), the two segments at the split keep right like a divided road.
+  77 such forks on the map. Tagged roundabouts are left out.
+
 ## The network's car (`src/sim/agent.ts`, `tools/train-world.ts`)
 
 **The good-driver yardstick** keeps to the limit, braking ahead for a lower one. Keeping to the limit never counts as

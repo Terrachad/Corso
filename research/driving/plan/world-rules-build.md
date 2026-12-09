@@ -103,4 +103,40 @@ teach freezing the way ending the trip would.
 1. **The jam test:** g288 in the new world for 192 drives, with no more jams than today's 14.
 2. **The new starting line:** g288 and session 2's cand3 re-measured (768 trips and 192 drives each), with speeding
    and right-of-way breaks reported.
-3. **The hanging-back price** for session 3 (1 or 1.5), decided from cand3's new figures.
+3. **The hanging-back price** for session 3 (1 or 1.5), decided from cand3's new figures. **The rule, written before
+   the data:** 1.5 if cand3 hangs back more than 10% more than g288 in the new world's app drives (metres a km), or
+   stands more than 10% longer behind a standing car (mean gap); otherwise 1. In the old world it was +25% and +20%.
+
+## Result 1: the jam test (2026-12-09, passed)
+
+g288, 192 app drives of 15 min (seeds 201–392, 48 h), new world against the old (`data-raw/drives/review2-g288`
+against `data-raw/drives/rules-g288`):
+
+| | Old world | New world | |
+|---|---|---|---|
+| Jams, nothing moving 90 s | 14 | **9** | passes (at most 14) |
+| Waits over 90 s, traffic moving | 9 | 10 | |
+| All incidents an hour | 5.9 | **4.2** | −29% (paired −0.43 a drive, SE 0.14) |
+| Into traffic cars | 113 | 75 | −34% |
+| Into trams | 72 | 38 | −47% |
+| Red lights | 22 | 11 | |
+| Kerb | 44 | 45 | |
+| Parked cars | 11 | 15 | |
+| Hanging back (m a km) | 225 | 248 | +11% |
+| Arrivals | 264 | 236 | −11% |
+| Km driven | 1000 | 985 | −1% |
+
+**The rules, for g288 (never trained on them):** 2.2 right-of-way breaks an hour; 20.7 m a km over the limit.
+
+**Where it changed:**
+- **Veronelli:** about 20 incidents there in the old world, none now.
+- **Sant'Ambrogio:** the kerb spot at Piazza Sant'Ambrogio (x −1127, y 662) went from 9 to 24 crashes. It is not the
+  fork rule: six of its drives re-driven with `FORKS=0` still crash there (10 against 12). The new routes send more
+  drives through a turn g288 already failed in the old world.
+- **New or larger spots, not yet traced:**
+  - Bastioni di Porta Nuova (−33, −1112), 0 to 8 crashes into cars;
+  - Largo D'Ancona (−1105, 445), 4 to 11;
+  - Piazzale Biancamano (−706, −836), 0 to 7 into trams;
+  - Via Ronchetti (786, 474), 0 to 6 into cars.
+
+  They are likely routes now going there; to check in the re-measure.

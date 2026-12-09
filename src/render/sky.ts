@@ -86,6 +86,7 @@ uniform float uFall;      // how fast the haze thins with height (1/m)
 uniform float uGlow;
 uniform sampler2D uPano;
 uniform float uPanoMix;
+uniform vec2 uEdge;       // where the held city ends: the air closes between these two distances on the ground (m)
 
 void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth, out vec4 outputColor) {
   if (depth >= 0.99999) { outputColor = inputColor; return; }
@@ -101,6 +102,8 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth,
   float dy = dir.y * dist * uFall;
   float od = a * dist * (abs(dy) > 1e-3 ? (1.0 - exp(-dy)) / dy : 1.0);
   float f = 1.0 - exp(-od);
+  // (the city is held in cells around the car: just inside its edge the air is closed, so cells come and go unseen)
+  f = max(f, smoothstep(uEdge.x, uEdge.y, length(ray.xz)));
   float s = max(dot(dir, uSunDir), 0.0);
   vec3 col = uHaze + uSunCol * uGlow * (0.3 * pow(s, 4.0) + 0.7 * pow(s, 24.0));
   // the computed sky: far things dissolve into the sky that stands behind them, a little above the horizon and
@@ -126,6 +129,7 @@ export class AirEffect extends Effect {
         ['uGlow', new THREE.Uniform(1)],
         ['uPano', new THREE.Uniform(null)],
         ['uPanoMix', new THREE.Uniform(0)],
+        ['uEdge', new THREE.Uniform(new THREE.Vector2(1e8, 2e8))],
       ]),
     });
   }
@@ -135,6 +139,8 @@ export class AirEffect extends Effect {
     this.uniforms.get('uCamWorld')!.value.copy(this.camera.matrixWorld);
     (this.uniforms.get('uCamPos')!.value as THREE.Vector3).setFromMatrixPosition(this.camera.matrixWorld);
   }
+  /** the air closes between `from` and `to` metres from the camera, on the ground */
+  setEdge(from: number, to: number) { (this.uniforms.get('uEdge')!.value as THREE.Vector2).set(from, to); }
   setPanorama(t: THREE.Texture | null) { this.uniforms.get('uPano')!.value = t; }
   set(sunDir: THREE.Vector3, haze: THREE.Color, sun: THREE.Color, density: number, glow: number) {
     (this.uniforms.get('uSunDir')!.value as THREE.Vector3).copy(sunDir);

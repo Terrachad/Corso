@@ -5,6 +5,7 @@ import { streetMaterial } from './streetMaterial';
 import { type NextKit, facadeInputs, nextFacade, groundDepth, pavements, DetailStream } from './cityNext';
 import { photoSet } from './textures';
 import { cardTree, leafMaterials } from './cardTrees';
+import { CityStream } from './cityStream';
 
 type Uniforms = { uNight: { value: number }; uTime: { value: number }; uFocus: { value: THREE.Vector3 }; uCut: { value: number } };
 
@@ -282,6 +283,8 @@ export interface CityMeshes {
   chimneys: THREE.InstancedMesh;
   /** ?v=next: facade relief streamed around the camera */
   detail?: DetailStream;
+  /** ?v=next: the house blocks held in cells around the camera */
+  stream?: CityStream;
   /** ?v=next: the leaf-card tree kit (geometry maker and materials), shared with the avenue rows */
   cards?: { make: (species: string, variant: number, lod: number) => THREE.BufferGeometry; material: THREE.Material; depth: THREE.Material };
 }
@@ -378,6 +381,7 @@ export function createCity(build: CityBuild, u: Uniforms, atlas: { albedo: THREE
     detail = new DetailStream(kit.worker, build.detailCells ?? [], kit, inputs);
     group.add(detail.group);
   }
+  const blocks: THREE.Mesh[] = [];
   for (const c of build.buildings) {
     const bg = new THREE.BufferGeometry();
     bg.setAttribute('position', new THREE.BufferAttribute(c.position, 3));
@@ -392,7 +396,9 @@ export function createCity(build: CityBuild, u: Uniforms, atlas: { albedo: THREE
     mesh.receiveShadow = true;
     mesh.matrixAutoUpdate = false;
     group.add(mesh);
+    blocks.push(mesh);
   }
+  const stream = inputs && kit ? new CityStream(blocks) : undefined;
 
   const cards = next && kit ? { make: cardTree, ...leafMaterials(kit.sunDir, kit.u.uTime) } : undefined;
   const forest = new Forest(build.trees, build.streetTrees, cards);
@@ -415,5 +421,5 @@ export function createCity(build: CityBuild, u: Uniforms, atlas: { albedo: THREE
   group.add(chim);
 
   group.matrixAutoUpdate = false;
-  return { group, buildingMaterial: bm, forest, chimneys: chim, detail, cards };
+  return { group, buildingMaterial: bm, forest, chimneys: chim, detail, stream, cards };
 }

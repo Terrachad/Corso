@@ -728,6 +728,92 @@ Still wrong:
 - The worker builds a second street graph, surface raster, signal set and ground map for the marks: load time
   is up and not measured.
 
+### 9.4i Pass 7 (2026-12-09): the grown plane tree finished, the city held in cells; a hand-off
+
+The owner, the same day: "the world is still ugly, chunk streaming isn't on, performance is poor, graphics are
+still horrible"; on pass 6: "Trees are still kind of horrible, some roads too". Of the four steps asked for
+(trees, streaming, performance, graphics) the first two are built. Performance and graphics are not started:
+the session ran out of room, and no cost could be measured while the driving measurement ran.
+
+Frames (1891 x 884, every one named here looked at unless said otherwise): `review/p7-a-before.jpg`,
+`p7-s-before.jpg`, `p7-m-before.jpg` (and `-h-`, `-z-before`, taken but not opened) before any edit;
+`p7-tree-t2.jpg` (one tree beside the car, from the side: the frame the tree is judged on), `p7-tree-a.jpg`,
+`p7-tree-t.jpg`; `p7-t1-a.jpg` is an accident worth keeping in mind (the leaf shader failed to compile on its
+first run, so that file once showed the bare wood); `p7-st-d.jpg`, `p7-st-c.jpg` (the park and the city view
+with the cell stream on). `p7-tree-d.jpg`, `p7-tree-s.jpg`, `p7-st-a.jpg`, `p7-st-s.jpg`, `p7-st-a2.jpg` were
+taken and not opened.
+
+**The tree.** A third session had grown a plane tree (`tools/blender/plane_trees.py`: space colonisation from a
+hand-set trunk and a low fork, pipe-model radii, swept tubes, leaf sprays on folded cards, three mesh levels,
+wind weights; `src/render/planeTrees.ts`) and wired it into the rows and the parks, but left no frame of it in
+the app. Seen there (`p7-a-before.jpg`) the structure was right and two things were wrong: the canopy was a
+black tunnel, and the bark read as camouflage. It was finished, not redone:
+- **Light through the canopy** (`planeTrees.ts`, the leaf material). A low sun along an avenue reaches a leaf
+  through the crowns ahead, and a solid shadow test leaves every leaf under the canopy unlit. The shadow map is
+  now asked twice: the usual test, and one with a bias 26 m deep (is anything further than a row of crowns
+  toward the sun). A leaf under the canopy takes the light filtered down to it, less the deeper it hangs in its
+  crown, as a lit pane against the sun and as green light scattered about inside.
+- **Bark** plates at half size (the tubes wrap whole turns, so the seam stays closed), the darkest plates lifted
+  to grey-olive. The atlas's turned leaves are held to yellow-olive (lit from behind they were red dots).
+- **Placement re-fitted**: no stem within 5 m of a lamp or tram pole (7.2 m was sized for the card crowns and
+  cost two trees in five). The rows already took the grown crowns' measured reach from the manifest. 2,258
+  trees on 557 streets (1,453 free, 248 leaning, 557 over the street), 0 on a road surface.
+- Review: view `T`, a side view that holds its azimuth; `__milano.shot(name, view, scale, look)` holds a look
+  by name across shots (`''` hands it back to the director), which is what kept `fog`, `afternoon` and `blue`
+  from ever being seen. They were still not looked at.
+
+**The city in cells** (`src/render/cityStream.ts`). What "streaming" was before: only the facade relief came in
+120 m cells; the house blocks (118 cells of 400 m), ground, pavements and road layer were built whole, uploaded
+whole in a warm-up frame from above, and drawn to a far plane of 2.5 km or more. Now, under `?v=next`:
+- a street view holds the cells within 1,500 m of the view's centre; a cell is uploaded the first time it is
+  drawn, at most two new ones a frame, nearest first; cells more than a quarter of that behind are freed from
+  the graphics card (their arrays stay, so coming back is an upload, not a rebuild);
+- the air closes between 72% and 96% of that distance (`AirEffect.uEdge`, `stage.setStreamEdge`), so a cell
+  comes and goes behind haze;
+- the reach grows with the camera's distance, so the city view fills from the centre outward
+  (`p7-st-c.jpg`: all 118 cells);
+- the warm-up no longer uploads the city: at A 54 of 118 cells are held. Counted over five review views: 62
+  frees and as many re-uploads, no error.
+
+Proofs: ground hashes after the last edit equal 9.3's for position, index, surface ids and colour (`d74760a1`,
+`eaa162e0`, `a3712e06`, `2bc6fcb5`), as before the first. The asphalt-outline hash (`9b68628c`) could not be
+reproduced: how it was taken is not written down (the outline is a plain array, and four ways of hashing it
+gave other values, before and after alike). Neither the map nor the worker was edited; `git diff` since
+`2349f68` touches only `src/main.ts`, `src/render/planeTrees.ts`, `avenueTrees.ts`, `city.ts`, `cityStream.ts`,
+`sky.ts`, `stage.ts` and this file. Nothing off limits was edited.
+
+Still wrong, and not seen or not verified:
+- **No impostor.** Beyond 320 m the card tree's far copy still stands in for the grown tree: a change of
+  silhouette at that distance. The bake is written (`plane_trees_render.py impostor-a`, `impostor-n`, then
+  `plane_trees.py merge` and `impostor`; `planeTrees.ts` has the material) and was never run.
+- The limbs are smooth, evenly curved tubes with no elbows; the leaning habits cross the frame at A like falling
+  trees; `plane_lean_a`'s lowest leaves hang 3.6 m over the road, under the tram wire's height. All three need
+  the generator re-run, which was not done. The trunk is about a metre through beside the Fiat.
+- The filtered light ignores anything nearer than 26 m toward the sun: leaves in the shade of a house across a
+  narrow street still glow. Night and the other looks were not looked at with it.
+- The canopy at A is closed: the sky at the end of the street, which `p5-A.jpg` had, is a small gap.
+- Wind, the tree's level-of-detail switches and the cell stream's edge were not watched in motion. No drive
+  was recorded this pass; every claim about pop is from stills and counters.
+- The relief stream still pops at 300 m (no far impostors of balconies and awnings: 9.5 step 4, not built).
+  Ground tiles, pavements, skirts, the road layer and the tree lists are still built and held whole; the worker
+  still builds the whole city at load (9.5 step 9, the map build, off limits now).
+- **Performance: nothing measured** (the driving measurement held the CPU all session). The readings printed
+  with review frames (36 to 64 ms) include the probe faces and a busy machine and say nothing about a drive.
+  Likely costs, unmeasured: the near tree (about 35,000 triangles, alpha-tested, in the shadow pass too, and
+  now four more shadow taps a leaf fragment); the 4096 shadow map; the facade shader on every block out to
+  the stream's edge; the blended road layer.
+- **Roads and graphics: not started.** The marking layer still lanes by `laneOffset` alone. The driving side
+  now moves the cars off bus lanes on one-way streets 9 m and wider (`Route`), keeps right at 77 forks
+  (`Streets.markForks`, `twinEdge`), and the map carries bus lanes (flag bits 512, 1024), 30 km/h limits
+  (bits 16 to 23) and no-car streets (128): `roadMarks.ts` reads none of it. 9.4h's list stands as it was.
+- Once, with the Browser pane hidden, the review page stopped answering for minutes after a reload and had to
+  be closed; the cause was not found. Shots are best started without waiting on them and read back after.
+
+Hand-off, in order: (1) run the impostor bake and switch the rows to it beyond 320 m; (2) re-run the generator
+with elbows in the limbs, a gentler lean, and the lean habit's underside lifted over 5.5 m; (3) one
+performance sitting once the drives are gone (GPU timer in the follow view at A, vsync on), then the cuts
+above; (4) the marking layer on the lanes as driven, bus lanes by the map's flags; (5) relief impostors.
+
 ### 9.5 Revised plan
 
 | # | Step | Files | Accept on |

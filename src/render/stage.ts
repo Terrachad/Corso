@@ -337,6 +337,9 @@ export class Stage {
     this.ao.configuration.distanceFalloff = THREE.MathUtils.clamp(cameraDistance * 0.012, 1, 8);
   }
 
+  /** (?v=next) where the held city ends, from the camera: the air closes over the last quarter of it */
+  setStreamEdge(reach: number) { this.air?.setEdge(reach * 0.72, reach * 0.96); }
+
   /** Dissolve the world where the mapped area ends (bounds in metres: minX, minZ, maxX, maxZ). */
   setMapBounds(b: [number, number, number, number]) {
     if (this.edgePass) return;

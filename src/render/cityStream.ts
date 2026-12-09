@@ -1,0 +1,78 @@
+import * as THREE from 'three';
+
+/**
+ * The city held in cells around the car (?v=next). The worker hands over the house blocks in 400 m cells; this
+ * decides which of them are on the graphics card and drawn:
+ *
+ *  - in a street view, the cells within `reach` of the view's centre. A cell's buffers are uploaded the first
+ *    time it is drawn, so cells come in a few per frame, nearest first, out where the air has already taken them
+ *    (stage.setStreamEdge closes the haze just inside `reach`: nothing appears or disappears in clear air);
+ *  - cells left more than a quarter of `reach` behind are freed from the graphics card (the arrays stay in
+ *    memory, so coming back costs an upload, not a rebuild);
+ *  - as the camera rises toward the city view the reach grows with it, and the whole city comes in from the
+ *    centre outward.
+ *
+ * Nothing here is known to the simulation.
+ */
+export class CityStream {
+  /** how far from the view's centre a street view holds the city (m) */
+  reach = 1500;
+  /** new cells handed to the graphics card per frame at most */
+  perFrame = 2;
+  private cells: { mesh: THREE.Mesh; x: number; z: number; r: number; on: boolean; up: boolean }[] = [];
+  private queue: number[] = [];
+  private lastX = Infinity; private lastZ = Infinity; private lastReach = -1; private lastDist = 0;
+  stats = { cells: 0, shown: 0, held: 0, freed: 0 };
+
+  constructor(meshes: THREE.Mesh[]) {
+    for (const mesh of meshes) {
+      const s = mesh.geometry.boundingSphere ?? (mesh.geometry.computeBoundingSphere(), mesh.geometry.boundingSphere!);
+      this.cells.push({ mesh, x: s.center.x, z: s.center.z, r: s.radius, on: false, up: false });
+      mesh.visible = false;
+    }
+    this.stats.cells = this.cells.length;
+  }
+
+  /** every cell asked for is drawn */
+  get settled() { return this.queue.length === 0; }
+
+  /** the reach for a camera this far from its target: a street view's, widening to the whole city */
+  reachFor(cameraDistance: number) {
+    return cameraDistance < 300 ? this.reach : this.reach + (cameraDistance - 300) * 9;
+  }
+
+  update(x: number, z: number, cameraDistance: number) {
+    const reach = this.reachFor(cameraDistance);
+    this.lastDist = cameraDistance;
+    if (Math.hypot(x - this.lastX, z - this.lastZ) > 25 || Math.abs(reach - this.lastReach) > 40) {
+      this.lastX = x; this.lastZ = z; this.lastReach = reach;
+      this.queue.length = 0;
+      const want: [number, number][] = [];
+      this.cells.forEach((c, i) => {
+        const d = Math.hypot(c.x - x, c.z - z) - c.r;
+        if (d < reach) { if (!c.on) want.push([d, i]); }
+        else if (c.on) { c.on = false; c.mesh.visible = false; this.stats.shown--; }
+        // (well behind: off the graphics card)
+        if (c.up && !c.on && d > reach * 1.25) { c.mesh.geometry.dispose(); c.up = false; this.stats.held--; this.stats.freed++; }
+      });
+      want.sort((a, b) => a[0] - b[0]);
+      for (const [, i] of want) this.queue.push(i);
+    }
+    for (let n = 0; n < this.perFrame && this.queue.length; n++) {
+      const c = this.cells[this.queue.shift()!];
+      // (a cell already on the card costs nothing to show: it does not count against the frame)
+      if (c.up) n--; else { c.up = true; this.stats.held++; }
+      c.on = true; c.mesh.visible = true; this.stats.shown++;
+    }
+  }
+
+  /** review and first frame: everything asked for, now */
+  flush() {
+    const p = this.perFrame;
+    this.perFrame = Infinity;
+    const x = this.lastX === Infinity ? 0 : this.lastX, z = this.lastZ === Infinity ? 0 : this.lastZ;
+    this.lastReach = -1;
+    this.update(x, z, this.lastDist);
+    this.perFrame = p;
+  }
+}

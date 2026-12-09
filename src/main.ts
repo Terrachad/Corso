@@ -819,6 +819,9 @@ function boot(build: CityBuild, brainFile: any) {
     // one frame of the entire city from high above, so every building chunk, tree and chimney buffer
     // is uploaded to the GPU now rather than on the first visit to City view
     const saved = { p: stage.camera.position.clone(), q: stage.camera.quaternion.clone(), far: stage.camera.far };
+    // (?v=next: the house blocks are held in cells around the car, src/render/cityStream.ts; this frame draws
+    // the cells round the start only, so the shaders compile and the rest is uploaded as the car comes to it)
+    if (city.stream) { city.stream.update(world.hero.x, world.hero.y, 0); city.stream.flush(); }
     stage.camera.position.set(0, 3200, 2400);
     stage.camera.lookAt(0, 0, 0);
     stage.camera.far = 12000;
@@ -873,6 +876,11 @@ function boot(build: CityBuild, brainFile: any) {
     city.forest.update(rig.target.x, rig.target.z, rig.distance);
     avenue?.update(rig.target.x, rig.target.z, rig.distance);
     city.detail?.update(rig.target.x, rig.target.z, rig.distance);
+    if (city.stream) {
+      city.stream.update(rig.target.x, rig.target.z, rig.distance);
+      // (measured from the camera: it stands behind the view's centre, so the edge is that much nearer to it)
+      stage.setStreamEdge(Math.max(600, city.stream.reachFor(rig.distance) - Math.hypot(stage.camera.position.x - rig.target.x, stage.camera.position.z - rig.target.z)));
+    }
     if (contact) { contact.position.set(hero.position.x, 0.014, hero.position.z); contact.rotation.y = hero.rotation.y; contact.visible = rig.distance < 400; }
     // (?v=next) reflections: the street around the car, re-rendered every 12 m of travel
     if (nextCity && rig.distance < 400 && (probe.force || stage.probeBusy || Math.hypot(hero.position.x - probe.x, hero.position.z - probe.z) > 12)) {
@@ -957,6 +965,7 @@ function boot(build: CityBuild, brainFile: any) {
     await photoSetsReady();
     advance(0);
     probe.force = true;
+    if (city.stream) { advance(0); city.stream.flush(); }
     for (let i = 0; i < 150 && city.detail && !city.detail.settled; i++) await new Promise((r) => setTimeout(r, 100));
     advance(0); probe.force = true; advance(0); advance(0);
     let shot: HTMLCanvasElement = canvas;

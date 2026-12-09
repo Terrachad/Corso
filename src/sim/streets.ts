@@ -253,6 +253,8 @@ export class Streets {
    * were at two such spots); the carriageways' segments at the fork keep right like a divided road's (twinEdge).
    * Tagged roundabouts are left alone; a gyratory's corner counts (the Turati fork is one), told by its shape: the two
    * carriageways leave the node close together, where a ring passing through runs on the other way.
+   * Only carriageways 7 m wide or more (Turati's are 7.2 m): on a narrower one, keeping right put the car within a hand
+   * of the kerb, and the network's car hit it again and again (the 4.5 m loop under Torre UniCredit, Via Sassetti).
    */
   forks = 0;
   private markForks(round: number[]) {
@@ -265,9 +267,9 @@ export class Streets {
       for (let e = this.off[v]; e < this.off[v + 1]; e++) {
         const r = this.edgeRoad[e];
         if (round[r]) continue;
-        if (this.roadTwoWay[r]) twoWay.push(this.adj[e]); else out1.push(e);
+        if (this.roadTwoWay[r]) twoWay.push(this.adj[e]); else if (this.roadWidth[r] >= FORK_MIN_W) out1.push(e);
       }
-      for (const e of inE[v]) if (!round[this.edgeRoad[e]] && !this.roadTwoWay[this.edgeRoad[e]]) in1.push(e);
+      for (const e of inE[v]) if (!round[this.edgeRoad[e]] && !this.roadTwoWay[this.edgeRoad[e]] && this.roadWidth[this.edgeRoad[e]] >= FORK_MIN_W) in1.push(e);
       if (twoWay.length !== 1 || !out1.length || !in1.length) continue;
       const [tx, ty] = unit(v, twoWay[0]);
       for (const eo of out1) for (const ei of in1) {
@@ -636,6 +638,8 @@ export class Streets {
  * Extra cost (metres) for turning at b when arriving from a and leaving to c: real turns cost a
  * little (routes prefer to keep going), sharp turns a lot, hairpins almost always lose.
  */
+/** the narrowest carriageway a fork keeps right on (m): see Streets.markForks */
+const FORK_MIN_W = 7;
 const AVOID = Number((globalThis as any).process?.env?.AVOID ?? 300);
 function turnCost(ax: number, ay: number, bx: number, by: number, cx: number, cy: number) {
   const ix = bx - ax, iy = by - ay, ox = cx - bx, oy = cy - by;

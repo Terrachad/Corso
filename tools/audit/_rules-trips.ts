@@ -2,6 +2,7 @@
 // speeding (m a km) and right-of-way breaks, lag. npx tsx tools/audit/_rules-trips.ts <trips> name=brain.json [...]
 // (single thread; for a few dozen trips, not a review)
 import { readFileSync } from 'node:fs';
+// @ts-expect-error (a plain .mjs module)
 import { SESSIONS } from '../session-env.mjs';
 
 for (const [k, v] of Object.entries(SESSIONS.session2)) if (process.env[k] === undefined) process.env[k] = String(v);

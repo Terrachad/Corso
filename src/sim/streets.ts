@@ -137,7 +137,8 @@ export class Streets {
     }
     this.ringEdge = this.findRings(edges, round);
     this.twinEdge = this.findTwins(edges);
-    if (B.length) this.markForks(round); // (the new world only: a map with the road rules)
+    // (the new world only: a map with the road rules; FORKS=0 leaves them out for the audits)
+    if (B.length && (globalThis as any).process?.env?.FORKS !== '0') this.markForks(round);
 
     for (let i = 0; i < n; i++) {
       if (this.off[i + 1] === this.off[i]) continue; // nodes with no exits can't be route ends

@@ -140,3 +140,32 @@ against `data-raw/drives/rules-g288`):
   - Via Ronchetti (786, 474), 0 to 6 into cars.
 
   They are likely routes now going there; to check in the re-measure.
+
+## Result 2: the first re-measure found a fault in the fork rule (2026-12-09)
+
+**What it showed:** session 2's cand3 in the new world (192 drives) had 6.3 incidents an hour against g288's 4.2. Two
+kerb spots made most of the difference:
+- **The 4.5 m limited-access loop under Torre UniCredit** (26, −1512): 8 crashes in the old world, 73 now, in
+  repeated restart loops;
+- **Via Sassetti** (339, −1764): 6 to 21.
+
+**The cause:** both were the fork rule keeping narrow one-ways right, which put the car within a hand of the kerb.
+Eight of those drives re-driven:
+
+| | All incidents | Torre UniCredit loop | Sassetti |
+|---|---|---|---|
+| With every fork | 49 | 39 | 6 |
+| Forks off (`FORKS=0`) | 3 | 0 | 1 |
+| Forks on carriageways of 7 m and more only | 12 | 0 | 3 |
+
+**What was kept:**
+- Turati, the reason for the rule: cand3 had 18 incidents there in the old world (8 of them jams), and none in the new
+  one. g288 had 7, now none.
+- The remaining keep-right marks round Sassetti are the older divided-road rule (`findTwins`), there in the old world
+  too.
+
+**The fix:** forks keep right only on carriageways 7 m or wider (48 forks, Turati included; commit 0a7b774). The first
+re-measure is kept as `data-raw/drives/rules1-*` and `research/driving/world-rules/forks1/`.
+
+**Also from that run, valid in either fork version:** the held-out trips were measured with every fork, so they are
+re-run too.

@@ -4,7 +4,7 @@ import { CAR, Vehicle } from './vehicle';
 import type { Route } from './route';
 import type { Surface } from './surface';
 import type { Obstacles } from './obstacles';
-import { StopTracker, type Signals } from './signals';
+import { StopTracker, StopKind, type Signals } from './signals';
 import { PARKED_IDS } from './parking';
 
 export const RAY_ANGLES = [-75, -45, -20, 0, 20, 45, 75].map((d) => (d * Math.PI) / 180);
@@ -38,7 +38,50 @@ const CORRIDOR_HALF = Number((globalThis as any).process?.env?.CORR_W ?? 1.95);
  * (|Δsteer| × v/vmax summed every step), so a network that weaves loses to one that holds its line;
  * full-lock turns at walking pace cost almost nothing. The current champion runs ~85 per km.
  */
-export const FITNESS = { smooth: 0, risk: 0, stall: 0, crash: 15, pace: 0, lane: 0.04, far: 0, queueGap: 8, stopGap: 8, lag: 0, pedal: 0 };
+export const FITNESS = { smooth: 0, risk: 0, stall: 0, crash: 15, pace: 0, lane: 0.04, far: 0, queueGap: 8, stopGap: 8, lag: 0, pedal: 0, pedalV: 0.3 };
+/**
+ * The honest sensor set (research/driving/PLAN.md 3.1, stage B), off by default: the app and the default trainer
+ * sense exactly as before. honest: fills inputs 27-44 (the network must have 45 inputs, Brain useInputs(45)):
+ *   27-31 rear and side lidar rays at -105, -135, 180, +105, +135 degrees (from the car's centre; kerbs, cars, trams);
+ *   32-43 every ray's reading 0.3 s earlier (front 0-6, then 27-31): the network works out closing speed itself;
+ *   44    the sat-nav's warning of tram tracks on the route ahead (1 on them, falling to 0 at 60 m);
+ * and the camera's line of sight for 12-13: a tram between the car and the signal head hides the light, and the
+ * inputs keep the state last seen. leadScale: inputs 14-15 (the route radar, no real sensor) scaled down while they
+ * fade out. radar: the fallback, 14-15 from a front radar (narrow cone straight ahead) instead.
+ * nearTrack: the world's tram-track test (Trams.nearTrack), set where trams exist.
+ */
+export const SENSORS: { honest: boolean; leadScale: number; radar: '' | 'cone' | 'path'; nearTrack: ((x: number, y: number) => boolean) | null } = { honest: false, leadScale: 1, radar: '', nearTrack: null };
+/** radar 'path': an ACC radar as real cars have it - its target is the nearest vehicle on the car's predicted path (the
+ *  sat-nav route and lane camera, as predictive ACC does) inside a ±45° field of view; it reports the straight range
+ *  and the Doppler closing speed (along the line of sight), not distance along the route, and only with a line of
+ *  sight that stays on the road (no seeing round corner blocks). 'cone': the plain fallback,
+ *  a ±10° cone straight ahead (it loses cars in bends: weaving 49 -> 82 a km on session 1's cand3) */
+const RADAR_FOV = (45 * Math.PI) / 180;
+export const REAR_RAY_ANGLES = [-105, -135, 180, 105, 135].map((d) => (d * Math.PI) / 180);
+/** steps the earlier readings lag (0.3 s at 30 steps a second) */
+const DELAY = 9;
+const NRAY = RAY_ANGLES.length + REAR_RAY_ANGLES.length;
+const camRay = { d: 0, skipFrom: 0, skipTo: 16_000_000 };
+const radarCone = 10 * Math.PI / 180;
+/** the route positions (m) where it reaches tram tracks: the start of each stretch near a track */
+const trackPoints = new WeakMap<Route, Float32Array>();
+function trackEntries(r: Route, near: (x: number, y: number) => boolean) {
+  let pts = trackPoints.get(r);
+  if (pts) return pts;
+  const list: number[] = [], p = { x: 0, y: 0 };
+  let was = false;
+  for (let s = 0; s <= r.length; s += 2) {
+    r.at(s, p, 0);
+    const on = near(p.x, p.y);
+    if (on && !was) list.push(s);
+    was = on;
+  }
+  pts = Float32Array.from(list);
+  trackPoints.set(r, pts);
+  return pts;
+}
+/** pedalV (m/s): throttle/brake change counts (pedalWork, and the trainer's stop-go reversals) only above this speed.
+ *  0.3 counts creeping at a line too; training from session 2 uses 2 (research/driving/session1/review.md). */
 /**
  * risk: cost per second of driving dangerously close to the car ahead on our path: under 0.7 s of headway,
  * or closing on it with under 1.5 s to impact. stall: cost of a trip that ends stuck or out of time.
@@ -137,6 +180,8 @@ export class Agent {
     this.progress = startAt; this.best = startAt;
     this.fate = Fate.Driving; this.time = 0; this.idle = 0; this.farStand = 0; this.still = 0; this.laneError = 0; this.lateral = 0;
     this.steerWork = 0; this.lastSteer = 0; this.pedalWork = 0; this.lastPedal = 0; this.risk = 0; this.danger = false;
+    this.ringN = 0; this.camStop = null; this.camRed = false; this.camHidden = false;
+    this.brain.resetState();
     this.vRef = this.car.v; this.lag = 0; this.spellLag = 0;
     this.stops.reset(this.sig ? this.sig.stopsFor(route) : [], startAt);
   }
@@ -187,16 +232,32 @@ export class Agent {
     inp[11] = Math.min(1, (r.length - this.progress) / 60);
     // 0 = nothing to stop for; rises to 1 at a red light or unhonoured stop sign
     this.stopDist = Infinity;
+    let camDist = Infinity;
     if (this.sig) {
-      const d = this.stops.demand(this.sig, this.progress + CAR.length / 2, c.v);
-      this.stopDist = d.dist;
+      const front = this.progress + CAR.length / 2;
+      const d = this.stops.demand(this.sig, front, c.v);
+      this.stopDist = camDist = d.dist;
       // waiting at a light is not stalling, and neither is the queue in front of it (anywhere the
       // network is told about the line; a wait that never ends is still caught by `still > 90`)
       if (d.dist < STOP_RANGE) this.blocked = true;
+      // (honest sensors) the camera must see the signal head: a tram across the line of sight hides it, and the
+      // inputs keep the state last seen (the sat-nav keeps the line's distance)
+      if (SENSORS.honest && obstacles) {
+        const st = this.stops.stopAhead(front);
+        if (st && st.kind === StopKind.Signal && st.s - front < STOP_RANGE) {
+          r.at(st.s, tmp, this.idx);
+          const ex = c.x + Math.cos(c.h) * 0.8, ey = c.y + Math.sin(c.h) * 0.8, L = Math.hypot(tmp.x - ex, tmp.y - ey);
+          let hidden = false;
+          if (L > 1) { obstacles.ray(ex, ey, (tmp.x - ex) / L, (tmp.y - ey) / L, L, this.id, camRay); hidden = camRay.d < L; }
+          if (hidden && this.camStop === st) camDist = this.camRed ? st.s - front : Infinity;
+          else { this.camStop = st; this.camRed = d.dist < Infinity && Math.abs(d.dist - (st.s - front)) < 0.5; }
+          this.camHidden = hidden && this.camStop === st;
+        } else this.camHidden = false;
+      }
     }
-    inp[12] = this.stopDist < STOP_RANGE ? 1 - Math.max(0, this.stopDist) / STOP_RANGE : 0;
+    inp[12] = camDist < STOP_RANGE ? 1 - Math.max(0, camDist) / STOP_RANGE : 0;
     // deceleration needed to stop at the line (v² / 2d), scaled so 1 ≈ firm braking
-    inp[13] = this.stopDist < STOP_RANGE ? Math.min(1.5, (c.v * c.v) / (2 * Math.max(this.stopDist, 0.5)) / 5) : 0;
+    inp[13] = camDist < STOP_RANGE ? Math.min(1.5, (c.v * c.v) / (2 * Math.max(camDist, 0.5)) / 5) : 0;
     // radar: nearest car ahead in our lane and how fast we're closing on it
     // radar along our own route (through bends and across junctions, not just straight ahead):
     // the nearest car on our path, bumper to bumper, and its speed along the path
@@ -215,6 +276,38 @@ export class Agent {
     }
     inp[14] = lead.dist < LEAD_RANGE ? 1 - lead.dist / LEAD_RANGE : 0;
     inp[15] = lead.dist < LEAD_RANGE ? Math.max(-1, Math.min(1, (c.v - lead.v) / 8)) : 0;
+    if (SENSORS.radar === 'path' && obstacles) {
+      let gap = LEAD_RANGE, close = 0;
+      const hx = Math.cos(c.h), hy = Math.sin(c.h), vx = hx * c.v, vy = hy * c.v;
+      obstacles.near(c.x, c.y, LEAD_RANGE + 4, (b) => {
+        if (b.id === this.id) return;
+        r.project(b.x, b.y, this.idx, pp);
+        if (Math.abs(pp.lat) > 1.9 || pp.s - this.progress < 0) return;
+        const dx = b.x - c.x, dy = b.y - c.y, dist = Math.hypot(dx, dy);
+        if (Math.abs(Math.atan2(dy * hx - dx * hy, dx * hx + dy * hy)) > RADAR_FOV) return;
+        const g = Math.max(0, dist - CAR.length);
+        if (g >= gap) return;
+        // line of sight: a radar can't see round a corner block (the line may not leave the road on the way)
+        if (dist > 3 && surface.ray(c.x, c.y, dx / dist, dy / dist, dist) < dist - 2.5) return;
+        gap = g; close = -(((Math.cos(b.h) * b.v - vx) * dx + (Math.sin(b.h) * b.v - vy) * dy) / Math.max(0.1, dist));
+      });
+      inp[14] = gap < LEAD_RANGE ? 1 - gap / LEAD_RANGE : 0;
+      inp[15] = gap < LEAD_RANGE ? Math.max(-1, Math.min(1, close / 8)) : 0;
+    } else if (SENSORS.radar === 'cone' && obstacles) {
+      // the fallback (PLAN.md 3.1): a front radar, a narrow cone straight ahead, gap and closing speed along its axis
+      let gap = LEAD_RANGE, close = 0;
+      const hx = Math.cos(c.h), hy = Math.sin(c.h);
+      obstacles.near(c.x + hx * LEAD_RANGE * 0.5, c.y + hy * LEAD_RANGE * 0.5, LEAD_RANGE * 0.5 + 4, (b) => {
+        if (b.id === this.id) return;
+        const dx = b.x - c.x, dy = b.y - c.y, f = dx * hx + dy * hy;
+        if (f <= 0 || Math.abs(Math.atan2(dy * hx - dx * hy, f)) > radarCone) return;
+        const g = Math.max(0, f - CAR.length);
+        if (g < gap) { gap = g; close = c.v - b.v * Math.cos(b.h - c.h); }
+      });
+      inp[14] = gap < LEAD_RANGE ? 1 - gap / LEAD_RANGE : 0;
+      inp[15] = gap < LEAD_RANGE ? Math.max(-1, Math.min(1, close / 8)) : 0;
+    } else if (SENSORS.leadScale !== 1) { inp[14] *= SENSORS.leadScale; inp[15] *= SENSORS.leadScale; }
+    if (SENSORS.honest) this.senseHonest(surface, obstacles, inp);
     // bend ahead: the braking needed now to take the tightest coming bend at a comfortable cornering
     // speed (v² = 2.6 m/s² × R), like "brake need" for stop lines; 1 ≈ firm braking
     inp[16] = bendNeed(r, this.progress, this.idx, c.v);
@@ -284,7 +377,7 @@ export class Agent {
     this.steerWork += Math.abs(steer - this.lastSteer) * (this.car.v / CAR.vmax);
     this.lastSteer = steer;
     const pedal = Math.max(-1, Math.min(1, out[1]));
-    if (this.car.v > 0.3) this.pedalWork += Math.abs(pedal - this.lastPedal);
+    if (this.car.v > FITNESS.pedalV) this.pedalWork += Math.abs(pedal - this.lastPedal);
     this.lastPedal = pedal;
     this.car.step(dt, out[0], out[1]);
     this.followRef(dt);
@@ -324,6 +417,45 @@ export class Agent {
    * way) that, held straight on at its speed, comes within 2.5 m of my lane line's next 30 m within 3 s; 1 = right now.
    * Fast crossing trams were in sight of the rays only 0.3 s before they hit.
    */
+  /** (honest sensors, SENSORS) inputs 27-44: rear and side lidar, every ray 0.3 s earlier, tram tracks ahead */
+  private senseHonest(surface: Surface, obstacles: Obstacles | null, inp: Float32Array) {
+    const c = this.car;
+    for (let k = 0; k < REAR_RAY_ANGLES.length; k++) {
+      const a = c.h + REAR_RAY_ANGLES[k], dx = Math.cos(a), dy = Math.sin(a);
+      let d = surface.ray(c.x, c.y, dx, dy, RAY_LEN);
+      if (obstacles) d = Math.min(d, obstacles.ray(c.x, c.y, dx, dy, d, this.id));
+      inp[27 + k] = 1 - d / RAY_LEN;
+    }
+    // the delay line: this step's 12 readings in, the ones from DELAY steps ago out (the oldest kept until it fills)
+    const ring = this.ring, at = (this.ringN % (DELAY + 1)) * NRAY;
+    for (let k = 0; k < RAY_ANGLES.length; k++) ring[at + k] = inp[k];
+    for (let k = 0; k < REAR_RAY_ANGLES.length; k++) ring[at + RAY_ANGLES.length + k] = inp[27 + k];
+    const old = (this.ringN >= DELAY ? (this.ringN - DELAY) % (DELAY + 1) : 0) * NRAY;
+    for (let k = 0; k < NRAY; k++) inp[32 + k] = ring[old + k];
+    this.ringN++;
+    // the sat-nav: tram tracks on the route ahead (1 on them, 0 at 60 m or beyond)
+    inp[44] = 0;
+    if (SENSORS.nearTrack && this.route) {
+      if (SENSORS.nearTrack(c.x, c.y)) inp[44] = 1;
+      else {
+        const pts = trackEntries(this.route, SENSORS.nearTrack);
+        for (let i = 0; i < pts.length; i++) {
+          const d = pts[i] - this.progress;
+          if (d < 0) continue;
+          if (d < 60) inp[44] = 1 - d / 60;
+          break;
+        }
+      }
+    }
+  }
+  /** the delay line of the honest sensors: (DELAY + 1) steps of the 12 rays */
+  private ring = new Float32Array((DELAY + 1) * NRAY);
+  private ringN = 0;
+  /** the camera's last view of the next signal (honest sensors): the stop, whether it was red, whether it's hidden now */
+  private camStop: unknown = null;
+  private camRed = false;
+  camHidden = false;
+
   private crossing(obstacles: Obstacles | null) {
     if (!obstacles) return 0;
     const c = this.car, r = this.route;

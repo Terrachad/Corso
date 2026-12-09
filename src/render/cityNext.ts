@@ -5,6 +5,7 @@ import { DETAIL_CELL } from '../city/buildingsNext';
 import type { PaveBuffers } from '../city/pavement';
 import { photoSet, type PhotoSet } from './textures';
 import { facadeMaterial, detailMaterial, signAtlas, type FacadeInputs } from './facadeMaterial';
+import { ROAD } from './streetMaterial';
 
 // The parts of the city that only the redesign (?v=next) has: the facade materials, the raised pavements and
 // kerbs, the depth of the flat ground (so occlusion and haze can see it), and the stream of facade relief.
@@ -48,12 +49,13 @@ function pavementMaterial(asphalt: PhotoSet, offset: boolean) {
   const m = new THREE.MeshPhysicalMaterial({ roughness: 0.85, metalness: 0, specularIntensity: 0.4, polygonOffset: offset, polygonOffsetFactor: -1, polygonOffsetUnits: -2 });
   m.onBeforeCompile = (s) => {
     s.uniforms.uAsph = asphalt.diff; s.uniforms.uAsphN = asphalt.nor; s.uniforms.uAsphA = asphalt.arm;
+    s.uniforms.uSkyFill = ROAD.uSkyFill;
     s.vertexShader = s.vertexShader
       .replace('#include <common>', '#include <common>\nattribute float pk;\nattribute vec2 puv;\nvarying float vPk;\nvarying vec2 vPuv;\nvarying vec3 vWorld;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPk = pk;\nvPuv = puv;\nvWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;');
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', `#include <common>
-        uniform sampler2D uAsph; uniform sampler2D uAsphN; uniform sampler2D uAsphA;
+        uniform sampler2D uAsph; uniform sampler2D uAsphN; uniform sampler2D uAsphA; uniform vec3 uSkyFill;
         varying float vPk; varying vec2 vPuv; varying vec3 vWorld;
         float gRough = 0.85; vec2 gNxz = vec2(0.0);
         float ph(vec2 i) { i = mod(i, 1024.0); vec3 p3 = fract(vec3(i.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
@@ -104,16 +106,18 @@ function pavementMaterial(asphalt: PhotoSet, offset: boolean) {
           gRough = k > 2.5 ? 0.5 : 0.62;
         }`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = gRough;')
+      // (tops only: the open sky lies over a pavement as it does over the street)
+      .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n if (vPk < 0.5 || vPk > 2.5) reflectedLight.indirectDiffuse *= uSkyFill;')
       .replace('#include <normal_fragment_maps>', /* glsl */ `#include <normal_fragment_maps>
         if (vPk < 0.5) normal = normalize((viewMatrix * vec4(normalize(vec3(gNxz.x, 1.0, -gNxz.y)), 0.0)).xyz);`);
   };
-  m.customProgramCacheKey = () => `pavement-next-v2-${offset}`;
+  m.customProgramCacheKey = () => `pavement-next-v3-${offset}`;
   return m;
 }
 
 const TILE = 800;
 /** Splits one indexed buffer into 800 m tiles by triangle centroid, each its own mesh over the shared attributes. */
-function tiled(P: Float32Array, I: Uint32Array, attrs: [string, THREE.BufferAttribute][], material: THREE.Material, each: (m: THREE.Mesh) => void) {
+export function tiled(P: Float32Array, I: Uint32Array, attrs: [string, THREE.BufferAttribute][], material: THREE.Material, each: (m: THREE.Mesh) => void) {
   const tiles = new Map<string, number[]>();
   for (let t = 0; t < I.length; t += 3) {
     const a = I[t] * 3, b = I[t + 1] * 3, c = I[t + 2] * 3;

@@ -83,24 +83,35 @@ LOOKS.vespro = { ...LOOKS.sera, name: 'Tardo pomeriggio', sunAzimuth: 250, sunEl
 export class GradeEffect extends Effect {
   constructor() {
     super('GradeEffect', /* glsl */ `
-      uniform float uWarmth; uniform float uSat; uniform float uContrast; uniform float uLift; uniform float uGain;
+      uniform float uWarmth; uniform float uSat; uniform float uContrast; uniform float uLift; uniform float uGain; uniform float uToe; uniform float uKnee;
       void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor) {
         vec3 c = inputColor.rgb;
         c *= vec3(1.0 + uWarmth, 1.0 + uWarmth * 0.25, 1.0 - uWarmth);
         float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
         c = mix(vec3(l), c, uSat);
-        c = (c - 0.5) * uContrast + 0.5;
+        // (the redesign: the same line down to a knee, then a toe that reaches black only at black. The straight
+        // line alone cut every value under a tenth to zero one channel at a time, so a street in open shade went
+        // black and anything dark and faintly warm went red-brown)
+        vec3 lin = (c - 0.5) * uContrast + 0.5;
+        // the toe is taken on the brightest channel and the colour scaled with it, so a dark tone keeps its hue
+        // (channel by channel, a toe this steep turns every dark warm grey to rust)
+        float m = clamp(max(c.r, max(c.g, c.b)), 1e-4, 1.0);
+        float y0 = max((uKnee - 0.5) * uContrast + 0.5, 0.02);   // (never at or under zero, whatever a look's contrast)
+        vec3 toe = c * (y0 * pow(m / uKnee, uContrast * uKnee / y0) / m);
+        c = mix(lin, mix(toe, lin, smoothstep(uKnee * 0.6, uKnee * 1.5, m)), uToe);
         c = c * uGain + uLift * (1.0 - c);
         outputColor = vec4(clamp(c, 0.0, 1.0), inputColor.a);
       }`, {
       uniforms: new Map<string, THREE.Uniform>([
         ['uWarmth', new THREE.Uniform(0)], ['uSat', new THREE.Uniform(1)], ['uContrast', new THREE.Uniform(1)],
-        ['uLift', new THREE.Uniform(0)], ['uGain', new THREE.Uniform(1)],
+        ['uLift', new THREE.Uniform(0)], ['uGain', new THREE.Uniform(1)], ['uToe', new THREE.Uniform(0)], ['uKnee', new THREE.Uniform(0.16)],
       ]),
     });
   }
-  set(g: Look['grade'], night: number) {
+  /** `soft`: the contrast as a curve with a toe and a shoulder (the redesign) rather than a straight line */
+  set(g: Look['grade'], night: number, soft = false) {
     const d = 1 - night;
+    this.uniforms.get('uToe')!.value = soft ? 1 : 0;
     this.uniforms.get('uWarmth')!.value = g.warmth * d;
     this.uniforms.get('uSat')!.value = 1 + (g.saturation - 1) * d;
     this.uniforms.get('uContrast')!.value = 1 + (g.contrast - 1) * d;

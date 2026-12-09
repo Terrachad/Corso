@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { mergeByMaterial, type Piece } from './mergeParts';
+import { cabinFor, glassProfile, partOf, trafficMaterial } from './carLamps';
 
 interface Part { mesh: THREE.InstancedMesh; local: THREE.Matrix4; paint: boolean }
 interface Model {
@@ -13,16 +14,8 @@ interface Model {
   far: Part[];
 }
 
-/** These models have no real glass (some interiors were dropped): every glass or see-through material
- *  becomes one opaque, dark, reflective car glass, so windows read as windows. */
-const GLASS_NAME = /glass|vetro|vidro|window|windscreen|finestr|cristal|lights?_?glass/i;
-const darkGlass = new THREE.MeshStandardMaterial({ color: 0x15181c, roughness: 0.08, metalness: 0.55, envMapIntensity: 1.4 });
-darkGlass.name = 'dark-glass';
-function fixGlass(mat: THREE.Material): THREE.Material {
-  const m = mat as THREE.MeshStandardMaterial;
-  const seeThrough = m.transparent || m.opacity < 0.99 || m.alphaTest > 0 || (m.alphaMap != null && !m.map);
-  return GLASS_NAME.test(m.name) || seeThrough ? darkGlass : m;
-}
+// Glass, lenses and lamps are read by name in carLamps.ts: windows become dark tinted glass with a real
+// reflection (these models have no cabins, so it stays opaque), lamp lenses turn clear over lit housings.
 
 /** paint materials by model: the body colour every car of that model takes from its tint */
 const PAINT = /livrea|pintura|color\.0|paint|body/i;
@@ -47,7 +40,8 @@ export class ModelFleet {
   private c = new THREE.Color();
   private tmp = new THREE.Matrix4();
 
-  constructor(private capacity: number, public shadows: boolean) {}
+  /** `lamps`: false for parked cars, whose head and tail lamps stay dark at night */
+  constructor(private capacity: number, public shadows: boolean, private lamps = true) {}
 
   /** Loads one car model (a GLB from modern_cars.py) as a type. */
   async load(type: string, url: string) {
@@ -63,15 +57,31 @@ export class ModelFleet {
       list.push({ mesh: im, local, paint });
       this.mesh.add(im);
     };
+    // the near copy's glass vertices, in the car's own frame: the cabin is fitted to them
+    const glass: THREE.Vector3[] = [];
     // the parts of one level of detail (or one wheel), merged per material: a draw per material, not per part
     const merged = (root: THREE.Object3D, base: THREE.Matrix4 | null, list: Part[], cast: boolean) => {
       const pieces: Piece[] = [];
+      const near = list === model.near;
       root.traverse((o) => {
         const mm = o as THREE.Mesh;
         if (!mm.isMesh) return;
         const mats = Array.isArray(mm.material) ? mm.material : [mm.material];
+        const matrix = base ? new THREE.Matrix4().multiplyMatrices(base, mm.matrixWorld) : mm.matrixWorld.clone();
+        if (near && partOf(mats[0]) === 'window') {
+          const pos = mm.geometry.getAttribute('position');
+          for (let i = 0; i < pos.count; i++) glass.push(new THREE.Vector3().fromBufferAttribute(pos, i).applyMatrix4(matrix));
+        }
+        // a small red or chrome part on the car's centre line is a badge, not a lamp: it stays unlit
+        let lamps = this.lamps;
+        const part = partOf(mats[0]);
+        if (lamps && (part === 'head' || part === 'tail')) {
+          if (!mm.geometry.boundingBox) mm.geometry.computeBoundingBox();
+          const b = new THREE.Box3().copy(mm.geometry.boundingBox!).applyMatrix4(matrix), size = b.getSize(new THREE.Vector3());
+          if (Math.abs(b.getCenter(new THREE.Vector3()).z) < 0.2 && Math.max(size.x, size.y, size.z) < 0.2) lamps = false;
+        }
         // multi-material meshes come in as groups of child meshes from GLTFLoader already; one material here
-        pieces.push({ geometry: mm.geometry, material: fixGlass(mats[0]), matrix: base ? new THREE.Matrix4().multiplyMatrices(base, mm.matrixWorld) : mm.matrixWorld.clone() });
+        pieces.push({ geometry: mm.geometry, material: trafficMaterial(mats[0], near, lamps), matrix });
       });
       const identity = new THREE.Matrix4();
       for (const r of mergeByMaterial(pieces)) make(r.geometry, r.material as THREE.MeshStandardMaterial, identity, list, cast);
@@ -89,6 +99,9 @@ export class ModelFleet {
         merged(node, null, list, node.name !== 'far');
       }
     }
+    // a cabin behind the near copy's clear glass (carLamps.ts); it casts no shadow
+    const profile = glassProfile(glass);
+    if (profile) for (const c of cabinFor(profile)) make(c.geometry, c.material as THREE.MeshStandardMaterial, new THREE.Matrix4(), model.near, false);
     this.models.set(type, model);
     this.types.push(type);
     return true;

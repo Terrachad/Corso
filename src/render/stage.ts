@@ -320,7 +320,7 @@ export class Stage {
     if (this.air) { this.air.uniforms.get('uPanoMix')!.value = this.pano ? d : 0; this.air.uniforms.get('uGlow')!.value = (L.sunGlow ?? 0) * d; (this.air.uniforms.get('uHaze')!.value as THREE.Color).setRGB(...L.horizon, THREE.LinearSRGBColorSpace).multiplyScalar(1.5).lerp(new THREE.Color(0x0c0e14), t); }
     this.bloom.intensity = this.bloomAllowed ? Math.max(t, L.name === 'Ora blu' ? 0.6 : 0, L.glare ?? 0) * 1.4 : 0;
     this.ao.configuration.intensity = L.aoIntensity * d + 1.2 * t;
-    this.grade.set(L.grade, t);
+    this.grade.set(L.grade, t, this.next);
     if (this.scene.environment) this.scene.environmentIntensity = (L.reflect ?? 0) * this.fill * (1 - 0.85 * t);
   }
 

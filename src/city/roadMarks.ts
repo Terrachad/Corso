@@ -1,0 +1,438 @@
+// What lies on the roadway of the redesign (?v=next), laid by rule from the map and measured against the real
+// drivable surface: new geometry over the flat street, for looks only. The ground mesh the car drives on is not
+// touched (same buffers, same hashes).
+//
+//  - strips: one ribbon per stretch of street, kerb to kerb, carrying a coordinate along the street and one across
+//    it. The shader draws on it everything that runs with the street: lane lines and dashes, the centre line, edge
+//    lines, wheel tracks, oil, sealed cracks, trenches, patches, manhole covers and drains.
+//  - paint: one quad per thing painted across the street or at a spot: zebras, stop lines, give-way teeth, arrows,
+//    bus-stop boxes (and, from the main thread, the parking bays of the simulation's parked cars).
+//
+// Lanes come from the rule the cars drive by (laneOffset, carriageways of divided roads keeping right), so a line
+// never lies under a car's wheels on a straight: the map itself carries no lane counts.
+import type { CityFile } from './data';
+import type { GroundBuffers } from './build.worker';
+import { Streets } from '../sim/streets';
+import { Surface } from '../sim/surface';
+import { Signals } from '../sim/signals';
+import { laneOffset } from '../sim/route';
+import { neighbours, canDrive, type Mouth } from './streetRules';
+import { GroundMap } from './groundMap';
+import { F32, U32, rand } from './geomUtil';
+
+export interface MarkBuffers { position: Float32Array; uv: Float32Array; a: Float32Array; b: Float32Array; c: Float32Array; index: Uint32Array }
+export interface RoadMarks { strip: MarkBuffers; paint: MarkBuffers; stats: Record<string, number> }
+
+/** kinds of paint quad (attribute a.x) */
+export const PAINT = { zebra: 1, stop: 2, arrow: 3, bay: 4, bus: 5, teeth: 6 } as const;
+/** arrow glyphs in the atlas, by movements: bit 1 straight, 2 left, 4 right; cell 7 is the word BUS */
+export const GLYPH_BUS = 7;
+
+export class MarkMesh {
+  p = new F32(); uv = new F32(); a = new F32(); b = new F32(); c = new F32(); idx = new U32();
+  /** (o1, o2: 1 where the left / right side of a strip has no kerb of its own) */
+  v(x: number, z: number, u: number, w: number, a: number[], b: number[], c: number[], o1 = 0, o2 = 0) {
+    this.p.p3(x, 0, z); this.uv.p4(u, w, o1, o2);
+    this.a.p4(a[0], a[1], a[2], a[3]); this.b.p4(b[0], b[1], b[2], b[3]); this.c.p4(c[0], c[1], c[2], c[3]);
+    return this.p.n / 3 - 1;
+  }
+  /** a quad centred on (x, z), `dx, dz` its long axis (unit): across −hw..hw (uv.x), along t0..t1 (uv.y) */
+  quad(x: number, z: number, dx: number, dz: number, hw: number, t0: number, t1: number, a: number[], b: number[] = [0, 0, 0, 0]) {
+    const rx = -dz, rz = dx, c = [0, 0, 0, 0];
+    const i0 = this.v(x + dx * t0 - rx * hw, z + dz * t0 - rz * hw, -hw, t0, a, b, c), i1 = this.v(x + dx * t0 + rx * hw, z + dz * t0 + rz * hw, hw, t0, a, b, c);
+    const i2 = this.v(x + dx * t1 + rx * hw, z + dz * t1 + rz * hw, hw, t1, a, b, c), i3 = this.v(x + dx * t1 - rx * hw, z + dz * t1 - rz * hw, -hw, t1, a, b, c);
+    this.idx.quad(i0, i1, i2, i3);
+  }
+  out(): MarkBuffers { return { position: this.p.out(), uv: this.uv.out(), a: this.a.out(), b: this.b.out(), c: this.c.out(), index: this.idx.out() }; }
+}
+
+/** 1 on every footpath vertex that lies on a lawn (a path through a park), 0 elsewhere. */
+export function groundAux(g: GroundBuffers): Uint8Array {
+  const P = g.position, I = g.index, S = g.surf, out = new Uint8Array(S.length);
+  const CELL = 16, cells = new Map<number, number[]>();
+  const key = (i: number, j: number) => (i + 30000) * 60000 + (j + 30000);
+  for (let t = 0; t < I.length; t += 3) {
+    if (S[I[t]] !== 2) continue;
+    const a = I[t] * 3, b = I[t + 1] * 3, c = I[t + 2] * 3;
+    const x0 = Math.min(P[a], P[b], P[c]), x1 = Math.max(P[a], P[b], P[c]), z0 = Math.min(P[a + 2], P[b + 2], P[c + 2]), z1 = Math.max(P[a + 2], P[b + 2], P[c + 2]);
+    if (x1 - x0 > 600 || z1 - z0 > 600) continue;
+    for (let i = Math.floor(x0 / CELL); i <= Math.floor(x1 / CELL); i++) for (let j = Math.floor(z0 / CELL); j <= Math.floor(z1 / CELL); j++) {
+      const k = key(i, j);
+      let l = cells.get(k);
+      if (!l) cells.set(k, (l = []));
+      l.push(t);
+    }
+  }
+  const onLawn = (x: number, z: number) => {
+    const l = cells.get(key(Math.floor(x / CELL), Math.floor(z / CELL)));
+    if (!l) return false;
+    for (const t of l) {
+      const a = I[t] * 3, b = I[t + 1] * 3, c = I[t + 2] * 3;
+      const d1 = (x - P[b]) * (P[a + 2] - P[b + 2]) - (P[a] - P[b]) * (z - P[b + 2]);
+      const d2 = (x - P[c]) * (P[b + 2] - P[c + 2]) - (P[b] - P[c]) * (z - P[c + 2]);
+      const d3 = (x - P[a]) * (P[c + 2] - P[a + 2]) - (P[c] - P[a]) * (z - P[a + 2]);
+      if (!((d1 < 0 || d2 < 0 || d3 < 0) && (d1 > 0 || d2 > 0 || d3 > 0))) return true;
+    }
+    return false;
+  };
+  // a path through a park has grass on both sides of it; a footway along a street has it on one side at most.
+  // Decided per vertex (the shader blends between them), from four points just off the path's edge
+  const seen = new Uint8Array(S.length);
+  for (let t = 0; t < I.length; t++) {
+    const v = I[t];
+    if (S[v] !== 5 || seen[v]) continue;
+    seen[v] = 1;
+    const x = P[v * 3], z = P[v * 3 + 2];
+    let n = 0;
+    for (const [dx, dz] of [[1.1, 0], [-1.1, 0], [0, 1.1], [0, -1.1], [0.8, 0.8], [-0.8, -0.8], [0.8, -0.8], [-0.8, 0.8]]) if (onLawn(x + dx, z + dz)) n++;
+    if (n >= 6) out[v] = 1;
+  }
+  return out;
+}
+
+const STEP = 3;          // metres between stations along a street
+const LANE = 3.2;        // marked lane width on wide carriageways
+const HALF_CAR = 0.93;
+
+export function buildRoadMarks(f: CityFile, ground: GroundBuffers, tramLines: number[][]): RoadMarks {
+  const st = new Streets(f.graph);
+  st.markTramEdges(tramLines);
+  const road = new Surface({ coords: f.asphalt.coords, rings: f.asphalt.rings });
+  const sig = new Signals(st, f.furniture, road);
+  const nb = neighbours(st);
+  const gm = new GroundMap(ground);
+  const C = ground.color;
+  const stats: Record<string, number> = { stripKm: 0, laneLineKm: 0, zebras: 0, zebraAtSignals: 0, zebraAtCrossings: 0, crossingNodes: 0, crossingNoRoom: 0, crossingOpen: 0, crossingTaken: 0, stopLines: 0, arrows: 0, busBoxes: 0, teeth: 0 };
+
+  /** exact distance to the kerb along a ray (the raster march finds the step, the outline the crossing) */
+  const kerb = (x: number, y: number, dx: number, dy: number, max = 25) => { const d = road.ray(x, y, dx, dy, max); return d >= max ? max : Math.max(0, d - 0.25); };
+  /** tarmac on top here (or the old paint written over it) */
+  const tarmac = (x: number, z: number) => {
+    const t = gm.top(x, z);
+    if (t < 0) return false;
+    const v = ground.index[t], s = ground.surf[v];
+    return s === 1 || (s === 0 && C[v * 3] > 0xe8 && C[v * 3 + 1] > 0xe8);
+  };
+
+  // ---- tram tracks, as points every 2 m
+  const tramCells = new Map<number, number[]>();
+  const tk = (x: number, z: number) => (Math.floor(x / 8) + 4000) * 8000 + Math.floor(z / 8) + 4000;
+  for (const l of tramLines) for (let k = 0; k + 3 < l.length; k += 2) {
+    const ax = l[k], az = l[k + 1], bx = l[k + 2], bz = l[k + 3], n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / 2));
+    for (let q = 0; q <= n; q++) { const x = ax + ((bx - ax) * q) / n, z = az + ((bz - az) * q) / n, key = tk(x, z); let c = tramCells.get(key); if (!c) tramCells.set(key, (c = [])); c.push(x, z); }
+  }
+  const tramWithin = (x: number, z: number, r: number) => {
+    const n = Math.ceil(r / 8);
+    for (let i = -n; i <= n; i++) for (let j = -n; j <= n; j++) {
+      const c = tramCells.get(tk(x + i * 8, z + j * 8));
+      if (c) for (let k = 0; k < c.length; k += 2) if (Math.hypot(c[k] - x, c[k + 1] - z) < r) return true;
+    }
+    return false;
+  };
+
+  // ---- junction boxes: every node where three or more streets meet, with the widest street through it
+  const N = f.graph.nodes, R = f.graph.roads;
+  const maxW = new Float32Array(st.count);
+  for (let i = 0; i < R.length; ) {
+    const n = R[i + 4], w = R[i + 1] / 10;
+    if (!(R[i + 2] & 32)) for (let k = 0; k < n; k++) { const id = R[i + 5 + k]; if (w > maxW[id]) maxW[id] = w; }
+    i += 5 + n;
+  }
+  const JG = new Map<number, number[]>();
+  const jk = (x: number, y: number) => (Math.floor(x / 40) + 500) * 1000 + Math.floor(y / 40) + 500;
+  for (let v = 0; v < st.count; v++) if (nb[v].length >= 3) { const k = jk(st.x[v], st.y[v]); let c = JG.get(k); if (!c) JG.set(k, (c = [])); c.push(v); }
+  /** metres to the edge of the nearest junction box (negative inside one) */
+  const boxDistance = (x: number, y: number) => {
+    let best = 1e9;
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
+      const c = JG.get(jk(x + i * 40, y + j * 40));
+      if (c) for (const v of c) best = Math.min(best, Math.hypot(st.x[v] - x, st.y[v] - y) - (maxW[v] / 2 + 5.5));
+    }
+    return best;
+  };
+
+  // =====================================================================================================
+  // strips
+  // =====================================================================================================
+  const strip = new MarkMesh();
+  let ri = -1;
+  for (let i = 0; i < R.length; ) {
+    ri++;
+    const cls = R[i], w = R[i + 1] / 10, flags = R[i + 2], n = R[i + 4];
+    const ids = R.slice(i + 5, i + 5 + n);
+    i += 5 + n;
+    if (flags & 32 || cls > 5 || n < 2) continue;
+    const two = !(flags & 3), dir = flags & 2 ? -1 : 1;
+
+    // stations
+    const X: number[] = [], Z: number[] = [], U: number[] = [], TX: number[] = [], TZ: number[] = [], sharp: boolean[] = [], nodeAt: number[] = [];
+    let u = 0, twinLen = 0, len = 0;
+    for (let k = 0; k + 1 < ids.length; k++) {
+      const a = ids[k], b = ids[k + 1];
+      const ax = N[a * 2] / 10, az = N[a * 2 + 1] / 10, bx = N[b * 2] / 10, bz = N[b * 2 + 1] / 10;
+      const l = Math.hypot(bx - ax, bz - az);
+      if (l < 0.05) continue;
+      const ux = (bx - ax) / l, uz = (bz - az) / l;
+      if (!two && (dir > 0 ? st.keepsRight(a, b) : st.keepsRight(b, a))) twinLen += l;
+      len += l;
+      const pieces = Math.max(1, Math.ceil(l / STEP));
+      for (let q = X.length ? 1 : 0; q <= pieces; q++) {
+        X.push(ax + ((bx - ax) * q) / pieces); Z.push(az + ((bz - az) * q) / pieces); U.push(u + (l * q) / pieces); TX.push(ux); TZ.push(uz); sharp.push(false);
+        nodeAt.push(q === pieces ? b : q === 0 ? a : -1);
+      }
+      // at the node the two pieces meet: the tangent is their mean, and a sharp bend carries nothing
+      if (k > 0 && X.length > pieces + 1) {
+        const j = X.length - pieces - 1, px = TX[j - 1] ?? ux, pz = TZ[j - 1] ?? uz;
+        const mx = px + ux, mz = pz + uz, ml = Math.hypot(mx, mz);
+        if (px * ux + pz * uz < 0.8 || ml < 1e-6) sharp[j] = true; else { TX[j] = mx / ml; TZ[j] = mz / ml; }
+      }
+      u += l;
+    }
+    const m = X.length;
+    if (m < 2 || len < 9) continue;
+    const twin = !two && twinLen > len * 0.5;
+    const lo = laneOffset(w, two || twin);
+    const cA = two ? lo : twin ? lo * dir : 0, cB = two ? -lo : twin ? (w >= 5.6 && lo < LANE - 1e-3 ? -lo * dir : lo * dir) : 0;
+
+    // measure every station
+    const half = w / 2;
+    const KL = new Float32Array(m), KR = new Float32Array(m), ok = new Uint8Array(m), openL = new Uint8Array(m), openR = new Uint8Array(m);
+    let nOk = 0, nOpenL = 0, nOpenR = 0, nTram = 0;
+    for (let k = 0; k < m; k++) {
+      const rx = -TZ[k], rz = TX[k];
+      let kr = kerb(X[k], Z[k], rx, rz), kl = kerb(X[k], Z[k], -rx, -rz);
+      const lim = half * 1.5 + 1.5;
+      if (kr > lim) { kr = half + 0.3; openR[k] = 1; }
+      if (kl > lim) { kl = half + 0.3; openL[k] = 1; }
+      KR[k] = kr; KL[k] = kl;
+      const tram = tramWithin(X[k], Z[k], half + 1.2);
+      if (tram) nTram++;
+      ok[k] = !sharp[k] && !tram && kr > 0.9 && kl > 0.9 && !(openL[k] && openR[k]) && boxDistance(X[k], Z[k]) > 0 && tarmac(X[k], Z[k]) ? 1 : 0;
+      if (ok[k]) { nOk++; nOpenL += openL[k]; nOpenR += openR[k]; }
+    }
+    if (nOk < 3) continue;
+    // metres to the nearest station that carries nothing: lines stop there, wear fades toward it and toward the ends
+    const D = new Float32Array(m).fill(1e9);
+    for (let k = 0; k < m; k++) if (!ok[k]) D[k] = 0;
+    for (let k = 1; k < m; k++) D[k] = Math.min(D[k], D[k - 1] + (U[k] - U[k - 1]));
+    for (let k = m - 2; k >= 0; k--) D[k] = Math.min(D[k], D[k + 1] + (U[k + 1] - U[k]));
+
+    // the lines of this street: v = lat0 + i * L for i in [iLo, iHi] (none when iHi < iLo)
+    const pick = (A: Float32Array) => { const s: number[] = []; for (let k = 0; k < m; k++) if (ok[k]) s.push(A[k]); s.sort((p, q) => p - q); return s[Math.floor(s.length * 0.2)]; };
+    const kl = pick(KL), kr = pick(KR);
+    let lat0 = 0, L = 1, iLo = 1, iHi = 0, solid = 0;
+    const onTracks = nTram > m * 0.3;
+    if (cls <= 4 && !onTracks) {
+      if (two) { if (w >= 5.6) { iLo = iHi = 0; solid = cls <= 3 && w >= 7.5 ? 1 : 0; } }
+      else if (twin && lo < LANE - 1e-3) { if (w >= 5.6) iLo = iHi = 0; }
+      else if (twin || w >= 9) {
+        // marked lanes with the cars' own lane in the middle of one: lines half a lane either side of it, and on
+        L = LANE; lat0 = (twin ? lo * dir : 0) - LANE / 2;
+        // (a line is laid only where a lane is left between it and the cars parked at the kerb)
+        const margin = 4.7;
+        iLo = Math.ceil((-kl + margin - lat0) / L - 1e-6); iHi = Math.floor((kr - margin - lat0) / L + 1e-6);
+      }
+    }
+    const lines = iHi >= iLo;
+    // an edge line where no car can park between the lane and the kerb (main streets only)
+    let edge = 0;
+    if (cls <= 3 && !onTracks) {
+      if (nOpenR < nOk * 0.3 && kr - (Math.max(cA, cB) + HALF_CAR) < 2.3) edge |= 1;
+      if (nOpenL < nOk * 0.3 && kl - (-Math.min(cA, cB) + HALF_CAR) < 2.3) edge |= 2;
+    }
+    const seed = Math.floor(rand(ri * 7919 + 17) * 1024) / 1024;
+    const b4 = [lat0, L, iLo, iHi], flagsOut = solid + edge * 2;
+    let run = -1;
+    for (let k = 0; k < m; k++) {
+      const live = D[k] > 0 || (k > 0 && D[k - 1] > 0) || (k + 1 < m && D[k + 1] > 0);
+      if (!live) { run = -1; continue; }
+      const rx = -TZ[k], rz = TX[k];
+      const wl = KL[k] + 0.05, wr = KR[k] + 0.05;
+      // a.z: lines live here (1) or not; c.w: how much of the wear shows (fades over 8 m, and at the street's ends)
+      const endFade = Math.min(1, Math.min(U[k], U[m - 1] - U[k]) / 8);
+      const a4 = [KL[k], KR[k], D[k] > 0 ? 1 : 0, seed];
+      const c4 = [flagsOut, cA, cB, Math.min(1, D[k] / 8) * endFade];
+      const i0 = strip.v(X[k] - rx * wl, Z[k] - rz * wl, U[k], -wl, a4, b4, c4, openL[k], openR[k]), i1 = strip.v(X[k] + rx * wr, Z[k] + rz * wr, U[k], wr, a4, b4, c4, openL[k], openR[k]);
+      if (run >= 0) { strip.idx.quad(run, run + 1, i1, i0); stats.stripKm += (U[k] - U[k - 1]) / 1000; if (lines) stats.laneLineKm += ((U[k] - U[k - 1]) * (iHi - iLo + 1)) / 1000; }
+      run = i0;
+    }
+  }
+
+  // =====================================================================================================
+  // paint across the street
+  // =====================================================================================================
+  const paint = new MarkMesh();
+  const placed = new Map<number, number[]>();
+  const pk = (x: number, y: number) => (Math.floor(x / 16) + 2000) * 4000 + Math.floor(y / 16) + 2000;
+  const clear = (x: number, y: number, d: number) => {
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
+      const c = placed.get(pk(x + i * 16, y + j * 16));
+      if (c) for (let k = 0; k < c.length; k += 2) if (Math.hypot(c[k] - x, c[k + 1] - y) < d) return false;
+    }
+    return true;
+  };
+  const take = (x: number, y: number) => { const k = pk(x, y); let c = placed.get(k); if (!c) placed.set(k, (c = [])); c.push(x, y); };
+  const roadOf = (a: number, b: number) => st.roadBetween(a, b);
+  const nominalOf = (a: number, b: number) => { const rd = roadOf(a, b); return rd >= 0 ? st.roadWidth[rd] : 7; };
+  /** the cross-section at a point of a street: kerb distances right and left of (dx, dy), or the street's own half
+   *  width on a side that has no kerb of its own (the other carriageway of a divided road, a square) */
+  const section = (x: number, y: number, dx: number, dy: number, nominal: number) => {
+    const rx = -dy, ry = dx, lim = (nominal / 2) * 1.6 + 2;
+    let right = kerb(x, y, rx, ry), left = kerb(x, y, -rx, -ry), open = 0;
+    if (right > lim) { right = nominal / 2 + 0.2; open++; }
+    if (left > lim) { left = nominal / 2 + 0.2; open++; }
+    return { right, left, open };
+  };
+  let seedN = 1;
+  /** (in steps of 1/1024: the shader rounds it back after interpolation) */
+  const seedOf = () => Math.floor(rand(seedN++ * 31) * 1024) / 1024;
+  const zebra = (x: number, y: number, dx: number, dy: number, nominal: number, why: 'signal' | 'crossing') => {
+    if (!road.isRoad(x, y)) return false;
+    const s = section(x, y, dx, dy, nominal);
+    if (s.open >= 2) { if (why === 'crossing') stats.crossingOpen++; return false; }
+    if (s.right + s.left < 2.6) { if (why === 'crossing') stats.crossingNoRoom++; return false; }
+    if (!clear(x, y, 6.5)) { if (why === 'crossing') stats.crossingTaken++; return false; }
+    const rx = -dy, ry = dx, mid = (s.right - s.left) / 2, hw = (s.right + s.left) / 2 - 0.2;
+    paint.quad(x + rx * mid, y + ry * mid, dx, dy, hw, -1.5, 1.5, [PAINT.zebra, hw, 1.5, seedOf()]);
+    take(x, y);
+    stats.zebras++;
+    return true;
+  };
+  const stopLine = (mo: Mouth, solidLine = true) => {
+    const len = Math.hypot(st.x[mo.j] - st.x[mo.m], st.y[mo.j] - st.y[mo.m]);
+    if (len < 8) return false;
+    const nominal = nominalOf(mo.m, mo.j);
+    const s = section(mo.x, mo.y, mo.dx, mo.dy, nominal);
+    if (s.open >= 2 || !road.isRoad(mo.x, mo.y)) return false;
+    const rx = -mo.dy, ry = mo.dx;
+    const from = mo.oneway ? -s.left + 0.25 : 0.12, to = s.right - 0.25;
+    if (to - from < 1.2) return false;
+    const mid = (from + to) / 2, hw = (to - from) / 2;
+    if (solidLine) { paint.quad(mo.x + rx * mid, mo.y + ry * mid, mo.dx, mo.dy, hw, -0.25, 0.25, [PAINT.stop, hw, 0.25, seedOf()]); stats.stopLines++; }
+    else { paint.quad(mo.x + rx * mid, mo.y + ry * mid, mo.dx, mo.dy, hw, -0.35, 0.35, [PAINT.teeth, hw, 0.35, seedOf()]); stats.teeth++; }
+    return true;
+  };
+  /** arrows on an approach, 6 m back from its stop line, one per marked lane of its own direction */
+  const arrows = (mo: Mouth) => {
+    const rd = roadOf(mo.m, mo.j);
+    if (rd < 0 || st.roadClass[rd] > 4) return;
+    let S = 0, Lf = 0, Rt = 0;
+    for (const n of nb[mo.j]) {
+      if (n === mo.m || !canDrive(st, mo.j, n)) continue;
+      const ex = st.x[n] - st.x[mo.j], ey = st.y[n] - st.y[mo.j], el = Math.hypot(ex, ey) || 1;
+      const cos = (mo.dx * ex + mo.dy * ey) / el, cross = (mo.dx * ey - mo.dy * ex) / el;
+      if (cos > 0.8) S = 1; else if (cos > -0.8) { if (cross > 0) Rt = 1; else Lf = 1; }
+    }
+    if (S + Lf + Rt < 2) return;
+    const two = st.roadTwoWay[rd], twin = !two && st.keepsRight(mo.m, mo.j);
+    const lo = laneOffset(st.roadWidth[rd], two || twin), w = st.roadWidth[rd];
+    const lanes: [number, number][] = [];
+    if (!two && twin && w >= 5.6 && lo < LANE - 1e-3) lanes.push([-lo, S + Lf * 2 || 1], [lo, S + Rt * 4 || 1]);
+    else lanes.push([two || twin ? lo : 0, S + Lf * 2 + Rt * 4]);
+    const rx = -mo.dy, ry = mo.dx;
+    for (const [off, glyph] of lanes) {
+      const x = mo.x - mo.dx * 9 + rx * off, y = mo.y - mo.dy * 9 + ry * off;
+      if (!tarmac(x, y) || !tarmac(x - mo.dx * 3, y - mo.dy * 3) || tramWithin(x, y, 2.2) || boxDistance(x, y) < 1) continue;
+      if (kerb(x, y, rx, ry, 4) < 1.1 || kerb(x, y, -rx, -ry, 4) < 1.1) continue;
+      paint.quad(x, y, mo.dx, mo.dy, 0.75, 0, 5, [PAINT.arrow, 0.75, 5, seedOf()], [glyph, 0, 0, 0]);
+      stats.arrows++;
+    }
+  };
+
+  // signals: the stop line at the measured mouth, a zebra 3 m beyond it, arrows before it
+  const done = new Set<string>();
+  for (const a of sig.approaches) {
+    const lined = stopLine(a);
+    const nominal = nominalOf(a.m, a.j);
+    for (const t of [3.0, 2.3, 3.8]) {
+      if (a.t - t < 1) continue;
+      if (zebra(a.x + a.dx * t, a.y + a.dy * t, a.dx, a.dy, nominal, 'signal')) { done.add(`${a.m}>${a.j}`); stats.zebraAtSignals++; break; }
+    }
+    if (lined) arrows(a);
+  }
+  for (const a of sig.stopApproaches.values()) { if (stopLine(a)) arrows(a); }
+  for (const a of sig.giveWayApproaches) stopLine(a, false);
+  // mapped crossings: where the map has them, kerb to kerb, square to the street
+  const Fc = f.furniture.crossings;
+  for (let i = 0; i < Fc.length; i += 2) {
+    const n = Fc[i];
+    if (nb[n].length === 0 || nb[n].length > 2) continue;
+    stats.crossingNodes++;
+    // which way is the nearest junction (within 25 m along the street)?
+    let j = -1, mPrev = -1, towardX = 0, towardY = 0;
+    for (const first of nb[n]) {
+      let prev = n, cur = first, dist = Math.hypot(st.x[cur] - st.x[n], st.y[cur] - st.y[n]);
+      for (let hop = 0; hop < 6 && dist < 25; hop++) {
+        if (nb[cur].length >= 3) { j = cur; mPrev = prev; towardX = st.x[first] - st.x[n]; towardY = st.y[first] - st.y[n]; break; }
+        const nxt = nb[cur].find((q) => q !== prev);
+        if (nxt === undefined) break;
+        dist += Math.hypot(st.x[nxt] - st.x[cur], st.y[nxt] - st.y[cur]);
+        prev = cur; cur = nxt;
+      }
+      if (j >= 0) break;
+    }
+    if (j >= 0 && done.has(`${mPrev}>${j}`)) { stats.crossingTaken++; continue; }
+    const a = nb[n][0], b = nb[n][1] ?? n;
+    let dx = st.x[b] - st.x[a], dy = st.y[b] - st.y[a];
+    const l = Math.hypot(dx, dy) || 1;
+    dx /= l; dy /= l;
+    const nominal = nominalOf(a, n);
+    // away from the junction, if the street is still flaring at the node
+    const tl = Math.hypot(towardX, towardY) || 1, ax = j >= 0 ? -towardX / tl : 0, ay = j >= 0 ? -towardY / tl : 0;
+    let ok = false;
+    for (const sft of j >= 0 ? [0, 1.5, 3, 4.5] : [0]) {
+      const x = st.x[n] + ax * sft, y = st.y[n] + ay * sft;
+      const s = section(x, y, dx, dy, nominal);
+      if (s.open >= 2 || s.right + s.left > nominal * 1.35 + 3) continue;
+      if (zebra(x, y, dx, dy, nominal, 'crossing')) { ok = true; break; }
+      break;
+    }
+    if (ok) { stats.zebraAtCrossings++; if (j >= 0) done.add(`${mPrev}>${j}`); }
+  }
+
+  // bus stops: a yellow box at the kerb, the word BUS in it
+  const segCells = new Map<number, number[]>();
+  const sk = (x: number, z: number) => (Math.floor(x / 30) + 2000) * 4000 + Math.floor(z / 30) + 2000;
+  for (let s = 0; s < st.segA.length; s++) {
+    const a = st.segA[s], b = st.segB[s], l = Math.hypot(st.x[b] - st.x[a], st.y[b] - st.y[a]);
+    for (let d = 0; d <= l; d += 12) { const t = l ? d / l : 0, k = sk(st.x[a] + (st.x[b] - st.x[a]) * t, st.y[a] + (st.y[b] - st.y[a]) * t); let c = segCells.get(k); if (!c) segCells.set(k, (c = [])); if (c[c.length - 1] !== s) c.push(s); }
+  }
+  const bs = f.furniture.busStops ?? [];
+  const boxes: number[] = [];
+  for (let i = 0; i + 1 < bs.length; i += 2) {
+    const px = bs[i] / 10, pz = bs[i + 1] / 10;
+    let best = 14, bsg = -1, bt = 0;
+    for (let gx = -1; gx <= 1; gx++) for (let gz = -1; gz <= 1; gz++) for (const s of segCells.get(sk(px + gx * 30, pz + gz * 30)) ?? []) {
+      const a = st.segA[s], b = st.segB[s], vx = st.x[b] - st.x[a], vz = st.y[b] - st.y[a], m2 = vx * vx + vz * vz || 1;
+      const t = Math.max(0, Math.min(1, ((px - st.x[a]) * vx + (pz - st.y[a]) * vz) / m2));
+      const d = Math.hypot(st.x[a] + vx * t - px, st.y[a] + vz * t - pz);
+      if (d < best) { best = d; bsg = s; bt = t; }
+    }
+    if (bsg < 0) continue;
+    const a = st.segA[bsg], b = st.segB[bsg], rd = st.segRoad[bsg];
+    if (st.roadTunnel[rd] || st.roadClass[rd] > 4) continue;
+    const l = Math.hypot(st.x[b] - st.x[a], st.y[b] - st.y[a]) || 1;
+    let ux = (st.x[b] - st.x[a]) / l, uz = (st.y[b] - st.y[a]) / l;
+    const cx = st.x[a] + (st.x[b] - st.x[a]) * bt, cz = st.y[a] + (st.y[b] - st.y[a]) * bt;
+    const two = st.roadTwoWay[rd];
+    // the direction of travel on the stop's side of the street
+    const lat = (px - cx) * -uz + (pz - cz) * ux;
+    if (two) { if (Math.abs(lat) < 1) continue; if (lat < 0) { ux = -ux; uz = -uz; } }
+    else if (!canDrive(st, a, b)) { ux = -ux; uz = -uz; }
+    const rx = -uz, rz = ux;
+    const side = two ? 1 : ((px - cx) * rx + (pz - cz) * rz) >= 0 ? 1 : -1;
+    const w = st.roadWidth[rd], k0 = kerb(cx, cz, rx * side, rz * side);
+    if (k0 > (w / 2) * 1.5 + 1.5 || k0 < 2.9) continue;
+    const off = k0 - 0.2 - 1.3, x = cx + rx * side * off, z = cz + rz * side * off;
+    if (boxDistance(x, z) < 4 || tramWithin(x, z, 3) || !clear(x, z, 9)) continue;
+    let room = true;
+    for (const t of [-6, 0, 6]) if (!tarmac(x + ux * t, z + uz * t) || Math.abs(kerb(cx + ux * t, cz + uz * t, rx * side, rz * side) - k0) > 0.7) room = false;
+    for (let q = 0; q < boxes.length && room; q += 2) if (Math.hypot(boxes[q] - x, boxes[q + 1] - z) < 22) room = false;
+    if (!room) continue;
+    // (b.y: which side the kerb is on, in the quad's own frame)
+    paint.quad(x, z, ux, uz, 1.3, -6, 6, [PAINT.bus, 1.3, 6, seedOf()], [GLYPH_BUS, side, 0, 0]);
+    boxes.push(x, z);
+    stats.busBoxes++;
+  }
+  return { strip: strip.out(), paint: paint.out(), stats };
+}

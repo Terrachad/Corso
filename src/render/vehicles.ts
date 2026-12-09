@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries, toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { dressHero } from './carLamps';
 
 /**
  * Procedural cars. Each body is lofted from cross-sections along +x (forward), y up, z to the side:
@@ -515,6 +516,8 @@ export async function loadHeroModel(url: string) {
       mat.needsUpdate = true;
     }
   });
+  // lit headlamps and tail lamps, and windows of dark tinted glass that show the cabin (carLamps.ts)
+  dressHero(heroModel);
   return true;
 }
 

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import type { PlaneTrees, TreeVariant } from './planeTrees';
 
 // Procedural props: tree species with near/far levels of detail, Milanese lamp posts, chimneys.
 
@@ -259,28 +260,97 @@ export class Forest {
     });
   }
 
+  // (?v=next) the grown trees (planeTrees.ts) for the planes and limes near the camera: per kind (null where
+  // none was grown), per level of detail, wood and leaves; and each kind's matrices at the grown tree's scale
+  private grown: (THREE.InstancedMesh[][] | null)[] | null = null;
+  private grownMats: (Float32Array | null)[] = [];
+  private grownR: [number, number, number] = [45, 130, 320];
+
+  /**
+   * Draws the mapped and park planes and limes with the trees grown in Blender within `lodDistances[2]` of the
+   * view (the young plane, and a full-grown one brought to the same height; the two limes). Poplars, ornamental
+   * trees and pines keep their leaf cards. Only for the card-tree kinds (?v=next).
+   */
+  usePlaneTrees(pt: PlaneTrees) {
+    if (this.kinds.length < 4) return;
+    const young = pt.byName.get('plane_young'), big = pt.byName.get('plane_free_b');
+    // kinds are species x 2 variants: plane 0/1, lime 2/3
+    const pick: [TreeVariant | undefined, number][] = [
+      [young, 1],
+      [big, young && big ? young.height / big.height : 0.65],
+      [pt.byName.get('lime_a'), 1],
+      [pt.byName.get('lime_b'), 1],
+    ];
+    this.grownR = pt.lodDistances;
+    this.grown = this.kinds.map((_, k) => {
+      const [v, f] = pick[k] ?? [undefined, 1];
+      if (!v) { this.grownMats.push(null); return null; }
+      // the instance matrices with the grown tree's own scale folded in
+      const src = this.mats[k], out = new Float32Array(src.length);
+      for (let j = 0; j < src.length; j += 16) {
+        for (let c = 0; c < 12; c++) out[j + c] = src[j + c] * (c % 4 === 3 ? 1 : f);
+        out[j + 12] = src[j + 12]; out[j + 13] = src[j + 13]; out[j + 14] = src[j + 14]; out[j + 15] = src[j + 15];
+      }
+      this.grownMats.push(out);
+      const M = pt.materials[v.species], n = Math.max(1, src.length / 16);
+      return [0, 1, 2].map((lod) => {
+        const L = v.lods[lod], parts: THREE.InstancedMesh[] = [];
+        for (const [g, m, depth] of [[L?.wood, M.bark, M.barkDepth], [L?.leaf, M.leaf, M.leafDepth]] as const) {
+          if (!g) continue;
+          const im = new THREE.InstancedMesh(g, m, n);
+          im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+          im.frustumCulled = false;
+          im.count = 0;
+          im.castShadow = lod < 2; im.receiveShadow = true;
+          im.customDepthMaterial = depth;
+          this.group.add(im);
+          parts.push(im);
+        }
+        return parts;
+      });
+    });
+    this.lastR = -1;
+  }
+
   /** Re-partition when the camera target has moved enough. */
   update(x: number, z: number, cameraDistance: number) {
     const cityView = cameraDistance > 900;
     const near = cityView ? 0 : this.nearR, mid = cityView ? 260 : this.midR;
     // close views see a few hundred metres at most (then fog): trees beyond that aren't drawn at all
     const far = cityView ? Infinity : Math.max(this.cull, cameraDistance * 7);
-    const key = near + (cityView ? 0.5 : 0) + far * 1e-6;
-    if (Math.hypot(x - this.lastX, z - this.lastZ) < 25 && key === this.lastR) return;
+    // (the camera distance moves the grown trees' detail too: re-partition when it changes by 10 m)
+    const key = near + (cityView ? 0.5 : 0) + far * 1e-6 + (this.grown ? Math.round(cameraDistance / 10) * 1e-9 : 0);
+    // (the grown trees switch detail within tens of metres: re-partition more often)
+    if (Math.hypot(x - this.lastX, z - this.lastZ) < (this.grown && !cityView ? 6 : 25) && key === this.lastR) return;
     this.lastX = x; this.lastZ = z; this.lastR = key;
     const n2 = near * near, m2 = mid * mid, f2 = far * far;
+    const g2 = this.grownR.map((r) => r * r);
+    // (distances are taken from the view's centre: the camera stands this much further off, so a tree under a
+    // high camera never gets the near model)
+    const lift = (cameraDistance * 0.85) ** 2;
     for (let k = 0; k < this.kinds.length; k++) {
       const mats = this.mats[k], pos = this.pos[k];
       const arrs = this.meshes[k].map((m) => m.instanceMatrix.array as Float32Array);
-      const counts = [0, 0, 0];
+      const counts = [0, 0, 0], gc = [0, 0, 0];
+      const gk = !cityView && this.grown ? this.grown[k] : null, gm = this.grownMats[k];
       for (let j = 0; j < pos.length / 2; j++) {
         const dx = pos[j * 2] - x, dz = pos[j * 2 + 1] - z, d2 = dx * dx + dz * dz;
         if (d2 > f2) continue;
-        const lod = d2 < n2 ? 0 : d2 < m2 ? 1 : 2;
+        // (the parks' and streets' single trees: the grown near and mid models only; the cards beyond)
+        if (gk && gm && d2 + lift < g2[1]) {
+          const lod = d2 + lift < g2[0] ? 0 : 1;
+          for (const im of gk[lod]) (im.instanceMatrix.array as Float32Array).set(gm.subarray(j * 16, j * 16 + 16), gc[lod] * 16);
+          gc[lod]++;
+          continue;
+        }
+        // (beyond the grown trees, the cards' mid and far copies only)
+        const lod = d2 < n2 && !gk ? 0 : d2 < m2 ? 1 : 2;
         arrs[lod].set(mats.subarray(j * 16, j * 16 + 16), counts[lod] * 16);
         counts[lod]++;
       }
       this.meshes[k].forEach((m, lod) => { m.count = counts[lod]; m.instanceMatrix.needsUpdate = true; });
+      const all = this.grown?.[k];
+      if (all) all.forEach((parts, lod) => { for (const im of parts) { im.count = gk ? gc[lod] : 0; im.instanceMatrix.needsUpdate = true; } });
     }
   }
 }

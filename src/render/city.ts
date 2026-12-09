@@ -289,7 +289,7 @@ export interface CityMeshes {
 /** `next`: the redesigned street surfaces and calmer roofs (?v=next); without it everything is as before. */
 export function createCity(build: CityBuild, u: Uniforms, atlas: { albedo: THREE.Texture; detail: THREE.Texture }, next = false, kit?: NextKit): CityMeshes {
   const group = new THREE.Group();
-  const photos = next && kit ? { asphalt: photoSet('worn_asphalt', kit.renderer), setts: photoSet('patterned_cobblestone', kit.renderer), wet: kit.wet } : undefined;
+  const photos = next && kit ? { asphalt: photoSet('worn_asphalt', kit.renderer), setts: photoSet('patterned_cobblestone', kit.renderer), fine: photoSet('asphalt_03', kit.renderer), wet: kit.wet } : undefined;
   const groundMat = next ? (time: { value: number }, tile: { value: THREE.Vector4 }) => streetMaterial(time, tile, photos) : groundMaterial;
 
   // the ground in 800 m tiles, so frustum culling skips what is off screen. Every tile shares the one vertex
@@ -297,6 +297,8 @@ export function createCity(build: CityBuild, u: Uniforms, atlas: { albedo: THREE
   // tile to its own rectangle, so layering across tile edges is exactly that of the single mesh.
   const G = build.ground, GP = G.position, GI = G.index;
   const pos = new THREE.BufferAttribute(GP, 3), col = new THREE.BufferAttribute(G.color, 3, true), surf = new THREE.BufferAttribute(G.surf, 1);
+  // (?v=next) what the map knows about a vertex beyond its surface: 1 = a footpath through a park
+  const aux = photos ? new THREE.BufferAttribute(G.aux ?? new Uint8Array(G.surf.length), 1) : null;
   const TILE = 800, tiles = new Map<string, number[]>();
   // the base slab (the first, kilometres-wide triangles, under everything) is one background mesh of its own
   let lead = 0;
@@ -307,6 +309,7 @@ export function createCity(build: CityBuild, u: Uniforms, atlas: { albedo: THREE
   if (lead) {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', pos); g.setAttribute('color', col); g.setAttribute('surf', surf);
+    if (aux) g.setAttribute('aux', aux);
     g.setIndex(new THREE.BufferAttribute(GI.slice(0, lead), 1));
     const slab = new THREE.Mesh(g, groundMat(u.uTime, { value: new THREE.Vector4(-1e9, -1e9, 1e9, 1e9) }));
     slab.receiveShadow = true; slab.renderOrder = -6; slab.frustumCulled = false; slab.matrixAutoUpdate = false;
@@ -327,6 +330,7 @@ export function createCity(build: CityBuild, u: Uniforms, atlas: { albedo: THREE
     const [i, j] = k.split(',').map(Number);
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', pos); g.setAttribute('color', col); g.setAttribute('surf', surf);
+    if (aux) g.setAttribute('aux', aux);
     g.setIndex(new THREE.BufferAttribute(GP.length / 3 > 65535 ? new Uint32Array(list) : new Uint16Array(list), 1));
     // bounds of the tile itself (its triangles may reach further, but nothing outside it is drawn)
     g.boundingSphere = new THREE.Sphere(new THREE.Vector3((i + 0.5) * TILE, 0, (j + 0.5) * TILE), TILE * 0.75);

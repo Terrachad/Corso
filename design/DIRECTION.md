@@ -1,6 +1,6 @@
 # Corso: direction
 
-Status: stage 2, a vertical slice (six passes; the latest is 9.4f). Two places (camera H, Viale Monte Nero; camera S, the Via Cusani junction)
+Status: stage 2, a vertical slice (six passes and a roads milestone; the latest is 9.4h). Two places (camera H, Viale Monte Nero; camera S, the Via Cusani junction)
 are built toward the new bar behind `?v=next`. The app that opens without the flag is unchanged. Sections 1 to 8
 are stage 1 as written; where stage 2 overturns them it says so there, and section 9 holds the stage-2 bar, what
 was built, what still falls short and the plan to roll the slice out.
@@ -629,6 +629,104 @@ else. Not started; the brief for the next session:
   (`streetMaterial.ts`: the photographed tarmac now reads as brown gravel under the low sun); the worn marking
   set by rule from the map's lanes and crossings (the worker already writes dashes and zebras: find why none
   shows at A), all visual, no drivable vertex moved. Then the pale island and square.
+
+### 9.4h Roads, first milestone (2026-12-08): tarmac, the marking set, the street's shade
+
+Frames (every one looked at): `review/r1-a.jpg`, `r1-s.jpg`, `r1-z.jpg` (a signalled zebra junction on Via della
+Moscova, view Z), `r1-m.jpg` (the same street in a building's shade from the drive camera, view M: the owner's
+"shadows are making street completely black" frame), `r1-h.jpg`, `r1-d.jpg`, `r1-arrow.jpg` (from above: arrow,
+stop line, zebra, drains, a cover), `r1-motion-a-1…4.jpg` (0.4 s apart at 43 km/h), `r1-classic-check.jpg` (no
+flag). Before: `r1-a-before.jpg`, `r1-s-before.jpg`, `r1-m-before.jpg`. Sheets: `r1-a-compare.jpg` (top: `p6-A`,
+the flat interim grade that was dropped; bottom: now, and this session's start), `r1-m-compare.jpg`,
+`r1-s-compare.jpg` (`p3-S`, this session's start, now, `p6-S`).
+Views by name from the console: `__milano.shot('name', 'A' | 'S' | 'H' | 'D' | 'M' | 'Z')`.
+
+**Why no marking showed at A.** Three causes, all rules, none a draw bug. (1) Both carriageways of the bastione
+are one-way, and the worker's only line rule was a centre dash on two-way streets: one-way streets had no lane
+line at all, and no street had an edge line. (2) The nearest stop line was 91 m ahead and the nearest zebra
+130 m: a pixel tall from A. (3) The zebra rule refused most of what the map has: 380 zebras for 3,979 mapped
+crossing nodes, because a crossing sits a few metres before its junction and the rule kept everything out of a
+radius round every junction node and demanded a uniform section (read from the rule; its refusals were not
+counted one by one).
+
+**Why the street went black and brown.** Not the albedo and not the fill. The grade's contrast is a straight
+line through 0.5 applied to linear values, so everything under 0.106 (a third of the way up the display's range)
+was cut to zero one channel at a time: a street in open shade lost all three channels (black), a dark warm grey
+lost blue and green first (the red-brown block ground and pavement, the brown tarmac, the black awnings).
+`looks.ts`: the same line down to a knee at 0.16, then a toe taken on the brightest channel with the colour
+scaled along it, so darks keep their hue and reach black only at black. Above the knee nothing changed, which is
+what keeps the warm low sun of p5 and p6 (a first try that softened the whole curve read flat and was dropped
+after the owner's "lost that touch of sweet light"). The street's shade is then lifted by light, not exposure:
+tarmac, paving, pavement tops and the road layer take 1.8 times the indirect light of a wall, a little warm
+(`ROAD.uSkyFill`, `streetMaterial.ts`): the open sky lies over a street, a wall sees half of it. Porphyry setts
+are left out of it (they went pale and flat at S with it).
+
+Built (all behind `?v=next`, desktop tier):
+- **Tarmac** (`streetMaterial.ts`, `asphalt()`): dark blue-grey binder; the fine photographed set (`asphalt_03`)
+  at two scales and turns for grain, relief and roughness, the worn set large for weathering as tone only; pale
+  aggregate chips up close; sections tens of metres across, each a little older or newer; polish in broad
+  patches. Colour from the palette only, no photo colour, no repeat to follow.
+- **The street-aligned layer** (`src/city/roadMarks.ts`, `src/render/roadLayer.ts`): one ribbon per stretch of
+  street, kerb to kerb (kerbs measured by ray against the asphalt outline every 3 m), with metres along and
+  across. The shader lays on it lane lines (3 m on, 4.5 off), a solid centre line on main two-way streets, edge
+  lines, wheel-track rubber and polish, an oil line, trenches along and cuts across with sealed edges, square
+  patches, sealed cracks, round and square cast-iron covers in their collars, drains at the foot of each kerb.
+  151.6 km of ribbon, 80.3 km of lane line.
+- **Lanes from the rule the cars drive by** (`laneOffset`, carriageways of divided roads keeping right): a
+  two-way street gets its centre line; a carriageway under 12.8 m a line between its two lanes; wider ones and
+  plain one-ways from 9 m get 3.2 m lanes with the cars' own lane in the middle of one, and a line only where a
+  lane is left between it and the cars parked at the kerb (4.7 m). Counted on all 26,743 line stations: no line
+  closer than 1.30 m to the lane centre the builder derives from that rule (per street; divided roads by the
+  majority of their pieces). Not checked against routes as driven: keep-right per piece, lanes moved off tram
+  tracks and lanes eased from a kerb can differ. The map carries no lane counts.
+- **Across the street** (same file): 540 stop lines at the measured mouths; 3,724 zebras (522 at signals, 3 m
+  past the stop line; 3,202 at mapped crossings, moved back along the street while it is still flaring);
+  182 arrows by the movements the junction allows; 18 rows of give-way teeth; 145 yellow bus boxes with BUS from
+  the map's stops; 19,198 parking bays, one under every parked car of the simulation's layout and the empty ones
+  between two cars of a row, blue, yellow or white by street.
+- **Every edge is coverage** (the share of the pixel a line covers), blended, no cut-outs; the layer writes no
+  depth and is ordered after the ground and before everything that stands on it, as the ground's own paint is:
+  nothing to z-fight. The paint written into the ground mesh is discarded in the shader (the buffers stay).
+- **The pale fields.** The square at the left of S is a street the map tags as slabs (surface id 8): it was
+  drawn as pale polished granite; now masselli, diagonal courses of dark granite. The island's inner field and
+  the forecourts are the base under the whole city (no map polygon; `bdb4a4` never met the test meant for it):
+  now poured concrete in bays. Footways mapped on their own (id 5) were pale gravel everywhere: now pavement
+  asphalt, gravel only where a path has grass on both sides (`groundAux`, a new per-vertex byte). Car parks are
+  tarmac. The red-brown block ground was the grade, above.
+
+Proofs: ground hashes with and without the flag `d74760a1`, `eaa162e0`, `a3712e06`, `2bc6fcb5`, `9b68628c`,
+taken before the first edit and after the last. `src/sim/` and `src/city/streetRules.ts` byte-identical to
+`../_milano-backups/pre-roads-20261208`. Without the flag: no road layer, no aux, the straight grade
+(`r1-classic-check.jpg`). `vite.review.config.ts` is new: the dev server on 5191 without hot reload, for a
+review tab while other sessions save files.
+
+Still wrong:
+- A itself has little paint: the rule gives a 9 m one-way with parking no lane line, so the hero frame shows
+  bays and, further on, the dashes of the 13.4 m stretch. Honest to how the car drives; thin for a hero.
+- Tarmac close to the camera is still too clean and even: the grain is finer than a pixel beyond a few metres
+  and streaks along the view under anisotropic filtering. Wear reads from above (M, Z) more than from A.
+- Tar bands are matt on purpose: with any gloss they flashed white against the sun.
+- Zebras and arrows are over-worn in places (`r1-arrow.jpg`), near-new in others; no yellow edging, no STOP
+  lettering, no hatching, no cycle lanes. Bus and taxi lanes: the map has none, so none are laid.
+- Streets with tram tracks carry no ribbon (no lines, no wear) and the bays' colour is a hash, not a survey.
+- Ribbons end at junction boxes: wear stops there and the box is plain tarmac. Where two streets meet end to
+  end the lines can jog.
+- Arrows stand in the simulation's lane only; lane offsets moved for trams or eased from a kerb are not followed.
+- Squares in direct sun still lean ochre (`r1-arrow.jpg`); masselli read as flat dark from S; the forecourt is
+  15 cm below the raised pavement beside it.
+- The awning the owner saw as a floating orange rectangle: by the builder's code it is a shop awning seen from
+  above, a bare sloped quad with no arms; not confirmed from the street, not changed. Awnings no longer go black
+  (the grade).
+- The knee is one number for every look; `fog`, `afternoon`, `blue` and night were not looked at with it.
+- Cost not measured (owner's rule). The ribbon is one more blended layer over most of the roadway.
+- Motion judged from four stills 0.4 s (4.8 m) apart, not watched: flicker and crawl of thin lines are untested.
+- At S the shaded setts are now grey-black where they were deep red-brown (`r1-s-compare.jpg`): the toe keeps
+  hue, and the red was the old clip. Whether that reads as a loss is the owner's call.
+- The base under the city and its 2.6 km pad is now dark concrete everywhere; the city view C was not shot.
+- The street fill also applies at night and with `?wet`; the road layer has no wet path. Neither was looked at.
+- Streets with tram tracks lost the centre dashes the ground mesh gave them (discarded, not laid again).
+- The worker builds a second street graph, surface raster, signal set and ground map for the marks: load time
+  is up and not measured.
 
 ### 9.5 Revised plan
 

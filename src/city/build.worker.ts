@@ -12,6 +12,7 @@ import { replacedBuildings } from './landmarkSites';
 import { buildBuildingsNext, buildDetail, type DetailMesh } from './buildingsNext';
 import { buildPavement, type Pavement } from './pavement';
 import { F32 as NextF32 } from './geomUtil';
+import { buildRoadMarks, groundAux, type RoadMarks } from './roadMarks';
 
 export interface BuildingChunk {
   position: Float32Array;
@@ -30,6 +31,8 @@ export interface GroundBuffers {
   surf: Uint8Array;
   color: Uint8Array;
   index: Uint32Array;
+  /** ?v=next only, for looks alone: 1 on the vertices of a footpath that runs through a park (src/city/roadMarks.ts) */
+  aux?: Uint8Array;
 }
 export interface SkirtBuffers {
   position: Float32Array; // x,y,z
@@ -57,6 +60,8 @@ export interface CityBuild {
   detailCells?: string[];
   /** ?v=next only: every wall that stands on the ground, as segments (ax, az, bx, bz) in metres: what a tree's crown must clear */
   walls?: Float32Array;
+  /** ?v=next only: what lies on the roadway (street-aligned strips and paint), for looks alone */
+  roadMarks?: RoadMarks;
 }
 export type WorkerMsg =
   | { type: 'progress'; stage: string; value: number }
@@ -996,6 +1001,9 @@ self.onmessage = async (e: MessageEvent<{ url?: string; next?: boolean; detail?:
     const { trees, street: streetTrees } = buildTrees(f);
     const chimneys = nextChimneys ? nextChimneys.out() : CHIM.out();
     const pavement = next ? buildPavement(f, tramLinesOf(f.trams)) : undefined;
+    // (the ground buffers themselves are finished above and not written again: these read them)
+    const roadMarks = next ? buildRoadMarks(f, ground, tramLinesOf(f.trams)) : undefined;
+    if (next) ground.aux = groundAux(ground);
     const tp: number[] = [];
     for (const p of tramLinesOf(f.trams)) {
       for (let k = 0; k + 3 < p.length; k += 2) {
@@ -1020,12 +1028,15 @@ self.onmessage = async (e: MessageEvent<{ url?: string; next?: boolean; detail?:
       trams: f.trams,
       pavement, detailCells,
       walls: next ? wallSegments(f) : undefined,
+      roadMarks,
       stats: { buildings: f.buildings.height.length, pitchedRoofs: pitched, buildingTris: tris, groundTris: ground.index.length / 3, chunks: chunks.length, trees: trees.length / 4, dashes, zebras },
     };
     const transfer: Transferable[] = [ground.position.buffer, ground.color.buffer, ground.index.buffer, ground.surf.buffer, trees.buffer, chimneys.buffer, skirt.position.buffer, skirt.alpha.buffer, skirt.index.buffer];
     for (const c of chunks) { transfer.push(c.position.buffer, c.normal.buffer, c.color.buffer, c.facade.buffer, c.index.buffer); if (c.fac2) transfer.push(c.fac2.buffer); }
     if (pavement) for (const m of [pavement.pave, pavement.kerb]) transfer.push(m.position.buffer, m.normal.buffer, m.uv.buffer, m.kind.buffer, m.index.buffer);
     if (pavement) transfer.push(pavement.gutter.position.buffer, pavement.gutter.alpha.buffer, pavement.gutter.index.buffer);
+    if (roadMarks) for (const m of [roadMarks.strip, roadMarks.paint]) transfer.push(m.position.buffer, m.uv.buffer, m.a.buffer, m.b.buffer, m.c.buffer, m.index.buffer);
+    if (ground.aux) transfer.push(ground.aux.buffer);
     post({ type: 'done', build }, transfer);
   } catch (err) {
     post({ type: 'error', message: (err as Error).message });

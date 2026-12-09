@@ -8,6 +8,10 @@ const glowMaterial = (color: number, uNight: { value: number }, shape: 'pool' | 
   new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
+    // drawn over the street: pulled toward the camera so it never shares a depth with the paving under it
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -8,
     blending: THREE.AdditiveBlending,
     uniforms: { uColor: { value: new THREE.Color(color) }, uNight },
     vertexShader: /* glsl */ `
@@ -93,7 +97,8 @@ export function streetLamps(st: Streets, uNight: { value: number }, raster: Rast
     const a = heads[i];
     const lx = spots[i * 2] + Math.cos(a) * 1.9, lz = spots[i * 2 + 1] + Math.sin(a) * 1.9;
     const s = 15 + ((i * 7919) % 5);
-    m.makeScale(s, 1, s).setPosition(lx, 0.15, lz);
+    // just above the raised pavements (15 cm): level with them, pool and paving fought for the same depth
+    m.makeScale(s, 1, s).setPosition(lx, 0.2, lz);
     pools.setMatrixAt(i, m);
     q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), -a);
     p.set(spots[i * 2], 0, spots[i * 2 + 1]);

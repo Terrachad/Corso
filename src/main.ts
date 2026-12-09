@@ -17,6 +17,7 @@ import { setupLikeApp, tramLines } from './sim/appSetup';
 import { createFacadeAtlas } from './render/facadeAtlas';
 import { CameraRig } from './render/cameraRig';
 import { Fleet, heroMesh, loadCarModels, loadHeroModel, poseWheels, WHEEL_R } from './render/vehicles';
+import { setCarNight } from './render/carLamps';
 import { loadTreeModels } from './render/props';
 import { RouteLine, Rays, Beacon, Halo } from './render/overlays';
 import type { CityBuild, WorkerMsg } from './city/build.worker';
@@ -37,9 +38,11 @@ import { NEXT } from './flags';
 import { LOOKS } from './render/looks';
 import { tramOverhead } from './render/tramWires';
 import { avenueTrees, AvenueRows } from './render/avenueTrees';
+import { loadPlaneTrees } from './render/planeTrees';
 import { streetLife } from './render/streetLife';
 import { photoSetsReady } from './render/textures';
 import { ROAD } from './render/streetMaterial';
+import { RoadLayer } from './render/roadLayer';
 
 const ACCENT = 0xff5b14;
 // bump whenever network inputs or the road surface change, so an old saved brain can't override a retrain
@@ -87,6 +90,13 @@ const treesPromise = loadTreeModels(new URL('models/trees.glb', document.baseURI
 const worker = new BuildWorker();
 // (?v=next on a desktop GPU: the worker also builds the redesign's facades and pavements, and stays to stream relief)
 const nextCity = NEXT && !stage.lite;
+// (?v=next) the avenue plane trees grown in Blender (public/models/trees-next): their manifest first, for the
+// crown sizes the rows are fitted to; the meshes follow and take over from the card trees near the camera
+type PlaneManifest = { variants: { name: string; habit: number; footRadius: number; extent: { back: number; front: number } }[] };
+let planeManifest: PlaneManifest | null = null;
+const planeManifestPromise = nextCity
+  ? fetch(new URL('models/trees-next/trees.json', document.baseURI).href).then((r) => r.json() as Promise<PlaneManifest>).then((j) => { planeManifest = j; }).catch(() => {})
+  : Promise.resolve();
 let onDetail: ((mesh: DetailMesh) => void) | null = null;
 worker.postMessage({ url: new URL('data/milano.json', document.baseURI).href, next: nextCity });
 worker.onmessage = async (e: MessageEvent<WorkerMsg>) => {
@@ -97,7 +107,7 @@ worker.onmessage = async (e: MessageEvent<WorkerMsg>) => {
   else {
     if (!nextCity) worker.terminate();
     setLoad('Starting the engine', 0.97);
-    const [brainFile] = await Promise.all([brainPromise, carsPromise, treesPromise, furniturePromise, heroPromise]);
+    const [brainFile] = await Promise.all([brainPromise, carsPromise, treesPromise, furniturePromise, heroPromise, planeManifestPromise]);
     boot(m.build, brainFile);
   }
 };
@@ -136,6 +146,9 @@ function boot(build: CityBuild, brainFile: any) {
   const city = createCity(build, stage.uniforms, createFacadeAtlas(stage.renderer), nextCity, nextCity ? { u: stage.uniforms, renderer: stage.renderer, sunDir: stage.sunUniform, worker, wet: stage.wet } : undefined);
   if (city.detail) onDetail = (mesh) => city.detail!.accept(mesh);
   stage.scene.add(city.group);
+  // (?v=next) what lies on the roadway: lane lines, wear, covers, zebras, arrows, bays
+  const roadLayer = nextCity && build.roadMarks ? new RoadLayer(build.roadMarks, stage.renderer) : null;
+  if (roadLayer) stage.scene.add(roadLayer.group);
   // modelled landmarks stream in after the first frame
   placeLandmarks(stage.scene);
   const names = build.meta.names;
@@ -170,6 +183,7 @@ function boot(build: CityBuild, brainFile: any) {
   // weak GPUs (lite tier): a little less traffic and fewer trams in the bubble around the car
   setupLikeApp(world, build.trams, stage.phone, Number(params.get('trams') ?? (stage.lite ? 8 : 10)), stage.lite ? (stage.phone ? 55 : 95) : undefined);
   if (world.parked) parked.setSpots(world.parked.spots);
+  if (roadLayer && world.parked) roadLayer.setBays(world.parked.spots, (x, z, dx, dz, max) => world.surface.ray(x, z, dx, dz, max));
   const tramView = new TramView(12);
   tramView.load(new URL('models/tram.glb', document.baseURI).href).then(() => stage.scene.add(tramView.group)).catch((e) => console.warn('tram not loaded', e));
   // phones: fewer cars around, lighter levels of detail sooner
@@ -214,13 +228,26 @@ function boot(build: CityBuild, brainFile: any) {
     if (overhead) xz(overhead.poles, tall);
     const mapped: number[] = [];
     for (let i = 0; i < build.streetTrees; i++) mapped.push(build.trees[i * 4], build.trees[i * 4 + 1]);
+    // fitted to the grown plane trees' crowns where their manifest arrived (per habit, the larger of its two variants)
+    const pv = planeManifest?.variants.filter((v) => v.habit <= 2) ?? [];
+    const extents = pv.length ? [0, 1, 2].map((h) => {
+      const vs = pv.filter((v) => v.habit === h);
+      return { back: Math.max(...vs.map((v) => v.extent.back)), front: Math.max(...vs.map((v) => v.extent.front)) };
+    }) : undefined;
     const rows = avenueTrees({
       roads: build.graph.roads, nodeX: world.streets.x, nodeY: world.streets.y, degree: world.signals.degree, names,
       raster: placeOn, surfAt: (x, z) => groundMap.surfAt(x, z), walls: build.walls, mapped, poles, lamps: tall, crossings: crossingPts,
+      extents, foot: pv.length ? Math.max(...pv.map((v) => v.footRadius)) : undefined,
     });
     avenue = new AvenueRows(rows.trees, city.cards);
     avenueStats = rows.stats;
     stage.scene.add(avenue.group);
+    if (extents) {
+      const rowsRef = avenue;
+      loadPlaneTrees({ base: new URL('models/trees-next/', document.baseURI).href, anisotropy: stage.renderer.capabilities.getMaxAnisotropy(), uniforms: { uTime: stage.uniforms.uTime, uSunDir: stage.sunUniform } })
+        .then((pt) => { rowsRef.usePlaneTrees(pt); city.forest.usePlaneTrees(pt); })
+        .catch((e) => console.warn('plane trees not loaded', e));
+    }
     culler.add(avenue.pits, 0.6);
     for (const t of rows.trees) trunks.push(t.x, t.z);
   }
@@ -837,6 +864,7 @@ function boot(build: CityBuild, brainFile: any) {
     stage.uniforms.uCut.value = rig.following && rig.distance < 420 ? 1 : 0;
     stage.setFocusStyle(rig.distance);
     stage.setNight(night);
+    setCarNight(night);
     routeLine.width = NEXT ? Math.max(0.24, rig.distance * 0.0045) : Math.max(1.6, rig.distance * 0.0075);
     halo.update(pose.x, pose.z, rig.distance);
     beacon.tick();
@@ -945,6 +973,7 @@ function boot(build: CityBuild, brainFile: any) {
     H: { at: [1208, 1372, -0.35, 0.94], cam: [1209.3, 1372.5, 12, 1.36, 123.1] }, D: { cam: [-936, 96, 140, 0.7, -19] },
     // (a street in open shade seen from the drive camera, and a zebra junction from close)
     M: { at: [-470, -864, 0.96, 0.27], follow: { d: 40, p: 0.8 } },
+    Z: { at: [-446, -858, 0.96, 0.27], follow: { d: 13, p: 1.22 } },
   };
   const shot = async (name: string, view: string | (typeof VIEWS)[string], scale = 1) => {
     const v = typeof view === 'string' ? VIEWS[view] : view;
@@ -961,5 +990,5 @@ function boot(build: CityBuild, brainFile: any) {
     advance(0);
     return `${name} ${await capture(name, scale)} look ${stage.lookName} hero ${h.x.toFixed(0)},${h.y.toFixed(0)}`;
   };
-  (window as any).__milano = { world, stage, rig, city, build, perf, setMode, ui, advance, hold, capture, shot, VIEWS, ROAD, LOOKS, overhead, life, parked, modelTraffic, tramView, groundMap, furniture, lampPosts, culler, avenue, avenueStats };
+  (window as any).__milano = { world, stage, rig, city, build, perf, setMode, ui, advance, hold, capture, shot, VIEWS, ROAD, roadLayer, LOOKS, overhead, life, parked, modelTraffic, tramView, groundMap, furniture, lampPosts, culler, avenue, avenueStats };
 }

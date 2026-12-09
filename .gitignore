@@ -1,0 +1,28 @@
+# Tracked: the code, the map and its raw sources, the brains, the research.
+node_modules/
+dist/
+dist-phone/
+review/
+_scrapped-v1/
+
+# Large binary assets (models and textures), kept out of history
+models/
+public/models/
+public/textures/
+
+# Run control files and run logs
+.program-pause
+.train-pause
+.arms-pause
+*-log.txt
+*-report.txt
+*-status.json
+overnight-report.txt
+
+# data-raw: only the map's raw sources and the review drive caches
+data-raw/*
+!data-raw/milano.json
+!data-raw/furniture.json
+!data-raw/restrictions.json
+!data-raw/drives/
+!data-raw/champions/

@@ -13,7 +13,7 @@ type Spot = ParkedSpot;
 export class ParkedCars {
   readonly group = new THREE.Group();
   private spots: Spot[] = [];
-  readonly fleet = new ModelFleet(NEAR, true);
+  readonly fleet = new ModelFleet(NEAR, true, false);
   private last = -1e9;
   private camera = new THREE.Vector3();
 

@@ -24,6 +24,12 @@ const LIGHT_NEAR = 8;
 const LIGHT_BACK = 9;
 /** A/B switch: TRAM_BOX=0 lets a tram into a lit junction it can't clear (see boxAhead) */
 const TRAM_BOX = (globalThis as any).process?.env?.TRAM_BOX !== '0';
+/** TRAM_REACT=1 (research/driving/PLAN.md item 16; off until a review adopts it): a tram driver's late emergency brake.
+ *  A moving car whose path (heading and speed held) brings it in front of the tram's nose within 2 s, seen for 0.7 s
+ *  (a driver's reaction), makes the tram brake at 6 m/s2. Without it, trams braked only for what stood in their path
+ *  and drove on (some still speeding up) into cars that were plainly entering it: 21 of g288's 72 tram crashes in the
+ *  48 h review drives (research/driving/plan/tram-check-review-g288.md) */
+const TRAM_REACT = (globalThis as any).process?.env?.TRAM_REACT === '1';
 
 interface Line { x: Float32Array; y: Float32Array; s: Float32Array; len: number }
 interface End { line: number; atStart: boolean }
@@ -45,6 +51,8 @@ export class Tram {
   /** the body a standing tram has been waiting behind, and for how long */
   waitOn = 0;
   waitFor = 0;
+  /** seconds a car has been predicted in front of the nose (TRAM_REACT) */
+  react = 0;
   /** time spent held at a dead end in view (see advance) */
   endWait = 0;
   constructor(id: number) {
@@ -589,6 +597,20 @@ export class Trams {
           }
         }
       } else { t.waitOn = 0; t.waitFor = 0; }
+      // (TRAM_REACT) a moving car predicted in front of the nose within 2 s
+      if (TRAM_REACT) {
+        let pred = false;
+        obstacles.near(p.x + hx * 12, p.y + hy * 12, 22, (b) => {
+          if (pred || t.bodies.includes(b) || b.id >= 16_000_000 || b.v < 0.5) return;
+          const bhx = Math.cos(b.h), bhy = Math.sin(b.h);
+          for (let k = 0; k <= 20; k++) {
+            const q = k * 0.1, cx = b.x + bhx * b.v * q - (p.x + hx * t.v * q), cy = b.y + bhy * b.v * q - (p.y + hy * t.v * q);
+            const along = cx * hx + cy * hy, side = Math.abs(-cx * hy + cy * hx);
+            if (along > -2 && along < 6 && side < 2.2) { pred = true; return; }
+          }
+        });
+        t.react = pred ? t.react + dt : 0;
+      }
       // tell the car it waits for: that car may move off its tracks (it would otherwise see the tram as a wall
       // across its path and wait for the tram, which waits for it)
       const wf = t.v < 0.2 ? t.waitOn : 0;
@@ -608,7 +630,9 @@ export class Trams {
       if (red < Infinity) target = Math.min(target, Math.sqrt(2 * DEC * Math.max(0, red - 0.5)));
       // service braking; with something close in front, the emergency (track) brake: a car that pulls in just
       // ahead must never be driven into
-      const brake = gap < 8 ? 6 : DEC * 1.8;
+      const emergency = TRAM_REACT && t.react >= 0.7;
+      if (emergency) target = 0;
+      const brake = gap < 8 || emergency ? 6 : DEC * 1.8;
       t.v = t.v < target ? Math.min(target, t.v + ACC * dt) : Math.max(target, t.v - brake * dt);
       const ds = t.v * dt;
       t.nextStop -= ds;

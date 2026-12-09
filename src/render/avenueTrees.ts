@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { kerbDistance, offRoad, type Raster } from '../city/streetRules';
 import { crownExtent } from './cardTrees';
+import type { PlaneTrees } from './planeTrees';
 
 /**
  * The tree rows of Milan's viali and wide streets (?v=next), by rule. The map holds single mapped trees but no
@@ -49,6 +50,11 @@ export interface AvenueInputs {
   mapped: number[]; poles: number[]; crossings: number[];
   /** x, z of street lamps: their heads stand at crown height, so no tree within reach of one */
   lamps: number[];
+  /** the crowns the rows will be drawn with, per habit, at scale 1 (default: the card trees'); a tree may be
+   *  shrunk by up to a fifth to fit its room */
+  extents?: { back: number; front: number }[];
+  /** radius of the stem's flared foot at scale 1 (default: the card trees') */
+  foot?: number;
 }
 
 class Points {
@@ -120,7 +126,8 @@ export function avenueTrees(inp: AvenueInputs) {
   const lamps = new Points(8);
   for (let i = 0; i < inp.lamps.length; i += 2) lamps.add(inp.lamps[i], inp.lamps[i + 1]);
   for (let i = 0; i < inp.mapped.length; i += 2) mapped.add(inp.mapped[i], inp.mapped[i + 1]);
-  const ext = HABITS.map(crownExtent);
+  const ext = inp.extents ?? HABITS.map(crownExtent);
+  const foot = inp.foot ?? FOOT;
   const trees: AvenueTree[] = [];
   const stats = { streets: 0, trees: 0, habits: [0, 0, 0], onRoad: 0, narrowPavement: 0, noRoom: 0, taken: 0, junction: 0, indoors: 0, lamp: 0 };
   const hash = (a: number, b: number) => { const s = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return s - Math.floor(s); };
@@ -166,9 +173,14 @@ export function avenueTrees(inp: AvenueInputs) {
           if (pave < 1.9) { stats.narrowPavement++; continue; }
           const off = Math.max(0.8, Math.min(1.7, pave * 0.38));
           const x = cx + nx * (kerb + off), z = cy + ny * (kerb + off);
-          const seed = hash(x, z), scale = 0.96 + 0.2 * hash(z, x);
-          // the whole foot of the stem, flare included, clear of anything that reads as roadway
-          if (!offRoad(raster, x, z, FOOT * scale)) { stats.narrowPavement++; continue; }
+          const seed = hash(x, z);
+          let scale = 0.96 + 0.2 * hash(z, x);
+          // the whole foot of the stem, flare included, clear of anything that reads as roadway (a younger,
+          // slimmer tree where the pavement is tight)
+          if (!offRoad(raster, x, z, foot * scale)) {
+            if (!offRoad(raster, x, z, foot * scale * 0.82)) { stats.narrowPavement++; continue; }
+            scale *= 0.82;
+          }
           if (poles.near(x, z, 1.8) || mapped.near(x, z, 7.5) || own.near(x, z, 7.5)) { stats.taken++; continue; }
           // (a lamp's head or a tram pole's top inside a crown: the tree gives way)
           if (lamps.near(x, z, LAMP_CLEAR)) { stats.lamp++; continue; }
@@ -177,12 +189,15 @@ export function avenueTrees(inp: AvenueInputs) {
           const room = walls.dist(x, z, 14) - PROJECTION;
           // the opposite side: the crown may not reach the house fronts across a narrow viale
           const across = kr + kl + off;
-          let habit = -1;
-          for (let h = 0; h < HABITS.length; h++) if (ext[h].back * scale <= room && ext[h].front * scale <= across + 1) { habit = h; break; }
+          let habit = -1, fit = scale;
+          for (let h = 0; h < HABITS.length; h++) {
+            const s = Math.min(scale, room / ext[h].back, (across + 1) / ext[h].front);
+            if (s >= scale * 0.8) { habit = h; fit = s; break; }
+          }
           if (habit < 0) { stats.noRoom++; continue; }
           own.add(x, z);
           // the habit's +x is the side it grows toward: the roadway
-          trees.push({ x, z, rot: Math.atan2(ny, -nx), scale, habit, seed });
+          trees.push({ x, z, rot: Math.atan2(ny, -nx), scale: fit, habit, seed });
           stats.habits[habit]++;
           planted++;
         }
@@ -193,7 +208,7 @@ export function avenueTrees(inp: AvenueInputs) {
   }
   stats.trees = trees.length;
   // (recounted with the same disc the stem's foot fills)
-  for (const t of trees) if (!offRoad(raster, t.x, t.z, FOOT * t.scale)) stats.onRoad++;
+  for (const t of trees) if (!offRoad(raster, t.x, t.z, foot * t.scale)) stats.onRoad++;
   return { trees, stats };
 }
 
@@ -249,27 +264,79 @@ export class AvenueRows {
     });
   }
 
+  // the grown plane trees (planeTrees.ts), once loaded: per bucket, per level of detail, wood and leaves
+  private plane: THREE.InstancedMesh[][][] | null = null;
+  private planeR: [number, number, number] = [45, 130, 320];
+
+  /**
+   * Draws the rows with the plane trees grown in Blender near the camera (three levels of detail out to
+   * `lodDistances[2]`); the card trees' far copy stays beyond that. Buckets are habit x variant, as built.
+   */
+  usePlaneTrees(pt: PlaneTrees) {
+    const names = [['plane_free_a', 'plane_free_b'], ['plane_lean_a', 'plane_lean_b'], ['plane_over_a', 'plane_over_b']];
+    this.planeR = pt.lodDistances;
+    this.plane = this.mats.map((mats, b) => {
+      const n = Math.max(1, mats.length / 16);
+      const v = pt.byName.get(names[Math.floor(b / 2)]?.[b % 2] ?? '') ?? pt.variants[0];
+      const M = pt.materials[v.species];
+      return [0, 1, 2].map((lod) => {
+        const L = v.lods[lod], parts: THREE.InstancedMesh[] = [];
+        for (const [g, m, depth] of [[L?.wood, M.bark, M.barkDepth], [L?.leaf, M.leaf, M.leafDepth]] as const) {
+          if (!g) continue;
+          const im = new THREE.InstancedMesh(g, m, n);
+          im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+          im.frustumCulled = false;
+          im.count = 0;
+          im.castShadow = lod < 2; im.receiveShadow = true;
+          im.customDepthMaterial = depth;
+          this.group.add(im);
+          parts.push(im);
+        }
+        return parts;
+      });
+    });
+    // the card trees' near and mid copies are no longer drawn
+    for (const ms of this.meshes) { ms[0].count = 0; ms[1].count = 0; }
+    this.lastR = -1;
+  }
+
   update(x: number, z: number, cameraDistance: number) {
     const cityView = cameraDistance > 900;
     const near = cityView ? 0 : this.nearR, mid = cityView ? 260 : this.midR;
     const far = cityView ? Infinity : Math.max(this.cull, cameraDistance * 7);
-    const key = near + (cityView ? 0.5 : 0) + far * 1e-6;
-    if (Math.hypot(x - this.lastX, z - this.lastZ) < 20 && key === this.lastR) return;
+    // (the camera distance moves the grown trees' detail too: re-partition when it changes by 10 m)
+    const key = near + (cityView ? 0.5 : 0) + far * 1e-6 + (this.plane ? Math.round(cameraDistance / 10) * 1e-9 : 0);
+    // (the grown trees switch detail within tens of metres: re-partition more often)
+    const step = this.plane && !cityView ? 6 : 20;
+    if (Math.hypot(x - this.lastX, z - this.lastZ) < step && key === this.lastR) return;
     this.lastX = x; this.lastZ = z; this.lastR = key;
     const n2 = near * near, m2 = mid * mid, f2 = far * far;
+    const plane = this.plane && !cityView ? this.plane : null;
+    const p2 = this.planeR.map((r) => r * r);
+    // (distances are taken from the view's centre: the camera stands this much further off)
+    const lift = (cameraDistance * 0.85) ** 2;
     for (let k = 0; k < this.meshes.length; k++) {
       const mats = this.mats[k], pos = this.pos[k];
       if (!pos.length) continue;
       const arrs = this.meshes[k].map((m) => m.instanceMatrix.array as Float32Array);
-      const counts = [0, 0, 0];
+      const counts = [0, 0, 0], pc = [0, 0, 0];
+      const pk = plane?.[k];
       for (let j = 0; j < pos.length / 2; j++) {
         const dx = pos[j * 2] - x, dz = pos[j * 2 + 1] - z, d2 = dx * dx + dz * dz;
         if (d2 > f2) continue;
-        const lod = d2 < n2 ? 0 : d2 < m2 ? 1 : 2;
-        arrs[lod].set(mats.subarray(j * 16, j * 16 + 16), counts[lod] * 16);
+        const m16 = mats.subarray(j * 16, j * 16 + 16);
+        if (pk && d2 + lift < p2[2]) {
+          const lod = d2 + lift < p2[0] ? 0 : d2 + lift < p2[1] ? 1 : 2;
+          for (const im of pk[lod]) (im.instanceMatrix.array as Float32Array).set(m16, pc[lod] * 16);
+          pc[lod]++;
+          continue;
+        }
+        const lod = pk ? 2 : d2 < n2 ? 0 : d2 < m2 ? 1 : 2;
+        arrs[lod].set(m16, counts[lod] * 16);
         counts[lod]++;
       }
       this.meshes[k].forEach((m, lod) => { m.count = counts[lod]; m.instanceMatrix.needsUpdate = true; });
+      if (this.plane) this.plane[k].forEach((parts, lod) => { for (const im of parts) { im.count = plane ? pc[lod] : 0; im.instanceMatrix.needsUpdate = true; } });
     }
   }
 }

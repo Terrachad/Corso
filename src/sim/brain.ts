@@ -4,7 +4,17 @@ import type { Rng } from './rng';
 
 // 27 inputs since 2026-11-29: the 7 rays again for cars only, and a crossing hazard (see Agent.sense). Older 19-input
 // networks load widened with the new inputs silent, and drive exactly as before.
-export const LAYOUT = [27, 24, 2] as const;
+// The trainer may switch to the honest sensor set (research/driving/PLAN.md 3.1, stage B): useInputs(45) adds inputs
+// 27-44 (Agent.sense, SENSORS.honest). The app and the default trainer stay at 27.
+export let LAYOUT: readonly number[] = [27, 24, 2];
+/** switches the network size for this process (before any network is made): 27 (default) or 45 (honest sensors) */
+export function useInputs(n: number) { LAYOUT = [n, 24, 2]; }
+/** inputs 27-44 of the honest sensor set (PLAN.md 3.1) */
+export const HONEST_LABELS = [
+  'rear ray −105°', 'rear ray −135°', 'ray 180°', 'rear ray +105°', 'rear ray +135°',
+  ...['−75°', '−45°', '−20°', '0°', '+20°', '+45°', '+75°', '−105°', '−135°', '180°', '+105°', '+135°'].map((a) => `ray ${a} 0.3 s ago`),
+  'tram tracks ahead',
+];
 
 export const INPUT_LABELS = [
   'ray −75°', 'ray −45°', 'ray −20°', 'ray 0°', 'ray +20°', 'ray +45°', 'ray +75°',
@@ -19,15 +29,28 @@ export function weightCount(layout: readonly number[] = LAYOUT) {
   return n;
 }
 
+/** the output-smoothing genes (research/driving/PLAN.md 3.2, stage B arm b1): 2 extra numbers after the weights, one
+ *  per output, α in out = α·previous + (1 − α)·network (clamped to 0-0.95). A network without them, or with α = 0,
+ *  drives exactly as before. */
+export const SMOOTH_GENES = 2;
+const ALPHA_MAX = 0.95;
+
 export class Brain {
   readonly w: Float32Array;
   /** activations of every layer from the last forward pass (for the visualiser) */
   readonly act: Float32Array[];
+  /** the smoothed outputs of the previous step (with smoothing genes) */
+  private prev: Float32Array | null = null;
 
   constructor(weights?: Float32Array, readonly layout: readonly number[] = LAYOUT) {
     this.w = weights ? new Float32Array(weights) : new Float32Array(weightCount(layout));
     this.act = layout.map((n) => new Float32Array(n));
   }
+
+  /** whether this network carries output-smoothing genes */
+  get smoothing() { return this.w.length === weightCount(this.layout) + SMOOTH_GENES; }
+  /** a new trip: no previous output to smooth towards */
+  resetState() { this.prev = null; }
 
   static random(rng: Rng, scale = 0.6) {
     const b = new Brain();
@@ -49,7 +72,15 @@ export class Brain {
         out[j] = Math.tanh(s);
       }
     }
-    return this.act[L.length - 1];
+    const out = this.act[L.length - 1];
+    if (this.w.length === o + SMOOTH_GENES) {
+      if (!this.prev) this.prev = Float32Array.from(out);
+      for (let k = 0; k < out.length && k < SMOOTH_GENES; k++) {
+        const a = Math.max(0, Math.min(ALPHA_MAX, this.w[o + k]));
+        out[k] = this.prev[k] = a * this.prev[k] + (1 - a) * out[k];
+      }
+    }
+    return out;
   }
 
   clone() { return new Brain(this.w, this.layout); }
@@ -75,12 +106,16 @@ export class Brain {
     const raw = o as { layout?: number[]; weights?: number[] };
     if (!raw || !Array.isArray(raw.layout) || !Array.isArray(raw.weights)) return null;
     let layout = raw.layout, weights = raw.weights;
+    // the output-smoothing genes ride after the weights (SMOOTH_GENES)
+    let tail: number[] = [];
+    if (layout.length === 3 && weights.length === weightCount(layout) + SMOOTH_GENES) { tail = weights.slice(-SMOOTH_GENES); weights = weights.slice(0, -SMOOTH_GENES); }
     // older, smaller networks are widened losslessly: same behaviour, room to learn more
     if (layout.join() !== LAYOUT.join() && layout.length === 3 && weights.length === weightCount(layout)) {
       const m = widen(weights, layout);
       if (m) ({ layout, weights } = m);
     }
     if (layout.join() !== LAYOUT.join() || weights.length !== weightCount()) return null;
+    weights = [...weights, ...tail];
     if (weights.some((v) => typeof v !== 'number' || !Number.isFinite(v))) return null;
     return new Brain(Float32Array.from(weights));
   }

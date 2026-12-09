@@ -97,12 +97,16 @@ export const FULL: WorldCfg = { traffic: TRAFFIC, trams: TRAMS_TRAIN, warmup: WA
 // calmer ones (tools/audit/score-why.ts). The first, empty-street levels keep FITNESS.crash in the classic score,
 // where a trip ends at the crash and a still-learning network must not prefer standing still.
 // A stall (G_STALL) is a car standing with nothing in its way for 6 s, or 90 s in any wait: the viewer sees it stuck.
-export const GRADED = { arrive: 100, paceTime: Number(process.env.PACE_TIME ?? 6), crash: WEIGHTS.crash, stall: WEIGHTS.stall, red: WEIGHTS.red, hold: 1.4 };
+export const GRADED = { arrive: 100, paceTime: Number(process.env.PACE_TIME ?? 6), crash: WEIGHTS.crash, stall: WEIGHTS.stall, red: WEIGHTS.red, hold: 1.4,
+  /** (the road rules) a metre over the speed limit, a right-of-way break */
+  speeding: WEIGHTS.speeding, row: WEIGHTS.row };
 /** the world of the trip being driven, for the audits (tools/audit/ref-driver.ts) */
 export const debugTrip: { traffic: Traffic | null; trams: Trams | null; obstacles: Obstacles | null } = { traffic: null, trams: null, obstacles: null };
 export type TripScore = { score: number; arrived: boolean; time: number; crashes: number; stalls: number; red: number; driven: number; risk: number; lag: number; steer: number; pedal: number;
   /** odometer (km, restarts included) and the reversals a viewer sees: steering (|steer| > 0.2 changes side, over 2 m/s), throttle/brake (|pedal| > 0.3, moving) */
-  km: number; steerRev: number; pedalRev: number };
+  km: number; steerRev: number; pedalRev: number;
+  /** (the road rules) metres over the speed limit, right-of-way breaks */
+  speeding: number; row: number };
 /** SCORE=costkm: a network's score is minus its pooled cost per km against the good driver, with penalties above
  *  the weaving and stop-go limits (research/driving/PLAN.md 4.2). KS, KT: penalty per reversal a km over TAU_S, TAU_T */
 export const COSTKM = process.env.SCORE === 'costkm';
@@ -226,6 +230,7 @@ export function makeRunner() {
       obstacles.underAt = (x, y) => surface.isUnder(x, y); obstacles.roadLevel = (r, s, x, y) => streets.levelAt(r, s, x, y);
       const traffic = new Traffic(streets, city.names, new Rng(trafficSeed), TRAFFIC, pool);
       traffic.sig = signals;
+      traffic.onRowBreak = () => a.noteRowBreak();
       traffic.bounds = BOUNDS;
       traffic.bubble = BUBBLE;
       traffic.lodRadius = 120; // distant traffic at 10 Hz: it can't reach the car within the next few seconds
@@ -286,6 +291,7 @@ export function makeRunner() {
     let trams: Trams | null = null;
     if (traffic) {
       traffic.sig = signals; traffic.bounds = BOUNDS; traffic.bubble = BUBBLE; traffic.lodRadius = 120;
+      traffic.onRowBreak = () => a.noteRowBreak();
       if (cfg.trams > 0) {
         const tr = new Trams(tramPolys, trafficSeed, cfg.trams);
         tr.bubble = 450; tr.onBlocked = (id) => traffic.retire(id); tr.retireBeyond = 0; tr.hideBeyond = 0; tr.orient(streets); tr.obeySignals(signals);
@@ -309,10 +315,10 @@ export function makeRunner() {
     };
     debugTrip.traffic = traffic; debugTrip.trams = trams; debugTrip.obstacles = obstacles;
     if (traffic) for (let t = 0; t < cfg.warmup; t += DT) world();
-    const out: TripScore = { score: 0, arrived: false, time: limit, crashes: 0, stalls: 0, red: 0, driven: 0, risk: 0, lag: 0, steer: 0, pedal: 0, km: 0, steerRev: 0, pedalRev: 0 };
+    const out: TripScore = { score: 0, arrived: false, time: limit, crashes: 0, stalls: 0, red: 0, driven: 0, risk: 0, lag: 0, steer: 0, pedal: 0, km: 0, steerRev: 0, pedalRev: 0, speeding: 0, row: 0 };
     let t = 0, reached = a.progress, hold = 0, lastX = 1e9, lastY = 1e9, failCount = 0, sSide = 0, pSide = 0;
-    let lane = 0, far = 0, risk = 0, steer = 0, lag = 0, pedal = 0;
-    const bank = () => { lane += a.laneError; far += a.farStand; risk += a.risk; steer += a.steerWork; lag += a.lag; pedal += a.pedalWork; };
+    let lane = 0, far = 0, risk = 0, steer = 0, lag = 0, pedal = 0, speeding = 0, row = 0;
+    const bank = () => { lane += a.laneError; far += a.farStand; risk += a.risk; steer += a.steerWork; lag += a.lag; pedal += a.pedalWork; speeding += a.overSpeed; row += a.rowBreaks; };
     // put the car back: just behind the failure, past a spot that keeps failing; on a free stretch of lane
     const restart = (): boolean | null => {
       const same = Math.hypot(a.x - lastX, a.y - lastY) < 30;
@@ -364,15 +370,16 @@ export function makeRunner() {
     out.risk = risk;
     out.score = out.driven + (out.arrived ? GRADED.arrive + (limit - out.time) * GRADED.paceTime : 0)
       - out.crashes * GRADED.crash - out.stalls * GRADED.stall - out.red * GRADED.red
-      - far * FITNESS.far - lane * FITNESS.lane - risk * FITNESS.risk - steer * FITNESS.smooth - lag * FITNESS.lag - pedal * FITNESS.pedal;
-    out.lag = lag; out.steer = steer; out.pedal = pedal;
+      - far * FITNESS.far - lane * FITNESS.lane - risk * FITNESS.risk - steer * FITNESS.smooth - lag * FITNESS.lag - pedal * FITNESS.pedal
+      - speeding * GRADED.speeding - row * GRADED.row;
+    out.lag = lag; out.steer = steer; out.pedal = pedal; out.speeding = speeding; out.row = row;
     return out;
   };
 
   /** a network scored on a set of trips (graded, see GRADED), as one entry of a generation */
   const score = (brain: Brain, routes: Route[], seeds: number[], onTrip?: () => void, cfg: WorldCfg = FULL): Result => {
     let f = 0, arrived = 0, crashed = 0, time = 0, red = 0, risk = 0, steer = 0, metres = 0;
-    let lag = 0, stalls = 0, pedal = 0, km = 0, sRev = 0, pRev = 0;
+    let lag = 0, stalls = 0, pedal = 0, km = 0, sRev = 0, pRev = 0, speeding = 0, row = 0;
     routes.forEach((r, k) => {
       const seed = seeds[k] ?? 0;
       const d = drive(brain, r, seed, worldFor(seed, cfg));
@@ -383,12 +390,12 @@ export function makeRunner() {
       crashed += d.crashes;
       red += d.red;
       steer += d.steer; metres += d.driven;
-      lag += d.lag; stalls += d.stalls; pedal += d.pedal; km += d.km; sRev += d.steerRev; pRev += d.pedalRev;
+      lag += d.lag; stalls += d.stalls; pedal += d.pedal; km += d.km; sRev += d.steerRev; pRev += d.pedalRev; speeding += d.speeding; row += d.row;
     });
     if (COSTKM) {
       const k = Math.max(0.05, km), rs = sRev / k, rt = pRev / k;
       // (the same formula as tools/race.ts cost(); risk = seconds of close calls, FITNESS.risk = RISK)
-      const cost = (lag + GRADED.crash * crashed + GRADED.stall * stalls + GRADED.red * red + FITNESS.smooth * steer + FITNESS.pedal * pedal + FITNESS.risk * risk) / k
+      const cost = (lag + GRADED.crash * crashed + GRADED.stall * stalls + GRADED.red * red + FITNESS.smooth * steer + FITNESS.pedal * pedal + FITNESS.risk * risk + GRADED.speeding * speeding + GRADED.row * row) / k
         + KS * Math.max(0, rs - TAU_S) + KT * Math.max(0, rt - TAU_T);
       return { f: -cost, arrived, crashed, time, red, risk, steer: rs, metres };
     }

@@ -41,7 +41,9 @@ export type WorldEvent =
   | { type: 'arrived'; label: string; seconds: number; metres: number }
   | { type: 'crashed'; reason: 'collision' | 'off-road' | 'stalled' | 'signal' }
   | { type: 'generation'; generation: number; best: number; arrived: number }
-  | { type: 'route'; route: Route };
+  | { type: 'route'; route: Route }
+  /** (the road rules) the network's car took a right of way: a car with priority braked hard or stopped for it */
+  | { type: 'rowBreak' };
 
 export class World {
   readonly streets: Streets;
@@ -105,10 +107,12 @@ export class World {
     this.signals = new Signals(this.streets, furniture, this.surface);
     this.traffic = new Traffic(this.streets, names, this.rng, 70);
     this.traffic.sig = this.signals;
+    this.traffic.onRowBreak = (heroId) => { if (heroId === this.hero.id) this.hero.noteRowBreak(); };
     this.traffic.bounds = bounds;
     this.pilot = pilot;
     this.hero = new Agent(pilot);
     this.hero.sig = this.signals;
+    this.hero.onRowBreak = () => this.emit({ type: 'rowBreak' });
   }
 
   on(fn: (e: WorldEvent) => void) { this.listeners.push(fn); }

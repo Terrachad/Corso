@@ -31,9 +31,11 @@ import { city, streets, trip, tramTrip, makeRunner, worldFor, FULL } from './tra
 import { WEIGHTS } from './score-weights';
 
 // risk: seconds of close calls (Agent.risk: under 0.7 s of headway, or closing with under 1.5 s to impact)
-type Sums = { n: number; km: number; lag: number; crashes: number; stalls: number; red: number; steer: number; pedal: number; sRev: number; pRev: number; arrived: number; risk: number };
-const zero = (): Sums => ({ n: 0, km: 0, lag: 0, crashes: 0, stalls: 0, red: 0, steer: 0, pedal: 0, sRev: 0, pRev: 0, arrived: 0, risk: 0 });
-const add = (a: Sums, b: Sums) => { for (const k of Object.keys(a) as (keyof Sums)[]) a[k] += b[k]; return a; };
+type Sums = { n: number; km: number; lag: number; crashes: number; stalls: number; red: number; steer: number; pedal: number; sRev: number; pRev: number; arrived: number; risk: number;
+  /** (the road rules) metres over the limit, right-of-way breaks */
+  speeding: number; row: number };
+const zero = (): Sums => ({ n: 0, km: 0, lag: 0, crashes: 0, stalls: 0, red: 0, steer: 0, pedal: 0, sRev: 0, pRev: 0, arrived: 0, risk: 0, speeding: 0, row: 0 });
+const add = (a: Sums, b: Sums) => { for (const k of Object.keys(a) as (keyof Sums)[]) a[k] += b[k] ?? 0; return a; };
 const total = (list: Sums[]) => list.reduce((a, b) => add(a, b), zero());
 
 if (!isMainThread) {
@@ -47,6 +49,7 @@ if (!isMainThread) {
       const d = drive(new Brain(w), r, m.seeds[k], worldFor(m.seeds[k], FULL));
       s.n++; s.km += d.km; s.lag += d.lag; s.crashes += d.crashes; s.stalls += d.stalls; s.red += d.red;
       s.steer += d.steer; s.pedal += d.pedal; s.sRev += d.steerRev; s.pRev += d.pedalRev; s.arrived += d.arrived ? 1 : 0; s.risk += d.risk;
+      s.speeding += d.speeding ?? 0; s.row += d.row ?? 0;
       return s;
     }));
     parentPort!.postMessage({ id: m.id, out });
@@ -114,7 +117,8 @@ if (!isMainThread) {
   const RISK = Number(env.RISK ?? 0);
   const cost = (s: Sums) => {
     const km = Math.max(0.05, s.km);
-    return (s.lag + WEIGHTS.crash * s.crashes + WEIGHTS.stall * s.stalls + WEIGHTS.red * s.red + WEIGHTS.smooth * s.steer + WEIGHTS.pedal * s.pedal + RISK * (s.risk ?? 0)) / km
+    return (s.lag + WEIGHTS.crash * s.crashes + WEIGHTS.stall * s.stalls + WEIGHTS.red * s.red + WEIGHTS.smooth * s.steer + WEIGHTS.pedal * s.pedal + RISK * (s.risk ?? 0)
+      + WEIGHTS.speeding * (s.speeding ?? 0) + WEIGHTS.row * (s.row ?? 0)) / km
       + KS * Math.max(0, s.sRev / km - tau[0]) + KT * Math.max(0, s.pRev / km - tau[1]);
   };
   const rates = (s: Sums) => { const km = Math.max(0.05, s.km), n = Math.max(1, s.n); return `weaving ${(s.sRev / km).toFixed(0)}/km, stop-go ${(s.pRev / km).toFixed(0)}/km, crashes ${(s.crashes / n).toFixed(2)}/trip, red lights ${(s.red / n).toFixed(2)}/trip, close calls ${((s.risk ?? 0) / km).toFixed(1)} s/km`; };
@@ -200,7 +204,7 @@ if (!isMainThread) {
     try { writeFileSync(STATUS + '.tmp', JSON.stringify(s, null, 1)); renameSync(STATUS + '.tmp', STATUS); } catch { /* busy: next time */ }
   };
   const liveStatus = () => { if (Date.now() - lastLive > 2000) { lastLive = Date.now(); status('training'); } };
-  const r1 = (s: Sums) => { const km = Math.max(0.05, s.km), n = Math.max(1, s.n); return { cost: Math.round(cost(s)), weaving: Math.round(s.sRev / km), stopGo: Math.round(s.pRev / km), crashPerTrip: +(s.crashes / n).toFixed(2), redPerTrip: +(s.red / n).toFixed(2), closeCallsPerKm: +((s.risk ?? 0) / km).toFixed(1), lagPerKm: Math.round(s.lag / km), trips: s.n }; };
+  const r1 = (s: Sums) => { const km = Math.max(0.05, s.km), n = Math.max(1, s.n); return { cost: Math.round(cost(s)), weaving: Math.round(s.sRev / km), stopGo: Math.round(s.pRev / km), crashPerTrip: +(s.crashes / n).toFixed(2), redPerTrip: +(s.red / n).toFixed(2), closeCallsPerKm: +((s.risk ?? 0) / km).toFixed(1), lagPerKm: Math.round(s.lag / km), speedingPerKm: +((s.speeding ?? 0) / km).toFixed(1), rowPerTrip: +((s.row ?? 0) / n).toFixed(3), trips: s.n }; };
   const dur = (h: number) => { const m = Math.max(0, Math.round(h * 60)); return `${Math.floor(m / 60)} h ${m % 60} min`; };
   const binomTail = (k: number, n: number) => { let p = 0, c = 1; for (let i = 0; i <= n; i++) { if (i > 0) c = (c * (n - i + 1)) / i; if (i >= k) p += c; } return p / 2 ** n; };
 

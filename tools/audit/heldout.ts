@@ -60,7 +60,7 @@ if (!isMainThread) {
       id: j.id, rec: {
         s: t.s, len: +route.length.toFixed(0), driven: +d.driven.toFixed(1), arrived: d.arrived, clean: d.arrived && d.crashes + d.stalls + d.red === 0,
         time: +d.time.toFixed(1), crashes: d.crashes, stalls: d.stalls, red: d.red, lag: +d.lag.toFixed(1), steer: +d.steer.toFixed(2), pedal: +d.pedal.toFixed(2),
-        km: +d.km.toFixed(4), sRev: d.steerRev, pRev: d.pedalRev, standing: +standing.toFixed(1), inc,
+        km: +d.km.toFixed(4), sRev: d.steerRev, pRev: d.pedalRev, standing: +standing.toFixed(1), speeding: +d.speeding.toFixed(1), row: d.row, inc,
       },
     });
   });

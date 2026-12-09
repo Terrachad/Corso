@@ -15,4 +15,8 @@ export const WEIGHTS = {
   smooth: Number(env.SMOOTH ?? 2),
   /** a unit of throttle/brake change while moving: stop-go */
   pedal: Number(env.PEDAL ?? 0.5),
+  /** (the road rules) a metre driven over the speed limit, beyond 3 km/h of tolerance (Agent.overSpeed) */
+  speeding: Number(env.SPEEDING ?? 3),
+  /** (the road rules) a right-of-way break: a car with priority had to brake hard or stop for it (Agent.rowBreaks) */
+  row: Number(env.G_ROW ?? 400),
 };

@@ -68,6 +68,8 @@ export class Signals {
   /** approaches that carry a stop sign / give-way sign, keyed "m>j" */
   readonly stopApproaches = new Map<string, Mouth>();
   readonly giveWayApproaches: Mouth[] = [];
+  /** the same approaches keyed "m>j" (rules.ts) */
+  readonly giveWayKeys = new Set<string>();
   readonly degree: Uint16Array;
   private mouths = new Map<string, Mouth>();
   private offset: number[] = [];
@@ -163,7 +165,7 @@ export class Signals {
       return null;
     };
     for (const n of new Set(f.stops)) { const m = bind(n); if (m && !this.junctionCtrl.has(m.j)) this.stopApproaches.set(`${m.m}>${m.j}`, m); }
-    for (const n of new Set(f.giveWays)) { const m = bind(n); if (m && !this.junctionCtrl.has(m.j)) this.giveWayApproaches.push(m); }
+    for (const n of new Set(f.giveWays)) { const m = bind(n); if (m && !this.junctionCtrl.has(m.j)) { this.giveWayApproaches.push(m); this.giveWayKeys.add(`${m.m}>${m.j}`); } }
   }
 
   mouthOf(m: number, j: number) { return this.mouth(m, j); }

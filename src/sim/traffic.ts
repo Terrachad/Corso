@@ -9,6 +9,15 @@ import type { Streets } from './streets';
 import { Rng } from './rng';
 import { randomTrip, type Bounds } from './trips';
 import { StopTracker, StopKind, type Signals } from './signals';
+import { RULES, priority, wayAt, type Way } from './rules';
+
+/** a car that should give way still goes when it reaches the conflict this much (s) before the car with priority */
+const GAP_ACCEPT = 2.5;
+/** traffic keeps to the speed limit: this share of it on a 50 road (as before the rules), all of it at 30 or below */
+const limitShare = (v: number) => (v < 9 ? 1.0 : 0.82);
+const wayA: Way = { j: 0, m: 0, o: 0, inX: 0, inY: 0, outX: 0, outY: 0, turn: 0 };
+const wayB: Way = { j: 0, m: 0, o: 0, inX: 0, inY: 0, outX: 0, outY: 0, turn: 0 };
+const oneProj = { s: 0, lat: 0, i: 0 };
 
 /**
  * Routes planned for traffic, kept for reuse and indexed by the 200 m cells they pass through. Each Traffic keeps
@@ -119,6 +128,11 @@ export class TrafficCar implements Body {
   cGap = Infinity;
   cHero = false;
   cBlocker = 0;
+  /** (the road rules) the network's car I had the right of way over in the last prediction (0 none), and the one I
+   *  had it over but gave way to all the same, since it could no longer stop; seconds before another break counts */
+  priHero = 0;
+  rowHero = 0;
+  rowCool = 0;
   box = [0, 0, 0, 0];
   constructor(rng: Rng, id: number) { this.id = id; this.temper = rng.range(0.78, 1.0); this.tint = rng.next(); }
   get x() { return this.car.x; }
@@ -178,6 +192,15 @@ export class Traffic {
   heroStill = 0;
   /** the car or tram the standing network's car stands behind (0: none, or it is moving): see the ring breaker */
   heroLead = 0;
+  /** right-of-way breaks by the network's car: a car with priority had to brake hard or stop for it (the road rules) */
+  rowBreaks = 0;
+  onRowBreak: ((heroId: number, carId: number) => void) | null = null;
+  private rowBreak(c: TrafficCar, hero: number) {
+    if (c.rowCool > 0) return;
+    c.rowCool = 10;
+    this.rowBreaks++;
+    this.onRowBreak?.(hero, c.id);
+  }
   /** trips stay inside the mapped area */
   bounds: Bounds | undefined;
   private byId = new Map<number, TrafficCar>();
@@ -355,8 +378,11 @@ export class Traffic {
     const H = hb as Body | null;
     if (H && HERO_RING && this.heroStill > 3) {
       const hx = Math.cos(H.h), hy = Math.sin(H.h);
-      let best = 12;
-      obstacles.near(H.x, H.y, 12, (b) => {
+      // (out to 25 m, the gap the network's car may keep: at 12 m the breaker missed the car in front of it, 8-10 m
+      // ahead, and rings closing through its queue stood for good; RULES=0: 12 m)
+      const reach = RULES ? 25 : 12;
+      let best = reach;
+      obstacles.near(H.x, H.y, reach, (b) => {
         if (b.id < 1_000_000 || (b.id >= PARKED_IDS && b.id < TRAM_IDS)) return;
         const dx = b.x - H.x, dy = b.y - H.y, ahead = dx * hx + dy * hy;
         if (ahead > 2 && ahead < best && Math.abs(-dx * hy + dy * hx) < 1.8) { best = ahead; this.heroLead = b.id; }
@@ -390,6 +416,40 @@ export class Traffic {
         if (st && st.kind === StopKind.Signal) this.sig.call(st.ctrl, st.group, st.s - front, c.car.v);
       }
     }
+  }
+
+  /** The street this car is on is too narrow for two cars to pass (under 5.5 m). */
+  private narrowAt(c: TrafficCar) {
+    const r = c.route, k = Math.min(r.nodes.length - 2, Math.max(0, r.nodeAhead(c.progress, 0) - 1));
+    const rd = this.st.roadBetween(r.nodes[k], r.nodes[k + 1]);
+    return rd >= 0 && this.st.roadWidth[rd] < 5.5;
+  }
+
+  /**
+   * (the road rules) Who goes first at the junction where my way and another's meet, near the conflict point (px,
+   * py) dMe metres ahead of me: +1 I do, -1 they do, 0 no rule (rules.ts). Both ways must pass the same junction node
+   * (or two nodes of the same lights).
+   */
+  private junctionRule(c: TrafficCar, px: number, py: number, dMe: number, br: Route | undefined, bProg: number) {
+    if (!this.sig || !br) return 0;
+    const r = c.route, st = this.st;
+    let kA = -1, bd = 14 * 14;
+    for (let k = r.nodeAhead(c.progress - 4, 0); k > 0 && k < r.nodes.length - 1; k++) {
+      if (r.s[r.nodeSample[k]] - c.progress > dMe + 14) break;
+      const j = r.nodes[k];
+      if (this.sig.degree[j] < 3) continue;
+      const d2 = (st.x[j] - px) ** 2 + (st.y[j] - py) ** 2;
+      if (d2 < bd) { bd = d2; kA = k; }
+    }
+    if (kA < 0 || !wayAt(r, kA, wayA)) return 0;
+    const ctrl = this.sig.junctionCtrl.get(wayA.j);
+    for (let k = br.nodeAhead(bProg - 4, 0); k > 0 && k < br.nodes.length - 1; k++) {
+      if (br.s[br.nodeSample[k]] - bProg > 60) break;
+      const j = br.nodes[k];
+      if (j !== wayA.j && (ctrl === undefined || this.sig.junctionCtrl.get(j) !== ctrl)) continue;
+      return wayAt(br, k, wayB) ? priority(st, this.sig, wayA, wayB) : 0;
+    }
+    return 0;
   }
 
   /** Fills a car's path cache (next 24 m) and its bounding box for this step. */
@@ -439,6 +499,8 @@ export class Traffic {
       // a pass of the network's car that runs into it is called off: the car sees it again (and pulls aside if
       // they face each other)
       if (c.ignore > 0 && c.ignore < 1_000_000) { c.ignore = 0; c.ignoreFor = 0; }
+      // (the road rules) stopped dead by the network's car where I had the right of way: it broke the rule
+      if (RULES && c.priHero === undo && c.goFirst <= 0) this.rowBreak(c, undo);
     }
   }
 
@@ -459,11 +521,14 @@ export class Traffic {
     const steer = Math.max(-1, Math.min(1, wheel / lock));
 
     // ---- speed profile: every bend within 45 m caps the speed we may carry now
-    let v0 = CAR.vmax * 0.82 * c.temper;
+    // (the road rules: within the speed limit, braking ahead for a lower one as for a bend)
+    const vl = RULES ? r.vlim[Math.min(r.size - 1, r.sampleAt(c.progress + CAR.length / 2))] : CAR.vmax;
+    let v0 = Math.min(CAR.vmax * 0.82, vl * limitShare(vl)) * c.temper;
     const lim = bendLimit(r);
     for (let q = c.idx + 1; q < r.size && r.s[q] - c.progress <= 45; q++) {
-      if (lim[q] >= 98) continue;
       const d = Math.max(0, r.s[q] - c.progress - 3);
+      if (RULES && r.vlim[q] < vl) { const u = r.vlim[q] * limitShare(r.vlim[q]) * c.temper; v0 = Math.min(v0, Math.sqrt(u * u + 2 * BRAKE * d)); }
+      if (lim[q] >= 98) continue;
       v0 = Math.min(v0, Math.sqrt(lim[q] * lim[q] + 2 * BRAKE * d));
     }
     v0 = Math.min(v0, Math.sqrt(2 * BRAKE * Math.max(0, r.length - c.progress - 2)));
@@ -525,6 +590,14 @@ export class Traffic {
         // on it, it is a face to face in a narrow street and I pull aside (at 1.4 m apart it was neither in my
         // way here nor seen as oncoming, so neither car ever moved: 15 min at the foot of Torre UniCredit)
         if (isHero && ahead < 12 && side < 2.3) heroFacing = true;
+        // (the road rules: face to face with the network's car standing in a street too narrow for two, I stop about
+        // 6 m short of its nose instead of creeping up to it, until I pull aside and go by: see headOn below)
+        if (RULES && isHero && side < 2.3 && ahead < 16 && b.v < 1 && c.goFirst <= 0 && c.ignore !== b.id && this.narrowAt(c)) {
+          if (ahead < 12) heroFacing = true;
+          const g = Math.max(0.1, ahead - CAR.length - 4);
+          if (g < gap) { gap = g; leadV = 0; leadIsHero = true; waitingOnCar = true; blocker = b.id; heroOncoming = true; oncomingId = b.id; oncomingSide = -dx * hy + dy * hx; }
+          return;
+        }
         // oncoming: only an emergency brake when it's right in front of us; the conflict prediction below
         // decides who goes first, so two cars never both wait for each other
         // (a tram is 2.4 m wide: it passes only with more room than a car)
@@ -589,12 +662,39 @@ export class Traffic {
         break;
       }
     }
+    // ---- (the road rules) a one-lane road is taken in turn: I wait at its start while someone comes the other way on
+    //      it, or is about to enter it from its far end before I reach mine (ties: the lower id goes)
+    if (RULES) {
+      const front = c.progress + CAR.length / 2, qf = r.sampleAt(Math.min(r.length, front));
+      let q0 = -1;
+      if (!r.oneLane[qf]) for (let q = qf; q < r.size && r.s[q] - front < 40; q++) if (r.oneLane[q]) { q0 = q; break; }
+      if (q0 >= 0) {
+        let q1 = q0;
+        while (q1 + 1 < r.size && r.oneLane[q1 + 1]) q1++;
+        const s0 = r.s[q0], s1 = r.s[q1], mine = s0 - front;
+        const mi = r.sampleAt((s0 + s1) / 2);
+        let held = 0;
+        obstacles.near(r.x[mi], r.y[mi], (s1 - s0) / 2 + 20, (b) => {
+          if (held || b.id === c.id || (b.id >= PARKED_IDS && b.id < TRAM_IDS)) return;
+          r.project(b.x, b.y, q0, oneProj);
+          if (Math.abs(oneProj.lat) > 2.5 || oneProj.s < s0 - 3 || oneProj.s > s1 + 20) return;
+          if (Math.cos(b.h - headingAt(r, oneProj.s, oneProj.i)) > -0.3) return; // not coming the other way
+          const theirs = oneProj.s - s1; // how far it still is from its end of the stretch (<= 0: on it)
+          if (theirs <= 0 || theirs < mine - 1 || (Math.abs(theirs - mine) <= 1 && b.id < c.id)) held = b.id;
+        });
+        if (held) {
+          const g = Math.max(0.1, mine - 1);
+          if (g < gap) { gap = g; leadV = 0; waitingOnCar = true; blocker = held; leadIsHero = held < 1_000_000; }
+        }
+      }
+    }
     // ---- predicted conflicts: where my next 24 m and a neighbour's next 24 m come within a car width,
     //      whoever reaches the spot first goes (ties: lower id); the other stops short of it.
     //      Traffic always gives way to the network's car. Nobody ever drives through anyone.
     if ((this.stamp + c.id) % 2 === 0) {
       // fresh prediction on alternate steps; the verdict is kept for the step in between
       let cGap = Infinity, cHero = false, cBlocker = 0, cAt = Infinity;
+      c.priHero = 0; c.rowHero = 0;
       const onRingNow = r.ring[c.idx] === 1;
       this.pathOf(c);
       const mine = c.pathN, A = c.path, mb = c.box;
@@ -667,7 +767,22 @@ export class Traffic {
         // a car that is itself stuck waiting on someone else won't use its turn: don't wait for it,
         // unless its body is already in our way (the conflict is within 4 m of where it stands)
         const theyWait = !!other && other.v < 0.3 && other.stuck > 2 && other.blocker !== 0 && other.blocker !== c.id && hitB >= 2;
-        const theyFirst = isHero || !!b.pathAhead || (!theyWait && (tThem < tMe - 0.3 || (Math.abs(tThem - tMe) <= 0.3 && b.id < c.id)));
+        // (the road rules: at a junction the right of way decides, rules.ts; a car that should give way still goes
+        // when it gets there GAP_ACCEPT s first. RULES=0: traffic always gives way to the network's car)
+        const rule = RULES && !b.pathAhead ? this.junctionRule(c, A[hit * 2], A[hit * 2 + 1], dMe, br ?? undefined, other ? other.progress : (b.progress ?? 0)) : 0;
+        let theyFirst: boolean;
+        if (isHero) {
+          theyFirst = true;
+          if (rule > 0 && !(tThem < tMe - GAP_ACCEPT)) {
+            // I have the right of way over the network's car: I go, unless it can no longer stop comfortably (4 m/s²)
+            // short of where we meet. Then I give way all the same, and if that makes me brake hard or stop, it
+            // broke the rule (see rowBreak)
+            c.priHero = b.id;
+            if ((b.v * b.v) / 8 + 1.5 < dThem) theyFirst = false; else c.rowHero = b.id;
+          }
+        } else if (b.pathAhead) theyFirst = true;
+        else if (rule !== 0 && !theyWait) theyFirst = rule < 0 ? !(tMe < tThem - GAP_ACCEPT) : tThem < tMe - GAP_ACCEPT;
+        else theyFirst = !theyWait && (tThem < tMe - 0.3 || (Math.abs(tThem - tMe) <= 0.3 && b.id < c.id));
         if (!theyFirst) return;
         // (giving way to the network's car: stop with the nose clear of its lane. At 3.5 m before the crossing point
         // a car coming in at an angle stood with its nose in that lane, and the network's car brushed it passing)
@@ -766,6 +881,9 @@ export class Traffic {
     c.soft = c.blocker !== 0 && (c.blocker === c.cBlocker || c.blocker === mergeYield || c.blocker === oncomingId);
     c.boxWait = c.blocker !== 0 && c.blocker === boxBlocker;
     c.v0 = v0; c.atLine = atLine; c.gap = gap; c.acc = acc;
+    // (the road rules) the network's car took my right of way: I had to brake hard or stop for it
+    if (c.rowCool > 0) c.rowCool -= dt;
+    if (RULES && c.rowHero && c.blocker === c.rowHero && (acc < -2 || car.v < 0.3)) this.rowBreak(c, c.rowHero);
     // a ring of cars each waiting for the next (two at a crossing, three or four round a big junction):
     // after a few seconds the lowest id in the ring takes the right of way until it is through
     if (c.stuck > 4 && c.blocker && c.ignore !== c.blocker && c.passFor <= 0 && !NO_BREAK) {

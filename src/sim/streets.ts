@@ -137,6 +137,7 @@ export class Streets {
     }
     this.ringEdge = this.findRings(edges, round);
     this.twinEdge = this.findTwins(edges);
+    if (B.length) this.markForks(round); // (the new world only: a map with the road rules)
 
     for (let i = 0; i < n; i++) {
       if (this.off[i + 1] === this.off[i]) continue; // nodes with no exits can't be route ends
@@ -242,6 +243,42 @@ export class Streets {
       }
     });
     return twin;
+  }
+
+  /**
+   * (the road rules map) Forks: a two-way street that splits at one node into two one-way carriageways, one going on
+   * and one coming back, as Via Filippo Turati does into Piazza della Repubblica. On their centre lines the car
+   * coming back and the car going on both aimed at the node, and met nose to nose there (19 of a network's 47 jams
+   * were at two such spots); the carriageways' segments at the fork keep right like a divided road's (twinEdge).
+   * Tagged roundabouts are left alone; a gyratory's corner counts (the Turati fork is one), told by its shape: the two
+   * carriageways leave the node close together, where a ring passing through runs on the other way.
+   */
+  forks = 0;
+  private markForks(round: number[]) {
+    const n = this.count;
+    const inE: number[][] = Array.from({ length: n }, () => []);
+    for (let e = 0; e < this.adj.length; e++) inE[this.adj[e]].push(e);
+    const unit = (a: number, b: number) => { const dx = this.x[b] - this.x[a], dy = this.y[b] - this.y[a], l = Math.hypot(dx, dy) || 1; return [dx / l, dy / l]; };
+    for (let v = 0; v < n; v++) {
+      const twoWay: number[] = [], out1: number[] = [], in1: number[] = [];
+      for (let e = this.off[v]; e < this.off[v + 1]; e++) {
+        const r = this.edgeRoad[e];
+        if (round[r]) continue;
+        if (this.roadTwoWay[r]) twoWay.push(this.adj[e]); else out1.push(e);
+      }
+      for (const e of inE[v]) if (!round[this.edgeRoad[e]] && !this.roadTwoWay[this.edgeRoad[e]]) in1.push(e);
+      if (twoWay.length !== 1 || !out1.length || !in1.length) continue;
+      const [tx, ty] = unit(v, twoWay[0]);
+      for (const eo of out1) for (const ei of in1) {
+        const w = this.adj[eo], u = this.edgeFrom[ei];
+        if (w === u) continue;
+        const [ox, oy] = unit(v, w), [ix, iy] = unit(v, u);
+        // both carriageways leave the node on the far side from the two-way street, and close together
+        if (ox * tx + oy * ty > -0.5 || ix * tx + iy * ty > -0.5 || ox * ix + oy * iy < 0.34) continue;
+        if (!this.twinEdge[eo] || !this.twinEdge[ei]) this.forks++;
+        this.twinEdge[eo] = 1; this.twinEdge[ei] = 1;
+      }
+    }
   }
 
   /** 1 when a → b is a carriageway of a divided road (see findTwins) */

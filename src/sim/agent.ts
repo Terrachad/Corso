@@ -6,6 +6,14 @@ import type { Surface } from './surface';
 import type { Obstacles } from './obstacles';
 import { StopTracker, StopKind, type Signals } from './signals';
 import { PARKED_IDS } from './parking';
+import { RULES, mustGiveWay } from './rules';
+
+/** (the road rules) speeding counts only beyond this much over the limit (m/s, 3 km/h) */
+const SPEED_TOL = 0.83;
+/** the sat-nav's limit input looks this far ahead, braking comfortably (m, m/s²) */
+const LIMIT_AHEAD = 50, LIMIT_BRAKE = 2.5;
+/** the sat-nav's give-way input looks this far ahead (m) */
+const GIVE_AHEAD = 40;
 
 export const RAY_ANGLES = [-75, -45, -20, 0, 20, 45, 75].map((d) => (d * Math.PI) / 180);
 export const RAY_LEN = 28;
@@ -161,6 +169,22 @@ export class Agent {
   corrClose = 0;
   /** a vehicle (oncoming ones too, where the way ahead turns across them) reaches the way ahead within 3 s */
   yieldNow = false;
+  /** (the road rules) metres driven over the speed limit this trip, beyond SPEED_TOL; right-of-way breaks this trip
+   *  (Traffic.onRowBreak, and entering a one-lane road with someone coming the other way on it) */
+  overSpeed = 0;
+  rowBreaks = 0;
+  /** the same over the car's whole life (never reset by start: the app's drive reports) */
+  overSpeedAll = 0;
+  rowBreaksAll = 0;
+  /** the one-lane stretch the car's front was last on (its start, m), to catch entering one */
+  private oneLaneAt = -1;
+  /** the speed that matters for the limit now (m/s): the lowest of sqrt(limit^2 + 2 a d) over the next 50 m */
+  vLimit: number = CAR.vmax;
+  /** the next route node the give-way input may look at (a cursor that moves with the car) */
+  private gwK = 0;
+  /** a right-of-way break by this car (the world passes it on to its viewers) */
+  onRowBreak: (() => void) | null = null;
+  noteRowBreak() { this.rowBreaks++; this.rowBreaksAll++; this.onRowBreak?.(); }
   private best = 0;
 
   constructor(brain: Brain) { this.brain = brain; }
@@ -183,6 +207,7 @@ export class Agent {
     this.ringN = 0; this.camStop = null; this.camRed = false; this.camHidden = false;
     this.brain.resetState();
     this.vRef = this.car.v; this.lag = 0; this.spellLag = 0;
+    this.overSpeed = 0; this.rowBreaks = 0; this.oneLaneAt = -1; this.gwK = 0;
     this.stops.reset(this.sig ? this.sig.stopsFor(route) : [], startAt);
   }
 
@@ -195,6 +220,7 @@ export class Agent {
     this.fate = Fate.Driving;
     this.best = this.progress;
     this.idle = 0;
+    this.oneLaneAt = -1; this.gwK = 0;
     this.stops.reset(this.sig ? this.sig.stopsFor(route) : [], this.progress);
   }
 
@@ -307,7 +333,31 @@ export class Agent {
       inp[14] = gap < LEAD_RANGE ? 1 - gap / LEAD_RANGE : 0;
       inp[15] = gap < LEAD_RANGE ? Math.max(-1, Math.min(1, close / 8)) : 0;
     } else if (SENSORS.leadScale !== 1) { inp[14] *= SENSORS.leadScale; inp[15] *= SENSORS.leadScale; }
+    // (the road rules) the limit that matters now, from the sat-nav: the good driver keeps to it (refSpeed)
+    this.vLimit = CAR.vmax;
+    if (RULES && this.route) {
+      const r = this.route, front = this.progress + CAR.length / 2;
+      for (let q = r.sampleAt(Math.min(r.length, front)); q < r.size && r.s[q] - front <= LIMIT_AHEAD; q++) {
+        if (r.vlim[q] >= this.vLimit) continue;
+        const d = Math.max(0, r.s[q] - front - 1);
+        this.vLimit = Math.min(this.vLimit, Math.sqrt(r.vlim[q] * r.vlim[q] + 2 * LIMIT_BRAKE * d));
+      }
+    }
     if (SENSORS.honest) this.senseHonest(surface, obstacles, inp);
+    // (the road rules, a 47-input network) 45: that limit; 46: give way at the junction ahead (1 at it, 0 at 40 m or none)
+    if (inp.length >= 47) {
+      inp[45] = this.vLimit / CAR.vmax;
+      inp[46] = 0;
+      if (RULES && this.sig && this.route) {
+        const r = this.route, front = this.progress + CAR.length / 2, y = mustGiveWay(this.sig.st, this.sig, r);
+        while (this.gwK < r.nodes.length - 1 && r.s[r.nodeSample[this.gwK]] < front - 2) this.gwK++;
+        for (let k = this.gwK; k < r.nodes.length - 1; k++) {
+          const d = r.s[r.nodeSample[k]] - front;
+          if (d > GIVE_AHEAD) break;
+          if (y[k]) { inp[46] = 1 - Math.max(0, d) / GIVE_AHEAD; break; }
+        }
+      }
+    }
     // bend ahead: the braking needed now to take the tightest coming bend at a comfortable cornering
     // speed (v² = 2.6 m/s² × R), like "brake need" for stop lines; 1 ≈ firm braking
     inp[16] = bendNeed(r, this.progress, this.idx, c.v);
@@ -389,6 +439,7 @@ export class Agent {
       if ((queue < 30 && queue <= line && queue > FITNESS.queueGap) || (line < STOP_RANGE && line < queue && line > FITNESS.stopGap)) this.farStand += dt;
     }
     this.track(dt);
+    if (RULES && this.alive) this.rules(dt, obstacles);
     // crossing a stop line while it demands a stop is an incident, like a crash
     if (this.alive && this.sig && this.stops.violated(this.sig, this.progress + CAR.length / 2, this.car.v)) this.fate = Fate.RanSignal;
     if (this.alive && !this.onRoad(surface)) this.fate = Fate.Crashed;
@@ -417,6 +468,34 @@ export class Agent {
    * way) that, held straight on at its speed, comes within 2.5 m of my lane line's next 30 m within 3 s; 1 = right now.
    * Fast crossing trams were in sight of the rays only 0.3 s before they hit.
    */
+  /**
+   * (the road rules) Speeding: metres over the limit where the car's front is, beyond SPEED_TOL. Entering a one-lane
+   * road while a vehicle on it comes the other way is a right-of-way break (it was there first).
+   */
+  private rules(dt: number, obstacles: Obstacles | null) {
+    const r = this.route, q = r.sampleAt(Math.min(r.length, this.progress + CAR.length / 2));
+    const over = this.car.v - r.vlim[q] - SPEED_TOL;
+    if (over > 0) { this.overSpeed += over * dt; this.overSpeedAll += over * dt; }
+    if (!r.oneLane[q]) { this.oneLaneAt = -1; return; }
+    let q0 = q;
+    while (q0 > 0 && r.oneLane[q0 - 1]) q0--;
+    if (this.oneLaneAt === q0) return;
+    this.oneLaneAt = q0;
+    if (!obstacles) return;
+    let q1 = q;
+    while (q1 + 1 < r.size && r.oneLane[q1 + 1]) q1++;
+    const s1 = r.s[q1], mi = r.sampleAt((r.s[q0] + s1) / 2);
+    let met = false;
+    obstacles.near(r.x[mi], r.y[mi], (s1 - r.s[q0]) / 2 + 6, (b) => {
+      if (met || b.id === this.id || b.id < 1_000_000 || (b.id >= PARKED_IDS && b.id < 16_000_000)) return;
+      r.project(b.x, b.y, q0, pp);
+      if (Math.abs(pp.lat) > 2.5 || pp.s < this.progress || pp.s > s1 + 2) return;
+      const i = Math.min(r.size - 2, pp.i);
+      if (Math.cos(b.h - Math.atan2(r.y[i + 1] - r.y[i], r.x[i + 1] - r.x[i])) < -0.3) met = true;
+    });
+    if (met) this.noteRowBreak();
+  }
+
   /** (honest sensors, SENSORS) inputs 27-44: rear and side lidar, every ray 0.3 s earlier, tram tracks ahead */
   private senseHonest(surface: Surface, obstacles: Obstacles | null, inp: Float32Array) {
     const c = this.car;
@@ -490,7 +569,8 @@ export class Agent {
 
   /** The good driver's speed for the situation just sensed (see vRef). */
   refSpeed() {
-    let v: number = CAR.vmax;
+    // (the road rules: within the limit, braking ahead for a lower one)
+    let v: number = this.vLimit;
     // the coming bends, braking comfortably to each
     v = Math.min(v, bendLimit(this.route, this.progress, this.idx));
     // a line that demands a stop: a metre short of it

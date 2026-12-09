@@ -63,6 +63,8 @@ function one(brain: Brain, seed: number, label: string): M {
   w.on((e) => {
     const h = w.hero;
     if (e.type === 'arrived') add('arrivals');
+    // (the road rules) a right-of-way break: counted apart from the incidents, so old and new drives compare
+    if (e.type === 'rowBreak') { add('rowBreaks'); if (JSONL) console.log('RULE ' + JSON.stringify({ seed, t: Math.round(w.time), kind: 'right of way', x: Math.round(h.x), y: Math.round(h.y) })); return; }
     if (e.type !== 'crashed') return;
     if (e.reason === 'signal') { add('red'); spot('red', bb.analyse(h, 0, 'red')); return; }
     if (e.reason === 'stalled') {
@@ -154,6 +156,8 @@ function one(brain: Brain, seed: number, label: string): M {
   m.gapsSum = gaps.reduce((p, q) => p + q, 0);
   m.headN = heads.length; m.headOver3 = heads.filter((x) => x > 3).length; m.headUnder08 = heads.filter((x) => x < 0.8).length;
   m.headSum = heads.reduce((p, q) => p + q, 0);
+  // (the road rules) metres driven over the speed limit, beyond 3 km/h
+  m.overSpeed = w.hero.overSpeedAll;
   return m;
 }
 
@@ -180,6 +184,7 @@ for (const file of process.argv.slice(2)) {
   console.log(`   PLAN seen: front-wheel reversals ${f1(g('wheelRev') / Math.max(0.001, g('mFast') / 1000))} a km and swerves ${f1(g('swerves') / Math.max(0.001, g('mFast') / 1000))} a km over 6 m/s (${f1(100 * g('mFast') / g('metres'))}% of the distance); accel/brake swings (over 1 m/s2) ${f1(g('accRev') / km)} a km`);
   console.log(`   PLAN jump timing: reversals in the 1 s after a side-ray jump ${g('revAfterJump')}, in the 1 s before one ${g('revBeforeJump')} (of ${g('steerRev')})`);
   console.log(`   PLAN throttle reversals a km by situation: standing ${f1(g('trStand') / km)}, behind a car ${f1(g('trLead') / km)}, at a line ${f1(g('trLine') / km)}, clear ${f1(g('trClear') / km)}; output change a step while moving: steer ${(g('dSteer') / Math.max(1, g('nMove'))).toFixed(3)}, pedal ${(g('dPedal') / Math.max(1, g('nMove'))).toFixed(3)}; incidents ${crashKeys.reduce((p, k) => p + g(k), 0)} in ${f1(hours)} h`);
+  console.log(`   road rules: right-of-way breaks ${per('rowBreaks')} an hour, speeding ${f1(g('overSpeed') / km)} m over the limit a km`);
   console.log(`   hanging back: ${f1(g('lag') / km)} m behind a good driver a km (the good driver would have covered ${f1(g('refMetres') / g('metres') * 100 - 100)}% more); standing ${f1(100 * g('standing') / (MIN * 60 * SEEDS.length))}% of the time, waits over 90 s ${per('waits90')} an hour`);
   console.log(`   where it hangs back (m a km): behind a standing queue ${f1(g('lagQueue') / km)}, following traffic ${f1(g('lagFollow') / km)}, at a light or line ${f1(g('lagLine') / km)}, giving way ${f1(g('lagYield') / km)}, clear way or a gap not taken ${f1(g('lagClear') / km)}`);
   console.log(`   standing behind a standing car: mean gap ${f1(g('gapsSum') / Math.max(1, g('gapsN')))} m, over 4 m ${f1(100 * g('gapsOver4') / Math.max(1, g('gapsN')))}%, over 8 m ${f1(100 * g('gapsOver8') / Math.max(1, g('gapsN')))}% | following a moving car: mean headway ${(g('headSum') / Math.max(1, g('headN'))).toFixed(2)} s, over 3 s ${f1(100 * g('headOver3') / Math.max(1, g('headN')))}%, under 0.8 s ${f1(100 * g('headUnder08') / Math.max(1, g('headN')))}% | clear straight street: ${f1(3.6 * g('clearV') / Math.max(1, g('clearSamples')))} km/h (limit 50)`);

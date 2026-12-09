@@ -2,7 +2,7 @@
 #
 #   "C:\Program Files\Blender Foundation\Blender 4.5\blender.exe" -b --factory-startup --python tools/blender/plane_trees_render.py -- SHOT [--fast] [--only]
 #
-#   SHOT: single | fork | row | lods | species | impostor-a | impostor-n | webp      [--strip k/n]
+#   SHOT: single | fork | bark | row | lods | species | impostor-a | impostor-n | webp      [--strip k/n]
 #
 # The frames are rendered from the glb files plane_trees.py wrote, re-imported, with the same textures the app
 # loads and the leaves cut out by an alpha test as the app cuts them: what is judged is the asset.
@@ -94,16 +94,19 @@ def bark_material(kind):
     nt = m.node_tree; N = nt.nodes; L = nt.links
     bsdf = N['Principled BSDF']
     uv = N.new('ShaderNodeTexCoord')
+    # the app lays the bark twice over the uv (planeTrees.ts: repeat 2, 2); so does this
+    twice = N.new('ShaderNodeVectorMath'); twice.operation = 'SCALE'; twice.inputs['Scale'].default_value = 2.0
+    L.new(uv.outputs['UV'], twice.inputs[0])
     def tex(name, cs):
-        t = N.new('ShaderNodeTexImage'); t.image = img(name, cs); L.new(uv.outputs['UV'], t.inputs['Vector']); return t
+        t = N.new('ShaderNodeTexImage'); t.image = img(name, cs); L.new(twice.outputs[0], t.inputs['Vector']); return t
     ra, rn = tex('bark-rough.png', 'sRGB'), tex('bark-rough-n.png', 'Non-Color')
     if kind == 'plane':
         pa, pn = tex('bark-plane.png', 'sRGB'), tex('bark-plane-n.png', 'Non-Color')
         # the foot of the stem keeps its rough grey bark; it breaks up into the plates between 0.5 and 2 m
-        geo = N.new('ShaderNodeNewGeometry')
-        sep = N.new('ShaderNodeSeparateXYZ'); L.new(geo.outputs['Position'], sep.inputs[0])
+        # (heights in the tree's own space, as the app's shader reads them: a baked tree lies turned on its side)
+        sep = N.new('ShaderNodeSeparateXYZ'); L.new(uv.outputs['Object'], sep.inputs[0])
         noise = N.new('ShaderNodeTexNoise'); noise.inputs['Scale'].default_value = 2.2; noise.inputs['Detail'].default_value = 3
-        L.new(geo.outputs['Position'], noise.inputs['Vector'])
+        L.new(uv.outputs['Object'], noise.inputs['Vector'])
         add = N.new('ShaderNodeMath'); add.operation = 'MULTIPLY_ADD'; add.inputs[1].default_value = 1.6; add.inputs[2].default_value = -0.8
         L.new(noise.outputs['Fac'], add.inputs[0])
         h = N.new('ShaderNodeMath'); h.operation = 'ADD'; L.new(sep.outputs['Z'], h.inputs[0]); L.new(add.outputs[0], h.inputs[1])
@@ -152,7 +155,13 @@ def normal_material(kind, leaf):
     out = N['Material Output']; N.remove(N['Principled BSDF'])
     tc = N.new('ShaderNodeTexCoord')
     mad = N.new('ShaderNodeVectorMath'); mad.operation = 'MULTIPLY_ADD'; mad.inputs[1].default_value = (0.5, 0.5, 0.5); mad.inputs[2].default_value = (0.5, 0.5, 0.5)
-    L.new(tc.outputs['Normal'], mad.inputs[0])
+    # (a card seen from behind is handed its normal turned to the eye: turn it back, the app lights by the card's own)
+    geo = N.new('ShaderNodeNewGeometry')
+    sign = N.new('ShaderNodeMath'); sign.operation = 'MULTIPLY_ADD'; sign.inputs[1].default_value = -2.0; sign.inputs[2].default_value = 1.0
+    L.new(geo.outputs['Backfacing'], sign.inputs[0])
+    own_n = N.new('ShaderNodeVectorMath'); own_n.operation = 'SCALE'
+    L.new(tc.outputs['Normal'], own_n.inputs[0]); L.new(sign.outputs[0], own_n.inputs['Scale'])
+    L.new(own_n.outputs[0], mad.inputs[0])
     em = N.new('ShaderNodeEmission'); L.new(mad.outputs[0], em.inputs['Color'])
     if leaf:
         ta = N.new('ShaderNodeTexImage'); ta.image = img('leaf-%s.png' % kind, 'sRGB')
@@ -289,8 +298,17 @@ def shot_fork():
     _, m = box('ground', (-80, -80, -0.3), (80, 80, 0.0), (0.16, 0.15, 0.13), 0.9); grain(m, 0.8, 0.2)
     place(0, 'plane_free_a', 0, 0)
     car(4.6, 1.0, 0.1)
-    camera((4.2, -7.4, 1.7), (0.5, 0, 4.3), 24)
+    camera((4.4, -8.6, 1.7), (0.4, 0, 4.7), 24)
     render('trees-fork')
+
+def shot_bark():
+    """the stem from three metres, at eye height: the frame the bark is judged on"""
+    setup(1100, 1400, 96)
+    sky(25, 128)
+    _, m = box('ground', (-80, -80, -0.3), (80, 80, 0.0), (0.16, 0.15, 0.13), 0.9); grain(m, 0.8, 0.2)
+    place(0, 'plane_free_a', 0, 0)
+    camera((1.5, -3.1, 1.6), (0.05, 0, 1.75), 30)
+    render('trees-bark')
 
 def shot_row():
     setup(1600, 748, 72)
@@ -389,5 +407,5 @@ def shot_webp():
 if SHOT.startswith('single'):
     shot_single(argv[argv.index('--variant') + 1] if '--variant' in argv else 'plane_free_a')
 else:
-    dict(fork=shot_fork, row=shot_row, lods=shot_lods, species=shot_species, webp=shot_webp, **{'impostor-a': lambda: shot_impostor(False), 'impostor-n': lambda: shot_impostor(True)})[SHOT]()
+    dict(fork=shot_fork, bark=shot_bark, row=shot_row, lods=shot_lods, species=shot_species, webp=shot_webp, **{'impostor-a': lambda: shot_impostor(False), 'impostor-n': lambda: shot_impostor(True)})[SHOT]()
 print('done, lowest commit headroom %.2f GB' % LOW[0], flush=True)

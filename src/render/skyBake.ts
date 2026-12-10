@@ -392,14 +392,17 @@ export class SkyPanorama {
  * The dome: the clear air, the cumulus over it where the wind has carried them, the sun's disc where no cloud
  * covers it, and the night sky.
  */
+/** how strongly the city's own light glows in the night sky and under the cumulus (0: as the sky was first drawn) */
+export const CITY_GLOW = { value: 0 };
 export function panoramaSky(u: { uNight: { value: number }; uSunDir: { value: THREE.Vector3 }; uSunCol: { value: THREE.Color }; uGlow: { value: number }; uAlps: { value: number }; uGroundAir: { value: number }; uNightAir: { value: THREE.Color } } & SkyPanorama['uniforms']) {
   return new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, fog: false,
-    uniforms: u as unknown as Record<string, THREE.IUniform>,
+    uniforms: { ...(u as unknown as Record<string, THREE.IUniform>), uCityGlow: CITY_GLOW },
     vertexShader: /* glsl */ `
       varying vec3 vDir;
       void main() { vDir = normalize(position); vec4 p = projectionMatrix * modelViewMatrix * vec4(position, 1.0); gl_Position = p.xyww; }`,
     fragmentShader: /* glsl */ `
+      uniform float uCityGlow;
       uniform sampler2D uAir; uniform sampler2D uCloudA; uniform sampler2D uCloudB; uniform vec2 uDriftA; uniform vec2 uDriftB; uniform float uCloudMix;
       uniform float uNight; uniform vec3 uSunDir; uniform vec3 uSunCol; uniform float uGlow; uniform float uAlps; uniform float uGroundAir; uniform vec3 uNightAir;
       varying vec3 vDir;
@@ -409,14 +412,15 @@ export function panoramaSky(u: { uNight: { value: number }; uSunDir: { value: TH
       // lit from below by the streets, silver toward the moon. clear: how much of the sky the cumulus let through.
       vec3 nightSky(vec3 d, float clear) {
         float up = max(d.y, 0.0), s = max(dot(d, uSunDir), 0.0);
-        vec3 sky = mix(vec3(0.0075, 0.011, 0.024), vec3(0.003, 0.0048, 0.012), pow(up, 0.6)) + uNightAir * exp(-up * 6.0);
+        // (the city's glow: the haze over a lit city of a million and a half, warm and wide, highest at the horizon)
+        vec3 sky = mix(vec3(0.0075, 0.011, 0.024), vec3(0.003, 0.0048, 0.012), pow(up, 0.6)) + uNightAir * (exp(-up * 6.0) + uCityGlow * (1.2 * exp(-up * 9.0) + 0.35 * exp(-up * 2.4)));
         vec3 g = d * 170.0, id = floor(g);
         vec3 f = fract(g) - 0.5 - (vec3(starHash(id), starHash(id + 7.7), starHash(id + 3.1)) - 0.5) * 0.6;
         float mag = pow(starHash(id + 19.3), 36.0);
         sky += mix(vec3(1.0, 0.86, 0.7), vec3(0.75, 0.86, 1.0), starHash(id + 5.5)) * (mag * 2.2 * exp(-dot(f, f) * 70.0) * smoothstep(0.06, 0.5, up));
         const vec3 moonC = vec3(1.0, 0.95, 0.86);
         sky += moonC * (0.05 * pow(s, 900.0) + 0.012 * pow(s, 60.0));
-        vec3 cloud = uNightAir * (0.22 + 0.5 * exp(-up * 5.0)) + vec3(0.004, 0.006, 0.012) + moonC * (0.02 * pow(s, 10.0) + 0.05 * pow(s, 80.0) * clear);
+        vec3 cloud = uNightAir * ((0.22 + 0.5 * exp(-up * 5.0)) * (1.0 + 1.4 * uCityGlow)) + vec3(0.004, 0.006, 0.012) + moonC * (0.02 * pow(s, 10.0) + 0.05 * pow(s, 80.0) * clear);
         sky = sky * clear + cloud * (1.0 - clear);
         // the moon itself: three quarters of a degree across (a long lens), a little past full, its seas as soft stains
         vec3 mr = normalize(cross(vec3(0.0, 1.0, 0.0), uSunDir)), mu = cross(uSunDir, mr);

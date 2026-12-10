@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { Effect, EffectAttribute } from 'postprocessing';
+import { LAMP_FIELD } from './world/lampField';
 
 // The sky and the air of the redesign (?v=next).
 //  - skyMaterial: a clear late-afternoon sky. Deep zenith, a pale horizon that warms toward the sun, the sun's
@@ -113,7 +114,30 @@ uniform mat4 uShadowM;
 uniform sampler2D uLamps;  // the street lamps' light on the ground, the whole map from above (world/lampField.ts)
 uniform vec4 uLampBox;     // its corner (x, z) and one over its width and depth
 uniform vec3 uLampCol;     // the lamps' colour times their strength now (0 by day)
+uniform vec2 uLampK;       // the lamps' light on its own (the share that lights even the darkest tarmac), and the street haze it lights (per metre)
+uniform vec4 uHero;        // the followed car's headlamps: x, z and its heading as a direction (x, z)
+uniform vec4 uHeroCol;     // their colour times their strength now (0 by day or with the lamps off), and the share the haze gives back a metre
+uniform vec3 uSunUv;       // where the sun stands on the screen (uv) and how far it is in front of the camera (0: behind)
+uniform vec3 uRays;        // rays from the sun past what stands before it: strength, the screen's height a ray is followed for, the screen's width over its height
 ${FAR_AIR}
+/** the followed car's low beams at P: wide forward, cut off just above the lamps' height, brightest just under the cut */
+float heroBeam(vec3 P) {
+  vec2 f = uHero.zw, sd = vec2(-f.y, f.x);
+  float sum = 0.0;
+  for (int k = 0; k < 2; k++) {
+    vec2 at = uHero.xy + f * 1.8 + sd * (k == 0 ? 0.56 : -0.56);
+    vec3 v = P - vec3(at.x, 0.68, at.y);
+    float d2 = dot(v, v), d = sqrt(d2);
+    vec3 u = v / max(d, 1e-3);
+    float fw = dot(u.xz, f) / max(length(u.xz), 1e-3);
+    // (a low beam reaches further on the near side of the road, to the right)
+    float spread = smoothstep(0.7, 0.97, fw - 0.05 * dot(u.xz, sd));
+    float cut = 1.0 - smoothstep(-0.012, 0.02, u.y);
+    sum += spread * cut * (0.3 + 0.7 * smoothstep(-0.14, -0.02, u.y)) / (1.0 + d2 / 30.0);
+  }
+  return sum;
+}
+float viewDistOf(float d) { vec4 v = uInvProj * vec4(0.0, 0.0, d * 2.0 - 1.0, 1.0); return -v.z / v.w; }
 
 void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth, out vec4 outputColor) {
   // (only the sky itself, drawn at the far plane: the plain 30 km off is a few millionths short of it)
@@ -136,6 +160,8 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth,
   f = max(f, smoothstep(uEdge.x, uEdge.y, length(ray.xz)));
   float s = max(dot(dir, uSunDir), 0.0);
   vec3 base = inputColor.rgb;
+  // (the surface as the night's own light left it: street lamps and headlamps each add to it, neither multiplies the other)
+  vec3 unlit = base;
   // The street lamps: what is drawn here was lit by the night's moon and sky alone, so its own colour times the
   // lamps' light on it stands for the surface lit by them (stone keeps its joints, tarmac its patches). Whole on
   // the ground, fading up a house front to above the lamps' heads; roofs and crowns over them take none.
@@ -145,7 +171,31 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth,
     // (and a little of it on its own, or the darkest tarmac would show no pool at all)
     // (what already shines, a lamp's head, a tail lamp, a lit pane, the planned line, takes none of it)
     lamp *= 1.0 - smoothstep(0.25, 0.9, max(base.r, max(base.g, base.b)));
-    base = base * (1.0 + uLampCol * lamp) + uLampCol * (0.0022 * lamp);
+    base += unlit * uLampCol * lamp + uLampCol * (max(uLampK.x, 0.0022) * lamp);
+  }
+  // The followed car's headlamps on what stands before them (the same way as the street lamps: the surface's own
+  // night colour times their light, with a share on its own), and in the haze of their beams over the first 30 m
+  if (uHeroCol.r > 0.0) {
+    float hb = heroBeam(world) * (1.0 - smoothstep(0.25, 0.9, max(unlit.r, max(unlit.g, unlit.b))));
+    base += unlit * uHeroCol.rgb * hb + uHeroCol.rgb * (0.004 * hb);
+  }
+  // The lamps' light in the street's haze: a glow under each lamp, read at eight places along the first 64 m
+  // (at night only; where the field is dark it adds nothing)
+  vec3 lampAir = vec3(0.0);
+  if (uLampCol.r > 0.0 && uLampK.y > 0.0) {
+    float reachL = min(dist, 64.0), jl = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.00583715, 0.06711056)))), g = 0.0;
+    for (int i = 0; i < 8; i++) {
+      vec3 p = uCamPos + dir * (reachL * (float(i) + jl) / 8.0);
+      float e = texture2D(uLamps, (p.xz - uLampBox.xy) * uLampBox.zw).r, h = max(p.y, 0.0) / 8.5;
+      // (brighter toward the lamp's head, gone a little above it)
+      g += e * e * (1.0 + 1.5 * h * h) * (1.0 - smoothstep(1.0, 1.3, h));
+    }
+    lampAir = uLampCol * (uLampK.y * g * reachL / 8.0);
+  }
+  if (uHeroCol.r > 0.0 && uHeroCol.a > 0.0) {
+    float reachH = min(dist, 30.0), jh = fract(0.5 + 52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))), g = 0.0;
+    for (int i = 0; i < 8; i++) g += heroBeam(uCamPos + dir * (reachH * (float(i) + jh) / 8.0));
+    lampAir += uHeroCol.rgb * (uHeroCol.a * g * reachH / 8.0);
   }
   // (toward the sun the air is the brightest thing in the frame: over a street's length it is held back, so
   // house fronts against the light keep their tone; over the plain it is whole)
@@ -189,7 +239,28 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth,
       outc += uSunAir * (ph * (1.0 - exp(-uDust * lit)) * (1.0 - smoothstep(6000.0, 20000.0, dist)) + beam * (0.3 * pow(s, 2.0) + 0.7 * pow(s, 12.0)));
     }
   }
-  outputColor = vec4(outc, inputColor.a);
+  // Rays: the sun's light in the air between the eye and what stands before it, where the way to the sun on the
+  // screen is open (sky, or far enough to be haze): crowns, roofs and wires against the light break it into rays.
+  // Sixteen reads of the depth along the line to the sun, each pixel starting at its own place; the nearest weigh most.
+  if (uRays.x > 0.0 && uSunUv.z > 0.0) {
+    vec2 toSun = uSunUv.xy - uv;
+    float sd = length(toSun * vec2(uRays.z, 1.0));
+    float fall = exp(-sd * sd * 2.0) * uSunUv.z;
+    if (fall > 0.01) {
+      vec2 st = toSun / max(sd, 1e-4) * (min(sd, uRays.y) / 16.0);
+      float j = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+      // (an open place on the way lets light through as brightly as the sky stands there: only the sky round the
+      // sun is light enough to make a ray, so the bright end of a street below the sun does not glow as one)
+      float open = 0.0;
+      for (int i = 0; i < 16; i++) {
+        vec2 q = uv + st * (float(i) + j);
+        float d = readDepth(clamp(q, 0.0, 1.0)), near = length((uSunUv.xy - q) * vec2(uRays.z, 1.0));
+        open += (d >= 0.9999999 ? 1.0 : smoothstep(600.0, 2500.0, viewDistOf(d))) * exp(-near * near * 22.0);
+      }
+      outc += uSunAir * (uRays.x * (open / 16.0) * fall * (1.0 - exp(-dist / 70.0)));
+    }
+  }
+  outputColor = vec4(outc + lampAir, inputColor.a);
 }`;
 
 export class AirEffect extends Effect {
@@ -212,6 +283,7 @@ export class AirEffect extends Effect {
         ['uHigh', new THREE.Uniform(0)], ['uFarAir', new THREE.Uniform(0)],
         ['uMist', new THREE.Uniform(new THREE.Vector2(0, 1 / 30))], ['uSunAir', new THREE.Uniform(new THREE.Color(0, 0, 0))], ['uDust', new THREE.Uniform(0.003)],
         ['uLamps', new THREE.Uniform(null)], ['uLampBox', new THREE.Uniform(new THREE.Vector4(0, 0, 1, 1))], ['uLampCol', new THREE.Uniform(new THREE.Color(0, 0, 0))],
+        ['uLampK', new THREE.Uniform(new THREE.Vector2(0, 0))], ['uHero', new THREE.Uniform(new THREE.Vector4(0, 0, 1, 0))], ['uHeroCol', new THREE.Uniform(new THREE.Vector4(0, 0, 0, 0))], ['uSunUv', new THREE.Uniform(new THREE.Vector3())], ['uRays', new THREE.Uniform(new THREE.Vector3(0, 0.45, 1))],
         ['uShafts', new THREE.Uniform(0)], ['uBeam', new THREE.Uniform(0.8)], ['uReach', new THREE.Uniform(130)], ['uVeil', new THREE.Uniform(new THREE.Vector2(0, 1))], ['uShadow', new THREE.Uniform(null)], ['uShadowM', new THREE.Uniform(new THREE.Matrix4())],
       ]),
     });
@@ -221,7 +293,23 @@ export class AirEffect extends Effect {
     this.uniforms.get('uInvProj')!.value.copy(this.camera.projectionMatrixInverse);
     this.uniforms.get('uCamWorld')!.value.copy(this.camera.matrixWorld);
     (this.uniforms.get('uCamPos')!.value as THREE.Vector3).setFromMatrixPosition(this.camera.matrixWorld);
+    const hero = LAMP_FIELD.hero, hu = this.uniforms.get('uHero')!.value as THREE.Vector4;
+    hu.set(hero.x, hero.y, Math.cos(hero.z), Math.sin(hero.z));
+    const hc = this.uniforms.get('uHeroCol')!.value as THREE.Vector4;
+    if (hero.w > 0) hc.copy(this.heroCol); else hc.set(0, 0, 0, 0);
+    const rays = this.uniforms.get('uRays')!.value as THREE.Vector3;
+    if (rays.x > 0) {
+      // (the sun's place on the screen, and how squarely the camera faces it: rays fade out as it leaves the view behind)
+      const sun = this.uniforms.get('uSunDir')!.value as THREE.Vector3, at = this.uniforms.get('uSunUv')!.value as THREE.Vector3;
+      const p = this.fwd.copy(this.uniforms.get('uCamPos')!.value as THREE.Vector3).addScaledVector(sun, 1000).project(this.camera);
+      this.camera.getWorldDirection(this.fwd2);
+      at.set(p.x * 0.5 + 0.5, p.y * 0.5 + 0.5, THREE.MathUtils.smoothstep(this.fwd2.dot(sun), 0.15, 0.55));
+      rays.z = this.camera.aspect;
+    }
   }
+  private fwd = new THREE.Vector3(); private fwd2 = new THREE.Vector3();
+  /** rays from the sun past crowns and roofs (0: none) and how far along the screen a ray is followed (screen heights) */
+  setRays(strength: number, reach = 0.45) { const r = this.uniforms.get('uRays')!.value as THREE.Vector3; r.x = strength; r.y = reach; }
   /** the air closes between `from` and `to` metres from the camera, on the ground */
   setEdge(from: number, to: number) { (this.uniforms.get('uEdge')!.value as THREE.Vector2).set(from, to); }
   setPanorama(t: THREE.Texture | null) { this.uniforms.get('uPano')!.value = t; }
@@ -243,6 +331,11 @@ export class AirEffect extends Effect {
     this.uniforms.get('uLamps')!.value = t; (this.uniforms.get('uLampBox')!.value as THREE.Vector4).copy(box);
     (this.uniforms.get('uLampCol')!.value as THREE.Color).copy(t ? c : BLACK);
   }
+  private heroCol = new THREE.Vector4();
+  /** the followed car's headlamps: their colour times their strength now (black: off), and the share of it their beams' haze gives back a metre */
+  setHeadlamps(c: THREE.Color, haze: number) { this.heroCol.set(c.r, c.g, c.b, haze); }
+  /** the lamps' light on its own on the darkest ground, and the share of it the street's haze gives back a metre */
+  setLampAir(floor: number, haze: number) { (this.uniforms.get('uLampK')!.value as THREE.Vector2).set(floor, haze); }
   /** the far city is drawn: the air above the haze counts (extinction per metre), and deep air is the horizon's colour */
   setFar(high: number) { this.uniforms.get('uHigh')!.value = high; this.uniforms.get('uFarAir')!.value = 1; }
   set(sunDir: THREE.Vector3, haze: THREE.Color, sun: THREE.Color, density: number, glow: number) {

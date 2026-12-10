@@ -38,7 +38,8 @@ import { BRAND } from './brand';
 import { NEXT } from './flags';
 import { LOOKS } from './render/looks';
 import { tramOverhead } from './render/tramWires';
-import { avenueTrees, AvenueRows } from './render/avenueTrees';
+import { avenueTrees, AvenueRows, treeFeet } from './render/avenueTrees';
+import { dressPits } from './render/world/treePits';
 import { loadPlaneTrees, type PlaneTrees } from './render/planeTrees';
 import { streetLife } from './render/streetLife';
 import { photoSetsReady } from './render/textures';
@@ -114,8 +115,8 @@ const planeManifestPromise = nextCity
   : Promise.resolve();
 let onDetail: ((mesh: DetailMesh) => void) | null = null;
 worker.postMessage({ url: new URL('data/milano.json', document.baseURI).href, next: nextCity, chunk: CULL.cells ? Math.min(400, CULL.cellSize) : 400,
-  // (?world=drops: kerb and pavement come down at every zebra. Off until its worker time is cut: DIRECTION.md 9.4n)
-  drops: (new URLSearchParams(location.search).get('world') ?? '').split(',').includes('drops') });
+  // (?world=...: the world lead's switches for the kerbs and pavements, read by the worker: src/city/pavement.ts)
+  world: (new URLSearchParams(location.search).get('world') ?? '').split(',') });
 worker.onmessage = async (e: MessageEvent<WorkerMsg>) => {
   const m = e.data;
   if (m.type === 'progress') { mark(`worker: ${m.stage}`); setLoad(m.stage, m.value); }
@@ -286,6 +287,7 @@ function boot(build: CityBuild, brainFile: any) {
       extents, foot: pv.length ? Math.max(...pv.map((v) => v.footRadius)) : undefined,
     });
     avenue = new AvenueRows(rows.trees, city.cards);
+    dressPits(avenue.pits, treeFeet(rows.trees));
     if (view) avenue.useView(view);
     avenueStats = rows.stats;
     stage.scene.add(avenue.group);
@@ -770,7 +772,7 @@ function boot(build: CityBuild, brainFile: any) {
     lamps.visible = lit;
     beams.mesh.visible = lit;
     beams.begin();
-    if (lit && !underground) beams.add(x, z, h);
+    if (lit && !underground) beams.add(x, z, h, true);
     const real = modelTraffic.ready;
     traffic.begin(stage.camera.position);
     modelTraffic.begin(stage.camera.position);

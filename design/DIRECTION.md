@@ -2271,11 +2271,13 @@ Views used this sitting, as `{ cam: [x, z, distance, polar, azimuth] }`: towers 
 
 ### 9.4v The look, seventh sitting (2026-12-10): the edge's fade seen, tram streets, roofs, setts, shops, blue
 
-Seven loads at 1891 x 884, each shot A first: `?v=next&lw=-blind` at HEAD (the "before" of everything below and
-its own link check), `?v=next` with the changes, `?v=next` again after the roofs and shops were taken further,
-`?v=next&look=blue`, then `?lw=-walls`, `?lw=-blind` and the classic app on the tree as committed. Every program
-linked in every load (`broken()` empty: 90, 123, 90, 133, 90, 90 and 73 programs counted) and the console read
-clean in each. Frames are `review/v1-*` (before) to `v8-*`; every sheet named here was opened.
+Eight loads at 1891 x 884, the first seven shot A first: `?v=next&lw=-blind` at HEAD (the "before" of everything
+below and its own link check), `?v=next` with the changes, `?v=next` again after the roofs and shops were taken
+further, `?v=next&look=blue`, then `?lw=-walls`, `?lw=-blind` and the classic app on the tree as committed, and an
+eighth `?v=next` to try the climb's expression by stepping. Every program linked in every load (`broken()` empty:
+90, 123, 90, 133, 90, 90 and 73 programs counted in the first seven); the console was read in five (the first
+two, `-walls`, `-blind`, classic) and was clean; not in the third, the blue load or the eighth. Frames are
+`review/v1-*` (before) to `v8-*`; every sheet named here was opened.
 
 **1. The edge's fade, seen** (`mk.js` gained `fade(near, far)`: holds `STREAM_FADE` at that ring round the view's
 centre; `fade()` gives it back to the stream). Held at 150 to 400 m and shot from 30 m over the roofs at A against
@@ -2284,16 +2286,20 @@ shows through each, a flat tan box where the block had its roofs and fronts; hel
 (`v-crop-f3g.jpg`, `v-crop-f5.jpg`) everything past 150 m is prisms. So the lines work and the thinning is a
 screen-fixed dither: still it reads as a ghost; moving, the dots stay on the screen while the block slides under
 them. At the edge's real distance (1.2 to 1.44 km in a street view, in haze) that is a band a few pixels high.
-- Shadows, by numbers: a street view's shadow map is 150 m either side of a point 110 m ahead of the camera, its
-  depth 10 to 900 m from a sun placed 420 m out, so nothing beyond about 480 m casts into it; the edge is 1.2 km
-  off. In the city views (camera 160 m and more) the map widens with the distance (573 m at 600 m, 1 618 m at
-  1 700 m, read from the app), and blocks between the edge and the reach, discarded in colour, still cast. Where
-  they stand the far city's prism stands too (it casts nothing), so the shadow belongs to what is seen there;
-  only while a climb unrolls the city can a block's shadow reach past its prism. No change was made. The
-  viale at H with everything past 150 m gone (`v-crop-f5.jpg`) shows no shadow without a caster.
+- Shadows: faded blocks do NOT stop casting. The shadow pass draws them with the default depth material, which
+  has no discard; a block past the edge but still held is drawn whole there. Whether it shows, by numbers: a
+  street view's shadow map is 150 m either side of a point 110 m ahead of the camera, its depth 10 to 900 m from a
+  sun placed 420 m out, so nothing beyond about 480 m casts into it, and the edge is 1.2 km off. In the city views
+  (camera 160 m and more) the map widens with the distance (573 m at 600 m, 1 618 m at 1 700 m, read from the
+  app), so there a faded block's shadow can be drawn. That it falls where the far city's prism stands in for the
+  block (the prism casts nothing) is reasoned, not seen; `v-crop-f5.jpg` (H's viale, everything past 150 m gone)
+  shows no stray shadow but does not resolve the stretch at 150 to 260 m where one could fall. No change was
+  made. The fix, for the coordinator: a depth material with the same `streamGone` discard as each block's
+  `customDepthMaterial`, attached where the blocks are built (`src/render/city.ts`, not on the look lead's list).
 - The climb's jobs (`_milano-look-tools/jobs-climb.json`) now drive the rig by `frame(d, p)` as well as the
   distance (alone, the rig eased back to 19 m each frame), and log the uniform; tried in a tab by stepping:
-  the rig follows and the edge grows. The run on the live harness: see below.
+  the rig follows and the edge grows. NOT run on the live harness: the run was queued behind four sittings and
+  stopped unrun when the work was wrapped up.
 - Links: `?lw=-blind` (at HEAD and as committed), `?lw=-walls` and the classic app, each with towers, a night
   view and shops drawn before counting.
 
@@ -2324,18 +2330,26 @@ left, the flat roof and the dark slope). Now the tiles are taken against the pic
 it (a second, fixed-level read), and where the rows have gone to their mean (`far`) the picture gives way to the
 roof's noise in world metres; the finer scales of that noise also give way before two pixels (a filter; they were
 not the cause). After: `v-crop-n1.jpg` right (tiles each their own, no grid) and `v-crop-rf1-v5.jpg` right (no
-bands). Cost: one fetch of the colour array at a fixed level on a tiled roof's fragment, a `fwidth`.
+bands). Those two "after" frames were drawn by the shader patched in the running page; the committed source,
+loaded fresh (`?lw=-blind`, roofs untouched by that switch), draws the same (`v-crop-rf1-final.jpg`; `fdiff`
+1.4 to 5 grey levels, moving cars and grain). Cost: one fetch of the colour array at a fixed level on a tiled
+roof's fragment, a `fwidth`.
 
 **4. Setts in sun** (`1811527`). Before, the fans at S read one honey-terracotta, cube for cube (`v-crop-setts.jpg`,
 left, full size). Each cube now keeps its difference from the picture's mean hue, laid on a violet grey: grey, rose
 and violet-brown stones, warmed by the sun, the grade untouched (`v-crop-setts.jpg` right, `v-pair-setts.jpg`).
-The relaid fields read a darker red-brown now. Cost: a division and a mix.
+Measured in the close view (`rg.mjs`, mean R/G): the open field 1.52 to 1.39; a fresher, less greyed field
+1.58 to 1.52, so less red but now redder than the field round it, where before the two were nearer. Cost: a
+division and a mix.
 
 **5. Shops at night** (`79369d8`). Before, a lit shop was a grey sheet with a counter (`v-crop-nshops.jpg` left).
 Each downlight now throws a scallop down the back wall, a hard-rimmed cone that opens as it falls (the soft wide
 ones of 9.4u ran together into an even wash); the light is a warmer white (about 2800 K), stronger, and the back
-keeps its light (`v-crop-nshops2.jpg`: left before, right after; the whole night frame is darker in the later load
-for reasons outside the shops). Closer to rooms, not there: there is no light on the pavement in front of a lit
+keeps its light (`v-crop-nshops2.jpg`: left before, right after). The whole night frame is darker in some later
+loads: the upper fronts measure 15.6, 15.3 and 15.5 (mean grey) in the loads where S was shot before night was
+turned on (the first, the second, `-walls`) and 9.3 and 10.0 where it was not (the third, `-blind`); those fronts
+run none of the changed code. So it is load order (S is where the director turns to `vespro`), not the shops.
+Cost: an `abs`, a `smoothstep` and a `step` on a shop's back wall, at night only. Closer to rooms, not there: there is no light on the pavement in front of a lit
 shop, which is the strongest cue a real one gives (that is the night lights' work, `nightLights.ts`).
 
 **6. The blue hour** (`be08c2f`). From `?look=blue` (`v-pair-blue.jpg`: A, Z, H; `v-crop-blue-f3.jpg`: F3): its
@@ -2343,11 +2357,13 @@ shade, which is all of it with the sun at 3 degrees, went to black under the old
 default air turned the city an orange murk from above. Under `hot` it now takes the pivot curve (a little warm),
 a brighter, greyer sky light, a warm bounce, the last sun on the roofs, a thin air and the filmic curve: a slate
 blue street under warm fronts and a glowing end to each street; from F3 the roofs warm, the streets blue. A look
-set with `stage.setLook` draws its leaves a frame late (programs compile): shoot twice.
+set with `stage.setLook` draws its leaves a frame late (programs compile): shoot twice. These frames come from a
+load begun under the old values and retuned in the page; a fresh `?look=blue` load: see below. Cost: none (values
+only; the filmic curve is the one `sera` already uses).
 
-**7. Not changed.** The grime mask's sideways tiling: close up along fronts at A and in the street west of it,
-from 9 to 45 m (`v1-wall*.jpg`, `v1-foot.jpg`, `v8-wall-s*.jpg`), no repeat of the foot's 3.4 m or the blotches'
-9 m could be followed (the rusticated bases cover most feet). A second read at another width, crossfaded in
+**7. Not changed.** The grime mask's sideways tiling: close up along the fronts at A from 9 to 30 m
+(`v1-wall.jpg`, `v1-wall2.jpg`, `v1-foot.jpg`), no repeat of the foot's 3.4 m or the blotches' 9 m could be
+followed (the rusticated bases cover most feet). That is three frames of one street: not a full answer. A second read at another width, crossfaded in
 fields, is written and compiled but not in the tree: `_milano-look-tools/wip-walls-grime.patch`.
 
 **Still wrong, or not known.**
@@ -2355,10 +2371,17 @@ fields, is written and compiled but not in the tree: `_milano-look-tools/wip-wal
   in a climb it is wider. Not changed (the dither is the world lead's `STREAM_FADE`, the prisms `farCity.ts`).
 - Tram-street wear is drawn twice where two ways overlap (H's viale).
 - Shops: no light on the pavement in front. Night as a whole reads grey and flat (outside these files).
-- The fans and the tram bed in motion, and the climb in real time: on the live harness, below.
+- NOT run, all three queued on the live harness and stopped unrun at the wrap-up: the climb in real time
+  (`jobs-climb.json`), the fans at S and the tram bed in motion (`jobs-motion.json`, which places the car only
+  after a throwaway shot at 12 s), and a fresh `?v=next&look=blue` load (`jobs-blue.json`: A twice, Z, H, F3).
+  The blue look as committed has been judged only in a load retuned in the page, never in a fresh load.
 
-**Hand-off.** (1) The harness runs below, if not yet read. (2) Light from a lit shop onto the pavement, with the
-night lights' owner. (3) The towers' crowns and entrance storeys, the Pirelli's own plan (9.4u). (4) If a
+**Hand-off** (the sitting ended at the owner's wrap-up; everything above is committed, nothing half-done is in
+the tree, the desk lock is released, no server or bench of this sitting runs). (1) Run the three harness jobs
+named above: `node tools/perf/live-bench.mjs "v=next" ../_milano-look-tools/jobs-climb.json review/live-climb.json`,
+the same with `jobs-motion.json`, and `"v=next&look=blue"` with `jobs-blue.json`; open every frame, and check the
+climb's log reaches 1 700 m. (2) Faded blocks' shadows: the depth material named under 1, in `city.ts`.
+(3) Light from a lit shop onto the pavement, with the night lights' owner. (3) The towers' crowns and entrance storeys, the Pirelli's own plan (9.4u). (4) If a
 grime repeat is ever seen, the patch above. Views added: the fade over the roofs at A `{ cam: [-634, -1160, 100,
 1.3, 103.3] }`; H's lane from above `{ cam: [1200, 1388, 12, 0.55, 111.7] }` and at the driving height
 `{ cam: [1199.5, 1399.3, 19, 1.15, 111.7] }`; the setts close `{ cam: [-404, 129, 7, 0.95, -4] }`; a near roof

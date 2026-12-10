@@ -11,7 +11,7 @@ import { GradeEffect, LOOKS, sunVector, type Look } from './looks';
 import { NEXT } from '../flags';
 import { skyMaterial, AirEffect, streetProbe } from './sky';
 import { CULL } from './cull';
-import { SkyPanorama, panoramaSky } from './skyBake';
+import { SkyPanorama, panoramaSky, CITY_GLOW } from './skyBake';
 import { atmosphereOf } from './world/atmosphere';
 import { FarCity } from './world/farCity';
 import { LAMP_FIELD } from './world/lampField';
@@ -27,6 +27,15 @@ const NIGHT_AIR = new THREE.Color(0.05, 0.036, 0.025);
  * separate ray was ever seen, so the reads bought nothing (design/WORLD.md). ?world=noshafts is the default now.
  */
 const SHAFTS = (new URLSearchParams(location.search).get('world') ?? '').split(',').includes('shafts');
+/** ?world=rays: rays from the sun past crowns and roofs, from the depth on the screen (src/render/sky.ts) */
+const RAYS = (new URLSearchParams(location.search).get('world') ?? '').split(',').includes('rays');
+/**
+ * The night's own light in the air pass: the lamps' light on the darkest ground and in the street's haze, the
+ * followed car's headlamps, the city's glow in the sky (design/WORLD.md, sixth sitting). ?world=night1: as before it.
+ */
+const NIGHT2 = !(new URLSearchParams(location.search).get('world') ?? '').split(',').includes('night1');
+/** the headlamps' warm white, and how many times the night's own light they lay close in front of the car */
+const HEAD_LIGHT = new THREE.Color(1, 0.88, 0.7), HEAD_GAIN = 16;
 
 /**
  * Renderer + the "maquette" look: soft ambient occlusion, tilt-shift focus,
@@ -404,6 +413,10 @@ export class Stage {
       // (the sun's glow on the air is the sun's colour deepened: warm, and gone with the day)
       const atm = atm0!, c = new THREE.Color(L.sun);
       this.air.setSunAir(c.lerp(c.clone().multiply(c), 0.5), atm.sunAir * (SHAFTS ? 1 : 1.6) * d * L.sunIntensity / 7);
+      this.air.setRays(RAYS ? atm.rays * d : 0);
+      this.air.setLampAir(NIGHT2 ? 0.006 : 0, NIGHT2 ? 0.00004 : 0);
+      CITY_GLOW.value = NIGHT2 ? 1 : 0;
+      this.air.setHeadlamps(this.headNow.copy(HEAD_LIGHT).multiplyScalar(NIGHT2 ? HEAD_GAIN * t : 0), NIGHT2 ? 0.0003 : 0);
       this.shafts = atm.shafts && t < 0.5;
       this.far?.setShade(this.sun, this.hemi, t);
     }
@@ -498,6 +511,7 @@ export class Stage {
 
   private tmp = new THREE.Vector3();
   private lampNow = new THREE.Color();
+  private headNow = new THREE.Color();
   /** (?v=next) the look lays shafts: the air reads the sun's shadow map in street views */
   private shafts = false;
   private resizePending = false;

@@ -15,12 +15,31 @@ export const KERB_H = 0.15;
 const KERB_W = 0.3;
 /** a dropped kerb's upstand at a crossing, the lean of a stone's face, where its top begins, and the round of its arris (m) */
 const KERB_LOW = 0.04, KERB_LEAN = 0.01, KERB_ARRIS = 0.035, KERB_ROUND = 0.028;
+/**
+ * the built gutter's width, and where its row starts in the tram bed's across coordinate: there a course of blocks
+ * is 0.62 across (odd courses shifted 0.31) and the stone is darkened as beside a rail (0.64 to 0.8), so from 0.64
+ * the row is one block across, darkest at the kerb's foot
+ */
+const GUTTER_W = 0.3, GUTTER_V = 0.64;
 
 export interface PaveBuffers { position: Float32Array; normal: Float32Array; uv: Float32Array; kind: Uint8Array; index: Uint32Array }
 export interface GutterBuffers { position: Float32Array; alpha: Uint8Array; index: Uint32Array }
 export interface Pavement { pave: PaveBuffers; kerb: PaveBuffers; bed: PaveBuffers; gutter: GutterBuffers; stats: { paveTris: number; kerbTris: number } }
 
 type Pt = { X: number; Y: number };
+
+/** the world lead's switches for this build (?world=..., read by the city's worker) */
+export interface PaveSwitches {
+  /** kerb and pavement come down at every zebra */
+  drops: boolean;
+  /** a row of granite blocks laid along the kerb's foot, the gutter as built */
+  gutter: boolean;
+}
+export function pavementSwitches(list: string[]): PaveSwitches {
+  // (both behind their switches: the drops wait for the coordinator's word on their cost; the gutter's row does not
+  // read from the car at 1:1, design/WORLD.md, sixth sitting)
+  return { drops: list.includes('drops'), gutter: list.includes('gutter') };
+}
 
 function paths(coords: number[], rings: number[]): Pt[][] {
   const out: Pt[][] = [];
@@ -55,6 +74,125 @@ class Mesh {
 
 type ExPoly = { outer: Pt[]; holes: Pt[][] };
 
+/** a zebra end's own kerb line: its lengths (start, run, length, metres along from the end at the start) and the pavement's side */
+interface KerbLine { ax: number[]; az: number[]; dx: number[]; dz: number[]; len: number[]; u: number[]; side: number }
+
+/**
+ * Each zebra end's kerb as the roadway's outline draws it, over the length a drop reaches either side of the end
+ * (`reach` m along). A crossing laid beside a rounded corner then drops the stone round the corner too, where a
+ * drop laid out along the zebra's own square left it standing. The walk stops where the outline has turned by more
+ * than a corner's quarter (a narrow island's nose: its far side stays high). null where no outline is near.
+ */
+function kerbLines(ends: number[], A: CityFile['asphalt'], reach: number): (KerbLine | null)[] {
+  const Cc = A.coords, CELL = 4;
+  const rings: { x: Float64Array; z: Float64Array }[] = [];
+  for (let i = 0; i < A.rings.length; ) {
+    let st = A.rings[i];
+    const lens = [A.rings[i + 1], ...A.rings.slice(i + 3, i + 3 + A.rings[i + 2])];
+    i += 3 + A.rings[i + 2];
+    for (const n of lens) {
+      const x = new Float64Array(n), z = new Float64Array(n);
+      for (let k = 0; k < n; k++) { x[k] = Cc[(st + k) * 2] / 10; z[k] = Cc[(st + k) * 2 + 1] / 10; }
+      rings.push({ x, z });
+      st += n;
+    }
+  }
+  // the outline's lengths in cells of 4 m, for the nearest length to each end
+  const grid = new Map<number, number[]>();
+  const key = (i: number, j: number) => (i + 8192) * 16384 + (j + 8192);
+  const want = new Set<number>();
+  for (let e = 0; e < ends.length; e += 5) want.add(key(Math.floor(ends[e] / CELL), Math.floor(ends[e + 1] / CELL)));
+  rings.forEach((r, ri) => {
+    const n = r.x.length;
+    for (let k = 0; k < n; k++) {
+      const j = (k + 1) % n;
+      const i0 = Math.floor((Math.min(r.x[k], r.x[j]) - 2) / CELL), i1 = Math.floor((Math.max(r.x[k], r.x[j]) + 2) / CELL);
+      const j0 = Math.floor((Math.min(r.z[k], r.z[j]) - 2) / CELL), j1 = Math.floor((Math.max(r.z[k], r.z[j]) + 2) / CELL);
+      if ((i1 - i0 + 1) * (j1 - j0 + 1) > 64) continue;
+      for (let a = i0; a <= i1; a++) for (let b = j0; b <= j1; b++) {
+        const c = key(a, b);
+        if (!want.has(c)) continue;
+        let l = grid.get(c);
+        if (!l) grid.set(c, (l = []));
+        l.push(ri, k);
+      }
+    }
+  });
+  const out: (KerbLine | null)[] = [];
+  for (let e = 0; e < ends.length; e += 5) {
+    const ex = ends[e], ez = ends[e + 1], tx = ends[e + 2], tz = ends[e + 3], s = ends[e + 4];
+    const l = grid.get(key(Math.floor(ex / CELL), Math.floor(ez / CELL)));
+    let best = 1.5 * 1.5, br = -1, bk = -1, bt = 0;
+    for (let q = 0; l && q < l.length; q += 2) {
+      const r = rings[l[q]], k = l[q + 1], j = (k + 1) % r.x.length;
+      const dx = r.x[j] - r.x[k], dz = r.z[j] - r.z[k], l2 = dx * dx + dz * dz;
+      if (l2 < 1e-6) continue;
+      const t = Math.min(1, Math.max(0, ((ex - r.x[k]) * dx + (ez - r.z[k]) * dz) / l2));
+      const d2 = (r.x[k] + dx * t - ex) ** 2 + (r.z[k] + dz * t - ez) ** 2;
+      if (d2 < best) { best = d2; br = l[q]; bk = k; bt = t; }
+    }
+    if (br < 0) { out.push(null); continue; }
+    const r = rings[br], n = r.x.length;
+    const fx = r.x[bk] + (r.x[(bk + 1) % n] - r.x[bk]) * bt, fz = r.z[bk] + (r.z[(bk + 1) % n] - r.z[bk]) * bt;
+    // walk the outline each way from the foot, up to `reach` along and a quarter turn and a bit
+    const walk = (dir: 1 | -1) => {
+      const px: number[] = [fx], pz: number[] = [fz];
+      let k = dir > 0 ? (bk + 1) % n : bk, run = 0, hx = 0, hz = 0, turned = 0;
+      for (let step = 0; step < n && run < reach; step++) {
+        const x = r.x[k], z = r.z[k], lx = x - px[px.length - 1], lz = z - pz[pz.length - 1], ll = Math.hypot(lx, lz);
+        if (ll < 1e-4) { k = (k + dir + n) % n; continue; }
+        if (hx || hz) { turned += Math.abs(Math.atan2(hx * lz - hz * lx, hx * lx + hz * lz)); if (turned > 1.9) break; }
+        hx = lx / ll; hz = lz / ll;
+        if (run + ll > reach) { const f = (reach - run) / ll; px.push(px[px.length - 1] + lx * f); pz.push(pz[pz.length - 1] + lz * f); break; }
+        px.push(x); pz.push(z); run += ll;
+        k = (k + dir + n) % n;
+      }
+      return [px, pz] as const;
+    };
+    const [bx, bz] = walk(-1), [fx2, fz2] = walk(1);
+    const xs0 = [...bx.slice(1).reverse(), ...fx2], zs0 = [...bz.slice(1).reverse(), ...fz2];
+    // (the outline's arcs are fine-cut: kept to 2 cm, they need a few lengths, and every drop read walks them all;
+    // the foot always stays)
+    const keep = new Uint8Array(xs0.length);
+    keep[0] = keep[xs0.length - 1] = keep[bx.length - 1] = 1;
+    const dp = (a: number, b: number) => {
+      const lx = xs0[b] - xs0[a], lz = zs0[b] - zs0[a], ll = Math.hypot(lx, lz) || 1;
+      let worst = 0, at = -1;
+      for (let i = a + 1; i < b; i++) { const d = Math.abs((xs0[i] - xs0[a]) * -lz + (zs0[i] - zs0[a]) * lx) / ll; if (d > worst) { worst = d; at = i; } }
+      if (worst > 0.02) { keep[at] = 1; dp(a, at); dp(at, b); }
+    };
+    dp(0, bx.length - 1); dp(bx.length - 1, xs0.length - 1);
+    const xs: number[] = [], zs: number[] = [];
+    let footAt = 0;
+    for (let i = 0; i < xs0.length; i++) if (keep[i]) { if (i === bx.length - 1) footAt = xs.length; xs.push(xs0[i]); zs.push(zs0[i]); }
+    const L: KerbLine = { ax: [], az: [], dx: [], dz: [], len: [], u: [], side: 1 };
+    let u = 0;
+    for (let i = 0; i + 1 < xs.length; i++) {
+      const dx = xs[i + 1] - xs[i], dz = zs[i + 1] - zs[i], len = Math.hypot(dx, dz);
+      if (len < 1e-4) continue;
+      L.ax.push(xs[i]); L.az.push(zs[i]); L.dx.push(dx); L.dz.push(dz); L.len.push(len); L.u.push(u);
+      u += len;
+    }
+    if (!L.len.length) { out.push(null); continue; }
+    // (u is measured from the end itself; the pavement's side is the end's own, taken on the length at the foot)
+    let u0 = 0;
+    for (let i = 0; i < footAt; i++) u0 += Math.hypot(xs[i + 1] - xs[i], zs[i + 1] - zs[i]);
+    let fi = 0;
+    for (let i = 0; i < L.u.length; i++) { L.u[i] -= u0; if (L.u[i] <= 1e-6) fi = i; }
+    L.side = (-L.dz[fi] * (-tz * s) + L.dx[fi] * (tx * s)) >= 0 ? 1 : -1;
+    // (a kerb that runs straight past the end, as most do, is one length: the same to 4 cm, and quick to measure)
+    const n0 = xs.length - 1, lx = xs[n0] - xs[0], lz = zs[n0] - zs[0], ll = Math.hypot(lx, lz);
+    let bent = ll < 1e-3;
+    for (let i = 1; i < n0 && !bent; i++) if (Math.abs(((xs[i] - xs[0]) * -lz + (zs[i] - zs[0]) * lx) / ll) > 0.04) bent = true;
+    if (!bent && L.len.length > 1) {
+      const u = L.u[0];
+      L.ax = [xs[0]]; L.az = [zs[0]]; L.dx = [lx]; L.dz = [lz]; L.len = [ll]; L.u = [u];
+    }
+    out.push(L);
+  }
+  return out;
+}
+
 /**
  * Where the pavement comes down to the road. At each end of a zebra the kerb sinks over a metre of flare each
  * side to 4 cm for the width of the crossing, and the pavement behind it ramps up to its full height over a
@@ -62,7 +200,7 @@ type ExPoly = { outer: Pt[]; holes: Pt[][] };
  * stones, pavement top, edge faces) reads its heights from it, so they meet whatever their own vertices are.
  * `ends`: x, z, the kerb's direction (x, z) and the side the pavement lies on, five numbers each.
  */
-function dropField(ends: number[]) {
+function dropField(ends: number[], lines: (KerbLine | null)[] = []) {
   const HALF = 1.5, FLARE = 1.0, FLAT = KERB_W + 0.05, DEPTH = 1.8, CELL = 6;
   const grid = new Map<number, number[]>();
   const key = (cx: number, cz: number) => (cx + 8192) * 16384 + (cz + 8192);
@@ -74,6 +212,22 @@ function dropField(ends: number[]) {
   }
   // (plane ramps, as they are laid: the meshes then need points only along the folds)
   const smooth = (a: number, b: number, x: number) => Math.min(1, Math.max(0, (x - a) / (b - a)));
+  // where a point lies against an end's own kerb line: metres along it from the end (u) and behind it (v)
+  const uv = [0, 0];
+  const along = (L: KerbLine, x: number, z: number) => {
+    let best = Infinity;
+    const n = L.ax.length;
+    for (let i = 0; i < n; i++) {
+      const px = x - L.ax[i], pz = z - L.az[i];
+      // (the first and last lengths run on past their ends, so the flare's far side is measured as on a straight kerb)
+      let t = (px * L.dx[i] + pz * L.dz[i]) / L.len[i];
+      if (i > 0) t = Math.max(t, 0);
+      if (i < n - 1) t = Math.min(t, 1);
+      const fx = px - L.dx[i] * t, fz = pz - L.dz[i] * t, d2 = fx * fx + fz * fz;
+      if (d2 < best) { best = d2; uv[0] = L.u[i] + t * L.len[i]; uv[1] = (fx * -L.dz[i] + fz * L.dx[i]) / L.len[i] * L.side; }
+    }
+    return uv;
+  };
   const drop = (x: number, z: number) => {
     let best = 0;
     const cx = Math.floor(x / CELL), cz = Math.floor(z / CELL);
@@ -81,8 +235,16 @@ function dropField(ends: number[]) {
       const l = grid.get(key(cx + i, cz + j));
       if (!l) continue;
       for (const e of l) {
-        const px = x - ends[e], pz = z - ends[e + 1], tx = ends[e + 2], tz = ends[e + 3], s = ends[e + 4];
-        const u = px * tx + pz * tz, v = (px * -tz + pz * tx) * s;
+        const px = x - ends[e], pz = z - ends[e + 1];
+        let u: number, v: number;
+        const L = lines[e / 5];
+        if (L) {
+          if (px * px + pz * pz > 16) continue;
+          [u, v] = along(L, x, z);
+        } else {
+          const tx = ends[e + 2], tz = ends[e + 3], s = ends[e + 4];
+          u = px * tx + pz * tz; v = (px * -tz + pz * tx) * s;
+        }
         if (v < -1.3 || v > DEPTH || Math.abs(u) > HALF + FLARE) continue;
         best = Math.max(best, (1 - smooth(HALF, HALF + FLARE, Math.abs(u))) * (1 - smooth(FLAT, DEPTH, v)));
       }
@@ -101,7 +263,7 @@ function dropField(ends: number[]) {
       if (!l) continue;
       for (const e of l) {
         const t = Math.min(1, Math.max(0, ((ends[e] - ax) * dx + (ends[e + 1] - az) * dz) / l2));
-        if (Math.hypot(ax + dx * t - ends[e], az + dz * t - ends[e + 1]) < 3.1) return true;
+        if (Math.hypot(ax + dx * t - ends[e], az + dz * t - ends[e + 1]) < (lines[e / 5] ? 3.7 : 3.1)) return true;
       }
     }
     return false;
@@ -128,15 +290,67 @@ function dropField(ends: number[]) {
   /** the ramps as rectangles in the clipper's units (decimetres), a little larger than where the drop is felt */
   const zones = () => {
     const out: Pt[][] = [];
+    const U = HALF + FLARE + 0.2, V0 = -1, V1 = DEPTH + 0.2;
+    // (every piece wound the same way, so the clip's non-zero fill takes them as one)
+    const ccw = (r: Pt[]) => {
+      let a = 0;
+      for (let i = 0; i < r.length; i++) { const p = r[i], q = r[(i + 1) % r.length]; a += p.X * q.Y - q.X * p.Y; }
+      if (Math.abs(a) > 0) out.push(a > 0 ? r : r.reverse());
+    };
+    const P = (x: number, z: number) => ({ X: Math.round(x * 10), Y: Math.round(z * 10) });
     for (let e = 0; e < ends.length; e += 5) {
-      const tx = ends[e + 2], tz = ends[e + 3], s = ends[e + 4], nx = -tz * s, nz = tx * s;
-      const at = (u: number, v: number) => ({ X: Math.round((ends[e] + tx * u + nx * v) * 10), Y: Math.round((ends[e + 1] + tz * u + nz * v) * 10) });
-      const U = HALF + FLARE + 0.2;
-      out.push([at(-U, -1), at(U, -1), at(U, DEPTH + 0.2), at(-U, DEPTH + 0.2)]);
+      const L = lines[e / 5];
+      if (!L) {
+        const tx = ends[e + 2], tz = ends[e + 3], s = ends[e + 4], nx = -tz * s, nz = tx * s;
+        const at = (u: number, v: number) => P(ends[e] + tx * u + nx * v, ends[e + 1] + tz * u + nz * v);
+        out.push([at(-U, V0), at(U, V0), at(U, V1), at(-U, V1)]);
+        continue;
+      }
+      // (along a kerb that turns: a band on each of its lengths within reach, and the wedges between them at each turn)
+      const n = L.ax.length;
+      for (let i = 0; i < n; i++) {
+        let t0 = (-U - L.u[i]) / L.len[i], t1 = (U - L.u[i]) / L.len[i];
+        if (i > 0) t0 = Math.max(t0, 0);
+        if (i < n - 1) t1 = Math.min(t1, 1);
+        if (t1 <= t0) continue;
+        const nx = (-L.dz[i] / L.len[i]) * L.side, nz = (L.dx[i] / L.len[i]) * L.side;
+        const at = (t: number, v: number) => P(L.ax[i] + L.dx[i] * t + nx * v, L.az[i] + L.dz[i] * t + nz * v);
+        ccw([at(t0, V0), at(t1, V0), at(t1, V1), at(t0, V1)]);
+        if (i > 0 && Math.abs(L.u[i]) < U) {
+          const mx = (-L.dz[i - 1] / L.len[i - 1]) * L.side, mz = (L.dx[i - 1] / L.len[i - 1]) * L.side, x = L.ax[i], z = L.az[i];
+          ccw([P(x, z), P(x + mx * V1, z + mz * V1), P(x + nx * V1, z + nz * V1)]);
+          ccw([P(x, z), P(x + mx * V0, z + mz * V0), P(x + nx * V0, z + nz * V0)]);
+        }
+      }
     }
     return out;
   };
-  return { drop, near, cuts, plane, zones };
+  /**
+   * Tactile paving behind each dropped kerb (`emit` a quad's four corners: x, z): a band 60 cm deep the crossing's
+   * width, laid over the ramp, in 40 cm lengths that follow the kerb's own line round a corner.
+   */
+  const tactile = (emit: (q: number[], u0: number, u1: number) => void) => {
+    const V0 = KERB_W + 0.03, V1 = KERB_W + 0.63, W = 1.4, STEP = 0.4;
+    for (let e = 0; e < ends.length; e += 5) {
+      const L = lines[e / 5];
+      // a point at u along the end's kerb line and v behind it
+      const at = (u: number, v: number): [number, number] => {
+        if (!L) {
+          const tx = ends[e + 2], tz = ends[e + 3], s = ends[e + 4];
+          return [ends[e] + tx * u - tz * s * v, ends[e + 1] + tz * u + tx * s * v];
+        }
+        let i = 0;
+        while (i < L.u.length - 1 && L.u[i + 1] <= u) i++;
+        const t = (u - L.u[i]) / L.len[i], nx = (-L.dz[i] / L.len[i]) * L.side, nz = (L.dx[i] / L.len[i]) * L.side;
+        return [L.ax[i] + L.dx[i] * t + nx * v, L.az[i] + L.dz[i] * t + nz * v];
+      };
+      for (let u = -W; u < W - 1e-6; u += STEP) {
+        const u1 = Math.min(W, u + STEP);
+        emit([...at(u, V0), ...at(u1, V0), ...at(u1, V1), ...at(u, V1)], u, u1);
+      }
+    }
+  };
+  return { drop, near, cuts, plane, zones, tactile };
 }
 
 /**
@@ -170,7 +384,7 @@ function refine(flat: number[], tri: number[], max: number, plane: (ax: number, 
 }
 
 /** tramLines: track centre polylines in metres [x0, z0, x1, z1, ...]; crossings: the zebra ends (RoadMarks.crossings) */
-export function buildPavement(f: CityFile, tramLines: number[][], crossings: number[] = []): Pavement {
+export function buildPavement(f: CityFile, tramLines: number[][], crossings: number[] = [], sw: Partial<PaveSwitches> = {}): Pavement {
   const C = ClipperLib;
   // ---- tram corridors as polygons (1.5 m each side of every track)
   const corridors: Pt[][] = [];
@@ -198,7 +412,8 @@ export function buildPavement(f: CityFile, tramLines: number[][], crossings: num
     return false;
   };
 
-  const field = dropField(crossings);
+  // (each end measured along its own kerb line, so a drop beside a rounded corner follows the stone round it)
+  const field = dropField(crossings, crossings.length ? kerbLines(crossings, f.asphalt, 3.2) : []);
   const heightAt = (x: number, z: number) => KERB_H - (KERB_H - KERB_LOW) * field.drop(x, z);
 
   // ---- pavement: sidewalk − roadway − corridors
@@ -271,6 +486,16 @@ export function buildPavement(f: CityFile, tramLines: number[][], crossings: num
         }
       }
     } else for (const poly of ex) top(poly, false);
+    // tactile paving over each ramp (kind 4: drawn as the kerb's granite until the material gives it its pattern),
+    // 4 mm over the ramp it lies on, its lengths jointed every 40 cm (`puv.x` in lengths along)
+    if (crossings.length) field.tactile((q, u0, u1) => {
+      const i = [0, 1, 2, 3].map((c) => pave.v(q[c * 2], heightAt(q[c * 2], q[c * 2 + 1]) + 0.004, q[c * 2 + 1], 0, 1, 0, (c === 0 || c === 3 ? u0 : u1) / 0.4 + 40, c < 2 ? 0 : 0.6, 4));
+      // (wound as the tops are: e1 z e2 x - e1 x e2 z > 0 keeps the order; a length folded round a tight corner is left out)
+      const turn = (a: number, b: number, c: number) => (q[b * 2 + 1] - q[a * 2 + 1]) * (q[c * 2] - q[a * 2]) - (q[b * 2] - q[a * 2]) * (q[c * 2 + 1] - q[a * 2 + 1]);
+      const c1 = turn(0, 1, 2), c2 = turn(0, 2, 3), c3 = turn(0, 1, 3), c4 = turn(1, 2, 3);
+      if (c1 > 0 && c2 > 0 && c3 > 0 && c4 > 0) pave.idx.quad(i[0], i[1], i[2], i[3]);
+      else if (c1 < 0 && c2 < 0 && c3 < 0 && c4 < 0) pave.idx.quad(i[0], i[3], i[2], i[1]);
+    });
     // a face on every edge, down to the street
     for (const poly of ex) {
       const ringsOf = [poly.outer, ...poly.holes];
@@ -379,6 +604,17 @@ export function buildPavement(f: CityFile, tramLines: number[][], crossings: num
           const a = (st + oi[k]) * 2, b = (st + oi[j]) * 2;
           return (Cc[a] === Cc[b] && Cc[a] % 2500 === 0) || (Cc[a + 1] === Cc[b + 1] && Cc[a + 1] % 2500 === 0);
         };
+        // The map's decimetre grid leaves the outline in places a scatter of points a few centimetres apart that
+        // turn back on themselves (at -168, 1305 nine within 40 cm): a point within 15 cm of the last one kept is
+        // passed by (never one on a tile's seam), and the kerb follows the line they make.
+        {
+          const onSeam = (k: number) => { const a = (st + oi[k]) * 2; return Cc[a] % 2500 === 0 || Cc[a + 1] % 2500 === 0; };
+          let last = 0;
+          for (let k = 1; k < r.x.length && r.x.length > 4; k++) {
+            if (!onSeam(k) && Math.hypot(r.x[k] - r.x[last], r.z[k] - r.z[last]) < 0.15) { r.x.splice(k, 1); r.z.splice(k, 1); oi.splice(k, 1); k--; }
+            else last = k;
+          }
+        }
         // The outline is a union of road shapes and carries jogs where two of them meet: a step of a few
         // centimetres taken in a length not much longer than the stone is deep. A kerb laid along one stands out as a
         // barb each side of the line. The kerb passes them by (the roadway keeps them: nothing that is driven on moves).
@@ -415,7 +651,7 @@ export function buildPavement(f: CityFile, tramLines: number[][], crossings: num
         }
         const n = d.x.length;
         if (n < 3) { st += len0; continue; }
-        const lean = unfold(d, offsetRing(d, sign, KERB_LEAN), sign), arris = unfold(lean, offsetRing(d, sign, KERB_ARRIS), sign), back = unfold(arris, offsetRing(d, sign, KERB_W), sign), inner = offsetRing(d, sign, -0.5);
+        const lean = unfold(d, offsetRing(d, sign, KERB_LEAN), sign), arris = unfold(lean, offsetRing(d, sign, KERB_ARRIS), sign), back = unfold(arris, offsetRing(d, sign, KERB_W), sign), inner = offsetRing(d, sign, -0.5), gut = sw.gutter ? unfold(d, offsetRing(d, sign, -GUTTER_W), -sign) : null;
         // each length's normal toward the pavement, and at each point the one it shares with its neighbour on a curve
         const ex = new Float32Array(n), ez = new Float32Array(n), el = new Float32Array(n);
         for (let k = 0; k < n; k++) {
@@ -454,6 +690,14 @@ export function buildPavement(f: CityFile, tramLines: number[][], crossings: num
             const i0 = kerb.v(back.x[k], 0, back.z[k], nkx, 0, nkz, u0, 0, 2), i1 = kerb.v(back.x[j], 0, back.z[j], njx, 0, njz, u1, 0, 2);
             const i2 = kerb.v(back.x[j], hj, back.z[j], njx, 0, njz, u1, hj, 2), i3 = kerb.v(back.x[k], hk, back.z[k], nkx, 0, nkz, u0, hk, 2);
             quadTo(i0, i1, i2, i3, ex[k], 0, ez[k]);
+          }
+          // the gutter as built: a row of granite blocks 30 cm wide at the stone's foot, laid in 40 cm courses (the
+          // tram bed's blocks: kind 5, its across coordinate chosen so the block's joints across fall on the row's edges)
+          if (gut) {
+            const up = (x: number, z: number, u: number, w: number) => kerb.v(x, 0.004, z, 0, 1, 0, u, w, 5);
+            const i0 = up(d.x[k], d.z[k], u0, GUTTER_V), i1 = up(d.x[j], d.z[j], u1, GUTTER_V);
+            const i2 = up(gut.x[j], gut.z[j], u1, GUTTER_V + GUTTER_W), i3 = up(gut.x[k], gut.z[k], u0, GUTTER_V + GUTTER_W);
+            quadTo(i0, i1, i2, i3, 0, 1, 0);
           }
           // gutter: dark at the kerb's foot, gone half a metre out
           {

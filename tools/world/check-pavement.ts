@@ -35,8 +35,8 @@ g.self = {
         const n = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]];
         const area = Math.hypot(n[0], n[1], n[2]) / 2;
         if (area < 1e-8) thin++;
-        // (tops: kinds 0, 3 and 5 with all three corners of that kind)
-        const top = (k: number) => k === 0 || k === 3 || k === 5;
+        // (tops: kinds 0, 3, 4 and 5 with all three corners of that kind)
+        const top = (k: number) => k === 0 || k === 3 || k === 4 || k === 5;
         if (top(K[I[t]]) && top(K[I[t + 1]]) && top(K[I[t + 2]]) && n[1] <= 0 && area >= 1e-8) down++;
       }
       console.log(`${name}: ${P.length / 3} vertices, ${I.length / 3} triangles, y ${minY.toFixed(3)} to ${maxY.toFixed(3)}, ${low} vertices in a ramp; not finite ${nan}, out of range ${range}, no area ${thin}, tops facing down ${down}`);
@@ -48,5 +48,5 @@ g.self = {
 };
 g.fetch = async () => ({ ok: true, json: async () => JSON.parse(readFileSync('public/data/milano.json', 'utf8')) });
 await import('../../src/city/build.worker' as string);
-// (`drops` as an argument: with the dropped kerbs of ?world=drops)
-g.self.onmessage({ data: { url: 'milano.json', next: true, drops: process.argv.includes('drops') } });
+// (the arguments are ?world= switches: `drops`, `gutter`)
+g.self.onmessage({ data: { url: 'milano.json', next: true, world: process.argv.slice(2) } });

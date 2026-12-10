@@ -149,9 +149,11 @@ export class Headlights {
     this.mesh.count = 0;
   }
 
-  begin() { this.mesh.count = 0; }
+  begin() { this.mesh.count = 0; LAMP_FIELD.hero.w = 0; }
 
-  add(x: number, z: number, heading: number) {
+  /** `hero`: the followed car, whose lamps also light what the air pass finds before them */
+  add(x: number, z: number, heading: number, hero = false) {
+    if (hero) LAMP_FIELD.hero.set(x, z, heading, 1);
     if (this.mesh.count >= this.mesh.instanceMatrix.count) return;
     this.q.setFromAxisAngle(Headlights.UP, -heading);
     this.p.set(x + Math.cos(heading) * 2.1, 0.18, z + Math.sin(heading) * 2.1);

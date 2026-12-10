@@ -117,8 +117,9 @@ export class FarCity {
               }
             }
             // (the painted streets' lamps: their light on the roadway, as the mapped streets have it from the air pass)
-            farEmit += vec3(1.0, 0.66, 0.34) * 0.013 * farLamp;
-            diffuseColor.rgb = alb * uFarTone;
+            farEmit += vec3(1.0, 0.68, 0.38) * 0.016 * farLamp;
+            // (at night the far blocks stand in the dark like the mapped ones: lit by the moon and the sky alone they read pale)
+            diffuseColor.rgb = alb * uFarTone * (kind > 0.9 ? 1.0 - 0.45 * uFarNight : 1.0);
           }`);
     };
     return m;
@@ -236,6 +237,9 @@ vec3 farGround(vec2 p) {
   float n = farNoise(p / 1900.0) * 0.65 + farNoise(p / 620.0 + 7.0) * 0.35;
   float built = 1.0 - smoothstep(3000.0, 9000.0, e + (n - 0.5) * 7000.0);
   built = max(built, smoothstep(0.74, 0.8, farNoise(p / 1300.0 + 31.0)) * 0.9);
-  farLamp = mix(1.0 - smoothstep(-px, px, d), 0.3, smoothstep(14.0, 50.0, px)) * built;
+  // (a lamp every 30 m along each street, as a pool on the roadway where the screen resolves it, their mean further off)
+  float alongX = min(f.y, pitch.y - f.y) < min(lo, hi) ? q.x : q.y, m30 = mod(alongX + 15.0 + float(h1 & 7) * 3.0, 30.0) - 15.0;
+  float dots = bd - AVE * 0.5 - 1.5 < min(min(lo, hi), min(f.y, pitch.y - f.y)) - STREET * 0.5 ? 0.5 : mix(0.15 + 1.6 * exp(-m30 * m30 / 12.0), 0.48, smoothstep(2.5, 7.0, px));
+  farLamp = mix((1.0 - smoothstep(-px, px, d)) * dots, 0.16, smoothstep(14.0, 50.0, px)) * built;
   return mix(field, town, built);
 }`;

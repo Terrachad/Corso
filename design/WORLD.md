@@ -129,3 +129,136 @@ This sitting built the first two. Kerbs and shimmer are not started. Behind `?v=
 3. Kerbs, as in 9.4t's list: the tick at H, the step at (-168, 1305), the one 115 m from Z; gutters as built
    form; tactile paving; drops along rounded corners; tree pits against `treeFeet(trees)`.
 4. Shimmer: an orbit on the live harness; the knobs are in `world/farCity.ts`.
+
+## Sixth sitting (2026-12-10): rays, night lights, the kerbs' built forms
+
+The owner's words stand as in 9.4n. Four milestones in his order: the air, night, the rest of the kerbs, shimmer.
+The desk lock was held by another bench for the first part of the sitting, so the kerbs were built and checked
+under node first; everything new waits behind a `?world=` switch until it has been seen in the app.
+
+### Switches (`?world=a,b,...`) and defaults
+
+- **Default now:** the night's own light (`night1` turns it off): the lamps' light on the darkest ground, the
+  street's haze lit under each lamp, the followed car's headlamps on what stands before it and in the haze of its
+  beams, the city's glow in the night sky (`sky.ts`, `skyBake.ts`, `stage.ts`, `nightLights.ts`,
+  `world/lampField.ts`); the tree pits (`nopits`); the far city's streets dotted with lamps and its blocks
+  dimmed at night (`world/farCity.ts`); the kerb passing by outline points within 15 cm of the last one kept.
+- **Still behind a switch:** `drops` (dropped kerbs along each end's own kerb line, with tactile paving: the
+  cost below is the coordinator's to rule on); `gutter` (its row does not read from the car at 1:1, below);
+  `rays` (screen-space rays from the sun) and `shafts` (the fourth sitting's shadow-map reads): not resolved,
+  below. Both stay in the shader, off; they cost nothing then.
+
+### The kerbs, under node (`src/city/pavement.ts`, `tools/world/check-pavement.ts`)
+
+- `check-pavement` exits 0 plain, with `drops`, with `gutter` and with both; the five ground hashes are the same in
+  each; no top faces down (kind 4 is now counted among the tops).
+- **Drops along the kerb's own line.** Each zebra end finds the roadway outline within 1.5 m and walks it 3.2 m each
+  way, stopping where the outline has turned by more than about 110 degrees (an island's nose); the line is kept
+  to 2 cm, and a straight one is one length. The drop reads metres along that line and behind it, so the stone
+  and the pavement come down round a rounded corner. The ramps are cut out of the pavement by bands along the
+  line (one per length, wedges at the turns).
+- **Tactile paving** (with `drops`): a band 60 cm deep behind the kerb, 2.8 m wide, laid 4 mm over the ramp along
+  the kerb's own line, in 40 cm lengths (`puv.x` in lengths). It is kind 4, which the pavement material
+  (`cityNext.ts`, the look lead's) draws as the kerb's granite: a pale band of slabs, no domes. For true tactile
+  domes the material needs a kind-4 branch; the geometry does not change.
+- **The gutter as built** (`gutter`): a row of granite blocks 30 cm wide at the stone's foot, in the kerb's own
+  buffers (no new tile, so no new draw), kind 5 (the tram bed's blocks, 40 cm courses), its across coordinate set
+  so no joint runs along the row. The soft dark band stays over it.
+- **Tree pits** (`pits`; `main.ts` one line after `new AvenueRows`): the existing pit mesh is given a new geometry,
+  material and matrices: a square of earth sized to each foot (2 x foot + 0.4 m, 1.3 to 2.4 m a side), an edging
+  of four granite stones 3 cm proud, dry leaves, an iron grate of concentric bars and a ring round the stem on
+  one pit in three. Still one draw.
+- **Costs under node** (the worker, this PC, Idle priority): plain 9.2 s; `drops` 16.5 s (9.4t had 15 s: the
+  kerb lines add about 1.5 s); `gutter` alone 10.4 s. Triangles plain / `drops`: pavement 425,516 / 1,224,558
+  (tactile about 100 thousand of it), kerb 502,607 / 989,657; `gutter` adds 125 thousand kerb triangles and 251
+  thousand vertices (about 8 MB). Of the drops' cost the ramps' refining (0.5 m) is 3.3 s and 380 thousand
+  triangles (measured by refining at 2.5 m instead); the rest is the kerb cut at the folds and the clipping.
+  Cutting straight ramps along their folds instead of refining them was tried and dropped: only 931 of 6,408
+  ramp parts lie under one straight end (most zebras end at a rounded corner).
+
+### Seen in the app (one baseline load, three loads with the switches; 1891 x 884; lock held 10:28 to 10:41 UTC)
+
+Frames in `review/` of `corso-world`: `x0-*` and `x0n-*` before (every switch off; this is not main: the kerb's
+passed-by points and the far city's lamp dots were already in, so the night F3 "before" has the dots and the
+passed-by points have no before frame), `x1-*`, `x2-*`, `x3-*` after, each with `drops` on, and `x4-*`, `x4n-*`
+the defaults as committed (no `world=` at all; a fifth load, lock 11:28 to 11:33 UTC): `s6-defaults-pairs.jpg`
+(before left, after right: A and K1 by day, A, S and the lamps view at night) and `s6-pit-1to1.jpg`. The console
+was clean in every load. Every sheet named here was opened; the 1:1 crops are `s6-crops-1to1.jpg`.
+
+- **The air.** `s6-day-pairs.jpg` (A toward the sun, the sun at y 0.94 and 1.49 by `W.sunNdc`, and 50 degrees off
+  it): the warm mist and the glow read down the avenue; nothing separates into rays. `s6-rays-test.jpg` and
+  `s6-rays-test2.jpg` (rays at 0, 0.9 and 2.5 or 3): weighted by nearness, the open far end of the street glows
+  as a halo below the sun; weighted by the sky's nearness to the sun, nothing shows, because at every view
+  facing the sun the crowns close the sky round it. `s6-shafts-test.jpg` (the shadow-map reads forced on, beam 3,
+  across the row both ways and toward the sun): a brighter haze, no ray. Not resolved rather than failed: the
+  across-row test kept 12 reads over 130 m and the weighting by s squared and s to the twelfth, which hide rays 50
+  degrees off the sun; and the screen-space test never had the sun's disc in open sky in the frame (A is under
+  crowns, H's sun stood above the frame, the view meant to look up reported the same sun). `s6-f3-looks.jpg` (F3 in `sera`, `blue`, `fog`, `afternoon`): `blue` is a
+  city in blue dusk, no longer an orange field; the far shadows are deep in `sera`, softer in `afternoon`, none
+  in `fog` and `blue`.
+- **Night.** `s6-night-pairs.jpg` (the first take: the lamps' haze at 0.0012 a metre washed every street to beige,
+  the beams too wide and white), `s6-night-pairs2.jpg` (haze 0.00008, beams narrowed), `s6-night-final.jpg` (as
+  committed, haze 0.00004, against the baseline at A, S, Z and the ring from 1,200 m before and after the far
+  blocks' dimming). The followed car's beams now light the road ahead, a fan on the tram street at H, a long
+  beam at the pool view; the street carries a faint warm haze; the ring's blocks no longer stand pale against
+  the mapped city. `s6-far-night.jpg`: the mapped city from 400 and 1,200 m at night, lamp pools along the
+  streets, rooms lit in the far blocks.
+- **Kerbs.** `s6-kerb-pairs.jpg` (K1, Z from the car, R2, a pit: before and after), `s6-kerb-close.jpg` (R1, R2,
+  a pit from above, Z's island from 14 m), `s6-gutter.jpg` (the gutter's first tone and the darker one), the
+  crops `s6-crack.jpg` and `s6-crops-1to1.jpg`. The pit reads as built (granite edging, earth, leaves; the leaves
+  were large and orange at 1:1; smaller and duller in `s6-pit-1to1.jpg`, the pit at 1.5 m clear of the kerb). The tactile band shows as pale
+  slabs behind the dropped kerb and follows the kerb round Z's corner. The gutter row cannot be told from the
+  road at 1:1 from the car (K1): it went back behind its switch.
+- **At 1:1 at night** the haze of the beams showed fine level lines in the first take (its noise was not the
+  lamps' one); at the committed strength they are faint, and it now starts on the same noise. Not seen since.
+- **The dark line at Z's island** (9.4n's "pale strip with a dark crack"): hiding layers by render order
+  (`s6-crack.jpg`) shows it is the pavement's own edge face (order -4.2), where the raised pavement meets the
+  setts of the square at road level with no kerb between: a 15 cm step in shade. Not a hole. A kerb along such
+  edges, or the square at the pavement's height, would answer it; not done.
+- **Shimmer** (`x0-shimmer.jpg`: F2, the north-east edge from 400 m, F3; eight frames turned 0.03 degrees each,
+  the change of each pixel times eight). Mean change a step, by thirds of the frame: F3 top row 5.5, 8, 6.8, 5.4
+  against 4.3 to 5.7 lower down: the far ring and the plain at the horizon change about 40 % more than the mapped
+  city for the same turn. In the edge view the window rows of the far slabs light up across their fronts. No
+  knob was changed: proposed, in `world/farCity.ts`, the windows to their mean between 0.55 and 1.2 m a pixel
+  (now 0.9 and 2.2: a 2.7 m period is under two pixels before it fades), the crown gaps between 0.35 and 0.9
+  (now 0.5 and 1.6), the painted town to its mean between 8 and 30 m (now 14 and 50). Measure again after.
+
+### Cost, counted (not timed)
+
+- Draw calls: none added by construction (the pits keep their one draw; the gutter lies in the kerb's own tiles,
+  tactile in the pavement's); not counted: `__milano.draws` is not on this branch.
+- Default build: kerb 454,973 triangles (main 502,607: the passed-by points take 48 thousand off). With `gutter`
+  114 thousand more and about 5 MB. The pits: 26 triangles a pit for 2, 1.2 to 1.5 m a side (they were up to
+  2.4 m in the frames above; a stem stands from 0.8 m behind the kerb, so the cap keeps them off its top), culled
+  by distance as before with a box of 1.6 m.
+- The air pass at night: 8 reads of the lamp picture a pixel for the haze, the headlamps' beam once on the surface
+  and 16 times in their haze (two lamps, arithmetic only). By day nothing: every new branch is off.
+- `drops` (unchanged from above): +7.3 s of worker under node, pavement 1.22 million triangles and kerb 0.99
+  million (plain 0.43 and 0.57).
+
+### Wrong, not done, not verified
+
+- The shafts: not resolved (above). Untested: the shadow-map reads with about 32 taps over 60 m and a flatter
+  weighting across a row; screen-space rays with the sun's disc in open sky (from a climb, or over a square).
+- The followed car's beams were taken in a tunnel by the first car after it (the first car added was taken for
+  it); now the hero's own call says so (`main.ts`, the line `beams.add(x, z, h, true)`). Not seen in a tunnel.
+- `drops` is not the default: its cost is for the coordinator. The tactile band has no domes: kind 4 is drawn by
+  the look lead's pavement material as granite; a kind-4 branch there would give the pattern.
+- The tick at H and the step 115 m from Z were not looked at; the scatter at -168, 1305 is passed by in code and
+  not seen in the app.
+- Night was seen in `sera` only; `fog`, `blue`, `afternoon` at night, the lite tier and the plain app were not
+  loaded. Nothing was watched in motion or timed live; the moon's jump at a cut is still there.
+- The street lamps' pools between the lamps are still faint on dark tarmac at A; the lamps' light still takes no
+  account of which way a wall faces.
+- The review server caches `review/*.js` (the config's watcher ignores the folder): a helper edited mid-sitting is
+  served only after a restart. Capture names must be lower case (the capture route answers 403 otherwise, and
+  `shot` still returns its line: check the file is there). This sitting shot at scale 0.9999 (full size).
+
+### Hand-off, in order
+
+1. The coordinator's word on `drops` (cost above); if yes, `pavementSwitches` turns it on.
+2. Shimmer: apply the three knobs above and run `W.shimmer` at the same three views (the helper is in
+   `review/w2.js`; the server serves an edited helper only after a restart), then an orbit on the live harness.
+3. Night in the other looks; the lamps' pools on dark tarmac; a wall's facing for the lamps' light (normals from
+   the depth's derivatives in the air pass).
+4. The square at Z's island: a kerb where a raised pavement meets setts at road level.

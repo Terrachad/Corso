@@ -10,7 +10,7 @@ import { tramLines as tramLinesOf } from '../sim/appSetup';
 import { kerbDistance, settle, offRoad, neighbours, type Mouth } from './streetRules';
 import { replacedBuildings } from './landmarkSites';
 import { buildBuildingsNext, buildDetail, type DetailMesh } from './buildingsNext';
-import { buildPavement, type Pavement } from './pavement';
+import { buildPavement, pavementSwitches, type Pavement } from './pavement';
 import { F32 as NextF32 } from './geomUtil';
 import { buildRoadMarks, groundAux, type RoadMarks } from './roadMarks';
 
@@ -972,7 +972,7 @@ function wallSegments(f: CityFile) {
 
 // ?v=next keeps the worker (and the city file) alive after the build, to stream facade relief cell by cell
 let kept: CityFile | null = null;
-self.onmessage = async (e: MessageEvent<{ url?: string; next?: boolean; detail?: string; chunk?: number; drops?: boolean }>) => {
+self.onmessage = async (e: MessageEvent<{ url?: string; next?: boolean; detail?: string; chunk?: number; world?: string[] }>) => {
   if (e.data.detail !== undefined) {
     if (!kept) return;
     const mesh = buildDetail(kept, e.data.detail);
@@ -1006,7 +1006,8 @@ self.onmessage = async (e: MessageEvent<{ url?: string; next?: boolean; detail?:
     // (the ground buffers themselves are finished above and not written again: these read them)
     const roadMarks = next ? buildRoadMarks(f, ground, tramLinesOf(f.trams)) : undefined;
     // (after the markings: the kerb drops where a zebra meets it)
-    const pavement = next ? buildPavement(f, tramLinesOf(f.trams), e.data.drops ? roadMarks!.crossings : []) : undefined;
+    const sw = pavementSwitches(e.data.world ?? []);
+    const pavement = next ? buildPavement(f, tramLinesOf(f.trams), sw.drops ? roadMarks!.crossings : [], sw) : undefined;
     if (next) ground.aux = groundAux(ground);
     const tp: number[] = [];
     for (const p of tramLinesOf(f.trams)) {

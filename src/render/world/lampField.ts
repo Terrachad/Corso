@@ -13,6 +13,8 @@ export const LAMP_FIELD = {
   box: new THREE.Vector4(0, 0, 1, 1),
   /** the air pass draws the lamps' light (the desktop tier of ?v=next); otherwise the pools are drawn as they were */
   inAir: false,
+  /** the followed car's headlamps, for the air pass: x, z, its heading (radians, x toward z), 1 while they are on */
+  hero: new THREE.Vector4(0, 0, 0, 0),
 };
 
 /** metres a texel, the height of a lamp's head over the ground, and how far a pool is laid out */

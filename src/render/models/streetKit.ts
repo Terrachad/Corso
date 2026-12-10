@@ -33,10 +33,13 @@ export async function loadStreetKit(dir: string, anisotropy = 4): Promise<Street
     gltf.scene.traverse((o) => {
       const m = o as THREE.Mesh;
       if (!m.isMesh) return;
-      const src = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
+      // (kept indexed: every copy in a batch runs its batch's vertices, and the parts share each vertex among 2.8
+      // triangles on average, so 2,786 runs a copy of `kit-tall` in place of 6,816, 2,081 of `kit-kerb` in place of 4,872)
+      const src = m.geometry.clone();
       src.applyMatrix4(m.matrixWorld);
       const g = new THREE.BufferGeometry();
       for (const a of ['position', 'normal', 'uv']) g.setAttribute(a, src.getAttribute(a));
+      if (src.index) g.setIndex(src.index);
       parts.set(m.name, g);
     });
     loaded = { parts, base, fx, mask };

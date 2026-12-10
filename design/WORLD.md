@@ -262,3 +262,81 @@ was clean in every load. Every sheet named here was opened; the 1:1 crops are `s
 3. Night in the other looks; the lamps' pools on dark tarmac; a wall's facing for the lamps' light (normals from
    the depth's derivatives in the air pass).
 4. The square at Z's island: a kerb where a raised pavement meets setts at road level.
+
+## Seventh sitting (2026-12-10): night under the lamps, stopped unseen
+
+The coordinator's list: (1) night that reads as Milan's, (2) shimmer, (3) light shafts, (4) kerbs and the cost of
+`drops` (they stay off by default until they add under 1 s to the worker). The desk lock never came round (models,
+then the other project's Blender jobs, held it the whole sitting), and the owner then called the project to a
+close. Nothing of this sitting was loaded in the app, so nothing of it is on `world`: `world` is as at a4df1ef
+but for this section.
+
+### 1. Night: built on the side branch `world-night3` (a8c7086), not seen
+
+- **What was wrong** (`x4n-a.jpg`, `x4n-s.jpg`, `x4n-lamps.jpg`, the committed defaults): the lamps' light was the
+  surface's night colour times 14. That colour is lit by the moon and the sky, which are blue, so blue times the
+  lamps' orange came out grey, and on dark tarmac it came to almost nothing: no pool reads at S, and at A the
+  bright patches on the road are the moon through the crowns, not lamps. Walls took the ground's light by height
+  alone, whichever way they faced. Junctions are dark: no post stands within 24 m of a junction node
+  (`nightLights.ts`, `blocked`).
+- **What the branch does** (`world/lampField.ts`, `sky.ts`, `stage.ts`, `nightLights.ts`; type-checks; no draw
+  added; one RGBA picture instead of a one-channel one, about 18 MB on the card instead of 4.6):
+  - The lamp field holds the light as a vector: red, the light on level ground (now up to twice one lamp, so
+    pools may overlap); green and blue, the side light on a wall 3 m up, as signed x and z parts. Each lantern at
+    its own height: posts 8.5 m, the tram spans' lanterns 6.5 m (brighter under them and narrower).
+  - The air pass takes a surface's own colour as what is drawn over the night's own light on level ground
+    (`uLampAmb`: the moon's and the sky's light from `setNight`, times `AMB_K`), so the lamps' light keeps its
+    sodium warmth. Its normal comes from the depth round the pixel (four reads, the nearer of each pair): level
+    ground takes the pool, a front facing a lamp takes the side light up to above the lanterns, one with its back
+    to it none. Past 180 to 320 m it falls back to the old rule (ground light, fading up the walls by height).
+  - The haze under the lamps reads the new field's level light; the headlamps are as they were.
+- **To do first on it:** load `?v=next&night&look=sera`, shoot A, S, Lamps, Pool, H and Z at full size and set
+  `LAMP_GAIN` and `AMB_K` (`stage.ts`) by eye; both are first guesses. The night frames say the drawn night colour
+  is ten to twenty times what `uLampAmb` computes (tarmac reads about 45 of 255), so `AMB_K` near 10 to 20 is
+  likely; at 1 every surface takes the lamps' full colour and the pools are flat. `review/w7.js` (untracked, as
+  the rest of `review/`) holds both over the build in a tab: `W.lamps(gain, amb)` multiplies the lamps' colour
+  and the night light after every `setNight`. Then night in `fog`, `blue`, `afternoon`, `?lite=1` (draws the old
+  pool meshes, untouched) and the plain app (no `v=next`; untouched). The lamp field's bake time on the main
+  thread was not measured (three sums a texel instead of one).
+- **Not built:** posts at junction corners (the kit's `lampione`, placed in `streetLamps` on the corner's
+  bisector behind the kerb, at most two a junction, clear of signals; instances only, no draw).
+
+### 2. Shimmer: the knobs written, then taken out unmeasured
+
+The edit, in `world/farCity.ts`, made the three proposals a table chosen once from the address, so
+`?world=shimmer0` gives the sixth sitting's values for a before frame in the same sitting:
+`panes` (the window rows' fade and the rooms' at night, two places) 0.55 to 1.2 m a pixel (was 0.9, 2.2), `gaps`
+(the crowns' cut-outs) 0.35 to 0.9 (was 0.5, 1.6), `town` (the painted town's mean, and its lamps' mean) 8 to 30
+(was 14, 50). It type-checked; it was taken out because it was never measured. Then `W.shimmer` (`review/w2.js`)
+at F2, the north-east edge from 400 m and F3, both switches, same tab order.
+
+### 3. Shafts: not started (the two untested conditions are as in the sixth sitting's list)
+
+### 4. Kerbs and the cost of `drops`: measured under node only, nothing kept
+
+- Worker under node, this PC at Idle priority with the other project's Blender jobs running: plain 9.6 s, with
+  `drops` 16.5 s (as the sixth sitting had). The ground hashes were the same in both.
+- A profile of the `drops` build (`node --cpu-prof` passed to the child through `NODE_OPTIONS`; tsx runs the
+  script in a child, so `--cpu-prof` on the command line profiles only the launcher): of `buildPavement`, about
+  40 % is Clipper (the pavement cut against the ramp zones twice, difference and intersection, and the kerb), a
+  quarter is `refine`, most of the rest the drop field read at every vertex and quarter point (`along` walks each
+  kerb line's every length).
+- Tried and taken out: `refine` asks each edge's plane test once (a map by its two corners), since an edge stays
+  in the triangles cut from its own and was asked again each time. It changed 5 of 1.6 million vertices (the two
+  triangles on an edge now always agree, as the comment says they should); the time could not be told from the
+  noise with Blender on the machine. Worth keeping once timed on a quiet machine. Other cheap cuts to try: the
+  drop field read once a vertex (a cache by vertex in `refine`, and `cuts` reading its quarter points from it),
+  and the ramps' refining only where the field is not a plane in (u, v): the bilinear corners of each ramp.
+- The kerb at Z's island, the tick at H and the step 115 m from Z: not started.
+
+### Hand-off, in order
+
+1. `world-night3`: load it, tune the two gains, look at every frame against `x4n-*`, then the other looks, the
+   lite tier and the plain app; merge it into `world` only then. Junction corner posts after.
+2. Shimmer: the edit in section 2, measured both ways in one sitting.
+3. Shafts, as in the sixth sitting's list.
+4. `drops`: the cuts in section 4, timed on a quiet machine; they become the default under 1 s of worker. Then the
+   kerbs at Z, H and 115 m from Z.
+
+This sitting held no lock at its end, left no waiting `acquire` (its ticket and its orphaned waiter were removed)
+and started no server.

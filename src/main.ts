@@ -249,7 +249,8 @@ function boot(build: CityBuild, brainFile: any) {
   stage.scene.add(halo.mesh);
   const placeOn = groundMap.raster(world.surface);
   const kit = nextCity && streetKit() ? kitBatches(streetKit()!, stage.uniforms.uNight) : undefined;
-  const furniture = new StreetFurniture(world.streets, world.signals, placeOn, build.furniture.busStops ?? [], kit);
+  // (models: the house fronts, so a shelter never stands in a house)
+  const furniture = new StreetFurniture(world.streets, world.signals, placeOn, build.furniture.busStops ?? [], kit, nextCity ? build.walls : undefined);
   stage.scene.add(furniture.group);
   // (?v=next) the tram overhead: wires over every track, poles on the pavements beside them, lanterns on the spans
   const overhead = nextCity ? tramOverhead(tramLines(build.trams), placeOn, furniture.poles, kit) : null;
@@ -302,7 +303,8 @@ function boot(build: CityBuild, brainFile: any) {
   }
   // (?v=next) bollards and bins on the pavements
   mark('boot: street life');
-  const life = nextCity ? streetLife(world.streets, placeOn, trunks, kit, build.walls) : null;
+  // (models: the ground's surface and the bus stops, so a kiosk stands on paving and clear of a shelter)
+  const life = nextCity ? streetLife(world.streets, placeOn, trunks, kit, build.walls, (x, z) => groundMap.surfAt(x, z), build.furniture.busStops) : null;
   if (life) { stage.scene.add(life.group); for (const mesh of life.meshes) culler.add(mesh, 0.55); }
   // (the kit's two draws: what stands tall, what stands at the kerb)
   if (kit) { const tall = kit.tall.build('kit-tall'), kerb = kit.kerb.build('kit-kerb'); furniture.group.add(tall, kerb); culler.add(tall); culler.add(kerb, 0.55); }
@@ -983,7 +985,8 @@ function boot(build: CityBuild, brainFile: any) {
     // most, and only in the street view: from higher up the whole city is coming in and nothing is sorted by copy)
     calm = !view || rig.distance >= 400 || view.age > 3 || ++calmWait > 8;
     if (calm) calmWait = 0;
-    city.forest.update(rig.target.x, rig.target.z, rig.distance);
+    // (models: the eye, so the park trees hand over by a cross-fade as the rows do)
+    city.forest.update(rig.target.x, rig.target.z, rig.distance, stage.camera.position);
     if (starting) mark('present: park trees sorted');
     if (st) lap('parkTrees');
     avenue?.update(rig.target.x, rig.target.z, rig.distance, stage.camera.position);

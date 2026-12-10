@@ -60,7 +60,11 @@ export interface PlaneTrees {
   uniforms: TreeUniforms;
   materials: Record<'plane' | 'lime', TreeMaterials>;
   /** for the rows' cross-fades: the hand-over bands (near, mid, far, impostor) and a material set a level that reads its band */
-  fade: { bands: { value: THREE.Vector4 }[]; materials: Record<'plane' | 'lime', { bark: THREE.Material; leaf: THREE.Material }[]>; impostor(variant: TreeVariant): THREE.Material | null };
+  fade: {
+    bands: { value: THREE.Vector4 }[]; materials: Record<'plane' | 'lime', { bark: THREE.Material; leaf: THREE.Material }[]>; impostor(variant: TreeVariant): THREE.Material | null;
+    /** a set of the same fading materials (near, mid, far) on bands of the caller's own: the parks' trees hand over at their own distances */
+    on(bands: { value: THREE.Vector4 }[]): Record<'plane' | 'lime', { bark: THREE.Material; leaf: THREE.Material }[]>;
+  };
   impostor: { info: ImpostorInfo; geometry: THREE.BufferGeometry; material(variant: TreeVariant): THREE.Material } | null;
   dispose(): void;
 }
@@ -293,7 +297,7 @@ function leafMaterials(map: THREE.Texture, aux: THREE.Texture, u: TreeUniforms) 
  * own weight, its neighbour the rest, so the two always add up to one whole tree and nothing pops.
  * The distance is the tree's foot to the eye, as the rows' sorter takes it, so all of a tree fades as one.
  */
-function withFade<T extends THREE.Material>(m: T, band: { value: THREE.Vector4 }): T {
+export function withFade<T extends THREE.Material>(m: T, band: { value: THREE.Vector4 }): T {
   const inner = m.onBeforeCompile, key = m.customProgramCacheKey;
   m.onBeforeCompile = (s, r) => {
     inner.call(m, s, r);
@@ -406,12 +410,19 @@ export async function loadPlaneTrees(opts: LoadOptions = {}): Promise<PlaneTrees
   const materials = {} as Record<'plane' | 'lime', TreeMaterials>;
   const OFF = () => ({ value: new THREE.Vector4(-1e9, 1e9, 1, 1) });
   const bands = [OFF(), OFF(), OFF(), OFF()];
-  const fadeMaterials = {} as PlaneTrees['fade']['materials'];
+  const leafTex = {} as Record<'plane' | 'lime', [THREE.Texture, THREE.Texture]>;
   for (const kind of ['plane', 'lime'] as const) {
     const lm = tex(man.leaves[kind][0], true, false), la = tex(man.leaves[kind][1], false, false);
+    leafTex[kind] = [lm, la];
     materials[kind] = { ...barkMaterials(bp, bpn, br, brn, kind, uniforms), ...leafMaterials(lm, la, uniforms) };
-    fadeMaterials[kind] = [0, 1, 2].map((lod) => ({ bark: withFade(barkMaterials(bp, bpn, br, brn, kind, uniforms).bark, bands[lod]), leaf: withFade(leafMaterials(lm, la, uniforms).leaf, bands[lod]) }));
   }
+  // (each set is new materials on the same textures and programs: a set costs no texture and no compile)
+  const fadeOn = (b: { value: THREE.Vector4 }[]) => {
+    const out = {} as PlaneTrees['fade']['materials'];
+    for (const kind of ['plane', 'lime'] as const) out[kind] = [0, 1, 2].map((lod) => ({ bark: withFade(barkMaterials(bp, bpn, br, brn, kind, uniforms).bark, b[lod]), leaf: withFade(leafMaterials(leafTex[kind][0], leafTex[kind][1], uniforms).leaf, b[lod]) }));
+    return out;
+  };
+  const fadeMaterials = fadeOn(bands);
   const variants: TreeVariant[] = man.variants.map((v) => {
     const names = ['near', 'mid', 'far'];
     const lods = geos.map((g, lod) => (g ? { wood: g.get(v.name + '_wood') ?? null, leaf: g.get(v.name + '_leaf') ?? null, triangles: v.tris[names[lod]].wood + v.tris[names[lod]].leaf } : null));
@@ -449,7 +460,7 @@ export async function loadPlaneTrees(opts: LoadOptions = {}): Promise<PlaneTrees
     lodDistances: man.lods.distances,
     uniforms,
     materials,
-    fade: { bands, materials: fadeMaterials, impostor: fadeImpostor },
+    fade: { bands, materials: fadeMaterials, impostor: fadeImpostor, on: fadeOn },
     impostor,
     dispose() {
       for (const t of owned) t.dispose();

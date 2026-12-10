@@ -1019,6 +1019,120 @@ paint, not black-brown). `md1-kit-k0.jpg` missed its bollard (a parked car in fr
 **Cost.** Draw calls, textures, downloads: none. Programs: the same count (keys `car-atlas-v2`, `street-kit-v2`).
 Per fragment: a few compares and multiplies.
 
+**A side effect not looked at.** The kit's lamp bowls glow by `diffuseColor` times the mask, and the old 1.35 on
+every colour was in that product, so lanterns, lampioni and the shelter's advert now glow about a quarter less,
+by day and at night (for the world lead, who lights the kit's lamps). Galvanised poles, the racks and the
+panettoni lost the 1.35 as well and were not judged after.
+
 **Not shown:** cars in open sun close up (every car view this sitting was in shade or half shade: the low sun
 leaves the streets' floors in shade); the traffic cars' materials were not set to the "as built" values in the
 before frames (only the parked ones), so a moving car in those frames is already "after".
+
+### 12.2 The street kit (milestone 2)
+
+Two loads: `?v=next&look=sera&still&world=drops` (the kiosk rule's first form), then plain with the rules below.
+
+**Kiosks** (`streetLife.ts`, `main.ts` one line, marked). The rule found room behind the kerb and no house front,
+and put one on a park's lawn (`n5-kit-sheet.jpg`). The ground's surface ids (`build.worker.ts`): 3 is sidewalk,
+plaza and parking (parking reads as roadway to the raster), 5 the footpaths, 2 parks, pitches and gardens, 4
+water; the sidewalk is a band of a few metres, and behind it the ground is 0 (so is a kerb). Paving everywhere
+under the kiosk placed none, so the test is: the centre on 3 or 5, and nothing of the plinth (a ring of 1.9 m)
+or the walkers at its counter (2.4 m further from the kerb) on 2 or 4. Also 15 m from a mapped bus stop (one
+stood against a shelter). `EDICOLE` is gone; the kiosks are on under `?v=next`: 15 (21 by the old rule).
+Every one on one sheet, from the street at three quarters: `md2-kiosks.jpg` (first form; all on pavement or a
+plaza, none on grass; the one by the shelter is cell 11, gone since). The final set is 15 too, so at least one
+kiosk the bus-stop test let in was never looked at: it rests on the surface test alone.
+
+**Shelters** (`streetFurniture.ts`, `main.ts` one line, marked). Face on (`md2-shelters.jpg`): the open side
+and bench face the street, the ATM roof band, the glass and the side panel read. But 43 of the 323 stood with
+their centre inside a house and 51 more had their back within a metre of a front. A shelter now needs its
+footprint (3.7 by 1.6 m) clear of every house and its back 0.3 m from a front; where the pavement has no room
+the stop has no shelter. Counted in the second load: 237 shelters, 86 skipped, none inside a house, all on
+surface 3; `md2-shelters-after.jpg` (eight face on).
+
+**Signs face on** (`md2-signs.jpg`): stop, give-way, no-parking and 30 read right, face to the street. Counted:
+68 stop, 197 give-way, 69 no-parking, 198 30-signs (`sign_pedoni` and `sign_dritto` have no rule yet).
+
+**Shadows.** In `sera` the low sun leaves almost every kit part in the houses' shade (`md2-sun.jpg`: a lamp post
+and a bin by a park, a lamp post at a kerb; no clear shadow of their own). For the test the sun was raised to
+55 degrees in the page (`LOOKS.sera`, put back after): `md2-shadow-hi.jpg`. The hung lantern throws a round
+shadow on the setts, the poles thin lines; no shadow of another part of the batch anywhere, so the depth pass's
+pick holds. Not seen in the real `sera` sun.
+
+**Posts at zebra ends** (`?world=drops`). 636 kit copies stand within 2.2 m of one of the 7,448 zebra ends
+(`build.roadMarks.crossings`). The 24 of them within 400 m of the camera at H were measured by a ray down onto
+the pavement mesh: its top under them is 0.040 to 0.150 m, and a part's foot is at 0.03 (it stands at 0.15 and
+goes 12 cm in). None floats; at the lowest ramp a foot is 1 cm into the pavement. `md2-zebra-feet.jpg` (close
+views; several cameras landed in houses) shows feet in contact where they are in frame.
+
+**Levels of detail.** The parts were made non-indexed at load; indexed, a copy of `kit-tall` runs 2,786
+vertices in place of 6,816 and one of `kit-kerb` 2,081 in place of 4,872, for the same triangles and calls
+(`census()`: at A 36 tall and 48 kerb copies, 82k and 78k triangles; at H 19 and 41). A cheaper far part set is
+not done: the batch draws every part's vertices for every copy, so a far set means a second draw per batch,
+and what is left to save after indexing is under about 0.1 M vertex runs a frame at A and H. A shorter reach
+for the kerb batch (now 176 m in the chase view) is the free cut if the bench asks for one.
+
+**Cost.** Draw calls: none added. Vertex work of the kit: down 2.3 to 2.4 times. Load: the shelter and kiosk
+tests are a few thousand point tests at boot (not timed).
+
+### 12.3 Trees (milestone 3)
+
+**Park trees** (`props.ts` `Forest`, `planeTrees.ts`, `main.ts` one line, marked). The parks' grown planes and
+limes now take their detail by the eye's distance, like the rows, and hand over by the rows' dithered fade on
+bands of their own: near to mid at 45 m (half width 3), mid to the cards at 130 m (half width 8). The fading
+materials are new materials on the rows' textures and programs (`fade.on(bands)`); the cards that take over
+use a copy of the cards' material with the fade. By construction (not counted against a before): no mesh is
+added, but a kind with trees inside a band draws both of its levels, and the faded cards are one more program
+(`leaf-cards-v6-fade`: 8 calls in a park view after; no census was taken before).
+- A park tree walked through its 45 m hand-over, a metre a frame (`md3-park-walk.jpg`, top with the fade,
+  bottom without): the change from mid to near is spread over about six frames; nothing is missing or doubled.
+- What changed with it: by the eye's distance the near copy now begins 45 m from the eye, where it began about
+  45 m from the view's centre (about 63 m from the eye at the chase camera). So park trees between 45 and 63 m
+  from the eye are the mid copy now (top row, first frames: a darker, coarser crown). Fewer near copies; if the
+  look wants them back, the distances are `grownR` and want +18 m.
+- A still at the 130 m band (`md3-park-band130.jpg`): the same with and without.
+- Frame-to-frame change over 150 frames of a camera moving through the park: no spike with or without the fade
+  (the camera's own motion is the whole signal at this measure).
+
+**The rows' hand-over in motion** (the live harness, main's code: `_corso-models-tools/jobs-handover.json`, a
+drive from A with the eye's distance to every row tree recorded each frame; eight full window frames 6 to 13 s
+in: `md3-ho-1.jpg` to `md3-ho-8.jpg`; crops at the trees then in a band: `md3-ho-sheet.jpg`). At 34 m (frame 5)
+and 100 m (frames 1, 4, 6) the trees mid-way are whole, and the crowns' edges against the sky carry the screen
+pattern as a fine dot (frame 4, the right-hand crown, is the clearest). At 320 m every tree in the band was
+behind houses in these frames: the impostor hand-over is still not on file. Load 41 s on the harness, no error.
+
+### 12.4 Trams (milestone 4)
+
+The tram (`tram.glb`, a CAF Urbos 100) is painted for Kaohsiung: white with orange chevrons
+(`md4-tram-side.jpg`, left). It reads as a real modern tram in form and in motion, but not as a Milan one. Under
+`?v=next` its white paint and chevrons are now laid in a warm yellow (237, 181, 27) in the shader, the picture's
+shading kept; the window band, roof gear, glass and signs stay (`tramView.ts`). The test was tried on the
+textures offline first: the source's white is a cool 200/216/232, so the white test takes light, grey to
+blue-grey texels and not the mid-grey roof. Frames: `md4-tram-side.jpg`, `md4-tram-front.jpg` (own livery |
+yellow, the same held moment), `md4-tram-motion.jpg` (six steps of 0.6 s: the modules hold together on the
+curve; several of these cameras landed behind a house). No tram was near A in these loads (238 m and more).
+Cost, by construction and not counted: no call or texture added; the exterior materials compile under the key
+`tram-livery-v1` (the program count was not read after).
+The constants were tuned through a uniform and then written in; the written form was not loaded again.
+Not done: the tram's 28 calls (that wants the bake), its interior, a tram at night.
+
+**Not loaded this sitting:** the tree as rebased on main for the merge, the app without `?v=next`, the lite tier.
+
+### 12.5 Hand-off
+
+Branch `models`, worktree `corso-models`, review server `vite --config vite.models.config.ts` (port 5192, its own
+cache, `fs.strict` off; the file is local). Page helpers outside the repository in
+`D:\v.o-wt\portfolio-projects\_corso-models-tools` (`rv.js`, `m2.js`, `views1.js`, `pairs.mjs`); they need the
+look lead's `mk.js` loaded first. This sitting's frames are `md1-` to `md4-` (another sitting uses `q1-`).
+
+In order:
+1. **Cars:** one look at a car close up in full sun (none was found in `sera`'s streets), and the gloss across
+   the 20 and 45 m switches in motion. Then section 11.5's list: a plate number per car, a taxi sign,
+   block-compressed textures, the contact shadow (the last three want the bake).
+2. **Kit:** the impostor of a kiosk's counter side (its orientation was not judged), `sign_pedoni` and
+   `sign_dritto` rules, signal heads on arms over wide junctions, hung lamps on streets without trams, ATM stop
+   poles where a shelter has no room (86 stops now have nothing).
+3. **Trees:** decide the parks' near distance by eye (45 or 63 m, 12.3); the impostor hand-over at 320 m seen in
+   a view where the band is not behind houses.
+4. **Trams:** the bake (a few draws, the yellow in the atlas), a tram at A in motion on the live harness once
+   this branch is merged.

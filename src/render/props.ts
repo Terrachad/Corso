@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { uploadInstances, copy16 } from './instanceUpload';
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import type { PlaneTrees, TreeVariant } from './planeTrees';
+import { withFade, type PlaneTrees, type TreeVariant } from './planeTrees';
 import { CULL, type View } from './cull';
 
 // Procedural props: tree species with near/far levels of detail, Milanese lamp posts, chimneys.
@@ -208,6 +208,7 @@ export class Forest {
   /** `streetTrees`: how many of the leading entries are mapped street trees (the rest are park scatter). */
   constructor(trees: Float32Array, streetTrees: number, cards?: { make: (species: string, variant: number, lod: number) => THREE.BufferGeometry; material: THREE.Material; depth: THREE.Material }) {
     const mat = cards?.material ?? new THREE.MeshLambertMaterial({ vertexColors: true });
+    this.cardMat = mat;
     // (?v=next: crowns of leaf cards, src/render/cardTrees.ts, in the same five species and two variants)
     const modelled = treeModels.size > 0 || !!cards;
     // streets are lined with planes and limes (and the odd purple plum); parks add poplars and stone pines
@@ -267,6 +268,10 @@ export class Forest {
   private grown: (THREE.InstancedMesh[][] | null)[] | null = null;
   private grownMats: (Float32Array | null)[] = [];
   private grownR: [number, number, number] = [45, 130, 320];
+  private cardMat: THREE.Material;
+  /** (with a view) the hand-over bands of the grown trees' near and mid copies and of the cards beyond them: as the
+   *  rows' (planeTrees.ts withFade), at the parks' own distances */
+  private bands: { value: THREE.Vector4 }[] | null = null;
 
   /**
    * Draws the mapped and park planes and limes with the trees grown in Blender within `lodDistances[2]` of the
@@ -284,6 +289,17 @@ export class Forest {
       [pt.byName.get('lime_b'), 1],
     ];
     this.grownR = pt.lodDistances;
+    const OFF = () => ({ value: new THREE.Vector4(-1e9, 1e9, 1, 1) });
+    this.bands = CULL.lod ? [OFF(), OFF(), OFF()] : null;
+    const fade = this.bands ? pt.fade.on(this.bands) : null;
+    // (the cards that take over from a grown tree fade in on the third band: a copy of the cards' material, its
+    // compile hook and key with it, so the other cards are untouched)
+    let cardFade: THREE.Material | null = null;
+    if (this.bands) {
+      const src = this.cardMat, c = src.clone();
+      c.onBeforeCompile = src.onBeforeCompile; c.customProgramCacheKey = src.customProgramCacheKey;
+      cardFade = withFade(c, this.bands[2]);
+    }
     this.grown = this.kinds.map((_, k) => {
       const [v, f] = pick[k] ?? [undefined, 1];
       if (!v) { this.grownMats.push(null); return null; }
@@ -295,9 +311,11 @@ export class Forest {
       }
       this.grownMats.push(out);
       const M = pt.materials[v.species], n = Math.max(1, src.length / 16);
+      if (cardFade) { this.meshes[k][1].material = cardFade; this.meshes[k][2].material = cardFade; }
       return [0, 1, 2].map((lod) => {
         const L = v.lods[lod], parts: THREE.InstancedMesh[] = [];
-        for (const [g, m, depth] of [[L?.wood, M.bark, M.barkDepth], [L?.leaf, M.leaf, M.leafDepth]] as const) {
+        const F = fade ? fade[v.species][lod] : M;
+        for (const [g, m, depth] of [[L?.wood, F.bark, M.barkDepth], [L?.leaf, F.leaf, M.leafDepth]] as const) {
           if (!g) continue;
           const im = new THREE.InstancedMesh(g, m, n);
           im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -318,8 +336,9 @@ export class Forest {
   view: View | null = null;
   private lastV = -1;
 
-  /** Re-partition when the camera target has moved enough. */
-  update(x: number, z: number, cameraDistance: number) {
+  /** Re-partition when the camera target has moved enough. `eye`: the camera (with a view, the grown trees' detail
+   *  goes by the distance from the eye and hands over by a dithered cross-fade, as the rows' does) */
+  update(x: number, z: number, cameraDistance: number, eye?: THREE.Vector3) {
     const cityView = cameraDistance > 900;
     const near = cityView ? 0 : this.nearR, mid = cityView ? 260 : this.midR;
     // close views see a few hundred metres at most (then fog): trees beyond that aren't drawn at all
@@ -335,6 +354,17 @@ export class Forest {
     // (distances are taken from the view's centre: the camera stands this much further off, so a tree under a
     // high camera never gets the near model)
     const lift = (cameraDistance * 0.85) ** 2;
+    // hand-overs (as the rows'): within a few metres of a switch a grown tree is on both lists and each level's
+    // material keeps its share of the pixels. The lists are redone every 6 m, so a tree joins a list that much sooner.
+    const fading = !!(eye && view && this.bands && this.grown && !CULL.proof);
+    const TD = [this.grownR[0], this.grownR[1]], WD = [3, 8], STEP = 6;
+    const lo2 = [0, (TD[0] - WD[0] - STEP) ** 2, (TD[1] - WD[1] - STEP) ** 2], hi2 = [(TD[0] + WD[0] + STEP) ** 2, (TD[1] + WD[1] + STEP) ** 2];
+    if (this.bands) {
+      const B = this.bands;
+      if (fading) { B[0].value.set(-1e9, TD[0], 1, WD[0]); B[1].value.set(TD[0], TD[1], WD[0], WD[1]); B[2].value.set(TD[1], 1e9, WD[1], 1); }
+      else for (const b of B) b.value.set(-1e9, 1e9, 1, 1);
+    }
+    const ex = eye?.x ?? 0, ey2 = (eye?.y ?? 0) ** 2, ez = eye?.z ?? 0;
     for (let k = 0; k < this.kinds.length; k++) {
       const mats = this.mats[k], pos = this.pos[k];
       const arrs = this.meshes[k].map((m) => m.instanceMatrix.array as Float32Array);
@@ -346,7 +376,14 @@ export class Forest {
         // (kept while it or its shadow is in sight, and round the car for the reflection probe; shadows reach 430 m at most)
         if (view && d2 > 45 * 45 && !view.sees(pos[j * 2], pos[j * 2 + 1], 9, 30) && (d2 > 430 * 430 || !view.shadowSeen(pos[j * 2], pos[j * 2 + 1], 9, 30))) continue;
         // (the parks' and streets' single trees: the grown near and mid models only; the cards beyond)
-        if (gk && gm && (CULL.proof || d2 + lift < g2[1])) {
+        if (gk && gm && fading) {
+          const dd = (pos[j * 2] - ex) ** 2 + (pos[j * 2 + 1] - ez) ** 2 + ey2;
+          for (let l = 0; l < 2; l++) if (dd >= lo2[l] && dd < hi2[l]) {
+            for (const im of gk[l]) copy16(im.instanceMatrix.array as Float32Array, gc[l] * 16, gm, j * 16);
+            gc[l]++;
+          }
+          if (dd < lo2[2]) continue;
+        } else if (gk && gm && (CULL.proof || d2 + lift < g2[1])) {
           const lod = CULL.proof || d2 + lift < g2[0] ? 0 : 1;
           for (const im of gk[lod]) copy16(im.instanceMatrix.array as Float32Array, gc[lod] * 16, gm, j * 16);
           gc[lod]++;

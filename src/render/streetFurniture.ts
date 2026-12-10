@@ -8,6 +8,7 @@ import { busShelter } from './props';
 import { getModel } from './vehicles';
 import { kerbDistance, settle, type Mouth, type Raster } from '../city/streetRules';
 import { KIT_Y, kitMaterial, type StreetKitBatches } from './models/streetKit';
+import { wallIndex } from './avenueTrees';
 
 const UP = new THREE.Vector3(0, 1, 0);
 
@@ -27,6 +28,8 @@ export class StreetFurniture {
   private lampMeta: { ctrl: number; group: number; slot: number }[] = [];
   /** pole positions, so lamp posts can keep their distance */
   readonly poles: [number, number][] = [];
+  /** mapped stops whose pavement had no room for a shelter */
+  shelterSkipped = 0;
   private lastPhase = -1;
   private colours = {
     on: [new THREE.Color(0x3cff7a), new THREE.Color(0xffb020), new THREE.Color(0xff3626)],
@@ -34,7 +37,8 @@ export class StreetFurniture {
   };
 
   /** `kit`: (?v=next) the street kit: signals, signs and shelters are drawn from it */
-  constructor(st: Streets, private sig: Signals, raster: Raster, busStops: number[], kit?: StreetKitBatches) {
+  /** `walls`: the house fronts (build.walls), so a shelter never stands in a house or against its front */
+  constructor(st: Streets, private sig: Signals, raster: Raster, busStops: number[], kit?: StreetKitBatches, walls?: Float32Array) {
     const kitSignal = !!kit?.tall.has('signal'), lift = kitSignal ? KIT_Y : 0;
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), s = new THREE.Vector3(1, 1, 1);
     // local +x of the models points along the direction of travel; heads face back toward it
@@ -100,6 +104,7 @@ export class StreetFurniture {
 
     // ---- bus shelters: behind the measured kerb on the side the stop is mapped (rule 1)
     const shelters: THREE.Matrix4[] = [];
+    const fronts = walls ? wallIndex(walls) : null;
     for (let i = 0; i < busStops.length; i += 2) {
       const sx = busStops[i] / 10, sz = busStops[i + 1] / 10;
       let best = -1, bd = 25 * 25, bt = 0;
@@ -124,6 +129,16 @@ export class StreetFurniture {
       const kerb = kerbDistance(raster, px, pz, ox, oz, 20);
       const spot = settle(raster, px + ox * (kerb + 1.4), pz + oz * (kerb + 1.4), 1.0, 1.5);
       if (!spot) continue;
+      // (the shelter is 3.7 m along the kerb and 1.6 m deep: where the pavement is too narrow for it, the stop goes
+      // without. 43 of 323 stood inside a house and 51 more had their back within a metre of a front)
+      if (fronts) {
+        let fits = true;
+        for (const [b, a] of [[0, 0], [-1.9, 0.85], [1.9, 0.85], [0, 0.85], [-1.9, -0.75], [1.9, -0.75]]) {
+          const x = spot[0] + ox * a + oz * b, z = spot[1] + oz * a - ox * b;
+          if (fronts.inside(x, z) || (a > 0 && fronts.dist(x, z, 1) < 0.3)) { fits = false; break; }
+        }
+        if (!fits) { this.shelterSkipped++; continue; }
+      }
       q.setFromAxisAngle(UP, Math.atan2(ox, oz));
       p.set(spot[0], kit?.kit.parts.has('shelter') ? KIT_Y : 0, spot[1]);
       shelters.push(new THREE.Matrix4().compose(p, q, s));

@@ -19,10 +19,11 @@ import { KIT_Y, type StreetKitBatches } from './models/streetKit';
  *  - the green litter bin about every 48 m, as before;
  *  - a no-parking sign 17 m into a main street, a 30 sign at the start of a 30 km/h street;
  *  - five bike hoops in a row where the pavement is 3.6 m wide or more, about one street in four;
- *  - an edicola by a junction of main streets where the pavement is 5.6 m wide or more, 350 m apart at least.
+ *  - an edicola by a junction of main streets where the pavement is 5.6 m wide or more, standing on the pavement
+ *    with no part of it or its counter on a lawn or in water, 350 m apart at least.
  * Every part of the kit goes 12 cm into the pavement, so on a ramp down to a crossing nothing floats.
  */
-export function streetLife(st: Streets, raster: Raster, trunks: number[] = [], kit?: StreetKitBatches, wallList?: Float32Array) {
+export function streetLife(st: Streets, raster: Raster, trunks: number[] = [], kit?: StreetKitBatches, wallList?: Float32Array, surfAt?: (x: number, z: number) => number, busStops?: ArrayLike<number>) {
   const bollards: number[] = [], bins: number[] = [];
   // tree stems (x, z): a bollard or a bin gives way to them
   const stems = new Map<number, number[]>();
@@ -37,7 +38,7 @@ export function streetLife(st: Streets, raster: Raster, trunks: number[] = [], k
     return false;
   };
   const useKit = !!kit && kit.kerb.has('bollard');
-  if (useKit) return kitLife(st, raster, kit!, atStem, wallList);
+  if (useKit) return kitLife(st, raster, kit!, atStem, wallList, surfAt, busStops);
   for (let i = 0; i < st.segA.length; i++) {
     const road = st.segRoad[i];
     if (st.roadClass[road] > 4 || st.roadTunnel[road]) continue;
@@ -89,12 +90,14 @@ export function streetLife(st: Streets, raster: Raster, trunks: number[] = [], k
   return { group, meshes: [bm, nm], stats: { bollards: bm.count, bins: nm.count, onRoad } };
 }
 
-/** Kiosks wait for a test of what they stand on: the rule found room and no wall, and put one on a park's lawn
- *  (review/n5-kit-sheet.jpg). The model is in the kit. */
-const EDICOLE = false;
+// the ground's surface ids (src/city/build.worker.ts): 3 sidewalks, plazas and parking (parking reads as roadway to
+// the raster), 5 the footpaths' network, 2 parks, pitches and gardens, 4 water. The sidewalk is a band of a few
+// metres along the kerb; behind it the ground is 0 (kerbs, paths and the city's base are 0 too).
+const PAVED = new Set([3, 5]), SOFT = new Set([2, 4]);
 
-/** The kit's rule (see streetLife). */
-function kitLife(st: Streets, raster: Raster, kit: StreetKitBatches, atStem: (x: number, y: number, r: number) => boolean, wallList?: Float32Array) {
+/** The kit's rule (see streetLife). Without `surfAt` no kiosk is placed: room and no wall alone put one on a park's
+ *  lawn (review/n5-kit-sheet.jpg). */
+function kitLife(st: Streets, raster: Raster, kit: StreetKitBatches, atStem: (x: number, y: number, r: number) => boolean, wallList?: Float32Array, surfAt?: (x: number, z: number) => number, busStops: ArrayLike<number> = []) {
   const walls = wallList ? wallIndex(wallList) : null;
   const degree = new Uint8Array(st.count);
   for (let i = 0; i < st.segA.length; i++) { if (degree[st.segA[i]] < 250) degree[st.segA[i]]++; if (degree[st.segB[i]] < 250) degree[st.segB[i]]++; }
@@ -158,12 +161,21 @@ function kitLife(st: Streets, raster: Raster, kit: StreetKitBatches, atStem: (x:
         if (s && !atStem(s[0], s[1], 2.6) && offRoad(raster, s[0], s[1], 1.1)) { put('rack', s[0], s[1], -Math.atan2(uy, ux)); stats.racks++; }
       }
       // an edicola by a junction of main streets, its counter to the walkers (away from the kerb)
-      if (EDICOLE && walls && cls <= 2 && len > 40) for (const [junction, from, dir] of ends) {
+      if (surfAt && walls && cls <= 2 && len > 40) for (const [junction, from, dir] of ends) {
         if (!junction) continue;
         const t = from + dir * 21;
         const c = room(t, 5.6, 2.2);
         const s = c ? at(t, 2.1) : null;
         if (!s || atStem(s[0], s[1], 3.4) || !offRoad(raster, s[0], s[1], 2.0)) continue;
+        // it stands on the pavement, and no part of it (the plinth is 2.7 by 2.1 m: a ring of 1.9 m holds its corners)
+        // nor the walkers at its counter, 2.4 m further from the kerb, is on a lawn or in water
+        let paved = PAVED.has(surfAt(s[0], s[1])) && !SOFT.has(surfAt(s[0] + nx * 2.4, s[1] + ny * 2.4));
+        for (let k = 0; k < 12 && paved; k++) paved = !SOFT.has(surfAt(s[0] + Math.cos(k * 0.5236) * 1.9, s[1] + Math.sin(k * 0.5236) * 1.9));
+        if (!paved) continue;
+        // and 15 m from a mapped bus stop (in decimetres), whose shelter it would crowd
+        let clear = true;
+        for (let k = 0; k < busStops.length && clear; k += 2) clear = Math.hypot(busStops[k] / 10 - s[0], busStops[k + 1] / 10 - s[1]) >= 15;
+        if (!clear) continue;
         let far = true;
         for (let k = 0; k < kiosks.length && far; k += 2) if (Math.hypot(kiosks[k] - s[0], kiosks[k + 1] - s[1]) < 350) far = false;
         if (!far) continue;

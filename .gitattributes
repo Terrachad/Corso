@@ -1,0 +1,2 @@
+# Text is stored with LF line endings whatever the editor writes
+* text=auto eol=lf

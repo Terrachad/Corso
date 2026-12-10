@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { CityBuild } from '../city/build.worker';
 import { Forest, chimney } from './props';
 import { streetMaterial } from './streetMaterial';
-import { type NextKit, facadeInputs, nextFacade, groundDepth, pavements, DetailStream } from './cityNext';
+import { type NextKit, facadeInputs, nextFacade, groundDepth, pavements, DetailStream, TILE as NEXT_TILE } from './cityNext';
 import { photoSet } from './textures';
 import { cardTree, leafMaterials } from './cardTrees';
 import { CityStream } from './cityStream';
@@ -302,7 +302,9 @@ export function createCity(build: CityBuild, u: Uniforms, atlas: { albedo: THREE
   const pos = new THREE.BufferAttribute(GP, 3), col = new THREE.BufferAttribute(G.color, 3, true), surf = new THREE.BufferAttribute(G.surf, 1);
   // (?v=next) what the map knows about a vertex beyond its surface: 1 = a footpath through a park
   const aux = photos ? new THREE.BufferAttribute(G.aux ?? new Uint8Array(G.surf.length), 1) : null;
-  const TILE = 800, tiles = new Map<string, number[]>();
+  // (?v=next: 200 m tiles, each entered in the view, so a tile behind the house fronts is not drawn either)
+  const view = next ? kit?.view : undefined;
+  const TILE = view ? NEXT_TILE : 800, tiles = new Map<string, number[]>();
   // the base slab (the first, kilometres-wide triangles, under everything) is one background mesh of its own
   let lead = 0;
   for (; lead < GI.length; lead += 3) {
@@ -339,11 +341,13 @@ export function createCity(build: CityBuild, u: Uniforms, atlas: { albedo: THREE
     g.boundingSphere = new THREE.Sphere(new THREE.Vector3((i + 0.5) * TILE, 0, (j + 0.5) * TILE), TILE * 0.75);
     const rect = new THREE.Vector4(i * TILE, j * TILE, (i + 1) * TILE, (j + 1) * TILE);
     // one material per tile (same program, its own rectangle)
-    const ground = new THREE.Mesh(g, groundMat(u.uTime, { value: rect }));
+    const gm = groundMat(u.uTime, { value: rect });
+    const ground = new THREE.Mesh(g, gm);
     ground.receiveShadow = true;
     ground.renderOrder = -5;
     ground.matrixAutoUpdate = false;
     group.add(ground);
+    view?.add(ground, rect.x, rect.y, rect.z, rect.w, 0.3);
   }
 
   // contact shadows: dark falloff where walls meet the pavement. In tiles like the ground (each strip goes to the
@@ -371,6 +375,7 @@ export function createCity(build: CityBuild, u: Uniforms, atlas: { albedo: THREE
     skirt.renderOrder = -4.5;
     skirt.matrixAutoUpdate = false;
     group.add(skirt);
+    view?.add(skirt, box.min.x, box.min.z, box.max.x, box.max.z, box.max.y + 0.3);
   }
 
   const inputs = next && kit ? facadeInputs(kit) : null;
@@ -398,7 +403,7 @@ export function createCity(build: CityBuild, u: Uniforms, atlas: { albedo: THREE
     group.add(mesh);
     blocks.push(mesh);
   }
-  const stream = inputs && kit ? new CityStream(blocks) : undefined;
+  const stream = inputs && kit ? new CityStream(blocks, view) : undefined;
 
   const cards = next && kit ? { make: cardTree, ...leafMaterials(kit.sunDir, kit.u.uTime) } : undefined;
   const forest = new Forest(build.trees, build.streetTrees, cards);

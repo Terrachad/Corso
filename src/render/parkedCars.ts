@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { ModelFleet } from './modelFleet';
 import type { ParkedSpot } from '../sim/parking';
+import { CULL, type View } from './cull';
 
 const NEAR = 24;          // cars drawn at once (the nearest to the camera's focus)
 const RADIUS = 130;       // metres
@@ -16,6 +17,9 @@ export class ParkedCars {
   readonly fleet = new ModelFleet(NEAR, true, false);
   private last = -1e9;
   private camera = new THREE.Vector3();
+  /** (?v=next) what is in sight: the cars drawn are the nearest of those the view sees (or whose shadow it sees) */
+  view: View | null = null;
+  private lastV = -1;
 
   constructor() {
     this.group.name = 'parked-cars';
@@ -34,6 +38,9 @@ export class ParkedCars {
     this.group.add(this.fleet.mesh);
     // parked cars sit still: full detail only very close, the lighter copies beyond
     if (this.fleet.shadows) { this.fleet.nearFrom = 18; this.fleet.farFrom = 70; }
+    // (with lighter copies sooner: they never roll, so the far copy with its wheels built in stands in from 24 m,
+    // a draw per material instead of a body and four wheel sets, and the one-mesh copy from 40 m)
+    if (this.fleet.shadows && CULL.lod) { this.fleet.nearFrom = 24; this.fleet.farFrom = 24; this.fleet.flatFrom = 40; }
   }
 
   /** The parked cars to draw: the simulation's layout (src/sim/parking.ts), so what is drawn is what cars meet. */
@@ -44,9 +51,11 @@ export class ParkedCars {
   nearest(x: number, z: number, n = 5) { return [...this.spots].sort((a, b) => (a.x - x) ** 2 + (a.z - z) ** 2 - ((b.x - x) ** 2 + (b.z - z) ** 2)).slice(0, n); }
 
   /** Shows the parked cars nearest to the focus (re-picked twice a second). */
-  update(time: number, fx: number, fz: number) {
-    if (!this.fleet.ready || time - this.last < 0.5) return;
-    this.last = time;
+  update(time: number, fx: number, fz: number, eye?: THREE.Vector3) {
+    const view = this.view;
+    // (in a proof the cars are picked afresh every frame, so two pictures of one moment hold the same cars)
+    if (!this.fleet.ready || (!CULL.proof && time - this.last < 0.5 && (!view || view.version === this.lastV))) return;
+    this.last = time; this.lastV = view ? view.version : -1;
     const near: { s: Spot; d: number }[] = [];
     for (const s of this.spots) {
       const d = (s.x - fx) ** 2 + (s.z - fz) ** 2;
@@ -54,9 +63,12 @@ export class ParkedCars {
     }
     near.sort((a, b) => a.d - b.d);
     const types = this.fleet.types;
-    this.fleet.begin(this.camera.set(fx, 0, fz));
+    // (detail by distance from the eye where one is given: a car beside the hero is no nearer the camera than the hero is)
+    if (eye && view && CULL.lod) this.fleet.begin(this.camera.copy(eye)); else this.fleet.begin(this.camera.set(fx, 0, fz));
     for (let i = 0; i < Math.min(NEAR, near.length); i++) {
       const s = near[i].s;
+      // (the same cars as ever, less those out of sight whose shadow is too; round the hero the reflection probe sees them)
+      if (view && near[i].d > 30 * 30 && !view.sees(s.x, s.z, 2.4, 1.6) && !view.shadowSeen(s.x, s.z, 2.4, 1.6)) continue;
       this.fleet.add(s.x, s.z, s.h, s.c, types[Math.floor(s.t * types.length) % types.length]);
     }
     this.fleet.end();

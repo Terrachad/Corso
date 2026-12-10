@@ -159,8 +159,10 @@ const sitesOf = (f: CityFile) => (sites ??= new Sites(f));
 const cellIndex = new Map<string, Site[]>();
 
 /** The city's building mesh for the redesign. Roofs follow the classic builder's rules. */
-export function buildBuildingsNext(f: CityFile, chimneys: F32): { chunks: NextChunk[]; tris: number; pitched: number; cells: string[] } {
+/** `chunk`: the side of a cell of house blocks (m). `occluders`: every wall that stands on the ground, as drawn (ax, az, bx, bz, top). */
+export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK): { chunks: NextChunk[]; tris: number; pitched: number; cells: string[]; occluders: Float32Array } {
   const S = sitesOf(f);
+  const occ = new F32();
   type Acc = { p: F32; nrm: F32; col: U8; fac: F32; f2: F32; idx: U32; minX: number; maxX: number; minZ: number; maxZ: number };
   const acc = new Map<string, Acc>();
   let tris = 0, pitched = 0;
@@ -176,7 +178,7 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32): { chunks: NextCh
       if (!l) cellIndex.set(ck, (l = []));
       l.push(site);
     }
-    const key = `${Math.floor(x0 / CHUNK)},${Math.floor(z0 / CHUNK)}`;
+    const key = `${Math.floor(x0 / chunk)},${Math.floor(z0 / chunk)}`;
     let a = acc.get(key);
     if (!a) acc.set(key, (a = { p: new F32(), nrm: new F32(), col: new U8(), fac: new F32(), f2: new F32(), idx: new U32(), minX: 1e9, maxX: -1e9, minZ: 1e9, maxZ: -1e9 }));
     const A = a;
@@ -232,6 +234,7 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32): { chunks: NextCh
         const ax = rr.x[k], az = rr.z[k], bx = rr.x[j], bz = rr.z[j];
         const dx = bx - ax, dz = bz - az, len = Math.hypot(dx, dz);
         if (len < 0.05) continue;
+        if (mh === 0) { occ.p4(ax, az, bx, bz); occ.p2(wallTop, 0); }
         const nx = (sign * dz) / len, nz = (-sign * dx) / len;
         const forward = (dx * nz - dz * nx) > 0;
         if (style === 30) {
@@ -371,7 +374,10 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32): { chunks: NextCh
       center: [cx, cz], radius: Math.hypot(a.maxX - a.minX, a.maxZ - a.minZ) / 2 + 10,
     });
   }
-  return { chunks, tris, pitched, cells: [...cellIndex.keys()] };
+  // (five numbers a wall: the sixth written above is dropped here)
+  const o6 = occ.out(), occluders = new Float32Array((o6.length / 6) * 5);
+  for (let i = 0, j = 0; i < o6.length; i += 6) { occluders[j++] = o6[i]; occluders[j++] = o6[i + 1]; occluders[j++] = o6[i + 2]; occluders[j++] = o6[i + 3]; occluders[j++] = o6[i + 4]; }
+  return { chunks, tris, pitched, cells: [...cellIndex.keys()], occluders };
 }
 
 // ---------------------------------------------------------------- relief for one cell

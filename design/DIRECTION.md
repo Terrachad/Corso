@@ -837,6 +837,248 @@ measurement is done. Not started. Where the app stands, read from the code, noth
 - The cell stream above is the base for all of it: `CityStream` holds the cells and is where a visible set or a
   query result would switch them.
 
+### 9.4j Pass 7, second sitting (2026-12-10): culling, measured
+
+The owner: "Culling and other game techniques should be implemented." This is that milestone, with the numbers
+it was asked to carry. Everything is behind `?v=next` on the desktop tier and behind switches
+(`src/render/cull.ts`): `?cull=0` draws the city as it was drawn before, `?cull=-occlusion,-casters` turns the
+named ones off, and `occlusion`, `frustum`, `casters` and `order` flip while the app runs.
+
+Frames (1891 x 884). Looked at: `review/c1-a-before.jpg`, `c1-m-before.jpg`, `c1-a.jpg`, `c1-t.jpg`,
+`c1-far.jpg` (the avenue from 120 m back), `c1-a-flatcars.jpg`, the sheets `c1-sh-compare.jpg` and
+`c1-mzd-compare.jpg` (before left, after right, for S, H and M, Z, D), and the crops of two difference
+pictures. Taken and seen only inside those sheets at reduced size: `c1-s`, `c1-h`, `c1-m`, `c1-z`, `c1-d` and
+their `-before`. `c1-m-cull0.jpg` was compared by numbers, not opened.
+
+**What a frame costs, and how it is read.** `src/render/frameStats.ts`: the frame is cut into segments that
+follow one another (a timer query cannot be nested): the shadow pass, the scene, each full-screen pass, the
+reflection probe's face. Per segment: GPU milliseconds, draw calls, triangles. `__milano.bench()` holds the
+full tier at 1x and steps the frames itself, one every 15 ms or slower (never uncapped), so it reads the same
+with the pane hidden; `__milano.trial()` takes settings in turn several times over and compares medians;
+`__milano.census()` lists what is drawn by kind; `__milano.ab()` draws one held moment with culling on and off
+and compares the two pictures pixel by pixel.
+
+**What the numbers said first** (and what changed the plan):
+- At A the scene pass drew 7.0 million triangles in 624 calls, the shadow pass 4.0 million in 274, the
+  occlusion pass another 231 calls (it drew every blended mesh again each frame), and each face of the
+  reflection probe 5.1 million. Cars were the largest single thing in view (about 2.2 million: a parked car's
+  far copy is 12,000 to 15,000 triangles), then the trees (1.2 million), the relief, the ground.
+- **Triangles are not what a frame costs here; draw calls are the likelier bound, not proven.** Cutting the scene
+  from 6.0 to 2.4 million triangles did not lower its GPU reading. With whole kinds hidden in turn (interleaved,
+  medians of five), no trees, no relief and no house blocks each left the scene at 12 ms; no ground (205 calls
+  fewer) took it to 9.4, no cars (235 fewer) to 10.9. A first cut into 200 m cells drew a third of the triangles
+  and read higher than before, with 680 calls at A and 1,118 on the drive; cells are 400 m now. It is not ground
+  drawn twice: a ground triangle lands in 1.02 tiles at 800 m, 1.05 at 400 m and 1.10 at 200 m (counted). What
+  was not done: the scene's floor with everything hidden, and any count of fragments. The main thread's time
+  follows the calls plainly (see the table).
+- GPU readings drift by several milliseconds from one minute to the next on this machine (the same setting
+  read 15.3 and 20.5 ms a few minutes apart), with the pane hidden throughout. The totals below are one sitting
+  each; differences under about 3 ms mean nothing. Calls, triangles and the picture comparison do not drift.
+
+**Built:**
+- **Occlusion** (`Horizon`, `cull.ts`). The worker hands over every wall drawn from the ground up (122,962,
+  with its top). From the camera, per direction (1,024 round it), the walls within 420 m leave a staircase:
+  beyond this distance nothing below this slope is seen. A cell, a tree, a lamp or a car is tested against the
+  stairs of the directions it spans. No rendering, no latency, nothing appears late. Walls are taken narrower
+  and lower by what the camera can move before the next take (1.5 m), boxes wider and taller; walls in the
+  cutaway's corridor between camera and car hide nothing. About 3,000 walls are used at A; a take costs 1.1 to
+  1.4 ms and happens about once a metre of travel.
+- **Frustum**. three.js culls a mesh with bounds; instanced things had none. Trees (rows and parks), props,
+  parked cars, traffic and trams now ask the view per copy (`View.sees`), re-sorted when the camera has moved
+  1 m or turned 3 degrees.
+- **Shadow casters** (`View.show`, a hook round the shadow pass in `stage.ts`). A cell is drawn into the shadow
+  map only if the box its shadow can cover (its plan pushed down-sun by its height) is in the view and not
+  behind the fronts; a copy likewise. The rows' shadows are cast by stand-ins drawn into the shadow map only,
+  each at the detail its shadow needs (near within 25 m, mid to 70 m, the far copy to 260 m), whether or not
+  the tree itself is in sight; relief casts within 110 m of the eye.
+- **Cells**. Ground, pavements, kerbs, gutters, skirts and the road layer in 400 m tiles (were 800), each
+  entered in the view with the house blocks and the relief cells (1,745 entries at 400 m; 5,717 at 200 m), sorted when the view changes. A cell just handed over by the stream is drawn for two frames wherever it is, so its buffers are on
+  the card before it comes into sight.
+- **Detail by distance**. A row tree's level goes by its distance from the eye (near to 34 m, mid to 100 m),
+  not from the view's centre. Beyond 320 m a row tree is its own impostor (the bake ran: nine frames a
+  variant), so its outline no longer changes there. Parked cars wear the far copy from 24 m (they never roll:
+  a draw per material instead of a body and four wheel sets). Beyond 40 m (parked) and 60 m (traffic) a car is
+  one mesh in flat colours, its materials' mean colours baked per vertex: one draw for every such car of a
+  model. Trams out of sight are not drawn (twelve were, always).
+- **The reflection probe** sees the street (fronts, ground, trees, sky) to 350 m and not its furniture.
+- **The occlusion pass** no longer redraws the blended meshes (`autoDetectTransparency` off): 231 calls to 6.
+- **Order** (house blocks before the ground, the sky after everything solid): built, timed, switched off. It
+  gained nothing that could be read (12.0 against 12.7 ms where readings drift by more) and it moves pixels
+  (below). `?cull=+order` turns it on.
+
+**Numbers** (RTX 2070, 1891 x 884 at 1x, full tier, pane hidden, frames stepped; GPU ms are means over 5 s held
+or 18 s driven). "Before" is `?cull=0` on the same build in the same hour, so the new trees are in both and the
+table shows what the switches do, not what the trees did. The counts first read at `1f60882` (A: 624 calls and
+7.0 million triangles in the scene, 274 and 4.0 million in the shadow pass) were with the old trees and other
+traffic on the street: `?cull=0` gives 578 and 5.96 million, 330 and 5.86 million, and of that difference only
+the traffic (1.7 million triangles of cars near A in this run) was looked at.
+
+| | A before | A after | M before | M after | H before | H after | drive before | drive after |
+|---|---|---|---|---|---|---|---|---|
+| frame, GPU ms (mean) | 28.4 | 21.6 | 24.3 | 19.7 | 21.8 | 16.2 | 33.5 | 22.7 |
+| 95th percentile | 36.7 | 27.3 | 32.6 | 26.4 | 27.6 | 23.7 | 45.5 | 35.9 |
+| scene | 7.3 | 10.6 | 5.2 | 8.4 | 5.1 | 7.5 | 8.4 | 11.1 |
+| shadow | 5.5 | 2.1 | 5.2 | 1.2 | 5.5 | 1.2 | 6.6 | 2.9 |
+| occlusion pass | 7.0 | 4.7 | 6.7 | 6.1 | 4.7 | 4.2 | 9.4 | 3.8 |
+| grade + bloom | 6.1 | 2.7 | 4.4 | 2.1 | 4.1 | 1.8 | 5.8 | 2.9 |
+| draw calls, scene / shadow / occlusion | 578 / 330 / 214 | 497 / 240 / 6 | 398 / 245 / 118 | 225 / 87 / 6 | 315 / 148 / 104 | 152 / 54 / 6 | 659 / 373 / 239 | 478 / 182 / 6 |
+| triangles, scene / shadow (millions) | 5.96 / 5.86 | 2.46 / 1.50 | 4.23 / 4.36 | 1.43 / 0.83 | 3.58 / 3.16 | 0.67 / 0.36 | 5.93 / 5.95 | 2.12 / 1.20 |
+| main thread, ms a frame | 16.7 | 8.9 | 12.2 | 6.3 | 9.1 | 4.9 | 23.9 | 16.2 |
+
+The grade's and the occlusion pass's readings moving with switches that do not touch them (the grade halves)
+says the passes are not read apart cleanly: a pass's query also waits on what was queued before it. Trust the
+frame's total and the counts over any one row. An earlier sitting of the same after-build read 21.5, 18.4,
+17.2 and 23.9 ms, and 11.4 ms of main thread on the drive (other traffic).
+
+Read honestly: the frame's GPU total is down by a fifth to a third, the main thread's share by a third to a
+half, the shadow pass is a third of what it was. The scene's own reading is higher after, in every view; it is
+not explained. **Whether the piece holds 60 frames a second is not measured at all:** every figure here is GPU
+time from a hidden pane with stepped frames, and no frame interval on a visible window was recorded
+(`__milano.bench({ live: true })` is there for it, and needs the pane on screen). 16 to 23 ms of GPU time
+against a 16.7 ms frame says it does not yet, at the full tier, on this card.
+
+**Proofs.**
+- Culling changes nothing that is seen, at a held moment: with occlusion, frustum and casters on against off,
+  0 pixels differ at A, S, H, M, Z and D (tolerance 6 of 255; grain off, time held). Across five such runs a
+  view now and then gave 2 to 9 pixels of small difference (H once, S, M and Z once, D once) and 0 on the next
+  run; not explained (the order of blended copies inside an instanced mesh changes with culling and is a
+  candidate).
+- The allowances: after a take, the camera moved by just under what makes the view take again (0.6 and 0.3 m
+  on the plan, 0.35 m up, 2.9 degrees round; the view confirmed unchanged) and the picture drawn from the old
+  answers, against culling off from the same place: 0 pixels at all six views. Levels of detail are held fixed
+  for this (`CULL.proof`), since a tree changing level between two sorts is not what is under test.
+- Along a drive (30 s from A, 196 m, a sample every 20 frames, each frame as it was drawn against the same
+  moment with culling off, levels held): 74 of 90 samples identical; 16 differ by 1 to 44 pixels of 1.67
+  million. What those pixels are was not found. A first version of this test showed a parked car missing at the
+  far end of a row in three samples: the parked cars are re-picked twice a second, so the two pictures held
+  different cars; with the pick made every frame for the test, those went. The drive had no sharp corner in it.
+- On the way three faults were found by that comparison and fixed: chimneys tested from the ground instead of
+  from their roofs, parked cars picked from a different set, a sparse list in the horizon.
+- The order switch is not pixel-identical (one-pixel lines where a wall's foot meets the pavement: S 390 pixels,
+  D 38, M 10, H 3, A and Z 0), which is one reason it is off.
+- Ground hashes after the last edit: position `d74760a1`, index `eaa162e0`, surface ids `a3712e06`, colour
+  `2bc6fcb5`, asphalt outline `9b68628c`, as before the first (read with the flag at `11918dd` and without it on
+  the last commit of the sitting). The outline's hash, which pass 7 could not
+  reproduce, is FNV-1a over the bytes of `Int32Array.from(build.asphalt.coords)`.
+- Nothing off limits was edited. The worker's change (`buildingsNext.ts`, `build.worker.ts`) adds the wall list
+  and a cell-size parameter; no drivable vertex moved. Without `?v=next` every switch is off, there is no view, no cell stream and no frame statistics (read from the
+  running page), and the classic look is as it was (`review/c2-classic-check.jpg` beside `r1-classic-check.jpg`,
+  looked at; not the same view, so not compared pixel by pixel).
+
+**The trees** (the generator was re-run by a second session, commits `8f79a82` to `253d26e`): limbs in straight
+lengths with elbows, stems close to plumb at 60 to 81 cm, leaves above 5.8 m on the road side, bark painted as
+flakes in four sizes, wood triangles down by a third (near) and a half (mid), impostors baked. In the app
+(`c1-a.jpg`, `c1-t.jpg`) the avenue reads as planes for the first time. The session advised removing the bark
+softening in `planeTrees.ts`; tried and put back: without it the bark is dark camouflage at A.
+
+Still wrong, not seen or not verified:
+- **Next cuts**, none of them ordered by proof: the near cars' draw calls (a model is 15 to 21 materials and
+  four wheel sets; one baked atlas a car, made in Blender, would be two draws); the ground's seven layers a
+  cell merged where their order allows; the occlusion pass at half resolution; and first of all the scene
+  pass's floor with everything hidden and a frame-interval run on a visible window, so the next cut is chosen
+  by a number.
+- No fades. Relief still appears at 300 m, props at their radius, and tree levels switch at 34 and 100 m with
+  no cross-fade; the flat car copy takes over at 40 and 60 m with a visible change of surface if looked for.
+  Nothing was watched in motion: every claim about pops is from stills and counters.
+- Shadows: one 4096 map as before, not cascaded, redrawn every frame. Only its casters were cut.
+- Relief impostors, the marking layer on the lanes as driven, bus lanes and 30 km/h streets: not started.
+- `c1-far.jpg`: from 100 m and more the crowns' sunlit side breaks into white speckle (the leaf cards' lit-pane
+  term on the far copies), and the held city's edge shows as a grey band under the sky from high up.
+- The far car copy's shading is blotchy within about 30 m (`c1-a-flatcars.jpg`, the white Prius): it is used
+  from 24 m now, not checked closer than that again.
+- `c1-m-before.jpg` shows M's right-hand facade in sun; every M frame since, with culling and with `?cull=0`,
+  shows it in shade (mean of a facade crop 137 against 98 and 103). The sun's direction says shade is right
+  (the wall faces away from it). Why the first frame differs is not explained.
+- Park and single street trees (the `Forest`) are sorted by the view but keep their old shadow rule; their
+  impostors are not used. In the city view tree shadows near the centre are dropped.
+- Load time is up again (the wall list, the view's entries, two more atlases): not measured. A reload in a
+  hidden pane hangs the page; every load in this sitting was a new tab.
+- The other looks, night and `?wet` were not looked at.
+- The measurements were taken on the main session, not in a separate measuring session.
+
+**On screen (2026-12-10, after the sitting).** `tools/perf/live-bench.mjs` opens one fresh-profile Chrome window
+on the desktop (vsync on, viewport 1891 x 884, 1x, the 165 Hz display), loads the page once and runs
+`__milano.bench({ live: true })`: real frame intervals, the page visible and focused throughout. Two loads, culling
+on (`?v=next`) and fully off (`?v=next&cull=0`), a few minutes apart. Frame interval in ms; fps at the median.
+
+| | A | M | H | drive from A, 20 s |
+|---|---|---|---|---|
+| culling off: median / 95th / worst | 16.8 / 25.9 / 34.3 (60 fps) | 18.3 / 28.1 / 53.8 (55) | 12.7 / 19.7 / 37.3 (79) | 26.6 / 47.5 / 68.9 (38) |
+| culling on: median / 95th / worst | 9.7 / 16.3 / 22.4 (103 fps) | 6.4 / 9.3 / 12.6 (156) | 6.2 / 13.3 / 22.8 (161) | 15.3 / 28.0 / 65.6 (65) |
+| frames over 20 ms, off / on | 138 of 582 / 3 of 998 | 192 / 0 | 34 / 3 | 584 of 709 / 292 of 1200 |
+| main thread draw, off / on | 16.3 / 9.3 | 17.3 / 5.5 | 12.0 / 4.5 | 22.9 / 12.4 |
+
+- Held, the culled city is well over 60 everywhere. **The drive is not:** its median is 65 fps, but a quarter of
+  its frames take more than 20 ms, 23 more than 34 ms, and the worst 66 ms. Those are hitches while driving.
+- The scene's floor (stepped, A): everything but the lights hidden leaves 3.2 ms of GPU a frame (scene 1.0,
+  shadow 0.6, occlusion pass 0.6, the rest the full-screen passes) and 1.8 ms of draw on the main thread, against
+  10.1 and 8.2 with everything drawn.
+- **A load hung.** The first load with culling on never reached `ready`: the page's renderer ran a full core for
+  18 minutes at 741 MB and was stopped. The next two loads came up in 31 and 28 s. Not explained. With the earlier
+  hang after a reload in a hidden pane, that is twice.
+- Switching the culling off and on again at runtime is not a fair test: after the switch back on the stream
+  showed all 118 cells, and the run read 850 m of travel while held. Those rows are not used. One later run read
+  the page as hidden (no frames).
+
+Hand-off (the sitting stopped here because its context was long), in order:
+1. The two numbers that choose the next cut: `__milano.trial` with everything hidden (the scene's floor), and
+   `__milano.bench({ live: true })` with the pane on screen (frame intervals; ask the owner or the coordinator to
+   have the window visible). Loads: always a new tab, never a reload; check 6 GB of commit headroom first.
+2. Cars in Blender (`tools/blender/modern_cars.py`): one baked atlas a car so every level is two draws, a far
+   copy under 2,500 triangles. Then the ground's layers merged per cell.
+3. Fades: a dithered cross-fade between tree levels and into the impostor, relief and props faded in by distance.
+4. The trees' remaining faults: the white speckle on far crowns (`c1-far.jpg`), bark paler high up (a height or
+   radius mix in `planeTrees.ts`), a row tree scaled under 0.95 hangs its leaves under 5.5 m (clamp the row scale
+   in `avenueTrees.ts`), `LAMP_CLEAR` reasoned from a 3 m fork that is now 3.9 to 4.6 m.
+5. The marking layer on the lanes as driven, bus lanes (flag bits 512, 1024) and 30 km/h streets (bits 16 to 23);
+   relief impostors; then 9.4h's and 9.4i's lists. None of these was started.
+
+### 9.4k Pass 8 (2026-12-10): the load that hung, the drive's hitches, culling in motion, fades, the trees
+
+The owner: "The world is still ugly, chunk streaming isn't on, performance is poor, graphics are still horrible."
+This pass takes the performance faults in order, one milestone at a time. Everything stays behind `?v=next`.
+
+**1. The load that never became ready: found, fixed.**
+
+- *The cause.* The page's loop takes each frame's time from the browser (`requestAnimationFrame`'s argument: when
+  the browser began the frame) and compares it with a clock read at the end of the start (`performance.now()`).
+  The start is one task of four to six seconds. When the browser had already begun a frame during it, the first
+  frame arrives with a time *older* than the clock: the step was minus 3.9 s. The camera rig eases with
+  `1 - exp(-rate * dt)`; with a negative step that is a large negative number, and one update took the camera's
+  distance from 1,900 m to 1.7e144 m. The horizon then walks its 100 m grid from `camera - reach` to
+  `camera + reach`, and at 1e144 adding one changes nothing: the walk never ends. The page spins a core and
+  never reaches the warm-up frame. Read from a hung load's own marks: `frame time 6845, clock 10732, last 10726`,
+  then `dt -3.88, camera 1.13e+144, 1.07e+144, -6.2e+143`, and nothing after.
+- *Why only sometimes.* It needs a frame to be delivered between the end of the start and the warm-up (a 30 ms
+  timer). A hidden pane delivers none, which is why most loads there came up; a window on screen, or a tab just
+  fronted, often does. In this sitting a fronted tab met the condition in six loads of nine.
+- *The fix* (`629d758`). The loop's step is never negative (`main.ts`); the camera rig takes a step that is not
+  positive as none (`cameraRig.ts`); the horizon takes a camera that is nowhere (beyond 1,000 km, or not a
+  number) as "hide nothing" and returns (`cull.ts`), so no input can make that walk endless again.
+- *Load marks* (`src/loadMarks.ts`). Every stage of the start is marked as it is reached: each worker stage,
+  each awaited file, the blocks of the start (view, city, world with its seed, traffic, furniture, tree rows,
+  first trip), the first frame and what is in it, each step of the warm-up, `ready`. They are kept on the page
+  (`window.__loadMarks`, and the performance timeline as `load:<stage>`), and on the dev server each is sent out
+  of the thread at once (`navigator.sendBeacon` to `/__mark`, appended to `review/load-marks.log`), so a page
+  that no longer answers has its last stage on disk. Checked: a mark sent just before a four-second busy loop
+  was in the file four seconds before the loop ended. Uncaught errors, unhandled rejections (the start runs
+  inside an async handler: a throw there was silent) and worker errors are marked with their stacks.
+  `?seed=N` replays a start with the simulation's seed (it is in the `boot: world` mark).
+- *Ruled out.* The simulation's seed (the world is seeded from the clock): `tools/perf/seed-sweep.ts` built the
+  world as the app does and ran its first four seconds for seeds 0 to 699; all returned (0.9 to 2 s each, one at
+  12 s while a page was loading beside it).
+- *Proof.* Three loads on the old build with a frame before the warm-up: all three hung at the same mark. The
+  same condition on the fixed build (`frame time 8813, clock 13368`): step 0, ready. Then ten fresh loads in a
+  row, each a new tab in the Browser pane at 1891 x 884, never a reload; all ten ready, no error marks. Time
+  from navigation to the `ready` mark: 10.8, 18.2, 11.4, 10.8, 10.2, 10.8, 10.3, 18.7, 18.7, 18.6 s. Five of the
+  ten met the old hang's condition (their first frame was timed 2.4 to 3.3 s before the clock). The 18 s loads
+  are the ones where the worker took 10.8 s instead of about 5 (two of them with a tab just closed beside them);
+  why the worker's time doubles was not looked into.
+- *Not verified.* No load was made in a visible Chrome window (the coordinator's harness does that): the pane
+  was hidden throughout. The earlier hang "after a reload in a hidden pane" was not replayed, since reloads are
+  not allowed here; the same fault explains it (a frame queued across the reload) but that is inference. Load
+  time itself was not worked on: 10 to 19 s here, of which the worker is 5 to 11 s and the start 5 s.
+
 ### 9.5 Revised plan
 
 | # | Step | Files | Accept on |

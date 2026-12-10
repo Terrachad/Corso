@@ -1,6 +1,6 @@
 import { defineConfig, type Plugin } from 'vite';
 import { resolve } from 'node:path';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, writeFile, appendFile } from 'node:fs/promises';
 
 /**
  * Dev-only: lets the running page save a review frame of its own canvas
@@ -40,10 +40,41 @@ function captureReviewFrame(): Plugin {
   };
 }
 
+/**
+ * Dev-only: the page's load marks (src/loadMarks.ts), one line each, appended to review/load-marks.log as they
+ * arrive: a load that hangs has its last stage on disk. Local requests only, never part of a build.
+ */
+function loadMarks(): Plugin {
+  return {
+    name: 'milano-load-marks',
+    apply: 'serve',
+    configureServer(server) {
+      server.middlewares.use('/__mark', (req, res) => {
+        const local = ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress ?? '');
+        if (req.method !== 'POST' || !local || req.headers['cf-connecting-ip']) { res.statusCode = 403; res.end(); return; }
+        const chunks: Buffer[] = [];
+        let size = 0;
+        req.on('data', (c: Buffer) => { size += c.length; if (size <= 4000) chunks.push(c); });
+        req.on('end', async () => {
+          let line = '';
+          try { line = JSON.stringify(JSON.parse(Buffer.concat(chunks).toString('utf8'))); } catch { /* not a mark */ }
+          if (size > 4000 || !line) { res.statusCode = 400; res.end(); return; }
+          const dir = resolve(__dirname, 'review');
+          await mkdir(dir, { recursive: true });
+          await appendFile(resolve(dir, 'load-marks.log'), `${new Date().toISOString()} ${line}
+`);
+          res.statusCode = 204;
+          res.end();
+        });
+      });
+    },
+  };
+}
+
 // Relative base so the build can live under any portfolio sub-path.
 export default defineConfig({
   base: './',
-  plugins: [captureReviewFrame()],
+  plugins: [captureReviewFrame(), loadMarks()],
   build: { target: 'es2022', assetsInlineLimit: 0, chunkSizeWarningLimit: 1100 },
   worker: { format: 'es' },
   server: { port: 5190, strictPort: true, watch: { ignored: ['**/review/**', '**/design/**', '**/dist/**', '**/dist-phone/**'] } },

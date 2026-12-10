@@ -130,6 +130,8 @@ export class CameraRig {
 
   /** focus: the car being followed (x, z, heading). */
   update(dt: number, fx: number, fz: number, heading: number) {
+    // (time does not run backwards: with a negative step every ease below overshoots without bound)
+    if (!(dt > 0)) dt = 0;
     this.userIdle += dt;
     if (this.following) {
       this.goalTarget.set(fx, 0, fz);

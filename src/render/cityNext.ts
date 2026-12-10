@@ -6,6 +6,7 @@ import type { PaveBuffers } from '../city/pavement';
 import { photoSet, type PhotoSet } from './textures';
 import { facadeMaterial, detailMaterial, signAtlas, type FacadeInputs } from './facadeMaterial';
 import { ROAD } from './streetMaterial';
+import { CULL, type View, type Entry } from './cull';
 
 // The parts of the city that only the redesign (?v=next) has: the facade materials, the raised pavements and
 // kerbs, the depth of the flat ground (so occlusion and haze can see it), and the stream of facade relief.
@@ -20,6 +21,8 @@ export interface NextKit {
   worker: Worker;
   /** 0 dry, 1 after rain */
   wet: { value: number };
+  /** what is in sight (src/render/cull.ts): pieces of the city are entered in it */
+  view?: View;
 }
 
 export function facadeInputs(kit: NextKit): FacadeInputs {
@@ -115,9 +118,10 @@ function pavementMaterial(asphalt: PhotoSet, offset: boolean) {
   return m;
 }
 
-const TILE = 800;
-/** Splits one indexed buffer into 800 m tiles by triangle centroid, each its own mesh over the shared attributes. */
-export function tiled(P: Float32Array, I: Uint32Array, attrs: [string, THREE.BufferAttribute][], material: THREE.Material, each: (m: THREE.Mesh) => void) {
+/** the side of a tile of ground, pavement or road layer (m) */
+export const TILE = CULL.cellSize;
+/** Splits one indexed buffer into tiles by triangle centroid, each its own mesh over the shared attributes, entered in the view. */
+export function tiled(P: Float32Array, I: Uint32Array, attrs: [string, THREE.BufferAttribute][], material: THREE.Material, each: (m: THREE.Mesh) => void, view?: View) {
   const tiles = new Map<string, number[]>();
   for (let t = 0; t < I.length; t += 3) {
     const a = I[t] * 3, b = I[t + 1] * 3, c = I[t + 2] * 3;
@@ -137,6 +141,7 @@ export function tiled(P: Float32Array, I: Uint32Array, attrs: [string, THREE.Buf
     const mesh = new THREE.Mesh(g, material);
     mesh.matrixAutoUpdate = false;
     each(mesh);
+    view?.add(mesh, box.min.x, box.min.z, box.max.x, box.max.z, box.max.y + 0.3);
   }
 }
 
@@ -150,7 +155,7 @@ export function pavements(build: CityBuild, kit: NextKit) {
       ['position', new THREE.BufferAttribute(b.position, 3)], ['normal', new THREE.BufferAttribute(b.normal, 3)],
       ['puv', new THREE.BufferAttribute(b.uv, 2)], ['pk', new THREE.BufferAttribute(b.kind, 1)],
     ];
-    tiled(b.position, b.index, attrs, pavementMaterial(asphalt, offset), (m) => { m.receiveShadow = true; m.renderOrder = order; group.add(m); });
+    tiled(b.position, b.index, attrs, pavementMaterial(asphalt, offset), (m) => { m.receiveShadow = true; m.renderOrder = order; group.add(m); }, kit.view);
   };
   add(pv.pave, false, -4.2);
   add(pv.kerb, true, -4.1);
@@ -158,7 +163,7 @@ export function pavements(build: CityBuild, kit: NextKit) {
   // gutters: a soft dark band on the roadway at the kerb's foot
   const G = pv.gutter;
   const gm = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide });
-  tiled(G.position, G.index, [['position', new THREE.BufferAttribute(G.position, 3)], ['color', new THREE.BufferAttribute(G.alpha, 4, true)]], gm, (m) => { m.renderOrder = -4.4; group.add(m); });
+  tiled(G.position, G.index, [['position', new THREE.BufferAttribute(G.position, 3)], ['color', new THREE.BufferAttribute(G.alpha, 4, true)]], gm, (m) => { m.renderOrder = -4.4; group.add(m); }, kit.view);
   group.matrixAutoUpdate = false;
   return group;
 }
@@ -171,6 +176,8 @@ export class DetailStream {
   readonly group = new THREE.Group();
   near = 300; far = 430;
   private have = new Map<string, THREE.Mesh | null>();
+  private entries = new Map<string, Entry>();
+  private view?: View;
   private cells = new Set<string>();
   private pending = 0;
   private material: THREE.Material;
@@ -180,6 +187,7 @@ export class DetailStream {
   constructor(private worker: Worker, cells: string[], kit: NextKit, inp: FacadeInputs) {
     for (const c of cells) this.cells.add(c);
     this.material = detailMaterial(kit.u, inp);
+    this.view = kit.view;
     this.group.matrixAutoUpdate = false;
   }
 
@@ -201,13 +209,28 @@ export class DetailStream {
     mesh.castShadow = true; mesh.receiveShadow = true; mesh.matrixAutoUpdate = false;
     this.have.set(d.key, mesh);
     this.group.add(mesh);
+    if (this.view) {
+      g.computeBoundingBox();
+      const b = g.boundingBox!;
+      const e = this.view.add(mesh, b.min.x, b.min.z, b.max.x, b.max.z, b.max.y);
+      e.fresh = 2;
+      this.entries.set(d.key, e);
+    }
     this.tris += d.index.length / 3;
   }
 
-  update(x: number, z: number, cameraDistance: number) {
+  /** how far from the eye relief still throws a shadow of its own (m), with lighter copies sooner: beyond it a railing's shadow is under a texel of the map */
+  castWithin = 110;
+
+  update(x: number, z: number, cameraDistance: number, eye?: THREE.Vector3) {
     const on = cameraDistance < 420;
     this.group.visible = on;
     if (!on) return;
+    if (eye && CULL.lod && this.view) for (const [key, e] of this.entries) {
+      const [i, j] = key.split(',').map(Number);
+      const cast = CULL.proof || Math.hypot((i + 0.5) * DETAIL_CELL - eye.x, (j + 0.5) * DETAIL_CELL - eye.z) < this.castWithin + DETAIL_CELL * 0.7;
+      if (e.casts !== cast) { e.casts = cast; (e.mesh as THREE.Mesh).castShadow = cast; }
+    }
     const c0 = Math.floor((x - this.near) / DETAIL_CELL), c1 = Math.floor((x + this.near) / DETAIL_CELL);
     const r0 = Math.floor((z - this.near) / DETAIL_CELL), r1 = Math.floor((z + this.near) / DETAIL_CELL);
     for (let i = c0; i <= c1; i++) for (let j = r0; j <= r1; j++) {
@@ -223,6 +246,8 @@ export class DetailStream {
       const [i, j] = key.split(',').map(Number);
       if (Math.hypot((i + 0.5) * DETAIL_CELL - x, (j + 0.5) * DETAIL_CELL - z) < this.far + DETAIL_CELL) continue;
       this.group.remove(mesh);
+      const e = this.entries.get(key);
+      if (e) { this.view!.remove(e); this.entries.delete(key); }
       this.tris -= mesh.geometry.index!.count / 3;
       mesh.geometry.dispose();
       this.have.delete(key);

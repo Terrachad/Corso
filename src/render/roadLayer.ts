@@ -3,6 +3,7 @@ import type { MarkBuffers, RoadMarks } from '../city/roadMarks';
 import { MarkMesh, PAINT } from '../city/roadMarks';
 import { rand } from '../city/geomUtil';
 import { tiled } from './cityNext';
+import type { View } from './cull';
 import { ROAD } from './streetMaterial';
 
 // What lies on the roadway of the redesign (?v=next): the street-aligned strips (lane lines, wheel tracks, oil,
@@ -287,7 +288,7 @@ export class RoadLayer {
   private paintMat: THREE.Material;
   stats: Record<string, number>;
 
-  constructor(marks: RoadMarks, renderer: THREE.WebGLRenderer) {
+  constructor(marks: RoadMarks, renderer: THREE.WebGLRenderer, private view?: View) {
     this.stats = { ...marks.stats };
     const stripMat = baseMaterial('road-strip-v6', STRIP);
     this.paintMat = baseMaterial('road-paint-v5', PAINTED, { uGlyphs: { value: glyphAtlas(renderer) } }, 'uniform sampler2D uGlyphs;\n');
@@ -302,7 +303,7 @@ export class RoadLayer {
       ['position', new THREE.BufferAttribute(b.position, 3)], ['muv', new THREE.BufferAttribute(b.uv, 4)],
       ['ma', new THREE.BufferAttribute(b.a, 4)], ['mb', new THREE.BufferAttribute(b.b, 4)], ['mc', new THREE.BufferAttribute(b.c, 4)],
     ];
-    tiled(b.position, b.index, attrs, material, (m) => { m.receiveShadow = true; m.renderOrder = order; this.group.add(m); });
+    tiled(b.position, b.index, attrs, material, (m) => { m.receiveShadow = true; m.renderOrder = order; this.group.add(m); }, this.view);
   }
 
   /**

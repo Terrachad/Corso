@@ -3,6 +3,7 @@
 // the vertex shader every frame, twice (shadow map and main pass). Like the Forest, the visible set is rebuilt
 // only when the focus has moved a few metres, by copying the nearby matrices to the front of the buffer.
 import * as THREE from 'three';
+import type { View } from './cull';
 
 interface Item {
   mesh: THREE.InstancedMesh;
@@ -11,6 +12,8 @@ interface Item {
   pos: Float32Array;           // x, z of every instance
   slot: Int32Array;            // original index -> slot in the drawn buffer (-1: not drawn)
   scale: number;               // radius multiplier (small things can go sooner)
+  r: number;                   // its reach on the plan (m), for the view's tests
+  tops: Float32Array;          // how high each copy reaches (a chimney stands on its roof)
 }
 
 export class InstanceCuller {
@@ -20,6 +23,10 @@ export class InstanceCuller {
   private lastR = -1;
   /** multiplies every radius (phones keep props closer) */
   scale = 1;
+  /** (?v=next) what is in sight: a prop out of sight is drawn only while its shadow is in sight */
+  view: View | null = null;
+  private lastV = -1;
+  drawn = 0;
 
   /** Takes over the instances the mesh holds now. `scale` < 1 keeps a smaller radius for this mesh. */
   add(mesh: THREE.InstancedMesh, scale = 1) {
@@ -30,7 +37,12 @@ export class InstanceCuller {
     for (let i = 0; i < n; i++) { pos[i * 2] = mats[i * 16 + 12]; pos[i * 2 + 1] = mats[i * 16 + 14]; }
     mesh.frustumCulled = false; // its bounding sphere would cover the whole city anyway
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    this.items.push({ mesh, mats, cols, pos, slot: new Int32Array(n).fill(-1), scale });
+    if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+    const bb = mesh.geometry.boundingBox!;
+    const r = Math.max(Math.abs(bb.min.x), Math.abs(bb.max.x), Math.abs(bb.min.z), Math.abs(bb.max.z)) * 1.5 + 0.2;
+    const tops = new Float32Array(n);
+    for (let i = 0; i < n; i++) tops[i] = mats[i * 16 + 13] + Math.max(0.5, bb.max.y * Math.hypot(mats[i * 16 + 4], mats[i * 16 + 5], mats[i * 16 + 6]) * 1.15 + 0.3);
+    this.items.push({ mesh, mats, cols, pos, slot: new Int32Array(n).fill(-1), scale, r, tops });
     this.lastR = -1; // refresh on the next update
   }
 
@@ -49,8 +61,10 @@ export class InstanceCuller {
    */
   update(x: number, z: number, cameraDistance: number, force = false) {
     const r = cameraDistance > 900 ? 0 : THREE.MathUtils.clamp(cameraDistance * 2 + 220, 320, 900) * this.scale;
-    if (!force && Math.hypot(x - this.lastX, z - this.lastZ) < 20 && Math.abs(r - this.lastR) < 30) return;
-    this.lastX = x; this.lastZ = z; this.lastR = r;
+    const view = r > 0 && !force ? this.view : null;
+    if (!force && Math.hypot(x - this.lastX, z - this.lastZ) < 20 && Math.abs(r - this.lastR) < 30 && (!view || view.version === this.lastV)) return;
+    this.lastX = x; this.lastZ = z; this.lastR = r; this.lastV = view ? view.version : -1;
+    this.drawn = 0;
     for (const it of this.items) {
       const rr = r * it.scale, r2 = rr * rr;
       const dst = it.mesh.instanceMatrix.array as Float32Array;
@@ -59,11 +73,13 @@ export class InstanceCuller {
       for (let i = 0; i < it.pos.length / 2; i++) {
         const dx = it.pos[i * 2] - x, dz = it.pos[i * 2 + 1] - z;
         if (dx * dx + dz * dz > r2) { it.slot[i] = -1; continue; }
+        if (view && !view.sees(it.pos[i * 2], it.pos[i * 2 + 1], it.r, it.tops[i]) && !(it.mesh.castShadow && view.shadowSeen(it.pos[i * 2], it.pos[i * 2 + 1], it.r, it.tops[i]))) { it.slot[i] = -1; continue; }
         dst.set(it.mats.subarray(i * 16, i * 16 + 16), n * 16);
         if (dcol) dcol.set(it.cols!.subarray(i * 3, i * 3 + 3), n * 3);
         it.slot[i] = n++;
       }
       it.mesh.count = n;
+      this.drawn += n;
       it.mesh.instanceMatrix.needsUpdate = true;
       if (dcol) it.mesh.instanceColor!.needsUpdate = true;
     }

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { PlaneTrees, TreeVariant } from './planeTrees';
+import { CULL, type View } from './cull';
 
 // Procedural props: tree species with near/far levels of detail, Milanese lamp posts, chimneys.
 
@@ -312,6 +313,10 @@ export class Forest {
     this.lastR = -1;
   }
 
+  /** (?v=next) trees out of sight are not drawn, unless their shadow is in sight */
+  view: View | null = null;
+  private lastV = -1;
+
   /** Re-partition when the camera target has moved enough. */
   update(x: number, z: number, cameraDistance: number) {
     const cityView = cameraDistance > 900;
@@ -321,8 +326,9 @@ export class Forest {
     // (the camera distance moves the grown trees' detail too: re-partition when it changes by 10 m)
     const key = near + (cityView ? 0.5 : 0) + far * 1e-6 + (this.grown ? Math.round(cameraDistance / 10) * 1e-9 : 0);
     // (the grown trees switch detail within tens of metres: re-partition more often)
-    if (Math.hypot(x - this.lastX, z - this.lastZ) < (this.grown && !cityView ? 6 : 25) && key === this.lastR) return;
-    this.lastX = x; this.lastZ = z; this.lastR = key;
+    const view = cityView ? null : this.view;
+    if (Math.hypot(x - this.lastX, z - this.lastZ) < (this.grown && !cityView ? 6 : 25) && key === this.lastR && (!view || view.version === this.lastV)) return;
+    this.lastX = x; this.lastZ = z; this.lastR = key; this.lastV = view ? view.version : -1;
     const n2 = near * near, m2 = mid * mid, f2 = far * far;
     const g2 = this.grownR.map((r) => r * r);
     // (distances are taken from the view's centre: the camera stands this much further off, so a tree under a
@@ -336,15 +342,17 @@ export class Forest {
       for (let j = 0; j < pos.length / 2; j++) {
         const dx = pos[j * 2] - x, dz = pos[j * 2 + 1] - z, d2 = dx * dx + dz * dz;
         if (d2 > f2) continue;
+        // (kept while it or its shadow is in sight, and round the car for the reflection probe; shadows reach 430 m at most)
+        if (view && d2 > 45 * 45 && !view.sees(pos[j * 2], pos[j * 2 + 1], 9, 30) && (d2 > 430 * 430 || !view.shadowSeen(pos[j * 2], pos[j * 2 + 1], 9, 30))) continue;
         // (the parks' and streets' single trees: the grown near and mid models only; the cards beyond)
-        if (gk && gm && d2 + lift < g2[1]) {
-          const lod = d2 + lift < g2[0] ? 0 : 1;
+        if (gk && gm && (CULL.proof || d2 + lift < g2[1])) {
+          const lod = CULL.proof || d2 + lift < g2[0] ? 0 : 1;
           for (const im of gk[lod]) (im.instanceMatrix.array as Float32Array).set(gm.subarray(j * 16, j * 16 + 16), gc[lod] * 16);
           gc[lod]++;
           continue;
         }
         // (beyond the grown trees, the cards' mid and far copies only)
-        const lod = d2 < n2 && !gk ? 0 : d2 < m2 ? 1 : 2;
+        const lod = CULL.proof ? 1 : d2 < n2 && !gk ? 0 : d2 < m2 ? 1 : 2;
         arrs[lod].set(mats.subarray(j * 16, j * 16 + 16), counts[lod] * 16);
         counts[lod]++;
       }

@@ -43,6 +43,8 @@ import { streetLife } from './render/streetLife';
 import { photoSetsReady } from './render/textures';
 import { ROAD } from './render/streetMaterial';
 import { RoadLayer } from './render/roadLayer';
+import { CULL, View } from './render/cull';
+import { mark, markOnce } from './loadMarks';
 
 const ACCENT = 0xff5b14;
 // bump whenever network inputs or the road surface change, so an old saved brain can't override a retrain
@@ -56,9 +58,11 @@ const DRIVE_CAM = { d: 60, p: 0.95 };
 const EVO_CAM = { d: 170, p: 0.68 };
 const CITY_CAM = { d: 2700, p: 0.6 };
 
+mark('script');
 const canvas = document.getElementById('scene') as HTMLCanvasElement;
 const ui = buildHud(document.getElementById('app')!);
 const stage = new Stage(canvas);
+mark('stage built');
 if (NEXT) {
   document.body.classList.add('v-next');
   document.title = `${BRAND.name} · ${BRAND.place}`;
@@ -81,13 +85,17 @@ const setLoad = (text: string, v: number) => {
 // ?brain=name drives with brains/name.json instead (a network from a training run, to watch before it is promoted);
 // it takes the wheel over one saved in this browser without touching it
 const previewBrain = /^[a-z0-9-]{1,40}$/.test(params.get('brain') ?? '') ? params.get('brain')! : null;
-const brainPromise = fetch(new URL(`brains/${previewBrain ?? 'milano'}.json`, document.baseURI)).then((r) => r.json()).catch(() => null);
+/** an asset the start waits for: marked when it has arrived (or failed), so a load that waits says for what */
+const awaited = <T>(name: string, p: Promise<T>) => p.finally(() => mark(`asset ${name}`));
+const brainPromise = awaited('brain', fetch(new URL(`brains/${previewBrain ?? 'milano'}.json`, document.baseURI)).then((r) => r.json()).catch(() => null));
 // Blender-modelled cars; the procedural ones stand in if the file can't be loaded
-const carsPromise = loadCarModels(new URL('models/cars.glb', document.baseURI).href).catch(() => 0);
-const furniturePromise = loadCarModels(new URL('models/furniture.glb', document.baseURI).href).catch(() => 0);
-const heroPromise = loadHeroModel(new URL('models/hero.glb', document.baseURI).href).catch(() => false);
-const treesPromise = loadTreeModels(new URL('models/trees.glb', document.baseURI).href).catch(() => 0);
+const carsPromise = awaited('cars', loadCarModels(new URL('models/cars.glb', document.baseURI).href).catch(() => 0));
+const furniturePromise = awaited('furniture', loadCarModels(new URL('models/furniture.glb', document.baseURI).href).catch(() => 0));
+const heroPromise = awaited('hero', loadHeroModel(new URL('models/hero.glb', document.baseURI).href).catch(() => false));
+const treesPromise = awaited('trees', loadTreeModels(new URL('models/trees.glb', document.baseURI).href).catch(() => 0));
 const worker = new BuildWorker();
+worker.onerror = (e) => mark('worker error', `${e.message} at ${e.filename}:${e.lineno}`);
+worker.onmessageerror = () => mark('worker message error');
 // (?v=next on a desktop GPU: the worker also builds the redesign's facades and pavements, and stays to stream relief)
 const nextCity = NEXT && !stage.lite;
 // (?v=next) the avenue plane trees grown in Blender (public/models/trees-next): their manifest first, for the
@@ -95,19 +103,21 @@ const nextCity = NEXT && !stage.lite;
 type PlaneManifest = { variants: { name: string; habit: number; footRadius: number; extent: { back: number; front: number } }[] };
 let planeManifest: PlaneManifest | null = null;
 const planeManifestPromise = nextCity
-  ? fetch(new URL('models/trees-next/trees.json', document.baseURI).href).then((r) => r.json() as Promise<PlaneManifest>).then((j) => { planeManifest = j; }).catch(() => {})
+  ? awaited('plane tree manifest', fetch(new URL('models/trees-next/trees.json', document.baseURI).href).then((r) => r.json() as Promise<PlaneManifest>).then((j) => { planeManifest = j; }).catch(() => {}))
   : Promise.resolve();
 let onDetail: ((mesh: DetailMesh) => void) | null = null;
-worker.postMessage({ url: new URL('data/milano.json', document.baseURI).href, next: nextCity });
+worker.postMessage({ url: new URL('data/milano.json', document.baseURI).href, next: nextCity, chunk: CULL.cells ? Math.min(400, CULL.cellSize) : 400 });
 worker.onmessage = async (e: MessageEvent<WorkerMsg>) => {
   const m = e.data;
-  if (m.type === 'progress') setLoad(m.stage, m.value);
-  else if (m.type === 'error') { setLoad(`Could not load the map: ${m.message}`, 1); ui.loader.classList.add('failed'); }
+  if (m.type === 'progress') { mark(`worker: ${m.stage}`); setLoad(m.stage, m.value); }
+  else if (m.type === 'error') { mark('worker failed', m.message); setLoad(`Could not load the map: ${m.message}`, 1); ui.loader.classList.add('failed'); }
   else if (m.type === 'detail') onDetail?.(m.mesh);
   else {
     if (!nextCity) worker.terminate();
+    mark('worker done');
     setLoad('Starting the engine', 0.97);
     const [brainFile] = await Promise.all([brainPromise, carsPromise, treesPromise, furniturePromise, heroPromise, planeManifestPromise]);
+    mark('assets in');
     boot(m.build, brainFile);
   }
 };
@@ -130,6 +140,7 @@ function loadPilot(file: any): { brain: Brain; source: 'saved' | 'shipped' | 'pr
 function boot(build: CityBuild, brainFile: any) {
   // what the ground looks like everywhere (stone streets, tram corridors, parking, water as well as asphalt):
   // trees, poles and lamps are kept off anything that reads as roadway
+  mark('boot');
   const groundMap = new GroundMap(build.ground);
   {
     const T = build.trees, keep: number[] = [];
@@ -142,19 +153,29 @@ function boot(build: CityBuild, brainFile: any) {
     build.trees = Float32Array.from(keep);
     build.streetTrees = street;
   }
+  // (?v=next) what is in sight from the camera: nothing outside the view or behind the house fronts is drawn
+  const view = nextCity && build.occluders ? new View(build.occluders) : null;
+  if (view) stage.shadowHook = (on) => view.show(on);
   // (weak GPUs keep the lighter ground under ?v=next too)
-  const city = createCity(build, stage.uniforms, createFacadeAtlas(stage.renderer), nextCity, nextCity ? { u: stage.uniforms, renderer: stage.renderer, sunDir: stage.sunUniform, worker, wet: stage.wet } : undefined);
+  mark('boot: view');
+  const city = createCity(build, stage.uniforms, createFacadeAtlas(stage.renderer), nextCity, nextCity ? { u: stage.uniforms, renderer: stage.renderer, sunDir: stage.sunUniform, worker, wet: stage.wet, view: view ?? undefined } : undefined);
+  city.forest.view = view;
   if (city.detail) onDetail = (mesh) => city.detail!.accept(mesh);
   stage.scene.add(city.group);
   // (?v=next) what lies on the roadway: lane lines, wear, covers, zebras, arrows, bays
-  const roadLayer = nextCity && build.roadMarks ? new RoadLayer(build.roadMarks, stage.renderer) : null;
+  const roadLayer = nextCity && build.roadMarks ? new RoadLayer(build.roadMarks, stage.renderer, view ?? undefined) : null;
   if (roadLayer) stage.scene.add(roadLayer.group);
+  mark('boot: city and road layer');
   // modelled landmarks stream in after the first frame
   placeLandmarks(stage.scene);
   const names = build.meta.names;
   const landmarks: Destination[] = build.meta.landmarks.map(([label, x, y]) => ({ label, x: x / 10, y: y / 10 }));
   const pilot = loadPilot(brainFile);
-  const world = new World(build.graph, build.asphalt, build.furniture, names, pilot.brain, landmarks, Date.now() & 0xffff, build.meta.bounds.map((v) => v / 10) as [number, number, number, number]);
+  // (?seed=N: the simulation's seed, to replay a start; otherwise from the clock)
+  const seedParam = Number(params.get('seed'));
+  const seed = params.has('seed') && Number.isInteger(seedParam) ? seedParam & 0xffff : Date.now() & 0xffff;
+  mark('boot: world', `seed ${seed}`);
+  const world = new World(build.graph, build.asphalt, build.furniture, names, pilot.brain, landmarks, seed, build.meta.bounds.map((v) => v / 10) as [number, number, number, number]);
 
   ui.nBuildings.textContent = build.stats.buildings.toLocaleString('en');
   ui.nStreets.textContent = world.streets.roadWidth.length.toLocaleString('en');
@@ -175,16 +196,20 @@ function boot(build: CityBuild, brainFile: any) {
   if (stage.lite) parked.setLite();
   parked.load(CAR_MODELS).catch((e) => console.warn('parked cars not loaded', e));
   const modelTraffic = new ModelFleet(160, true);
+  if (nextCity && CULL.lod) { modelTraffic.nearFrom = 24; modelTraffic.farFrom = 42; modelTraffic.flatFrom = 60; }
   Promise.all(Object.entries(CAR_MODELS).map(([t, u]) => modelTraffic.load(t, u))).then(() => stage.scene.add(modelTraffic.mesh)).catch((e) => console.warn('traffic models not loaded', e));
   // a Milan mix: Fiats everywhere, white Prius taxis
   const modelOf = (t: number) => { const u = (t * 7.31) % 1; return u < 0.42 ? 'fiat_500' : u < 0.8 ? 'punto' : 'prius'; };
   const colourOf = (t: number) => (modelOf(t) === 'prius' && (t * 13.7) % 1 < 0.7 ? 0xf4f3ef : Fleet.colorFor(t));
   // denser traffic and trams on the real lines (src/sim/appSetup.ts: the measuring tools use the same setup)
   // weak GPUs (lite tier): a little less traffic and fewer trams in the bubble around the car
+  mark('boot: traffic, trams, parking');
   setupLikeApp(world, build.trams, stage.phone, Number(params.get('trams') ?? (stage.lite ? 8 : 10)), stage.lite ? (stage.phone ? 55 : 95) : undefined);
+  mark('boot: street furniture');
   if (world.parked) parked.setSpots(world.parked.spots);
   if (roadLayer && world.parked) roadLayer.setBays(world.parked.spots, (x, z, dx, dz, max) => world.surface.ray(x, z, dx, dz, max));
   const tramView = new TramView(12);
+  tramView.view = view;
   tramView.load(new URL('models/tram.glb', document.baseURI).href).then(() => stage.scene.add(tramView.group)).catch((e) => console.warn('tram not loaded', e));
   // phones: fewer cars around, lighter levels of detail sooner
   if (stage.phone) { city.forest.nearR = 90; city.forest.midR = 300; city.forest.cull = 650; }
@@ -212,6 +237,8 @@ function boot(build: CityBuild, brainFile: any) {
   stage.scene.add(lamps, lampPosts);
   // static instanced props are drawn only near the camera (three.js culls an InstancedMesh as one block)
   const culler = new InstanceCuller();
+  culler.view = view;
+  parked.view = view;
   if (stage.phone) culler.scale = 0.6;
   furniture.cullWith(culler);
   culler.add(lampPosts); culler.add(lamps); culler.add(city.chimneys, 0.8);
@@ -219,6 +246,7 @@ function boot(build: CityBuild, brainFile: any) {
   const overhead = nextCity ? tramOverhead(tramLines(build.trams), placeOn, furniture.poles) : null;
   if (overhead) { stage.scene.add(overhead.group); culler.add(overhead.poles); }
   // (?v=next) the tree rows of the viali and wide streets, fitted between kerb and house fronts
+  mark('boot: tree rows');
   let planeTrees: PlaneTrees | null = null;
   let avenue: AvenueRows | null = null, avenueStats: ReturnType<typeof avenueTrees>['stats'] | null = null;
   const trunks: number[] = [];
@@ -241,18 +269,20 @@ function boot(build: CityBuild, brainFile: any) {
       extents, foot: pv.length ? Math.max(...pv.map((v) => v.footRadius)) : undefined,
     });
     avenue = new AvenueRows(rows.trees, city.cards);
+    if (view) avenue.useView(view);
     avenueStats = rows.stats;
     stage.scene.add(avenue.group);
     if (extents) {
       const rowsRef = avenue;
       loadPlaneTrees({ base: new URL('models/trees-next/', document.baseURI).href, anisotropy: stage.renderer.capabilities.getMaxAnisotropy(), uniforms: { uTime: stage.uniforms.uTime, uSunDir: stage.sunUniform } })
-        .then((pt) => { planeTrees = pt; rowsRef.usePlaneTrees(pt); city.forest.usePlaneTrees(pt); })
+        .then((pt) => { mark('plane trees in'); planeTrees = pt; rowsRef.usePlaneTrees(pt); city.forest.usePlaneTrees(pt); })
         .catch((e) => console.warn('plane trees not loaded', e));
     }
     culler.add(avenue.pits, 0.6);
     for (const t of rows.trees) trunks.push(t.x, t.z);
   }
   // (?v=next) bollards and bins on the pavements
+  mark('boot: street life');
   const life = nextCity ? streetLife(world.streets, placeOn, trunks) : null;
   if (life) { stage.scene.add(life.group); for (const mesh of life.meshes) culler.add(mesh, 0.55); }
   // (?v=next) the hero's contact shadow: a soft dark pool under the car, so it sits on the street in sun and in shade
@@ -282,11 +312,26 @@ function boot(build: CityBuild, brainFile: any) {
     });
   }
   const probe = { x: 1e9, z: 1e9, force: false };
+  // (the reflection probe draws the street: house fronts, ground, trees and sky. Its furniture is too small to
+  // read in a reflection and is left out of it)
+  const probeSkips: THREE.Object3D[] = [parked.group, modelTraffic.mesh, traffic.mesh, tramView.group, furniture.group, lampPosts, lamps];
+  if (city.detail) probeSkips.push(city.detail.group);
+  if (overhead) probeSkips.push(overhead.group);
+  if (life) probeSkips.push(life.group);
+  /** house blocks before the ground, the sky after everything solid (or as it was) */
+  const applyOrder = (on: boolean) => {
+    if (!city.stream) return;
+    city.stream.setOrder(on ? -7 : 0);
+    stage.skyLast(on);
+  };
+  applyOrder(CULL.order);
+  const sunSeen = new THREE.Vector3();
   let pickLook: () => void = () => {};
   if (params.has('wet')) stage.wet.value = 1;
   const beams = new Headlights(220, stage.uniforms.uNight);
   stage.scene.add(beams.mesh);
 
+  mark('boot: camera, interface');
   const rig = new CameraRig(stage.camera, canvas);
   if (NEXT) {
     rig.lift = 1.7;
@@ -414,7 +459,9 @@ function boot(build: CityBuild, brainFile: any) {
 
   // --- opening shot: high above the Castello, sweeping down to the car
   const byName = (s: string) => landmarks.find((l) => l.label.includes(s)) ?? landmarks[0];
+  mark('boot: first trip');
   world.begin(byName('Castello'), byName('Duomo'));
+  mark('boot: trip set');
   rig.jumpTo(world.hero.x, world.hero.y);
   rig.azimuth = world.hero.h - 1.2;
   rig.distance = reduceMotion ? CHASE.d : 1900;
@@ -686,7 +733,7 @@ function boot(build: CityBuild, brainFile: any) {
 
   function drawCars(alpha: number) {
     tramView.update(world.trams);
-    parked.update(stage.uniforms.uTime.value as number, rig.target.x, rig.target.z);
+    parked.update(stage.uniforms.uTime.value as number, rig.target.x, rig.target.z, stage.camera.position);
     const f = world.focus;
     const c = f.car;
     const x = c.px + (c.x - c.px) * alpha, z = c.py + (c.y - c.py) * alpha, h = lerpAngle(c.ph, c.h, alpha);
@@ -712,6 +759,8 @@ function boot(build: CityBuild, brainFile: any) {
         if (!t.active || t.under) continue;
         const k = t.car;
         const tx = k.px + (k.x - k.px) * alpha, tz = k.py + (k.y - k.py) * alpha, th = lerpAngle(k.ph, k.h, alpha);
+        // (out of sight, and its shadow too: not drawn; round the hero the reflection probe still sees it)
+        if (view && (tx - x) ** 2 + (tz - z) ** 2 > 900 && !view.sees(tx, tz, 2.6, 1.7) && !view.shadowSeen(tx, tz, 2.6, 1.7)) continue;
         if (real) modelTraffic.add(tx, tz, th, colourOf(t.tint), modelOf(t.tint), k.odo, k.wheel);
         else traffic.add(tx, tz, th, Fleet.colorFor(t.tint), Fleet.typeFor(t.tint), 1, k.odo / WHEEL_R, k.wheel);
         if (lit) beams.add(tx, tz, th);
@@ -816,25 +865,29 @@ function boot(build: CityBuild, brainFile: any) {
   ghosts.warm(1); beams.mesh.count = 1; traffic.warm(1); modelTraffic.warm(1);
   setLoad('Warming up shaders', 0.99);
   const reveal = () => {
+    mark('reveal');
     // one frame of the entire city from high above, so every building chunk, tree and chimney buffer
     // is uploaded to the GPU now rather than on the first visit to City view
     const saved = { p: stage.camera.position.clone(), q: stage.camera.quaternion.clone(), far: stage.camera.far };
     // (?v=next: the house blocks are held in cells around the car, src/render/cityStream.ts; this frame draws
     // the cells round the start only, so the shaders compile and the rest is uploaded as the car comes to it)
     if (city.stream) { city.stream.update(world.hero.x, world.hero.y, 0); city.stream.flush(); }
+    mark('reveal: cells asked for');
     stage.camera.position.set(0, 3200, 2400);
     stage.camera.lookAt(0, 0, 0);
     stage.camera.far = 12000;
     stage.camera.updateProjectionMatrix();
     // (?v=next) the other sun's sky is computed now, behind the loader, so the director's cut to it costs nothing
-    if (nextCity && !lookParam) for (const name of ['sera', 'vespro']) stage.warmSky(name);
+    if (nextCity && !lookParam) for (const name of ['sera', 'vespro']) { stage.warmSky(name); mark(`reveal: sky ${name}`); }
     city.forest.update(0, 0, 3000);
     culler.update(0, 0, 800, true); // a wide set, so every prop buffer is uploaded now too
     stage.focus.set(0, 0, 0);
     // nothing may be culled in this frame: every material must compile in its post-processing variant
     const culled: THREE.Object3D[] = [];
     stage.scene.traverse((o) => { if (o.frustumCulled) { culled.push(o); o.frustumCulled = false; } });
+    mark('reveal: warm-up frame');
     stage.render(0);
+    mark('reveal: warm-up frame drawn');
     for (const o of culled) o.frustumCulled = true;
     stage.camera.position.copy(saved.p);
     stage.camera.quaternion.copy(saved.q);
@@ -843,18 +896,21 @@ function boot(build: CityBuild, brainFile: any) {
     for (const [o, v] of warm) o.visible = v;
     ghosts.warm(0); beams.mesh.count = 0;
     stage.render(0);
+    mark('reveal: first frame drawn');
     setLoad('Ready', 1);
     (window as any).__readyAt = performance.now(); // time to interactive, for the perf readout
     revealUi();
   };
   // the warm-up frame inside reveal() compiles and uploads everything through the real post chain;
   // a timer (not rAF / compileAsync polling) keeps this working in background tabs
+  mark('boot: done, reveal queued');
   setTimeout(reveal, 30);
 
   const revealUi = () => setTimeout(() => {
     if (params.has('cam') || params.has('still')) ui.loader.style.display = 'none';
     ui.loader.classList.add('done');
     document.body.classList.add('ready');
+    mark('ready');
     if (pilot.source === 'none') caption('No trained network found', 'Use Evolve to train one', true);
     else if (pilot.source === 'saved') caption('Driving with your evolved network', 'Saved in this browser');
     else if (pilot.source === 'preview') caption(`Driving with the training run's network from generation ${brainFile?.generation ?? '?'}`, 'A preview: the app keeps its own network');
@@ -873,9 +929,22 @@ function boot(build: CityBuild, brainFile: any) {
     halo.update(pose.x, pose.z, rig.distance);
     beacon.tick();
     furniture.update();
+    markOnce('present: overlays placed', `dt ${dt}, camera ${stage.camera.position.toArray().join(', ')}, distance ${rig.distance}`);
+    if (view) {
+      if (!sunSeen.equals(stage.sunUniform.value)) view.setSun(sunSeen.copy(stage.sunUniform.value));
+      stage.camera.updateMatrixWorld();
+      const tc = performance.now();
+      view.update(stage.camera, stage.uniforms.uCut.value ? stage.uniforms.uFocus.value : null);
+      stage.stats?.cpu('view', performance.now() - tc);
+    }
+    markOnce('present: view taken');
+    const tp = performance.now();
     city.forest.update(rig.target.x, rig.target.z, rig.distance);
-    avenue?.update(rig.target.x, rig.target.z, rig.distance);
-    city.detail?.update(rig.target.x, rig.target.z, rig.distance);
+    markOnce('present: park trees sorted');
+    avenue?.update(rig.target.x, rig.target.z, rig.distance, stage.camera.position);
+    markOnce('present: tree rows sorted');
+    city.detail?.update(rig.target.x, rig.target.z, rig.distance, stage.camera.position);
+    markOnce('present: relief asked for');
     if (city.stream) {
       city.stream.update(rig.target.x, rig.target.z, rig.distance);
       // (measured from the camera: it stands behind the view's centre, so the edge is that much nearer to it)
@@ -886,20 +955,32 @@ function boot(build: CityBuild, brainFile: any) {
     if (nextCity && rig.distance < 400 && (probe.force || stage.probeBusy || Math.hypot(hero.position.x - probe.x, hero.position.z - probe.z) > 12)) {
       if (probe.force || !stage.probeBusy) { probe.x = hero.position.x; probe.z = hero.position.z; }
       // (the car and the interface's own marks are not part of the street)
-      stage.updateProbe(probe.x, 1.6, probe.z, [hero, halo.mesh, routeLine.mesh, rays.lines, beacon.group, ...(contact ? [contact] : [])], probe.force);
+      // (it looks all round the car: every cell held is in it, in sight of the camera or not)
+      view?.all();
+      stage.updateProbe(probe.x, 1.6, probe.z, [hero, halo.mesh, routeLine.mesh, rays.lines, beacon.group, ...(contact ? [contact] : []), ...(CULL.probe ? probeSkips : [])], probe.force);
+      view?.show(false);
       probe.force = false;
     }
+    markOnce('present: cells and probe');
     culler.update(rig.target.x, rig.target.z, rig.distance);
+    markOnce('present: props sorted', `camera ${stage.camera.position.toArray().map((v) => Math.round(v)).join(',')} distance ${Math.round(rig.distance)}`);
+    stage.stats?.cpu('sort', performance.now() - tp);
     if (planeTrees) { const sc = stage.sun.shadow.camera; planeTrees.uniforms.uShadowSpan.value = sc.far - sc.near; }
     stage.render(dt);
+    markOnce('present: drawn');
+    view?.drawn();
     placeLabels();
   };
 
   /** a measurement is stepping the frames itself */
   let stepping = false;
   const frame = (now: number) => {
+    markOnce('frame: first', `frame time ${now.toFixed(0)}, clock ${performance.now().toFixed(0)}, last ${last.toFixed(0)}`);
     if (stepping) { last = now; requestAnimationFrame(frame); return; }
-    const dt = Math.min((now - last) / 1000, 0.1);
+    // (never negative: a frame's time is when the browser began it, which can lie seconds before the clock read at
+    // the end of a long start or on coming back to the tab; a negative step sent the camera's easing to 1e144 m and
+    // the load never finished)
+    const dt = Math.min(Math.max((now - last) / 1000, 0), 0.1);
     last = now;
     fps += (1 / Math.max(dt, 1e-3) - fps) * 0.05;
     perf.frameMs += (dt * 1000 - perf.frameMs) * 0.05;
@@ -935,7 +1016,9 @@ function boot(build: CityBuild, brainFile: any) {
     rig.update(dt, pose.x, pose.z, pose.h);
     night += (nightGoal - night) * Math.min(1, dt * (reduceMotion ? 20 : 1.8));
     if (Math.abs(night - nightGoal) < 0.002) night = nightGoal;
+    markOnce('frame: first simulated', `${perf.simMs.toFixed(0)} ms`);
     present(pose, dt);
+    markOnce('frame: first drawn');
 
     hudClock += dt; netClock += dt;
     if (hudClock > 0.08) { hudClock = 0; updateHud(); }
@@ -1061,7 +1144,219 @@ function boot(build: CityBuild, brainFile: any) {
       view: opts.view ?? null, drive: !!opts.drive, hidden: document.hidden, size: `${canvas.width}x${canvas.height}`, gpuName: stage.gpuName,
       look: stage.lookName, metres: Math.round(Math.hypot(world.hero.x - from.x, world.hero.y - from.y)), crashes: world.stats.crashes - from.crashes,
       ...sum, stream: city.stream ? { ...city.stream.stats } : null, reliefTris: city.detail?.tris ?? 0,
+      cull: { ...CULL }, sight: view ? { ...view.stats, horizon: { ...view.horizon.stats } } : null, rows: avenue ? { ...avenue.stats } : null, props: culler.drawn,
     };
   };
-  (window as any).__milano = { world, stage, rig, city, build, perf, setMode, ui, advance, hold, capture, shot, place, bench, VIEWS, ROAD, roadLayer, LOOKS, overhead, life, parked, modelTraffic, tramView, groundMap, furniture, lampPosts, culler, avenue, avenueStats };
+  /**
+   * Proof helper: the same held moment drawn with the view's culling on and off (occlusion, frustum, shadow
+   * casters), and the two pictures compared pixel by pixel. Culling is right only if nothing changes. Grain off,
+   * time held, the reflection probe taken once. Returns the count of pixels that differ by more than `tol` of
+   * 255 in any channel, the largest difference and where; saves review/<name>-diff.jpg when any do.
+   */
+  /**
+   * Proof helper: the culling's allowances along a drive. The network drives on, stepped; every `every` frames
+   * the frame as it was just drawn (with whatever the view last took, up to a metre and three degrees stale, cars
+   * sorted a frame late) is compared with the same moment drawn with culling off. Returns each sample's count of
+   * differing pixels and where the car was.
+   */
+  const abDrive = async (seconds = 20, every = 20, tol = 6) => {
+    if (!view) return { error: 'no view' };
+    const s = stage as any;
+    s.adapt = () => {}; s.dpr = 1; s.setQuality(4); stage.resize();
+    s.grain.blendMode.opacity.value = 0;
+    paused = false; stepping = true;
+    CULL.proof = true;
+    const w = canvas.width, h = canvas.height;
+    const c = document.createElement('canvas');
+    c.width = w; c.height = h;
+    const g = c.getContext('2d', { willReadFrequently: true })!;
+    // (`levels`: whether the rows' trees stood at the same levels of detail in both pictures; where they did not,
+    // a tree changed level between the two sorts and the difference is that, not the culling)
+    const out: { x: number; z: number; differ: number; max: number; levels: boolean }[] = [];
+    const lv = () => (avenue ? `${avenue.stats.near},${avenue.stats.mid},${avenue.stats.far}` : '');
+    let a = 0, saved = 0;
+    for (let f = 0; f < seconds * 60; f++) {
+      a += 1 / 60;
+      while (a >= STEP) { world.step(STEP); a -= STEP; }
+      const pose = drawCars(a / STEP);
+      rig.update(1 / 60, pose.x, pose.z, pose.h);
+      // (the probe is left as it is: its faces are drawn over several frames and would differ for that alone)
+      probe.x = hero.position.x; probe.z = hero.position.z;
+      present(pose, 0);
+      if (f % every === every - 1) {
+        g.drawImage(canvas, 0, 0);
+        const A = g.getImageData(0, 0, w, h).data;
+        const lvOn = lv();
+        const was = { o: CULL.occlusion, f: CULL.frustum, c: CULL.casters };
+        CULL.occlusion = CULL.frustum = CULL.casters = false;
+        let p2 = drawCars(a / STEP);
+        present(p2, 0); p2 = drawCars(a / STEP); present(p2, 0); present(p2, 0);
+        g.drawImage(canvas, 0, 0);
+        const B = g.getImageData(0, 0, w, h).data;
+        const lvB = lv();
+        CULL.occlusion = was.o; CULL.frustum = was.f; CULL.casters = was.c;
+        p2 = drawCars(a / STEP); present(p2, 0); p2 = drawCars(a / STEP); present(p2, 0);
+        let n = 0, max = 0;
+        for (let i = 0; i < A.length; i += 4) {
+          const d = Math.max(Math.abs(A[i] - B[i]), Math.abs(A[i + 1] - B[i + 1]), Math.abs(A[i + 2] - B[i + 2]));
+          if (d > max) max = d;
+          if (d > tol) n++;
+        }
+        if (n > 100 && saved < 4) {
+          // (the picture with culling on, the pixels that differ marked: to see what it was)
+          const img = new ImageData(w, h);
+          for (let i = 0; i < A.length; i += 4) {
+            const d = Math.max(Math.abs(A[i] - B[i]), Math.abs(A[i + 1] - B[i + 1]), Math.abs(A[i + 2] - B[i + 2]));
+            img.data[i] = d > tol ? 255 : A[i] >> 1; img.data[i + 1] = d > tol ? 40 : A[i + 1] >> 1; img.data[i + 2] = d > tol ? 200 : A[i + 2] >> 1; img.data[i + 3] = 255;
+          }
+          g.putImageData(img, 0, 0);
+          const blob = await new Promise<Blob | null>((r) => c.toBlob(r, 'image/jpeg', 0.9));
+          await fetch(`/__capture/c2-drive-diff-${saved++}.jpg`, { method: 'POST', body: blob });
+        }
+        out.push({ x: Math.round(pose.x), z: Math.round(pose.z), differ: n, max, levels: lvOn === lvB });
+      }
+      await new Promise((r) => setTimeout(r, 15));
+    }
+    s.grain.blendMode.opacity.value = 0.035;
+    stepping = false; paused = true;
+    CULL.proof = false;
+    return out;
+  };
+  const ab = async (name: string, viewName?: string, tol = 6, which = 'ofcr', stale = false) => {
+    if (!view) return { error: 'no view' };
+    const s = stage as any;
+    s.adapt = () => {}; s.dpr = 1; s.setQuality(4); stage.resize();
+    s.grain.blendMode.opacity.value = 0;
+    paused = true; stepping = true;
+    // (with the allowances under test, levels of detail are held out of it)
+    CULL.proof = stale;
+    if (viewName) { place(viewName); pickLook(); }
+    await photoSetsReady();
+    advance(0); probe.force = true;
+    if (city.stream) { advance(0); city.stream.flush(); }
+    for (let i = 0; i < 150 && city.detail && !city.detail.settled; i++) await new Promise((r) => setTimeout(r, 100));
+    advance(0); advance(0);
+    const was = { o: CULL.occlusion, f: CULL.frustum, c: CULL.casters, r: CULL.order };
+    const w = canvas.width, h = canvas.height;
+    const grab = (on: boolean) => {
+      // (`which`: the switches under test, by letter; the others stay as they are)
+      const sw = (letter: string, v: boolean) => (which.includes(letter) ? on && v : v);
+      CULL.occlusion = sw('o', was.o); CULL.frustum = sw('f', was.f); CULL.casters = sw('c', was.c); CULL.order = sw('r', was.r);
+      applyOrder(CULL.order);
+      // (the cars are sorted by the view of the frame before: once to take the view, again to sort and upload, then the picture)
+      let pose = drawCars(1);
+      present(pose, 0);
+      pose = drawCars(1);
+      present(pose, 0); present(pose, 0);
+      const c = document.createElement('canvas');
+      c.width = w; c.height = h;
+      const g = c.getContext('2d', { willReadFrequently: true })!;
+      g.drawImage(canvas, 0, 0);
+      const st = stage.stats?.last;
+      return { px: g.getImageData(0, 0, w, h), calls: st ? { ...st.calls } : null, tris: st ? { ...st.tris } : null, levels: avenue ? `${avenue.stats.near},${avenue.stats.mid},${avenue.stats.far}` : '' };
+    };
+    let off: ReturnType<typeof grab>, on: ReturnType<typeof grab>, staleKept: boolean | null = null;
+    if (stale) {
+      // (the allowances: a fresh take here, then the camera moved by just under what makes the view take again,
+      // 0.6 and 0.3 m on the plan, 0.35 m up and 2.9 degrees round, and the picture drawn from the old answers)
+      grab(true);
+      const hv = view.horizon.version, vv = view.version;
+      const cam = stage.camera;
+      cam.position.x += 0.6; cam.position.z += 0.3; cam.position.y += 0.35;
+      cam.rotateOnWorldAxis(THREE.Object3D.DEFAULT_UP, (2.9 * Math.PI) / 180);
+      cam.updateMatrixWorld(true);
+      on = grab(true);
+      staleKept = view.horizon.version === hv && view.version === vv;
+      off = grab(false);
+    } else { off = grab(false); on = grab(true); }
+    CULL.occlusion = was.o; CULL.frustum = was.f; CULL.casters = was.c; CULL.order = was.r;
+    applyOrder(CULL.order);
+    s.grain.blendMode.opacity.value = 0.035;
+    stepping = false;
+    CULL.proof = false;
+    const A = off.px.data, B = on.px.data;
+    let n = 0, max = 0, x0 = w, y0 = h, x1 = 0, y1 = 0;
+    const out = new ImageData(w, h);
+    for (let i = 0; i < A.length; i += 4) {
+      const d = Math.max(Math.abs(A[i] - B[i]), Math.abs(A[i + 1] - B[i + 1]), Math.abs(A[i + 2] - B[i + 2]));
+      out.data[i] = B[i] >> 2; out.data[i + 1] = B[i + 1] >> 2; out.data[i + 2] = B[i + 2] >> 2; out.data[i + 3] = 255;
+      if (d > max) max = d;
+      if (d > tol) {
+        n++;
+        const x = (i / 4) % w, y = Math.floor(i / 4 / w);
+        if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+        out.data[i] = 255; out.data[i + 1] = 40; out.data[i + 2] = 200;
+      }
+    }
+    if (n) {
+      const c = document.createElement('canvas');
+      c.width = w; c.height = h;
+      c.getContext('2d')!.putImageData(out, 0, 0);
+      const blob = await new Promise<Blob | null>((r) => c.toBlob(r, 'image/jpeg', 0.9));
+      await fetch(`/__capture/${name}-diff.jpg`, { method: 'POST', body: blob });
+    }
+    return { name, view: viewName ?? null, stale: staleKept, levels: off.levels === on.levels, differ: n, max, box: n ? [x0, y0, x1, y1] : null, off: { calls: off.calls, tris: off.tris }, on: { calls: on.calls, tris: on.tris }, sight: { ...view.stats } };
+  };
+  /**
+   * Measurement helper: GPU readings drift by several milliseconds from one minute to the next on this machine,
+   * so one setting is never timed against another in two long runs. The settings are taken in turn, `rounds`
+   * times over, `seconds` each at the held moment, and the medians of the rounds compared.
+   * `setups`: one function per setting, each leaving the scene as that setting wants it.
+   */
+  const trial = async (setups: (() => void)[], rounds = 5, seconds = 1.2) => {
+    const st = stage.stats;
+    if (!st) return null;
+    const s = stage as any;
+    s.adapt = () => {}; s.dpr = 1; s.setQuality(4); stage.resize();
+    paused = true; stepping = true;
+    const got: number[][][] = setups.map(() => []);
+    const run = async (sec: number) => {
+      for (let f = 0; f < sec * 60; f++) {
+        const pose = drawCars(1);
+        present(pose, 1 / 60);
+        await new Promise((r) => setTimeout(r, 15));
+      }
+    };
+    for (let r = 0; r < rounds; r++) for (let k = 0; k < setups.length; k++) {
+      setups[k]();
+      await run(0.35);
+      st.clear();
+      await run(seconds);
+      await new Promise((res) => setTimeout(res, 120));
+      const u = st.summary();
+      got[k].push([u.gpu.scene ?? 0, u.gpu.shadow ?? 0, u.gpu.ao ?? 0, u.gpuTotal.p50, u.calls.scene ?? 0, u.calls.shadow ?? 0, (u.tris.scene ?? 0) / 1000, u.cpu.draw ?? 0]);
+    }
+    stepping = false;
+    const med = (a: number[]) => { const b = [...a].sort((x, y) => x - y); return Math.round(b[Math.floor(b.length / 2)] * 100) / 100; };
+    // per setting: scene, shadow, occlusion pass, frame total (ms), scene and shadow draw calls, scene triangles (thousands), draw CPU ms
+    return got.map((rows) => rows[0].map((_, c) => med(rows.map((row) => row[c]))));
+  };
+  /** Measurement helper: what is drawn in the main pass right now, by kind (material): draw calls and triangles, largest first. */
+  const census = () => {
+    const fr = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(stage.camera.projectionMatrix, stage.camera.matrixWorldInverse));
+    const by = new Map<string, { calls: number; tris: number; shadowTris: number }>();
+    const walk = (o: THREE.Object3D, kind = '') => {
+      if (!o.visible) return;
+      kind = (o.userData.kind as string | undefined) ?? kind;
+      const m = o as THREE.Mesh;
+      if ((m.isMesh || (o as THREE.LineSegments).isLineSegments) && m.geometry) {
+        const im = o as THREE.InstancedMesh;
+        const n = im.isInstancedMesh ? im.count : 1;
+        const g = m.geometry, range = g.drawRange;
+        const count = Math.min(range.count, (g.index ? g.index.count : g.attributes.position?.count ?? 0) - range.start);
+        const tris = (Math.max(0, count) / 3) * n;
+        const mat = (Array.isArray(m.material) ? m.material[0] : m.material) as THREE.Material;
+        const key = kind || (o.name || mat.name || mat.customProgramCacheKey?.() || mat.type).slice(0, 40) + (im.isInstancedMesh ? ' (instanced)' : '');
+        const e = by.get(key) ?? { calls: 0, tris: 0, shadowTris: 0 };
+        if (n > 0 && (!o.frustumCulled || fr.intersectsObject(m))) { e.calls++; e.tris += tris; }
+        if (n > 0 && m.castShadow) e.shadowTris += tris;
+        by.set(key, e);
+      }
+      for (const c of o.children) walk(c, kind);
+    };
+    parked.group.userData.kind = 'parked cars'; modelTraffic.mesh.userData.kind = 'traffic cars'; hero.userData.kind = 'hero car'; tramView.group.userData.kind = 'trams';
+    walk(stage.scene);
+    return [...by].sort((a, b) => b[1].tris - a[1].tris).slice(0, 16).map(([k, v]) => `${k}: ${v.calls} calls, ${Math.round(v.tris / 1000)}k tris, casts ${Math.round(v.shadowTris / 1000)}k`);
+  };
+  (window as any).__milano = { cull: CULL, view, world, stage, rig, city, build, perf, setMode, ui, advance, hold, capture, shot, place, bench, census, ab, abDrive, trial, avenueRows: avenue, hero, THREE_: THREE, VIEWS, ROAD, roadLayer, LOOKS, overhead, life, parked, modelTraffic, tramView, groundMap, furniture, lampPosts, culler, avenue, avenueStats };
 }

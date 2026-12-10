@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { Trams } from '../sim/trams';
+import type { View } from './cull';
 
 export class TramView {
   readonly group = new THREE.Group();
@@ -40,11 +41,19 @@ export class TramView {
     }
   }
 
+  /** (?v=next) what is in sight: a tram out of sight, its shadow too, is not drawn */
+  view: View | null = null;
+
   update(trams: Trams | null) {
     if (!this.modules.length) return;
     let n = 0;
     if (trams) for (const t of trams.trams) {
       if (!t.active || n >= this.capacity) continue;
+      if (this.view) {
+        // (five modules in a row: a column round the middle one that holds them all)
+        const c = t.modules[2] ?? t.modules[0];
+        if (c && !this.view.sees(c.x, c.y, 19, 3.7) && !this.view.shadowSeen(c.x, c.y, 19, 3.7)) continue;
+      }
       t.modules.forEach((pose, i) => {
         this.q.setFromAxisAngle(this.up, -pose.h);
         this.m.compose(this.p.set(pose.x, 0, pose.y), this.q, this.one);

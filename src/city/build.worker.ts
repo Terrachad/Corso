@@ -62,6 +62,8 @@ export interface CityBuild {
   walls?: Float32Array;
   /** ?v=next only: what lies on the roadway (street-aligned strips and paint), for looks alone */
   roadMarks?: RoadMarks;
+  /** ?v=next only: every wall drawn from the ground up (ax, az, bx, bz, top in metres): what hides the city behind it */
+  occluders?: Float32Array;
 }
 export type WorkerMsg =
   | { type: 'progress'; stage: string; value: number }
@@ -970,7 +972,7 @@ function wallSegments(f: CityFile) {
 
 // ?v=next keeps the worker (and the city file) alive after the build, to stream facade relief cell by cell
 let kept: CityFile | null = null;
-self.onmessage = async (e: MessageEvent<{ url?: string; next?: boolean; detail?: string }>) => {
+self.onmessage = async (e: MessageEvent<{ url?: string; next?: boolean; detail?: string; chunk?: number }>) => {
   if (e.data.detail !== undefined) {
     if (!kept) return;
     const mesh = buildDetail(kept, e.data.detail);
@@ -986,12 +988,13 @@ self.onmessage = async (e: MessageEvent<{ url?: string; next?: boolean; detail?:
     post({ type: 'progress', stage: 'Raising buildings', value: 0.35 });
     let detailCells: string[] | undefined;
     let nextChimneys: NextF32 | null = null;
+    let occluders: Float32Array | undefined;
     let built: { chunks: BuildingChunk[]; tris: number; pitched: number };
     if (next) {
       kept = f;
       nextChimneys = new NextF32();
-      const b = buildBuildingsNext(f, nextChimneys);
-      built = b; detailCells = b.cells;
+      const b = buildBuildingsNext(f, nextChimneys, e.data.chunk);
+      built = b; detailCells = b.cells; occluders = b.occluders;
     } else built = buildBuildings(f);
     const { chunks, tris, pitched } = built;
     post({ type: 'progress', stage: 'Paving streets', value: 0.7 });
@@ -1028,7 +1031,7 @@ self.onmessage = async (e: MessageEvent<{ url?: string; next?: boolean; detail?:
       trams: f.trams,
       pavement, detailCells,
       walls: next ? wallSegments(f) : undefined,
-      roadMarks,
+      roadMarks, occluders,
       stats: { buildings: f.buildings.height.length, pitchedRoofs: pitched, buildingTris: tris, groundTris: ground.index.length / 3, chunks: chunks.length, trees: trees.length / 4, dashes, zebras },
     };
     const transfer: Transferable[] = [ground.position.buffer, ground.color.buffer, ground.index.buffer, ground.surf.buffer, trees.buffer, chimneys.buffer, skirt.position.buffer, skirt.alpha.buffer, skirt.index.buffer];
@@ -1037,6 +1040,7 @@ self.onmessage = async (e: MessageEvent<{ url?: string; next?: boolean; detail?:
     if (pavement) transfer.push(pavement.gutter.position.buffer, pavement.gutter.alpha.buffer, pavement.gutter.index.buffer);
     if (roadMarks) for (const m of [roadMarks.strip, roadMarks.paint]) transfer.push(m.position.buffer, m.uv.buffer, m.a.buffer, m.b.buffer, m.c.buffer, m.index.buffer);
     if (ground.aux) transfer.push(ground.aux.buffer);
+    if (occluders) transfer.push(occluders.buffer);
     post({ type: 'done', build }, transfer);
   } catch (err) {
     post({ type: 'error', message: (err as Error).message });

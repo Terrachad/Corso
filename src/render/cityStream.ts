@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { View, Entry } from './cull';
 
 /**
  * The city held in cells around the car (?v=next). The worker hands over the house blocks in 400 m cells; this
@@ -19,19 +20,29 @@ export class CityStream {
   reach = 1500;
   /** new cells handed to the graphics card per frame at most */
   perFrame = 2;
-  private cells: { mesh: THREE.Mesh; x: number; z: number; r: number; on: boolean; up: boolean }[] = [];
+  private cells: { mesh: THREE.Mesh; x: number; z: number; r: number; on: boolean; up: boolean; e: Entry | null }[] = [];
   private queue: number[] = [];
   private lastX = Infinity; private lastZ = Infinity; private lastReach = -1; private lastDist = 0;
   stats = { cells: 0, shown: 0, held: 0, freed: 0 };
 
-  constructor(meshes: THREE.Mesh[]) {
+  /** `view`: what is in sight; a cell held here is then drawn only if the view sees it */
+  constructor(meshes: THREE.Mesh[], view?: View) {
     for (const mesh of meshes) {
       const s = mesh.geometry.boundingSphere ?? (mesh.geometry.computeBoundingSphere(), mesh.geometry.boundingSphere!);
-      this.cells.push({ mesh, x: s.center.x, z: s.center.z, r: s.radius, on: false, up: false });
+      let e: Entry | null = null;
+      if (view) {
+        const b = mesh.geometry.boundingBox ?? (mesh.geometry.computeBoundingBox(), mesh.geometry.boundingBox!);
+        e = view.add(mesh, b.min.x, b.min.z, b.max.x, b.max.z, b.max.y);
+        e.held = false;
+      }
+      this.cells.push({ mesh, x: s.center.x, z: s.center.z, r: s.radius, on: false, up: false, e });
       mesh.visible = false;
     }
     this.stats.cells = this.cells.length;
   }
+
+  /** where the house blocks stand in the drawing order */
+  setOrder(order: number) { for (const c of this.cells) c.mesh.renderOrder = order; }
 
   /** every cell asked for is drawn */
   get settled() { return this.queue.length === 0; }
@@ -51,7 +62,7 @@ export class CityStream {
       this.cells.forEach((c, i) => {
         const d = Math.hypot(c.x - x, c.z - z) - c.r;
         if (d < reach) { if (!c.on) want.push([d, i]); }
-        else if (c.on) { c.on = false; c.mesh.visible = false; this.stats.shown--; }
+        else if (c.on) { c.on = false; c.mesh.visible = false; if (c.e) c.e.held = false; this.stats.shown--; }
         // (well behind: off the graphics card)
         if (c.up && !c.on && d > reach * 1.25) { c.mesh.geometry.dispose(); c.up = false; this.stats.held--; this.stats.freed++; }
       });
@@ -61,8 +72,10 @@ export class CityStream {
     for (let n = 0; n < this.perFrame && this.queue.length; n++) {
       const c = this.cells[this.queue.shift()!];
       // (a cell already on the card costs nothing to show: it does not count against the frame)
-      if (c.up) n--; else { c.up = true; this.stats.held++; }
-      c.on = true; c.mesh.visible = true; this.stats.shown++;
+      // (a new one is drawn for two frames whether or not it is in sight, so its buffers are on the card before it is)
+      if (c.up) n--; else { c.up = true; this.stats.held++; if (c.e) c.e.fresh = 2; }
+      c.on = true; this.stats.shown++;
+      if (c.e) { c.e.held = true; c.mesh.visible = c.e.seen || c.e.fresh > 0; } else c.mesh.visible = true;
     }
   }
 

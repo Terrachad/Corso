@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { mergeByMaterial, type Piece } from './mergeParts';
 import { cabinFor, glassProfile, partOf, trafficMaterial } from './carLamps';
+import { CULL } from './cull';
 
 interface Part { mesh: THREE.InstancedMesh; local: THREE.Matrix4; paint: boolean }
 interface Model {
@@ -12,6 +13,8 @@ interface Model {
   wheels: { parts: Part[]; pivot: THREE.Vector3; front: boolean; radius: number }[];
   mid: Part[];
   far: Part[];
+  /** the far copy as one mesh in flat colours: one draw for every such car of the model, whatever it is made of */
+  flat: Part[];
 }
 
 // Glass, lenses and lamps are read by name in carLamps.ts: windows become dark tinted glass with a real
@@ -25,6 +28,8 @@ export class ModelFleet {
   /** full detail within this distance of the camera, the 'mid' copy up to farFrom, the 'far' copy beyond */
   nearFrom = 35;
   farFrom = 110;
+  /** beyond this the far copy is drawn as one mesh in flat colours (a car is then under 60 pixels long) */
+  flatFrom = Infinity;
   readonly types: string[] = [];
   private models = new Map<string, Model>();
   private cam = new THREE.Vector3();
@@ -47,7 +52,8 @@ export class ModelFleet {
   async load(type: string, url: string) {
     const gltf = await new GLTFLoader().loadAsync(url);
     gltf.scene.updateMatrixWorld(true);
-    const model: Model = { near: [], wheels: [], mid: [], far: [] };
+    const model: Model = { near: [], wheels: [], mid: [], far: [], flat: [] };
+    const flatPieces: { geometry: THREE.BufferGeometry; material: THREE.MeshStandardMaterial; matrix: THREE.Matrix4 }[] = [];
     const make = (geometry: THREE.BufferGeometry, mat: THREE.MeshStandardMaterial, local: THREE.Matrix4, list: Part[], cast: boolean) => {
       const im = new THREE.InstancedMesh(geometry, mat, this.capacity);
       im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -68,6 +74,7 @@ export class ModelFleet {
         if (!mm.isMesh) return;
         const mats = Array.isArray(mm.material) ? mm.material : [mm.material];
         const matrix = base ? new THREE.Matrix4().multiplyMatrices(base, mm.matrixWorld) : mm.matrixWorld.clone();
+        if (list === model.far) flatPieces.push({ geometry: mm.geometry, material: mats[0] as THREE.MeshStandardMaterial, matrix });
         if (near && partOf(mats[0]) === 'window') {
           const pos = mm.geometry.getAttribute('position');
           for (let i = 0; i < pos.count; i++) glass.push(new THREE.Vector3().fromBufferAttribute(pos, i).applyMatrix4(matrix));
@@ -96,12 +103,21 @@ export class ModelFleet {
         model.wheels.push({ parts, pivot: node.getWorldPosition(new THREE.Vector3()), front, radius: Math.max(0.2, (box.max.y - box.min.y) / 2) });
       } else {
         const list = node.name === 'far' ? model.far : node.name === 'mid' ? model.mid : model.near;
-        merged(node, null, list, node.name !== 'far');
+        // (the far copy casts no shadow, unless lighter copies stand in sooner: then it is the copy most cars wear)
+        merged(node, null, list, node.name !== 'far' || CULL.lod);
       }
     }
     // a cabin behind the near copy's clear glass (carLamps.ts); it casts no shadow
     const profile = glassProfile(glass);
     if (profile) for (const c of cabinFor(profile)) make(c.geometry, c.material as THREE.MeshStandardMaterial, new THREE.Matrix4(), model.near, false);
+    if (CULL.lod && flatPieces.length) {
+      const im = new THREE.InstancedMesh(flatCar(flatPieces), flatMaterial(), this.capacity);
+      im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      im.castShadow = this.shadows; im.receiveShadow = this.shadows; im.frustumCulled = false; im.count = 0;
+      im.setColorAt(0, this.c.set(0xffffff));
+      model.flat.push({ mesh: im, local: new THREE.Matrix4(), paint: true });
+      this.mesh.add(im);
+    }
     this.models.set(type, model);
     this.types.push(type);
     return true;
@@ -115,6 +131,7 @@ export class ModelFleet {
       for (const p of m.near) p.mesh.count = 0;
       for (const p of m.mid) p.mesh.count = 0;
       for (const p of m.far) p.mesh.count = 0;
+      for (const p of m.flat) p.mesh.count = 0;
       for (const w of m.wheels) for (const p of w.parts) p.mesh.count = 0;
     }
   }
@@ -124,6 +141,7 @@ export class ModelFleet {
       for (const p of m.near) p.mesh.count = n;
       for (const p of m.mid) p.mesh.count = n;
       for (const p of m.far) p.mesh.count = n;
+      for (const p of m.flat) p.mesh.count = n;
       for (const w of m.wheels) for (const p of w.parts) p.mesh.count = n;
     }
   }
@@ -141,10 +159,10 @@ export class ModelFleet {
     this.q.setFromAxisAngle(this.up, -heading);
     this.m.compose(this.p.set(x, 0, z), this.q, this.one);
     const d = Math.hypot(x - this.cam.x, this.cam.y, z - this.cam.z);
-    const list = d > this.farFrom && model.far.length ? model.far : d > this.nearFrom && model.mid.length ? model.mid : model.near;
+    const list = CULL.proof ? model.near : d > this.flatFrom && model.flat.length ? model.flat : d > this.farFrom && model.far.length ? model.far : d > this.nearFrom && model.mid.length ? model.mid : model.near;
     const i = list[0]?.mesh.count ?? 0;
     for (const p of list) { this.put(p, i, this.m, this.c); p.mesh.count = i + 1; }
-    if (list === model.far) return; // the far copy carries its own wheels; near and mid cars roll theirs
+    if (list === model.far || list === model.flat) return; // the far copies carry their own wheels; near and mid cars roll theirs
     for (const w of model.wheels) {
       this.e.set(0, w.front ? -steer : 0, -distance / w.radius);
       this.wq.setFromEuler(this.e);
@@ -157,10 +175,84 @@ export class ModelFleet {
 
   end() {
     for (const m of this.models.values()) {
-      for (const list of [m.near, m.mid, m.far, ...m.wheels.map((w) => w.parts)]) for (const p of list) {
+      for (const list of [m.near, m.mid, m.far, m.flat, ...m.wheels.map((w) => w.parts)]) for (const p of list) {
         p.mesh.instanceMatrix.needsUpdate = true;
         if (p.mesh.instanceColor) p.mesh.instanceColor.needsUpdate = true;
       }
     }
   }
+}
+
+/** a texture's mean colour (linear), or white */
+function meanOf(map: THREE.Texture | null): THREE.Color {
+  const out = new THREE.Color(1, 1, 1);
+  const img = map?.image as CanvasImageSource | undefined;
+  if (!img) return out;
+  try {
+    const c = document.createElement('canvas');
+    c.width = c.height = 4;
+    const g = c.getContext('2d', { willReadFrequently: true })!;
+    g.drawImage(img, 0, 0, 4, 4);
+    const d = g.getImageData(0, 0, 4, 4).data;
+    let r = 0, gg = 0, b = 0, a = 0;
+    for (let i = 0; i < d.length; i += 4) { const w = d[i + 3] / 255; r += d[i] * w; gg += d[i + 1] * w; b += d[i + 2] * w; a += w; }
+    if (a > 0) out.setRGB(r / a / 255, gg / a / 255, b / a / 255, THREE.SRGBColorSpace);
+  } catch { /* an image that cannot be read keeps white */ }
+  return out;
+}
+
+/**
+ * A car's far copy as one mesh: every part baked in with its material's colour (its texture's mean) per vertex,
+ * and per vertex how much of the car's own paint it takes (carFx.x) and how rough it is (carFx.y).
+ */
+function flatCar(pieces: { geometry: THREE.BufferGeometry; material: THREE.MeshStandardMaterial; matrix: THREE.Matrix4 }[]) {
+  const P: number[] = [], N: number[] = [], C: number[] = [], F: number[] = [];
+  const v = new THREE.Vector3(), n = new THREE.Vector3(), nm = new THREE.Matrix3();
+  for (const p of pieces) {
+    const g = p.geometry.index ? p.geometry.toNonIndexed() : p.geometry;
+    const pos = g.getAttribute('position'), nor = g.getAttribute('normal');
+    const mat = p.material, part = partOf(mat);
+    const paint = PAINT.test(mat.name) ? 1 : 0;
+    const col = part === 'window' ? new THREE.Color(0.012, 0.014, 0.017) : paint ? new THREE.Color(1, 1, 1) : meanOf(mat.map).multiply(mat.color ?? new THREE.Color(1, 1, 1));
+    const rough = part === 'window' ? 0.12 : paint ? 0.36 : Math.max(0.3, mat.roughness ?? 0.6);
+    nm.getNormalMatrix(p.matrix);
+    const flip = p.matrix.determinant() < 0;
+    for (let t = 0; t + 2 < pos.count; t += 3) {
+      for (const k of flip ? [0, 2, 1] : [0, 1, 2]) {
+        v.fromBufferAttribute(pos, t + k).applyMatrix4(p.matrix);
+        if (nor) n.fromBufferAttribute(nor, t + k).applyMatrix3(nm).normalize(); else n.set(0, 1, 0);
+        P.push(v.x, v.y, v.z); N.push(n.x, n.y, n.z); C.push(col.r, col.g, col.b); F.push(paint, rough);
+      }
+    }
+  }
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+  out.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3));
+  out.setAttribute('color', new THREE.Float32BufferAttribute(C, 3));
+  out.setAttribute('carFx', new THREE.Float32BufferAttribute(F, 2));
+  out.computeBoundingSphere();
+  return out;
+}
+
+let flatMat: THREE.MeshStandardMaterial | null = null;
+/** one material for every flat car: vertex colours, the car's paint only where carFx.x says, roughness from carFx.y */
+function flatMaterial() {
+  if (flatMat) return flatMat;
+  const m = flatMat = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.18, roughness: 0.5 });
+  m.name = 'car-flat';
+  m.onBeforeCompile = (s) => {
+    s.vertexShader = s.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec2 carFx;\nvarying float vCarRough;')
+      .replace('#include <color_vertex>', `vColor = vec3(1.0);
+        vColor *= color;
+        #ifdef USE_INSTANCING_COLOR
+          vColor *= mix(vec3(1.0), instanceColor.xyz, carFx.x);
+        #endif
+        vCarRough = carFx.y;`);
+    s.fragmentShader = s.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying float vCarRough;')
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = vCarRough;');
+  };
+  m.customProgramCacheKey = () => 'car-flat-v1';
+  return m;
 }

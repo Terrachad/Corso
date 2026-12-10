@@ -10,6 +10,7 @@ import { EdgeFadeEffect } from './edgeFade';
 import { GradeEffect, LOOKS, sunVector, type Look } from './looks';
 import { NEXT } from '../flags';
 import { skyMaterial, AirEffect, streetProbe } from './sky';
+import { CULL } from './cull';
 import { SkyPanorama, panoramaSky } from './skyBake';
 
 /**
@@ -149,6 +150,9 @@ export class Stage {
       aoRadius: 5, distanceFalloff: 1.2, intensity: 1.55, aoSamples: 12, denoiseSamples: 6, denoiseRadius: 10,
       halfRes: false, depthAwareUpsampling: true, gammaCorrection: false, color: new THREE.Color(0x2b2118),
     });
+    // (?v=next: the occlusion pass otherwise draws every blended mesh of the scene again, each frame, to keep
+    // occlusion off them: the road layer, the skirts and the gutters lie on the ground and take the ground's)
+    if (this.next && CULL.post) { (this.ao as any).autoDetectTransparency = false; this.ao.configuration.transparencyAware = false; }
     this.composer.addPass(this.ao);
     if (this.next) { this.air = new AirEffect(this.camera); this.composer.addPass(new EffectPass(this.camera, this.air)); }
     this.tilt = new TiltShiftEffect({ offset: 0.04, focusArea: 0.7, feather: 0.3, kernelSize: 2 });
@@ -278,7 +282,8 @@ export class Stage {
     const first = !this.probeCam;
     if (!this.probeCam) {
       this.probeRT = new THREE.WebGLCubeRenderTarget(256, { type: THREE.HalfFloatType });
-      this.probeCam = new THREE.CubeCamera(0.3, 900, this.probeRT);
+      // (with the culling on: 350 m of street; what stands further off is behind the houses or in the haze)
+      this.probeCam = new THREE.CubeCamera(0.3, CULL.probe ? 350 : 900, this.probeRT);
       this.pmrem = new THREE.PMREMGenerator(this.renderer);
     }
     if (whole || this.probeFace < 0) {
@@ -380,6 +385,9 @@ export class Stage {
 
   /** (?v=next) where the held city ends, from the camera: the air closes over the last quarter of it */
   setStreamEdge(reach: number) { this.air?.setEdge(reach * 0.72, reach * 0.96); }
+
+  /** (?v=next) draws the sky after everything solid (true), so it is shaded only where it shows; or first, as it was */
+  skyLast(on: boolean) { this.sky.renderOrder = on ? 1 : -10; }
 
   /** Dissolve the world where the mapped area ends (bounds in metres: minX, minZ, maxX, maxZ). */
   setMapBounds(b: [number, number, number, number]) {

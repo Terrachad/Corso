@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { kerbDistance, offRoad, type Raster } from '../city/streetRules';
 import { crownExtent } from './cardTrees';
 import type { PlaneTrees } from './planeTrees';
+import { CULL, type View } from './cull';
 
 /**
  * The tree rows of Milan's viali and wide streets (?v=next), by rule. The map holds single mapped trees but no
@@ -269,6 +270,19 @@ export class AvenueRows {
   // the grown plane trees (planeTrees.ts), once loaded: per bucket, per level of detail, wood and leaves
   private plane: THREE.InstancedMesh[][][] | null = null;
   private planeR: [number, number, number] = [45, 130, 320];
+  /** (with a view) what casts the rows' shadows: copies of the same trees drawn into the shadow map only, each
+   *  at the detail its shadow needs, whether or not the tree itself is in sight */
+  private casters: THREE.InstancedMesh[][][] | null = null;
+  /** per bucket: the tree as one card with its eight baked sides, for the distance */
+  private far: (THREE.InstancedMesh | null)[] | null = null;
+  readonly shadowGroup = new THREE.Group();
+  private view: View | null = null;
+  private lastV = -1;
+  /** a crown's reach and height (m), for the view's tests */
+  private reach = 11; private tall = 22;
+  stats = { near: 0, mid: 0, far: 0, cards: 0, casting: 0 };
+  /** trees are sorted by what the view sees; their shadows are cast by stand-ins */
+  useView(view: View) { this.view = view; view.shadowOnly.push(this.shadowGroup); this.shadowGroup.visible = false; this.group.add(this.shadowGroup); this.lastR = -1; }
 
   /**
    * Draws the rows with the plane trees grown in Blender near the camera (three levels of detail out to
@@ -297,12 +311,49 @@ export class AvenueRows {
         return parts;
       });
     });
+    if (pt.impostor && CULL.lod) {
+      const imp = pt.impostor;
+      this.far = this.mats.map((mats, b) => {
+        const v = pt.byName.get(names[Math.floor(b / 2)]?.[b % 2] ?? '') ?? pt.variants[0];
+        if (!v.impostor) return null;
+        const im = new THREE.InstancedMesh(imp.geometry, imp.material(v), Math.max(1, mats.length / 16));
+        im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+        im.frustumCulled = false; im.count = 0; im.receiveShadow = true;
+        this.group.add(im);
+        return im;
+      });
+    }
+    if (this.view) {
+      this.reach = Math.max(...pt.variants.map((v) => Math.max(v.extent.front, v.extent.side, v.extent.back))) * 1.3;
+      // (a row tree is scaled up to 1.16 and stretched up to 1.06 and 1.08 on its own axes)
+      this.tall = Math.max(...pt.variants.map((v) => v.extent.top)) * 1.3;
+      this.casters = this.mats.map((mats, b) => {
+        const n = Math.max(1, mats.length / 16);
+        const v = pt.byName.get(names[Math.floor(b / 2)]?.[b % 2] ?? '') ?? pt.variants[0];
+        const M = pt.materials[v.species];
+        return [0, 1, 2].map((lod) => {
+          const L = v.lods[lod], parts: THREE.InstancedMesh[] = [];
+          for (const [g, m, depth] of [[L?.wood, M.bark, M.barkDepth], [L?.leaf, M.leaf, M.leafDepth]] as const) {
+            if (!g) continue;
+            const im = new THREE.InstancedMesh(g, m, n);
+            im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+            im.frustumCulled = false; im.count = 0; im.castShadow = true;
+            im.customDepthMaterial = depth;
+            this.shadowGroup.add(im);
+            parts.push(im);
+          }
+          return parts;
+        });
+      });
+      for (const lods of this.plane) for (const parts of lods) for (const im of parts) im.castShadow = false;
+    }
     // the card trees' near and mid copies are no longer drawn
     for (const ms of this.meshes) { ms[0].count = 0; ms[1].count = 0; }
     this.lastR = -1;
   }
 
-  update(x: number, z: number, cameraDistance: number) {
+  /** `eye`: the camera (with a view and lighter copies sooner, a tree's detail goes by its distance from the eye, not from the view's centre) */
+  update(x: number, z: number, cameraDistance: number, eye?: THREE.Vector3) {
     const cityView = cameraDistance > 900;
     const near = cityView ? 0 : this.nearR, mid = cityView ? 260 : this.midR;
     const far = cityView ? Infinity : Math.max(this.cull, cameraDistance * 7);
@@ -310,35 +361,70 @@ export class AvenueRows {
     const key = near + (cityView ? 0.5 : 0) + far * 1e-6 + (this.plane ? Math.round(cameraDistance / 10) * 1e-9 : 0);
     // (the grown trees switch detail within tens of metres: re-partition more often)
     const step = this.plane && !cityView ? 6 : 20;
-    if (Math.hypot(x - this.lastX, z - this.lastZ) < step && key === this.lastR) return;
-    this.lastX = x; this.lastZ = z; this.lastR = key;
+    const view = cityView ? null : this.view;
+    if (Math.hypot(x - this.lastX, z - this.lastZ) < step && key === this.lastR && (!view || view.version === this.lastV)) return;
+    this.lastX = x; this.lastZ = z; this.lastR = key; this.lastV = view ? view.version : -1;
+    const R = this.reach, T = this.tall;
+    // shadows: the detail a shadow needs falls off sooner than the tree's own (the map has 7 cm to a texel)
+    const s2 = CULL.proof ? [1e12, 1e12, 1e12] : CULL.lod ? [25 * 25, 70 * 70, 260 * 260] : [this.planeR[0] ** 2, this.planeR[1] ** 2, this.planeR[1] ** 2];
+    const st = this.stats;
+    st.near = st.mid = st.far = st.cards = st.casting = 0;
     const n2 = near * near, m2 = mid * mid, f2 = far * far;
     const plane = this.plane && !cityView ? this.plane : null;
-    const p2 = this.planeR.map((r) => r * r);
+    const byEye = !!(eye && view && CULL.lod);
+    const p2 = CULL.proof ? [1e12, 1e12, 1e12] : (byEye ? [34, 100, this.planeR[2]] : this.planeR).map((r) => r * r);
+    const ex = eye?.x ?? 0, ey2 = (eye?.y ?? 0) ** 2, ez = eye?.z ?? 0;
     // (distances are taken from the view's centre: the camera stands this much further off)
     const lift = (cameraDistance * 0.85) ** 2;
     for (let k = 0; k < this.meshes.length; k++) {
       const mats = this.mats[k], pos = this.pos[k];
       if (!pos.length) continue;
       const arrs = this.meshes[k].map((m) => m.instanceMatrix.array as Float32Array);
-      const counts = [0, 0, 0], pc = [0, 0, 0];
+      const counts = [0, 0, 0], pc = [0, 0, 0], sc = [0, 0, 0];
+      const fk = plane ? this.far?.[k] ?? null : null;
+      let fc = 0;
       const pk = plane?.[k];
+      const ck = pk && view ? this.casters?.[k] : null;
       for (let j = 0; j < pos.length / 2; j++) {
         const dx = pos[j * 2] - x, dz = pos[j * 2 + 1] - z, d2 = dx * dx + dz * dz;
         if (d2 > f2) continue;
         const m16 = mats.subarray(j * 16, j * 16 + 16);
-        if (pk && d2 + lift < p2[2]) {
-          const lod = d2 + lift < p2[0] ? 0 : d2 + lift < p2[1] ? 1 : 2;
+        if (view) {
+          const px = pos[j * 2], pz = pos[j * 2 + 1];
+          const seen = view.sees(px, pz, R, T);
+          if (ck && d2 + lift < s2[2] && (seen || view.shadowSeen(px, pz, R, T))) {
+            const lod = d2 + lift < s2[0] ? 0 : d2 + lift < s2[1] ? 1 : 2;
+            for (const im of ck[lod]) (im.instanceMatrix.array as Float32Array).set(m16, sc[lod] * 16);
+            sc[lod]++; st.casting++;
+          }
+          if (!seen) {
+            // (round the car the reflection probe still sees it: the lightest copy stands in)
+            if (!pk || d2 > 45 * 45) continue;
+            for (const im of pk[2]) (im.instanceMatrix.array as Float32Array).set(m16, pc[2] * 16);
+            pc[2]++;
+            continue;
+          }
+        }
+        const dd = byEye ? (pos[j * 2] - ex) ** 2 + (pos[j * 2 + 1] - ez) ** 2 + ey2 : d2 + lift;
+        if (pk && dd < p2[2]) {
+          const lod = dd < p2[0] ? 0 : dd < p2[1] ? 1 : 2;
           for (const im of pk[lod]) (im.instanceMatrix.array as Float32Array).set(m16, pc[lod] * 16);
           pc[lod]++;
+          if (lod === 0) st.near++; else if (lod === 1) st.mid++; else st.far++;
           continue;
         }
+        st.cards++;
+        // (beyond the grown tree: the same tree baked on a card, so its outline does not change)
+        if (fk) { (fk.instanceMatrix.array as Float32Array).set(m16, fc * 16); fc++; continue; }
         const lod = pk ? 2 : d2 < n2 ? 0 : d2 < m2 ? 1 : 2;
         arrs[lod].set(m16, counts[lod] * 16);
         counts[lod]++;
       }
       this.meshes[k].forEach((m, lod) => { m.count = counts[lod]; m.instanceMatrix.needsUpdate = true; });
       if (this.plane) this.plane[k].forEach((parts, lod) => { for (const im of parts) { im.count = plane ? pc[lod] : 0; im.instanceMatrix.needsUpdate = true; } });
+      const fm = this.far?.[k];
+      if (fm) { fm.count = fc; fm.instanceMatrix.needsUpdate = true; }
+      if (this.casters) this.casters[k].forEach((parts, lod) => { for (const im of parts) { im.count = ck ? sc[lod] : 0; im.instanceMatrix.needsUpdate = true; } });
     }
   }
 }

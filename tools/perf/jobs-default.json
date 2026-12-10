@@ -1,0 +1,11 @@
+[
+  { "name": "A held 10 s", "expr": "__milano.bench({ view: 'A', seconds: 10, live: true })", "timeoutS": 90 },
+  { "name": "M held 10 s", "expr": "__milano.bench({ view: 'M', seconds: 10, live: true })", "timeoutS": 90 },
+  { "name": "H held 10 s", "expr": "__milano.bench({ view: 'H', seconds: 10, live: true })", "timeoutS": 90 },
+  { "name": "drive from A 20 s", "expr": "__milano.bench({ view: 'A', drive: true, seconds: 20, live: true })", "timeoutS": 120 },
+  { "name": "A runtime culling OFF 1", "expr": "(Object.assign(__milano.cull, { occlusion: false, frustum: false, casters: false }), __milano.bench({ view: 'A', seconds: 8, live: true }))", "timeoutS": 90 },
+  { "name": "A runtime culling ON 1", "expr": "(Object.assign(__milano.cull, { occlusion: true, frustum: true, casters: true }), __milano.bench({ view: 'A', seconds: 8, live: true }))", "timeoutS": 90 },
+  { "name": "A runtime culling OFF 2", "expr": "(Object.assign(__milano.cull, { occlusion: false, frustum: false, casters: false }), __milano.bench({ view: 'A', seconds: 8, live: true }))", "timeoutS": 90 },
+  { "name": "A runtime culling ON 2", "expr": "(Object.assign(__milano.cull, { occlusion: true, frustum: true, casters: true }), __milano.bench({ view: 'A', seconds: 8, live: true }))", "timeoutS": 90 },
+  { "name": "scene floor at A (stepped trial, everything but lights hidden)", "expr": "(async () => { __milano.place('A'); const kids = __milano.stage.scene.children.filter((k) => !k.isLight && !k.isCamera); const vis = kids.map((k) => k.visible); const r = await __milano.trial([() => kids.forEach((k, i) => (k.visible = vis[i])), () => kids.forEach((k) => (k.visible = false))], 5, 1.2); kids.forEach((k, i) => (k.visible = vis[i])); return { columns: 'scene ms, shadow ms, occlusion pass ms, frame total p50 ms, scene calls, shadow calls, scene tris (k), draw CPU ms', everything: r[0], allHidden: r[1] }; })()", "timeoutS": 120 }
+]

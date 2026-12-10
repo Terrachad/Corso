@@ -190,3 +190,132 @@ HEAD 8de1cfb. Every run was on a quiet machine, with 10.5 to 10.8 GB of headroom
 **The opening** (`jobs-opening.json`, `review/open-*.jpg`; all frames looked at):
 - Ready after 27.2 s on the busy machine. Every frame shows the chase view on the Bastioni in the finished warm look, with the far end of the avenue whole.
 - The shot asked for at 2 s was taken at 6.6 s, and the 4 s and 6 s shots at 6.7 and 6.9 s, so no frame came for about 5 s after ready. The walls shader's compile (open item) is the likely cause; this run does not show it.
+
+## 2026-12-10 ~17:50: the starting point of the stability work (`base-*.json`)
+
+- **Build:** 5404a0e (main at the hand-over: `reach` on by default).
+- **Machine:** quiet, 12.3 to 12.5 GB of headroom, the lock free.
+- **Readings:** `tools/perf/jobs-views.json` (`bench`, pinned at full detail, no beat), `jobs-trace.json` and
+  `jobs-census.json`; the overview views are `__milano.place({ cam })` at 300 m (`[-520, -760, 300, 1.12, -60]`),
+  1,200 m (`[-300, -420, 1200, 0.85, -90]`) and 2,500 m (`[-222, -406, 2500, 0.6, -90]`, the city view's own).
+
+| | median / 95th / 99th / worst | over 20 ms | GPU median | scene / shadow calls |
+|---|---|---|---|---|
+| A held | 9.1 / 11.4 / 12.8 / 16.3 | 0 | 8.9 | 350 / 102 |
+| drive from A | 11.8 / 16.5 / 19.2 / 26.2 | 9 | 8.0 | 425 / 98 |
+| drive from M | 8.5 / 12.9 / 15.7 / 24.7 | 5 | 6.1 | 206 / 63 |
+| night, A held | 10.0 / 12.4 / 13.7 / 16.8 | 0 | 9.6 | 356 / 102 |
+| 300 m out | 13.8 / 16.6 / 18.3 / 29.2 | 2 | 13.3 | 594 / 89 |
+| 1,200 m out | 15.8 / 20.3 / 24.2 / 35.5 | 37 | 15.0 | 818 / 126 |
+| 2,500 m out | 21.8 / 31.8 / 33.9 / 38.0 | 295 of 450 | 20.9 | 1,225 / 162 |
+| street to the city view and back | 19.1 / 36.9 / 50.7 / 82.8 | 402 of 877 | 14.6 | 710 / 122 |
+
+**What the numbers show:**
+- **From above the frame is the page sending draws.** At 2,500 m the main thread spends 21 ms in the drawing a frame
+  and the timer queries read the same: the card waits for the calls. The census (`base-census.json`) counts 1,414
+  calls, of which about 1,100 are the flat layers' tiles: road paint 294 (147 of them second passes of a two-sided
+  blended material), the gutters and skirts 255 (84), road strips 166 (83), pavements 228, ground 93. House blocks 78
+  in the scene and 90 in the shadow map.
+- **The climb drops frames of 70 to 83 ms**: the stream sending house cells to the card two at a time as the reach
+  widens (`cells +2`, `geometries +1` in those frames), and once the network card's 28 ms redraw.
+- **The app as it runs is not what `bench` measures.** `bench` pins quality 4 and resolution 1. Left alone, the old
+  step-down (`Stage.adapt`) read the frames right after the hand-over as slow and stepped quality 4 to 3 at +1.3 s
+  (the occlusion pass to half resolution: three programs built in the frame, waits of 129, 205 and 121 ms, a 482 ms
+  task), then to 2, 1 and 0 and the resolution to 0.85 and 0.75 by +8.8 s (`d1-tour-base.json`). It came back up
+  only after 4 s under 9 ms of GPU time, which the street view never gives. The owner's "compile stall" after the
+  load and the softer, flatter picture both come from it; no other program was made after ready (night, both looks,
+  the city view, the modes and the sensors were toured).
+
+## 2026-12-10 ~19:00: pictures of the stability work (`proofs-1.json`, `lods-1.json`, `lods-2.json`)
+
+- **Build:** `perf-stable` at 0a8e8b8 to 2957b80; `?v=next&districts=1` for the proofs (districts were opt-in then).
+- **How:** `__milano.ab` at zero tolerance, each switch toggled on one held moment (`tools/perf/jobs-proofs.json`).
+
+| switch | where | pixels that differ (largest difference) | scene calls off / on |
+|---|---|---|---|
+| none (the noise) | A, twice | 1,156 (23), then 0 | 347 / 347 |
+| flat blended layers in one pass | A, S, H, M, Z, T, D | 0 at every one | A 347 / 298, Z 265 / 220, M 204 / 173 |
+| the same | A at night | 0 | 349 / 300 |
+| flat layers whole | owner's junction (95 m) | 5 (1) | 196 / 112 |
+| the same | 300 m, north-east diagonal 300 m, 1,200 m, 2,500 m | 2 (2), 1 (1), 2 (1), 0 | 587 / 197, 1,948 / 214, 756 / 118, 1,137 / 120 |
+| the same | 1,200 m at night | 0 | 757 / 119 |
+| house districts | 1,200 m; 2,500 m; 2,500 m at night | 0; 29 (115); 4 (44) | 157 / 118; 186 / 120 |
+
+The 29 pixels at 2,500 m are two spots on roofs where two cells' roofs meet (`review/p-districts-o2500-diff.jpg`,
+looked at): coplanar faces whose draw order changed.
+
+**Levels of detail, looked at** (`review/lod-*.jpg`, each car from a ladder of distances and then with each level
+forced at 14 m):
+- the Punto's far copy (before the fix, `lods-1`) stood its wheels out of the body on both sides; after the fix
+  they sit in the arches (`lod-traffic-punto.jpg`, last cell);
+- every far copy shows dark patches with the level forced: the Fiat's roof (a hole in the simplified shell), the
+  Prius's flank and front (`lod-parked-fiat-500.jpg`, `lod-traffic-prius.jpg`); mid and near are clean;
+- at the owner's junction no two cars stood closer than a car's length (38 cars within 250 m).
+
+## 2026-12-10 ~19:45 to 20:05: the stability work timed (`alt-*.json`, `final-*.json`, `proofs-street.json`, `proofs-farhide.json`)
+
+- **Build:** `perf-stable` at 274d6cb (the far-hide sets off by default) for the final runs; 145befc to 274d6cb for
+  the alternation. Lock held as one sitting; the machine's other load not read (headroom 7.5 to 10.7 GB).
+
+**Old against new, alternated** (`jobs-alt-short.json`, pinned at full detail, no beat). Old is the new code with
+every change switched off: `?pace=0&govern=0&batches=0&districts=0&single=0&keepcells=0&carfar=42&farhide=0`.
+
+| run (in order) | load | A held: median / 95th / 99th / worst, scene calls | drive from A: median / 95th / 99th / worst, scene calls |
+|---|---|---|---|
+| new 1 | 39.7 s (the server's first start: its dependency cache was rebuilt) | 9.0 / 12.0 / 13.2 / 15.2, 297 | 11.3 / 16.9 / 20.0 / 27.5, 351 |
+| old 1 | 15.7 s | 12.0 / 15.1 / 16.3 / 18.0, 348 | 19.6 / 26.0 / 29.5 / 41.8, 445 |
+| new 2 | 17.2 s | 10.2 / 12.4 / 13.6 / 15.6, 297 | 13.8 / 18.6 / 21.6 / 26.6, 367 |
+| old 2 | 16.0 s | 11.5 / 13.5 / 14.3 / 16.3, 347 | 16.8 / 22.2 / 26.3 / 33.9, 443 |
+
+The street is faster with the new code in both pairs (the earlier `after-pinned.json`, which read slower than the
+starting point, was the machine). The load may be about a second longer (one clean pair: 17.2 against 15.7 and
+16.0 s): the house cells and districts are sent while the programs build. The final runs below loaded in 13.7 and
+14.3 s.
+
+**The app as it runs** (`final-governed.json`: `bench({ governed: true })`, the beat and the governor at work; the
+gaps between frames drawn counted in the display's blanks from the frame callbacks' own times):
+
+| view | frames | gaps of 3 blanks (18.2 ms) | longer | longest gap | page time per frame, median / 95th / 99th | scene / shadow calls | governor |
+|---|---|---|---|---|---|---|---|
+| A held | 565 | 565 | 0 | 18.6 | 11.1 / 13.4 / 15.2 | 297 / 100 | full |
+| drive from A | 1,114 | 1,107 | 6 of 4 blanks | 24.3 | 10.4 / 15.6 / 19.7 | 356 / 99 | full |
+| drive from M | 1,101 | 1,068 | 28 of 4, 3 of 5, 1 of 6 | 60.6 | 11.9 / 18.5 / 21.5 | 172 / 65 | full |
+| night, A held | 566 | 565 | 0 | 18.6 | 11.1 / 14.3 / 15.8 | 307 / 102 | full |
+| night, drive from A | 1,091 | 1,038 | 36 of 4, 15 of 5, 1 of 6 | 36.5 | 13.0 / 20.5 / 27.8 | 379 / 99 | detail 0.85 for part of it (page 18.1 ms, 19 % of beats missed when it stepped) |
+| 300 m out | 562 | 561 | 0 | 18.5 | 7.2 / 9.5 / 10.2 | 200 / 89 | full |
+| 1,200 m out | 561 | 561 | 0 | 18.6 | 6.1 / 8.1 / 8.9 | 136 / 85 | full |
+| 2,500 m out | 561 | 561 | 0 | 18.5 | 4.4 / 6.3 / 7.3 | 138 / 88 | full |
+| the owner's junction, 95 m | 561 | 560 | 0 | 18.4 | 5.3 / 7.4 / 8.6 | 114 / 102 | full |
+| street to the city view and back | 961 | (not counted) | | 48 (frame record) | 8.2 / 15.3 / 19.2 | 262 / 95 | full |
+
+(A gap of one or two blanks appears once in a few runs: a frame drawn early after the beat restarted.)
+
+**From the hand-over** (`final-tour.json`, `?perf=load`, the app untouched): the first 20 s from +0.9 s, drawn-frame
+intervals 18.2 / 18.3 / 18.4 ms (median / 95th / 99th), one of 48 ms at +1.2 s, none over 50 ms. The same frame
+read 61 and 73 ms in the two earlier tours of the new code (`d1-tour-new.json`, `d1-tour-2.json`) and 85 ms before
+any change (where the old step-down's programs followed it). The page's part of it is 12 ms and no long task holds
+the thread: the interface arrives then (the loader lifts from +0.45 s for 1.05 s, and the panels start to arrive at
++1.07 s, one every 80 ms, `--t-wait` and `--t-step` in `src/ui/next.css`), so it is the browser drawing the
+interface, not the scene; not attributed further. Then night, both looks, the city view, evolve, drive and the sensors for 60 s: 18.2 / 18.3 / 24.2, one frame
+of 133 ms when evolve starts its population (the simulation's step and the relief let go, `sim 9.6`). **No program
+made after ready**, the count 102 throughout; one long task, 82 ms, at the hand-over itself. The governor stepped the
+resolution to 0.9 for five seconds on the way up to the city view and back. Ready after 14.3 s (`readyAtMs` 13,386);
+the house fronts' program built in 9.6 s, every program ready at 12.0 s.
+
+**The opening** (`final-opening.json`): ready after 13.7 s; the shots asked for at 1, 2, 4, 6, 10 and 15 s came at
+1.1, 2.1, 4.1, 6.1, 10.1 and 15.1 s (`review/final-open-*.jpg`, looked at: the chase view on the Bastioni in the
+warm look).
+
+**The resolution trial** (`final-gpu-trial.json`, `__milano.trial`, five turns each): at 1,200 m the timer queries read
+14.8 ms at full resolution and 11.8 at 0.8 (scene 11.0 to 8.9, occlusion 1.06 to 0.68); at A 11.5 and 10.5.
+
+**Pictures:**
+- The whole flat layers at the street (`?batches=all`, not the default): 0 px at H, M, T, D and at night at A and M;
+  156 px by 1 level at A, 66 px by 1 at Z; 73 px up to 40 levels at S, a cluster of road-wear specks where two tiles'
+  marks overlap. Scene calls 300 to 194 at A, 218 to 124 at Z. Not taken: S changes, and drawn whole the ground behind
+  the house fronts is shaded before the houses cover it, a cost not yet timed.
+- The far-hide sets (`?farhide=1`): 1,285 px up to 34 levels at 1,200 m by day (the trams' windows show the street
+  where their interiors stood), 164 px at night, 0 at 300 m. Off by default.
+- Before and after from above (`review/fr-before-*.jpg`, `fr-after-*.jpg`, separate loads, so the cars and clouds
+  differ): the same picture at 300, 1,200 and 2,500 m, the north-east diagonal and the owner's junction; mean colour
+  within 0.3 of a level.

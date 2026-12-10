@@ -64,6 +64,8 @@ import { FrameGovernor, FramePacer, GOVERN, PACE_MS } from './render/perf/govern
 import { lodSheet, type Rung } from './render/perf/lodSheet';
 import { FarHide } from './render/perf/farHide';
 import { standIns } from './render/perf/cellUpload';
+import { HouseDistricts } from './render/perf/districts';
+import { CAR_FAR_FROM } from './render/parkedCars';
 
 const ACCENT = 0xff5b14;
 // bump whenever network inputs or the road surface change, so an old saved brain can't override a retrain
@@ -299,11 +301,11 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
   // (?v=next) what lies on the roadway: lane lines, wear, covers, zebras, arrows, bays
   const roadLayer = nextCity && build.roadMarks ? new RoadLayer(build.roadMarks, stage.renderer, view ?? undefined) : null;
   if (roadLayer) stage.scene.add(roadLayer.group);
-  // (?v=next&single=1) the flat blended layers on the roadway drawn in one pass, both faces at once, not three's two
-  // passes (src/render/perf/singlePass.ts). Off until its pictures are proven the same at every view (16 pixels
-  // differed at A in the one comparison made)
+  // (?v=next) the flat blended layers on the roadway drawn in one pass, both faces at once, not three's two passes
+  // (src/render/perf/singlePass.ts): 0 pixels differ at A, S, H, M, Z, T, D and A at night (design/PERF-LOG.md);
+  // ?single=0 as before
   const flatLayers = nextCity ? flatBlended(stage.scene) : [];
-  singlePass(flatLayers, params.get('single') === '1');
+  singlePass(flatLayers, params.get('single') !== '0');
   // (the city's programs are asked for now, while the rest of the start runs: they are most of them)
   warmer?.scene(stage.scene, stage.camera).then((n) => mark('programs asked for: the city', `${n} new, ${programCount()}`)).catch((e) => mark('warming failed', String((e as Error)?.stack ?? e).slice(0, 1500)));
   await breathe();
@@ -336,6 +338,9 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
   const modelTraffic = new ModelFleet(160, true);
   if (carCasters) modelTraffic.castWith(view!.shadowOnly);
   if (nextCity && CULL.lod) { modelTraffic.nearFrom = 24; modelTraffic.farFrom = 42; modelTraffic.flatFrom = 60; }
+  // (the far copies' pictures and shells show holes and stray dark patches at 40 to 150 m, review/lod-*.jpg: the mid
+  // copy, clean at every distance, stands in out to 200 m, where a car is under 25 px; design/PERF.md)
+  if (nextCity && CULL.lod && CAR_FAR_FROM) modelTraffic.farFrom = CAR_FAR_FROM;
   Promise.all(Object.entries(CAR_MODELS).map(([t, u]) => modelTraffic.load(t, u))).then(() => stage.scene.add(modelTraffic.mesh)).catch((e) => console.warn('traffic models not loaded', e));
   // a Milan mix: Fiats everywhere, white Prius taxis
   const modelOf = (t: number) => { const u = (t * 7.31) % 1; return u < 0.42 ? 'fiat_500' : u < 0.8 ? 'punto' : 'prius'; };
@@ -347,8 +352,16 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
   // (?v=next: from above, one draw a flat layer in place of one a tile, src/render/perf/flatBatches.ts; ?batches=0 as before)
   const batches = nextCity && params.get('batches') !== '0' ? new FlatBatches([city.group, roadLayer?.group], build.ground.index) : null;
   PERF.batches = batches;
-  // (?v=next: from high up, the network's own car's small parts and the trams' interiors are left out, src/render/perf/farHide.ts)
-  const heroFar = nextCity ? new FarHide(320, 260) : null, tramFar = nextCity ? new FarHide(420, 360) : null;
+  if (batches && params.get('batches') === 'all') batches.always = true;
+  // (?v=next: from the city view, a draw a district of house cells in place of one a cell, src/render/perf/districts.ts;
+  // ?districts=0 as before)
+  const districts = city.stream && params.get('districts') !== '0' ? new HouseDistricts(city.group, city.stream.meshes) : null;
+  PERF.districts = districts;
+  // (?v=next&farhide=1: from high up, the network's own car's small parts and the trams' interiors are left out,
+  // src/render/perf/farHide.ts. Off: at 1,200 m the trams' windows showed the street through them, 1,285 px changed by
+  // up to 34 levels, for 22 calls in a frame that already holds its beat with room to spare)
+  const farHideOn = nextCity && params.get('farhide') === '1';
+  const heroFar = farHideOn ? new FarHide(320, 260) : null, tramFar = farHideOn ? new FarHide(420, 360) : null;
   heroFar?.take(hero, (o) => { const b = new THREE.Box3().setFromObject(o).getSize(new THREE.Vector3()); return Math.max(b.x, b.y, b.z) < 0.8; });
   let tramsTaken = false;
   PERF.farHide = { hero: heroFar, trams: tramFar };
@@ -1096,6 +1109,8 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
       if (params.get('bufs') !== '0') warmer.buffers(stage.scene).then((n) => mark('buffers sent', `${n} meshes`));
       // (every house cell's buffers too, kept on the card from now on: src/render/perf/cellUpload.ts; ?keepcells=0 as before)
       if (city.stream && params.get('bufs') !== '0' && params.get('keepcells') !== '0') { const cs = city.stream; warmer.buffers(standIns(cs.meshes)).then((n) => { cs.allUp(); mark('house cells sent', `${n} cells`); }); }
+      // (the districts joined while the programs build, then sent the same way)
+      if (districts) { while (districts.buildOne()) await nextTask(); const dm = districts.meshes; warmer.buffers(standIns(dm)).then(() => { districts.sentAll(); mark('house districts sent', `${dm.length} districts, ${districts.stats.MB} MB`); }); }
       const s = await warmer.settled(30000, stage.scene, stage.camera);
       mark('programs ready', `${programCount()}, waited ${s.ms} ms, ${s.left} still building, ${s.late} asked for meanwhile`);
       // (what arrived while they built, the trees' pictures say, goes up now, a few at a time, not with the first frame)
@@ -1110,6 +1125,7 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
     if (warmer) {
       // (the first frame, in a task of its own: the street as the camera stands, its reflection capture taken)
       await nextTask();
+      city.detail?.drain();
       const pose = drawCars(1);
       // (the opening's descent runs behind the loader, as it did when frames were drawn there: twelve seconds of the
       // camera's easing, the slow ease for its first 4.2, so the picture is handed over on the chase view behind the car)
@@ -1186,6 +1202,7 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
     }
     if (st) lap('stream');
     batches?.update(stage.camera.position.y);
+    districts?.update(!!city.stream && city.stream.stats.shown === city.stream.stats.cells, rig.distance > 600);
     if (tramFar && !tramsTaken && tramView.group.children.length) { tramsTaken = true; tramFar.take(tramView.group, (o) => /^caf_urbos_100_interior/.test((o.material as THREE.Material).name)); }
     heroFar?.update(rig.distance); tramFar?.update(rig.distance);
     if (contact) { contact.position.set(hero.position.x, 0.014, hero.position.z); contact.rotation.y = hero.rotation.y; contact.visible = rig.distance < 400; }
@@ -1251,7 +1268,7 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
         }
       },
       resolution: (scale) => stage.setRenderScale(scale),
-    }, () => (pacer?.interval ? pacer.interval - 1.2 : 14));
+    }, () => (pacer?.budgetMs && pacer.interval ? pacer.interval : 16.7));
     stage.governed = true;
   }
   PERF.pacer = pacer; PERF.governor = governor;
@@ -1319,10 +1336,10 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
     else if (netClock > 1 / 24 && calm) { netClock = 0; net.draw(world.focus.brain); }
     stage.stats?.cpu('hud', performance.now() - thud);
     if (governor) {
-      // (held for the first three seconds on screen, while what came in last settles, and while a helper pins the stage)
-      const hold = stagePinned() || performance.now() - ((window as any).__readyAt ?? Infinity) < 3000;
+      // (held for the first eight seconds on screen, while what came in last settles, and while a helper pins the stage)
+      const hold = stagePinned() || performance.now() - ((window as any).__readyAt ?? Infinity) < 8000;
       if (hold !== governor.held) governor.hold(hold);
-      governor.frame(stage.gpu.ms, performance.now() - tf, stage.drawMs, dt);
+      governor.frame(performance.now() - tf, dt * 1000, stage.gpu.ms);
     }
     requestAnimationFrame(frame);
   };

@@ -33,8 +33,11 @@ export class FarHide {
     return list.length;
   }
 
+  /** (proofs, ?farhide=0) everything shown whatever the distance */
+  off = false;
+
   update(distance: number) {
-    const shown = this.shown ? distance < this.from : distance < this.back;
+    const shown = this.off || (this.shown ? distance < this.from : distance < this.back);
     if (shown === this.shown) return;
     this.shown = shown;
     for (const g of this.groups) g.visible = shown;

@@ -1,0 +1,42 @@
+[
+ {
+  "name": "views",
+  "expr": "(function views() {\n  const V = __milano.VIEWS;\n  V.O300 = { cam: [-520, -760, 300, 1.12, -60] };\n  V.O1200 = { cam: [-300, -420, 1200, 0.85, -90] };\n  V.O2500 = { cam: [-222, -406, 2500, 0.6, -90] };\n  // (the north-east diagonal where the far-plane cut once failed, and the junction of the owner's picture)\n  V.NE300 = { cam: [1450, -1500, 300, 1.2, 134] };\n  V.J95 = { cam: [-604, -711, 95, 0.75, -120] };\n  __milano.stage.stats.keep = 4000;\n  return { look: __milano.stage.lookName, gpu: __milano.stage.gpuName, quality: __milano.stage.qualityLevel, dpr: __milano.stage.pixelRatio };\n})()",
+  "timeoutS": 10
+ },
+ {
+  "name": "frame O300",
+  "expr": "(async (name, view) => __milano.shot(name, view, 1, 'sera'))(\"fr-before-o300\", \"O300\")",
+  "timeoutS": 120
+ },
+ {
+  "name": "frame O1200",
+  "expr": "(async (name, view) => __milano.shot(name, view, 1, 'sera'))(\"fr-before-o1200\", \"O1200\")",
+  "timeoutS": 120
+ },
+ {
+  "name": "frame O2500",
+  "expr": "(async (name, view) => __milano.shot(name, view, 1, 'sera'))(\"fr-before-o2500\", \"O2500\")",
+  "timeoutS": 120
+ },
+ {
+  "name": "frame NE300",
+  "expr": "(async (name, view) => __milano.shot(name, view, 1, 'sera'))(\"fr-before-ne300\", \"NE300\")",
+  "timeoutS": 120
+ },
+ {
+  "name": "frame J95",
+  "expr": "(async (name, view) => __milano.shot(name, view, 1, 'sera'))(\"fr-before-j95\", \"J95\")",
+  "timeoutS": 120
+ },
+ {
+  "name": "frame A",
+  "expr": "(async (name, view) => __milano.shot(name, view, 1, 'sera'))(\"fr-before-a\", \"A\")",
+  "timeoutS": 120
+ },
+ {
+  "name": "frame M",
+  "expr": "(async (name, view) => __milano.shot(name, view, 1, 'sera'))(\"fr-before-m\", \"M\")",
+  "timeoutS": 120
+ }
+]

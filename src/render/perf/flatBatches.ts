@@ -98,9 +98,12 @@ export class FlatBatches {
   /** (proofs) true or false holds the whole layers or the tiles whatever the height; null hands back to it */
   force: boolean | null = null;
 
+  /** (?batches=all) the whole layers at every height, the street's included */
+  always = false;
+
   /** the camera's height (m): above UP the whole layers, under DOWN the tiles, between them as it was */
   update(height: number) {
-    const high = this.force ?? (this.high ? height > DOWN : height > UP);
+    const high = this.force ?? (this.always || (this.high ? height > DOWN : height > UP));
     if (high === this.high && this.ready) return;
     this.high = high; this.ready = true;
     for (const l of this.layers) { l.tiles.visible = !high; l.whole.visible = high; }

@@ -239,10 +239,16 @@ export class DetailStream {
     this.group.matrixAutoUpdate = false;
   }
 
-  /** nothing asked for is still being built */
-  get settled() { return this.pending === 0; }
+  /** nothing asked for is still being built (what has come in is taken now: the stills and proofs ask this) */
+  get settled() { this.drain(); return this.pending === 0; }
 
-  accept(d: DetailMesh) {
+  /** cells the worker has sent and the frames have not yet taken: one a frame, so no frame sends several to the card */
+  private incoming: DetailMesh[] = [];
+  accept(d: DetailMesh) { this.incoming.push(d); }
+  /** everything that has come in, now (the first frame, behind the loader) */
+  drain() { while (this.incoming.length) this.take(this.incoming.shift()!); }
+
+  private take(d: DetailMesh) {
     this.pending--;
     if (!this.have.has(d.key) || d.index.length === 0) return;
     const g = new THREE.BufferGeometry();
@@ -274,6 +280,8 @@ export class DetailStream {
     const on = cameraDistance < 420;
     this.group.visible = on;
     if (!on) return;
+    const d = this.incoming.shift();
+    if (d) this.take(d);
     if (eye && CULL.lod && this.view) for (const [key, e] of this.entries) {
       const [i, j] = key.split(',').map(Number);
       const cast = CULL.proof || Math.hypot((i + 0.5) * DETAIL_CELL - eye.x, (j + 0.5) * DETAIL_CELL - eye.z) < this.castWithin + DETAIL_CELL * 0.7;

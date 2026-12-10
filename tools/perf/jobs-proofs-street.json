@@ -1,0 +1,57 @@
+[
+ {
+  "name": "views",
+  "expr": "(function views() {\n  const V = __milano.VIEWS;\n  V.O300 = { cam: [-520, -760, 300, 1.12, -60] };\n  V.O1200 = { cam: [-300, -420, 1200, 0.85, -90] };\n  V.O2500 = { cam: [-222, -406, 2500, 0.6, -90] };\n  // (the north-east diagonal where the far-plane cut once failed, and the junction of the owner's picture)\n  V.NE300 = { cam: [1450, -1500, 300, 1.2, 134] };\n  V.J95 = { cam: [-604, -711, 95, 0.75, -120] };\n  __milano.stage.stats.keep = 4000;\n  return { look: __milano.stage.lookName, gpu: __milano.stage.gpuName, quality: __milano.stage.qualityLevel, dpr: __milano.stage.pixelRatio };\n})()",
+  "timeoutS": 10
+ },
+ {
+  "name": "noise at A",
+  "expr": "(async function proof(what, view, night) {\n  const m = __milano, B = __perf.batches;\n  const D = __perf.districts;\n  const H = __perf.farHide;\n  const toggles = { none: () => {}, single: (on) => m.flat(on), batches: (on) => { B.force = on; }, districts: (on) => { D.force = on; }, farhide: (on) => { if (H.hero) { H.hero.off = !on; H.trams.off = !on; } } };\n  if (night) { m.ui.night.click(); await new Promise((r) => setTimeout(r, 4500)); }\n  const r = await m.ab(`p-${what}-${view}${night ? '-night' : ''}`, view, 0, '', false, toggles[what]);\n  if (B) B.force = null;\n  if (D) D.force = null;\n  if (H?.hero) { H.hero.off = false; H.trams.off = false; }\n  if (night) { m.ui.night.click(); await new Promise((r2) => setTimeout(r2, 4500)); }\n  return { differ: r.differ, max: r.max, box: r.box, callsOff: r.off?.calls?.scene, callsOn: r.on?.calls?.scene, levels: r.levels };\n})(\"none\", \"A\")",
+  "timeoutS": 240
+ },
+ {
+  "name": "whole layers at A",
+  "expr": "(async function proof(what, view, night) {\n  const m = __milano, B = __perf.batches;\n  const D = __perf.districts;\n  const H = __perf.farHide;\n  const toggles = { none: () => {}, single: (on) => m.flat(on), batches: (on) => { B.force = on; }, districts: (on) => { D.force = on; }, farhide: (on) => { if (H.hero) { H.hero.off = !on; H.trams.off = !on; } } };\n  if (night) { m.ui.night.click(); await new Promise((r) => setTimeout(r, 4500)); }\n  const r = await m.ab(`p-${what}-${view}${night ? '-night' : ''}`, view, 0, '', false, toggles[what]);\n  if (B) B.force = null;\n  if (D) D.force = null;\n  if (H?.hero) { H.hero.off = false; H.trams.off = false; }\n  if (night) { m.ui.night.click(); await new Promise((r2) => setTimeout(r2, 4500)); }\n  return { differ: r.differ, max: r.max, box: r.box, callsOff: r.off?.calls?.scene, callsOn: r.on?.calls?.scene, levels: r.levels };\n})(\"batches\", \"A\")",
+  "timeoutS": 240
+ },
+ {
+  "name": "whole layers at S",
+  "expr": "(async function proof(what, view, night) {\n  const m = __milano, B = __perf.batches;\n  const D = __perf.districts;\n  const H = __perf.farHide;\n  const toggles = { none: () => {}, single: (on) => m.flat(on), batches: (on) => { B.force = on; }, districts: (on) => { D.force = on; }, farhide: (on) => { if (H.hero) { H.hero.off = !on; H.trams.off = !on; } } };\n  if (night) { m.ui.night.click(); await new Promise((r) => setTimeout(r, 4500)); }\n  const r = await m.ab(`p-${what}-${view}${night ? '-night' : ''}`, view, 0, '', false, toggles[what]);\n  if (B) B.force = null;\n  if (D) D.force = null;\n  if (H?.hero) { H.hero.off = false; H.trams.off = false; }\n  if (night) { m.ui.night.click(); await new Promise((r2) => setTimeout(r2, 4500)); }\n  return { differ: r.differ, max: r.max, box: r.box, callsOff: r.off?.calls?.scene, callsOn: r.on?.calls?.scene, levels: r.levels };\n})(\"batches\", \"S\")",
+  "timeoutS": 240
+ },
+ {
+  "name": "whole layers at H",
+  "expr": "(async function proof(what, view, night) {\n  const m = __milano, B = __perf.batches;\n  const D = __perf.districts;\n  const H = __perf.farHide;\n  const toggles = { none: () => {}, single: (on) => m.flat(on), batches: (on) => { B.force = on; }, districts: (on) => { D.force = on; }, farhide: (on) => { if (H.hero) { H.hero.off = !on; H.trams.off = !on; } } };\n  if (night) { m.ui.night.click(); await new Promise((r) => setTimeout(r, 4500)); }\n  const r = await m.ab(`p-${what}-${view}${night ? '-night' : ''}`, view, 0, '', false, toggles[what]);\n  if (B) B.force = null;\n  if (D) D.force = null;\n  if (H?.hero) { H.hero.off = false; H.trams.off = false; }\n  if (night) { m.ui.night.click(); await new Promise((r2) => setTimeout(r2, 4500)); }\n  return { differ: r.differ, max: r.max, box: r.box, callsOff: r.off?.calls?.scene, callsOn: r.on?.calls?.scene, levels: r.levels };\n})(\"batches\", \"H\")",
+  "timeoutS": 240
+ },
+ {
+  "name": "whole layers at M",
+  "expr": "(async function proof(what, view, night) {\n  const m = __milano, B = __perf.batches;\n  const D = __perf.districts;\n  const H = __perf.farHide;\n  const toggles = { none: () => {}, single: (on) => m.flat(on), batches: (on) => { B.force = on; }, districts: (on) => { D.force = on; }, farhide: (on) => { if (H.hero) { H.hero.off = !on; H.trams.off = !on; } } };\n  if (night) { m.ui.night.click(); await new Promise((r) => setTimeout(r, 4500)); }\n  const r = await m.ab(`p-${what}-${view}${night ? '-night' : ''}`, view, 0, '', false, toggles[what]);\n  if (B) B.force = null;\n  if (D) D.force = null;\n  if (H?.hero) { H.hero.off = false; H.trams.off = false; }\n  if (night) { m.ui.night.click(); await new Promise((r2) => setTimeout(r2, 4500)); }\n  return { differ: r.differ, max: r.max, box: r.box, callsOff: r.off?.calls?.scene, callsOn: r.on?.calls?.scene, levels: r.levels };\n})(\"batches\", \"M\")",
+  "timeoutS": 240
+ },
+ {
+  "name": "whole layers at Z",
+  "expr": "(async function proof(what, view, night) {\n  const m = __milano, B = __perf.batches;\n  const D = __perf.districts;\n  const H = __perf.farHide;\n  const toggles = { none: () => {}, single: (on) => m.flat(on), batches: (on) => { B.force = on; }, districts: (on) => { D.force = on; }, farhide: (on) => { if (H.hero) { H.hero.off = !on; H.trams.off = !on; } } };\n  if (night) { m.ui.night.click(); await new Promise((r) => setTimeout(r, 4500)); }\n  const r = await m.ab(`p-${what}-${view}${night ? '-night' : ''}`, view, 0, '', false, toggles[what]);\n  if (B) B.force = null;\n  if (D) D.force = null;\n  if (H?.hero) { H.hero.off = false; H.trams.off = false; }\n  if (night) { m.ui.night.click(); await new Promise((r2) => setTimeout(r2, 4500)); }\n  return { differ: r.differ, max: r.max, box: r.box, callsOff: r.off?.calls?.scene, callsOn: r.on?.calls?.scene, levels: r.levels };\n})(\"batches\", \"Z\")",
+  "timeoutS": 240
+ },
+ {
+  "name": "whole layers at T",
+  "expr": "(async function proof(what, view, night) {\n  const m = __milano, B = __perf.batches;\n  const D = __perf.districts;\n  const H = __perf.farHide;\n  const toggles = { none: () => {}, single: (on) => m.flat(on), batches: (on) => { B.force = on; }, districts: (on) => { D.force = on; }, farhide: (on) => { if (H.hero) { H.hero.off = !on; H.trams.off = !on; } } };\n  if (night) { m.ui.night.click(); await new Promise((r) => setTimeout(r, 4500)); }\n  const r = await m.ab(`p-${what}-${view}${night ? '-night' : ''}`, view, 0, '', false, toggles[what]);\n  if (B) B.force = null;\n  if (D) D.force = null;\n  if (H?.hero) { H.hero.off = false; H.trams.off = false; }\n  if (night) { m.ui.night.click(); await new Promise((r2) => setTimeout(r2, 4500)); }\n  return { differ: r.differ, max: r.max, box: r.box, callsOff: r.off?.calls?.scene, callsOn: r.on?.calls?.scene, levels: r.levels };\n})(\"batches\", \"T\")",
+  "timeoutS": 240
+ },
+ {
+  "name": "whole layers at D",
+  "expr": "(async function proof(what, view, night) {\n  const m = __milano, B = __perf.batches;\n  const D = __perf.districts;\n  const H = __perf.farHide;\n  const toggles = { none: () => {}, single: (on) => m.flat(on), batches: (on) => { B.force = on; }, districts: (on) => { D.force = on; }, farhide: (on) => { if (H.hero) { H.hero.off = !on; H.trams.off = !on; } } };\n  if (night) { m.ui.night.click(); await new Promise((r) => setTimeout(r, 4500)); }\n  const r = await m.ab(`p-${what}-${view}${night ? '-night' : ''}`, view, 0, '', false, toggles[what]);\n  if (B) B.force = null;\n  if (D) D.force = null;\n  if (H?.hero) { H.hero.off = false; H.trams.off = false; }\n  if (night) { m.ui.night.click(); await new Promise((r2) => setTimeout(r2, 4500)); }\n  return { differ: r.differ, max: r.max, box: r.box, callsOff: r.off?.calls?.scene, callsOn: r.on?.calls?.scene, levels: r.levels };\n})(\"batches\", \"D\")",
+  "timeoutS": 240
+ },
+ {
+  "name": "whole layers at A, night",
+  "expr": "(async function proof(what, view, night) {\n  const m = __milano, B = __perf.batches;\n  const D = __perf.districts;\n  const H = __perf.farHide;\n  const toggles = { none: () => {}, single: (on) => m.flat(on), batches: (on) => { B.force = on; }, districts: (on) => { D.force = on; }, farhide: (on) => { if (H.hero) { H.hero.off = !on; H.trams.off = !on; } } };\n  if (night) { m.ui.night.click(); await new Promise((r) => setTimeout(r, 4500)); }\n  const r = await m.ab(`p-${what}-${view}${night ? '-night' : ''}`, view, 0, '', false, toggles[what]);\n  if (B) B.force = null;\n  if (D) D.force = null;\n  if (H?.hero) { H.hero.off = false; H.trams.off = false; }\n  if (night) { m.ui.night.click(); await new Promise((r2) => setTimeout(r2, 4500)); }\n  return { differ: r.differ, max: r.max, box: r.box, callsOff: r.off?.calls?.scene, callsOn: r.on?.calls?.scene, levels: r.levels };\n})(\"batches\", \"A\", true)",
+  "timeoutS": 240
+ },
+ {
+  "name": "whole layers at M, night",
+  "expr": "(async function proof(what, view, night) {\n  const m = __milano, B = __perf.batches;\n  const D = __perf.districts;\n  const H = __perf.farHide;\n  const toggles = { none: () => {}, single: (on) => m.flat(on), batches: (on) => { B.force = on; }, districts: (on) => { D.force = on; }, farhide: (on) => { if (H.hero) { H.hero.off = !on; H.trams.off = !on; } } };\n  if (night) { m.ui.night.click(); await new Promise((r) => setTimeout(r, 4500)); }\n  const r = await m.ab(`p-${what}-${view}${night ? '-night' : ''}`, view, 0, '', false, toggles[what]);\n  if (B) B.force = null;\n  if (D) D.force = null;\n  if (H?.hero) { H.hero.off = false; H.trams.off = false; }\n  if (night) { m.ui.night.click(); await new Promise((r2) => setTimeout(r2, 4500)); }\n  return { differ: r.differ, max: r.max, box: r.box, callsOff: r.off?.calls?.scene, callsOn: r.on?.calls?.scene, levels: r.levels };\n})(\"batches\", \"M\", true)",
+  "timeoutS": 240
+ }
+]

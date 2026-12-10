@@ -1,0 +1,17 @@
+[
+ {
+  "name": "views",
+  "expr": "(function views() {\n  const V = __milano.VIEWS;\n  V.O300 = { cam: [-520, -760, 300, 1.12, -60] };\n  V.O1200 = { cam: [-300, -420, 1200, 0.85, -90] };\n  V.O2500 = { cam: [-222, -406, 2500, 0.6, -90] };\n  // (the north-east diagonal where the far-plane cut once failed, and the junction of the owner's picture)\n  V.NE300 = { cam: [1450, -1500, 300, 1.2, 134] };\n  V.J95 = { cam: [-604, -711, 95, 0.75, -120] };\n  __milano.stage.stats.keep = 4000;\n  return { look: __milano.stage.lookName, gpu: __milano.stage.gpuName, quality: __milano.stage.qualityLevel, dpr: __milano.stage.pixelRatio };\n})()",
+  "timeoutS": 10
+ },
+ {
+  "name": "resolution trial at 1,200 m",
+  "expr": "(async function resTrial(view) {\n  const m = __milano, S = m.stage;\n  m.place(view);\n  await m.bench({ view, seconds: 0.3, settle: 5 });\n  const r = await m.trial([() => { S.setRenderScale(1); }, () => { S.setRenderScale(0.8); }], 5, 1.5);\n  S.setRenderScale(1);\n  return { view, full: r[0], at08: r[1], columns: 'scene, shadow, ao ms; total p50 ms; scene, shadow calls; scene ktris; draw cpu ms' };\n})(\"O1200\")",
+  "timeoutS": 180
+ },
+ {
+  "name": "resolution trial at A",
+  "expr": "(async function resTrial(view) {\n  const m = __milano, S = m.stage;\n  m.place(view);\n  await m.bench({ view, seconds: 0.3, settle: 5 });\n  const r = await m.trial([() => { S.setRenderScale(1); }, () => { S.setRenderScale(0.8); }], 5, 1.5);\n  S.setRenderScale(1);\n  return { view, full: r[0], at08: r[1], columns: 'scene, shadow, ao ms; total p50 ms; scene, shadow calls; scene ktris; draw cpu ms' };\n})(\"A\")",
+  "timeoutS": 180
+ }
+]

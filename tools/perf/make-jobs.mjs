@@ -41,8 +41,12 @@ function trace(seconds, tour) {
   };
   const plan = (tour ?? []).slice();
   const G = window.__perf?.governor, Pc = window.__perf?.pacer;
+  let lastDrawn = Pc ? Pc.stats.drawn : 0;
   let prev = new Set(R.info.programs), last = 0, q = m.stage.qualityLevel, dpr = m.stage.pixelRatio, lod = G?.lodBias ?? 1;
   const events = [], long = [], iv = [];
+  // (the frame statistics record each frame's parts meanwhile, so the longest can say where their time went)
+  const st = m.stage.stats;
+  if (st) { st.keep = 4000; st.clear(); st.detail = true; }
   return new Promise((res) => {
     const f = (t) => {
       const at = Math.round(t - ready), s = (performance.now() - t0) / 1000;
@@ -52,13 +56,20 @@ function trace(seconds, tour) {
       for (const p of prev) if (!now.has(p)) events.push({ at, removed: key(p) });
       prev = now;
       if (m.stage.qualityLevel !== q || m.stage.pixelRatio !== dpr || (G?.lodBias ?? 1) !== lod) { q = m.stage.qualityLevel; dpr = m.stage.pixelRatio; lod = G?.lodBias ?? 1; events.push({ at, quality: q, dpr, lod }); }
-      if (last) { iv.push(t - last); if (t - last > 34) long.push([at, Math.round(t - last)]); }
-      last = t;
+      // (with the beat on, the interval between frames drawn: a callback between two beats draws nothing)
+      const drawn = Pc ? Pc.stats.drawn !== lastDrawn : true;
+      if (Pc) lastDrawn = Pc.stats.drawn;
+      if (drawn) {
+        if (last) { iv.push(t - last); if (t - last > 34) long.push([at, Math.round(t - last)]); }
+        last = t;
+      }
       if (s < seconds) requestAnimationFrame(f);
       else {
         const a = iv.slice().sort((x, y) => x - y), pq = (p) => Math.round(a[Math.min(a.length - 1, Math.floor(a.length * p))] * 10) / 10;
         const pacer = Pc ? { vblank: Math.round(Pc.vblank * 100) / 100, interval: Math.round(Pc.interval * 100) / 100, blanks: Pc.blanks, ...Pc.stats } : null;
-        res({ startAfterReadyMs: Math.round(t0 - ready), frames: iv.length, p50: pq(0.5), p95: pq(0.95), p99: pq(0.99), worst: pq(1), over50: iv.filter((v) => v > 50).length, programs: R.info.programs.length, pacer, governorLog: G ? G.log.slice() : null, events, longFrames: long });
+        const longest = st ? m.worstFrames('dt', 8) : null;
+        if (st) st.detail = false;
+        res({ startAfterReadyMs: Math.round(t0 - ready), frames: iv.length, p50: pq(0.5), p95: pq(0.95), p99: pq(0.99), worst: pq(1), over50: iv.filter((v) => v > 50).length, programs: R.info.programs.length, pacer, governorLog: G ? G.log.slice() : null, events, longFrames: long, longest });
       }
     };
     requestAnimationFrame(f);
@@ -100,9 +111,11 @@ async function carSheets(x, z) {
     else { fl.nearFrom = 0; fl.farFrom = 0; }
     P.setSpots(P.spots);
   };
-  const ladder = (fl) => [12, 30, 60, 120].map((d) => ({ d, label: 'as drawn' })).concat(['near', 'mid', 'far'].map((l) => ({ d: 14, label: `${l} forced`, setup: force(fl, l), undo: back })));
+  const ladder = (fl) => [12, 30, 60, 90, 150].map((d) => ({ d, label: 'as drawn' })).concat(['near', 'mid', 'far'].map((l) => ({ d: 14, label: `${l} forced`, setup: force(fl, l), undo: back })));
+  // (from above, as the owner's picture was taken: 60 to 100 m up, looking down at the street)
+  const POLAR = 0.8;
   const out = [];
-  for (const [type, s] of seen) out.push(await __perf.lodSheet(`lod-parked-${type}`, [s.x, 0.7, s.z], ladder(F), 7, 1.15, (s.h * 180) / Math.PI + 60));
+  for (const [type, s] of seen) out.push(await __perf.lodSheet(`lod-parked-${type.replace('_', '-')}`, [s.x, 0.7, s.z], ladder(F), 7, POLAR, (s.h * 180) / Math.PI + 60));
   // a traffic car (the simulation held): its model by the app's own mix
   const cars = m.world.traffic.cars.filter((t) => t.active && !t.under).map((t) => ({ t, d: Math.hypot(t.car.x - x, t.car.y - z) })).sort((a, b) => a.d - b.d);
   const modelOf = (t) => { const u = (t * 7.31) % 1; return u < 0.42 ? 'fiat_500' : u < 0.8 ? 'punto' : 'prius'; };
@@ -111,7 +124,7 @@ async function carSheets(x, z) {
     const type = modelOf(t.tint);
     if (done.has(type)) continue;
     done.add(type);
-    out.push(await __perf.lodSheet(`lod-traffic-${type}`, [t.car.x, 0.7, t.car.y], ladder(T), 7, 1.15, (-t.car.h * 180) / Math.PI + 60));
+    out.push(await __perf.lodSheet(`lod-traffic-${type.replace('_', '-')}`, [t.car.x, 0.7, t.car.y], ladder(T), 7, POLAR, (-t.car.h * 180) / Math.PI + 60));
     if (done.size === 3) break;
   }
   back();
@@ -133,12 +146,19 @@ async function ladderSheet(name, x, y, z, ds, box, polar, az) {
 }
 
 /** the nearest street-row tree to (x, z), from the rows' own lists */
-async function treeSheet(name, x, z, ds) {
+async function treeSheet(name, x, z, ds, polar = 1.25) {
   const A = __milano.avenue;
   let best = null, bd = Infinity;
   for (const pos of A.pos) for (let i = 0; i < pos.length; i += 2) { const d = Math.hypot(pos[i] - x, pos[i + 1] - z); if (d < bd) { bd = d; best = [pos[i], pos[i + 1]]; } }
   __milano.hold(true);
-  return __perf.lodSheet(name, [best[0], 7, best[1]], ds.map((d) => ({ d, label: 'as drawn' })), 22, 1.25, 20);
+  return __perf.lodSheet(name, [best[0], 7, best[1]], ds.map((d) => ({ d, label: 'as drawn' })), 22, polar, 20);
+}
+
+/** the network's own car, from above as in the owner's picture, out to where its small parts are left out */
+async function heroSheet(name, ds, polar = 0.8, az) {
+  const h = __milano.world.hero;
+  __milano.hold(true);
+  return __perf.lodSheet(name, [h.x, 0.8, h.y], ds.map((d) => ({ d, label: 'as drawn' })), 8, polar, az ?? (-h.h * 180) / Math.PI + 60);
 }
 
 /** the nearest park tree (the map's trees after the street ones) to (x, z) */
@@ -154,10 +174,14 @@ async function parkTreeSheet(name, x, z, ds) {
  *  in one pass) or 'batches' (the whole flat layers from above); `night`: the same at night */
 async function proof(what, view, night) {
   const m = __milano, B = __perf.batches;
-  const toggles = { none: () => {}, single: (on) => m.flat(on), batches: (on) => { B.force = on; } };
+  const D = __perf.districts;
+  const H = __perf.farHide;
+  const toggles = { none: () => {}, single: (on) => m.flat(on), batches: (on) => { B.force = on; }, districts: (on) => { D.force = on; }, farhide: (on) => { if (H.hero) { H.hero.off = !on; H.trams.off = !on; } } };
   if (night) { m.ui.night.click(); await new Promise((r) => setTimeout(r, 4500)); }
   const r = await m.ab(`p-${what}-${view}${night ? '-night' : ''}`, view, 0, '', false, toggles[what]);
   if (B) B.force = null;
+  if (D) D.force = null;
+  if (H?.hero) { H.hero.off = false; H.trams.off = false; }
   if (night) { m.ui.night.click(); await new Promise((r2) => setTimeout(r2, 4500)); }
   return { differ: r.differ, max: r.max, box: r.box, callsOff: r.off?.calls?.scene, callsOn: r.on?.calls?.scene, levels: r.levels };
 }
@@ -176,12 +200,22 @@ function shaderDump(match) {
 
 /** a held or driven view, timed on screen: `governed` leaves the governor and the beat at work, else pinned */
 async function timed(view, drive, seconds, governed, night) {
-  const m = __milano;
+  const m = __milano, Pc = window.__perf?.pacer;
   if (night) m.ui.night.click();
-  const r = await m.bench({ view, drive, seconds, live: true, settle: night ? 5 : 6, governed });
+  const settle = night ? 5 : 6;
+  // (beside the bench: the gaps between frames drawn, in the display's blanks, from the frame callbacks' own times)
+  const gaps = [];
+  let lastT = 0, lastN = Pc ? Pc.stats.drawn : 0, on = false;
+  const tick = (t) => { if (!on) return; const n = Pc ? Pc.stats.drawn : lastN + 1; if (n !== lastN) { if (lastT) gaps.push(t - lastT); lastT = t; lastN = n; } requestAnimationFrame(tick); };
+  setTimeout(() => { on = true; requestAnimationFrame(tick); }, (settle + 0.6) * 1000);
+  const r = await m.bench({ view, drive, seconds, live: true, settle, governed });
+  on = false;
+  const vb = Pc?.vblank || 6.06, blanks = {};
+  for (const g of gaps) { const k = Math.min(6, Math.round(g / vb)); blanks[k] = (blanks[k] ?? 0) + 1; }
+  const gs = gaps.slice().sort((a, b) => a - b), gq = (p) => Math.round(gs[Math.min(gs.length - 1, Math.floor(gs.length * p))] * 10) / 10;
   if (night) { m.ui.night.click(); await new Promise((x) => setTimeout(x, 4000)); }
   const G = window.__perf?.governor;
-  return { dt: r.dt, gpuTotal: r.gpuTotal, calls: r.calls, tris: r.tris?.scene, frames: r.frames, spread: { frame: r.spread?.frame, draw: r.spread?.draw, sim: r.spread?.sim, sort: r.spread?.sort, hud: r.spread?.hud, gpu: r.spread?.gpu, dt: r.spread?.dt }, worst: r.worst?.slice(0, 5), look: r.look, metres: r.metres, size: r.size, governor: G ? { lod: G.lodBias, res: G.resolution, log: G.log.slice(-8) } : null };
+  return { gaps: { n: gaps.length, p50: gq(0.5), p95: gq(0.95), p99: gq(0.99), max: gq(1), inBlanks: blanks, beat: Pc ? Math.round(Pc.interval * 100) / 100 : null }, gpu: r.gpu, dt: r.dt, gpuTotal: r.gpuTotal, calls: r.calls, tris: r.tris?.scene, frames: r.frames, spread: { frame: r.spread?.frame, draw: r.spread?.draw, sim: r.spread?.sim, sort: r.spread?.sort, hud: r.spread?.hud, gpu: r.spread?.gpu, dt: r.spread?.dt }, worst: r.worst?.slice(0, 5), look: r.look, metres: r.metres, size: r.size, governor: G ? { lod: G.lodBias, res: G.resolution, log: G.log.slice(-8) } : null };
 }
 
 /** from the street to the city view and back, as the button does, timed on screen */
@@ -212,6 +246,16 @@ const viewRuns = (governed) => [
   job('street to overview and back', 120, move, governed),
 ];
 
+/** the timer queries against the resolution at one view: held, `rounds` turns of full and 0.8 (`__milano.trial`) */
+async function resTrial(view) {
+  const m = __milano, S = m.stage;
+  m.place(view);
+  await m.bench({ view, seconds: 0.3, settle: 5 });
+  const r = await m.trial([() => { S.setRenderScale(1); }, () => { S.setRenderScale(0.8); }], 5, 1.5);
+  S.setRenderScale(1);
+  return { view, full: r[0], at08: r[1], columns: 'scene, shadow, ao ms; total p50 ms; scene, shadow calls; scene ktris; draw cpu ms' };
+}
+
 const TOUR = [[1, 'nightOn'], [6, 'nightOff'], [11, 'vespro'], [14, 'sera'], [17, 'overview'], [27, 'street'], [36, 'evolve'], [42, 'autopilot'], [45, 'drive'], [49, 'autopilot'], [52, 'sensors'], [55, 'sensors']];
 
 const lists = {
@@ -229,7 +273,9 @@ const lists = {
     job('views', 10, views),
     job('owner view, held', 120, async () => __milano.shot('lod-j95', __milano.VIEWS.J95)),
     job('cars', 300, carSheets, -604, -711),
-    job('street row tree', 120, treeSheet, 'lod-row-tree', -634, -1160, [15, 35, 70, 140, 300, 600]),
+    job('street row tree', 120, treeSheet, 'lod-row-tree', -634, -1160, [15, 35, 70, 140, 300, 600], 0.8),
+    job('the network own car', 120, heroSheet, 'lod-hero', [12, 30, 60, 95, 150, 350]),
+    job('the far city at the east edge of the map', 120, ladderSheet, 'lod-far-city', 1850, 10, -300, [300, 800, 1600, 3000], 600, 0.9, 180),
     job('park tree', 120, parkTreeSheet, 'lod-park-tree', -900, -300, [15, 35, 70, 140, 300, 600]),
     job('junction', 120, ladderSheet, 'lod-junction', -604, 2, -711, [40, 95, 200, 400, 800, 1600], 70, 1.0, -120),
     job('house fronts', 120, ladderSheet, 'lod-houses', -604, 10, -711, [25, 60, 150, 300, 600, 1200], 45, 1.3, -120),
@@ -242,13 +288,54 @@ const lists = {
     job('single at A, night', 240, proof, 'single', 'A', true),
     ...['J95', 'O300', 'NE300', 'O1200', 'O2500'].map((v) => job(`batches at ${v}`, 240, proof, 'batches', v)),
     job('batches at O1200, night', 240, proof, 'batches', 'O1200', true),
+    job('districts at O1200', 240, proof, 'districts', 'O1200'),
+    job('districts at O2500', 240, proof, 'districts', 'O2500'),
+    job('districts at O2500, night', 240, proof, 'districts', 'O2500', true),
     job('noise at O1200', 240, proof, 'none', 'O1200'),
   ],
   'jobs-views-pinned.json': viewRuns(false),
   'jobs-views-governed.json': viewRuns(true),
+  'jobs-proofs-street.json': [
+    job('views', 10, views),
+    job('noise at A', 240, proof, 'none', 'A'),
+    ...['A', 'S', 'H', 'M', 'Z', 'T', 'D'].map((v) => job(`whole layers at ${v}`, 240, proof, 'batches', v)),
+    job('whole layers at A, night', 240, proof, 'batches', 'A', true),
+    job('whole layers at M, night', 240, proof, 'batches', 'M', true),
+  ],
+  ...Object.fromEntries(['before', 'after'].map((tag) => [`jobs-frames-${tag}.json`, [
+    job('views', 10, views),
+    ...['O300', 'O1200', 'O2500', 'NE300', 'J95', 'A', 'M'].map((v) => job(`frame ${v}`, 120, async (name, view) => __milano.shot(name, view, 1, 'sera'), `fr-${tag}-${v.toLowerCase()}`, v)),
+  ]])),
+  'jobs-alt-short.json': [
+    job('views', 10, views),
+    job('A held 10 s', 90, timed, 'A', false, 10, false),
+    job('drive from A 20 s', 120, timed, 'A', true, 20, false),
+  ],
+  'jobs-gpu-trial.json': [
+    job('views', 10, views),
+    job('resolution trial at 1,200 m', 180, resTrial, 'O1200'),
+    job('resolution trial at A', 180, resTrial, 'A'),
+  ],
+  'jobs-proofs-farhide.json': [
+    job('views', 10, views),
+    job('far-hide at O1200', 240, proof, 'farhide', 'O1200'),
+    job('far-hide at O1200, night', 240, proof, 'farhide', 'O1200', true),
+    job('far-hide at O300', 240, proof, 'farhide', 'O300'),
+    job('far-hide at O2500, night', 240, proof, 'farhide', 'O2500', true),
+  ],
+  'jobs-lods-above.json': [
+    job('views', 10, views),
+    job('the network own car, steeply from above', 120, heroSheet, 'lod-hero-above', [12, 30, 60, 95, 150, 350], 0.4),
+    job('street row tree, steeply from above', 120, treeSheet, 'lod-row-tree-above', -634, -1160, [15, 35, 70, 140, 300, 600], 0.4),
+    job('cars at the owner junction', 300, carSheets, -604, -711),
+  ],
+  'jobs-hero-owner.json': [
+    job('views', 10, views),
+    ...[60, 80, 100].map((d) => job(`the network own car at the owner junction, ${d} m`, 120, async (name, at, dist) => __milano.shot(name, { at, follow: { d: dist, p: 0.8 } }, 1, 'sera'), `hero-owner-${d}`, [-604, -711, 0.05, 1], d)),
+  ],
   'jobs-census.json': [
     job('views', 10, views),
-    job('house cells: bytes', 20, () => { const B = __milano.build.buildings; let bytes = 0, tris = 0; for (const c of B) { for (const k of ['position', 'normal', 'color', 'facade', 'fac2', 'index']) bytes += c[k]?.byteLength ?? 0; tris += c.index.length / 3; } return { cells: B.length, MB: Math.round(bytes / 1048576), tris, batches: __perf.batches?.stats ?? null, farHide: { hero: __perf.farHide?.hero?.parts, trams: __perf.farHide?.trams?.parts } }; }),
+    job('house cells: bytes', 20, () => { const B = __milano.build.buildings; let bytes = 0, tris = 0; for (const c of B) { for (const k of ['position', 'normal', 'color', 'facade', 'fac2', 'index']) bytes += c[k]?.byteLength ?? 0; tris += c.index.length / 3; } return { cells: B.length, MB: Math.round(bytes / 1048576), tris, batches: __perf.batches?.stats ?? null, districts: __perf.districts?.stats ?? null, farHide: { hero: __perf.farHide?.hero?.parts, trams: __perf.farHide?.trams?.parts } }; }),
     ...['A', 'J95', 'O300', 'O1200', 'O2500'].map((v) => job(`census ${v}`, 120, census, v)),
     job('shader dump: house fronts', 60, shaderDump, 'facade-next-v1-walls'),
   ],

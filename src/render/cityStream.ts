@@ -103,12 +103,14 @@ export class CityStream {
       want.sort((a, b) => a[0] - b[0]);
       for (const [, i] of want) this.queue.push(i);
     }
+    // (a cell already on the card costs no upload, but its first draws still set it up: eight such a frame at most)
+    let shown = 0;
     for (let n = 0; n < this.perFrame && this.queue.length; n++) {
       if (quiet && !this.cells[this.queue[0]].up) break;
+      if (this.cells[this.queue[0]].up && shown >= 8 && this.perFrame !== Infinity) break;
       const c = this.cells[this.queue.shift()!];
-      // (a cell already on the card costs nothing to show: it does not count against the frame)
       // (a new one is drawn for two frames whether or not it is in sight, so its buffers are on the card before it is)
-      if (c.up) n--; else { c.up = true; this.stats.held++; if (c.e) c.e.fresh = 2; }
+      if (c.up) { n--; shown++; } else { c.up = true; this.stats.held++; if (c.e) c.e.fresh = 2; }
       c.on = true; this.stats.shown++;
       if (c.e) { c.e.held = true; this.view?.test(c.e); c.mesh.visible = c.e.seen || c.e.fresh > 0; } else c.mesh.visible = true;
     }

@@ -6,7 +6,7 @@
  },
  {
   "name": "house cells: bytes",
-  "expr": "(() => { const B = __milano.build.buildings; let bytes = 0, tris = 0; for (const c of B) { for (const k of ['position', 'normal', 'color', 'facade', 'fac2', 'index']) bytes += c[k]?.byteLength ?? 0; tris += c.index.length / 3; } return { cells: B.length, MB: Math.round(bytes / 1048576), tris, batches: __perf.batches?.stats ?? null, farHide: { hero: __perf.farHide?.hero?.parts, trams: __perf.farHide?.trams?.parts } }; })()",
+  "expr": "(() => { const B = __milano.build.buildings; let bytes = 0, tris = 0; for (const c of B) { for (const k of ['position', 'normal', 'color', 'facade', 'fac2', 'index']) bytes += c[k]?.byteLength ?? 0; tris += c.index.length / 3; } return { cells: B.length, MB: Math.round(bytes / 1048576), tris, batches: __perf.batches?.stats ?? null, districts: __perf.districts?.stats ?? null, farHide: { hero: __perf.farHide?.hero?.parts, trams: __perf.farHide?.trams?.parts } }; })()",
   "timeoutS": 20
  },
  {

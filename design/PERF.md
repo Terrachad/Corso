@@ -1,7 +1,205 @@
-# Performance: the load, the drive's draw calls, the frame's garbage
+# Performance: a frame rate that holds, the load, the drive's draw calls, the frame's garbage
 
 The performance lead's record. On-screen readings are in `PERF-LOG.md`; every time on screen named here comes from
 `tools/perf/live-bench.mjs`. Counters, load marks, the load report and node timings are diagnosis only.
+
+## A frame rate that holds (the stability work, 2026-12-10 evening)
+
+The owner: "Fix the walls shader compile stall too, lods are broken, on city overview zoomed out the fps tanks really
+bad. We need to implement techniques to deliver fully stable framerate independent of the scene." Branch
+`perf-stable`. Readings in `PERF-LOG.md` (from "the starting point of the stability work" on).
+
+### 1. No program made after the hand-over
+
+**What the stall was.** A trace of the app as it runs (`tools/perf/jobs-tour.json`: every frame from ready for 20 s,
+then night, both looks, the city view, evolve, drive and the sensors, each program made or let go named as it
+happens) found three programs made after ready, at +1.3 to +1.7 s, the thread waiting 129, 205 and 121 ms for them
+(a 482 ms task), and none at any later step. They were the occlusion pass's: the old step-down (`Stage.adapt`) read
+the first seconds after the hand-over as slow and stepped quality 4 to 3, which turns N8AO to half resolution and
+builds its programs anew; it went on to quality 0 and resolution 0.75 by +8.8 s and stayed there, the occlusion,
+bloom and grain off. Every `bench` pins quality and resolution, so no measurement had seen it. The walls program was
+not built after ready in any run: it is built behind the loader, asked for as the page opens.
+
+**What changed.** The step-down is replaced on the redesign's desktop tier by the governor (section 4), which never
+changes anything a program depends on. Tours of the new code: `programsMadeAfterReady: []`, the count steady at
+102 to 104 from ready through night, both looks, the city view, the modes and the sensors (`d1-tour-new.json`,
+`d1-tour-2.json`). `?govern=0` brings the old step-down back.
+
+**The walls program** (`facade-next-v1-walls-blind`) still takes 9.9 to 15.2 s to build on this machine and is the
+load's floor with the far city's night program (asked for when the far city arrives, 11.6 to 17.2 s in). It is not
+split: once nothing is made after ready, its length is time behind the loader, not a stall, and splitting it by
+kind of wall would add a draw per house cell. Recorded for the look lead.
+
+### 2. Levels of detail
+
+**The Punto's far copy** (`public/models/cars/punto.atlas.glb`, node `far`) had its wheels built 1.4 m wide, from the
+car's centre line out to 0.4 m beyond the body on either side: dark slabs at all four corners from above
+(`review/owner-lods.webp`, the car in the middle). `car_atlas.py` read the tyre's width from the bounds of every
+point of the wheel piece, and the Punto's piece kept loose points of its number plates after the split by parts.
+The width is now read from the points faces use (`face_bounds`). The Punto was baked again and only its `far` node
+and its `far.*` pictures were taken: its near and mid nodes and pictures, compared byte for byte, are unchanged.
+
+**The lighter copies' pictures.** A far copy is unwrapped into hundreds of small islands on a 256 px picture (the mid
+on 512), with black between them; from 40 m on the card reads them several mip levels down, where each island is
+averaged with its black surround: cars darkened, white ones scribbled, the paint mask faded. `tools/blender/pad_lods.py`
+fills every uncovered texel from the islands round it (push-pull) and writes `<car>.midp.*` and `<car>.farp.*`
+beside the old sets; `atlasCar.ts` loads them where they are on disk. Inside the islands the colour moves by about
+one level (the pictures are written again as WebP); `car_atlas.py` now writes the filled sets itself.
+
+**The far copies' patches.** Seen side by side with each level forced at 14 m (`review/lod-parked-*.jpg`,
+`lod-traffic-*.jpg`, the last three cells) the far copies of all three cars show holes in the simplified shell (the
+Fiat's roof) and parts the paint mask misses (the Prius's flank and front). A bake with rays reaching twice as far
+and a coarser unwrap left them as they were. The mid copy is clean at every distance, so it now stands in out to
+200 m (`CAR_FAR_FROM`, `?carfar=42` as before), where a car is under 25 px; the far copy is still every car's shadow
+caster. The far copies want rebuilding by the models lead.
+
+**Bodies through each other.** At the owner's junction (-604, -711), 38 cars within 250 m, none closer than a car's
+length to another or to the network's own car (`review/lods-2.json`). The slabs at the corners match the Punto's
+wheels. Model sizes against the simulation's car (`CAR` 4.3 x 1.85 m): Fiat 500 3.66 x 1.88, Punto 4.07 x 1.94,
+Prius 4.48 x 2.00 (mirrors included): the Prius is drawn 0.18 m longer, all three wider. Not rescaled.
+
+**The other families**, photographed along a ladder of distances as the app draws them (`__perf.lodSheet`,
+`tools/perf/jobs-lods.json`, `jobs-lods-above.json`): the junction and its house fronts at 40 to 1,600 m
+(`review/lod-junction.jpg`, `lod-houses.jpg`: relief, props and roofs), a park tree and a street-row plane tree at 10
+to 600 m (`lod-park-tree.jpg`, `lod-row-tree-above.jpg`: grown model, cards, impostor), the far city's stand-ins past
+the map's east edge at 300 m to 3 km (`lod-far-city.jpg`), the owner's view at 95 m (`lod-j95.jpg`), the cars after
+the change (`lod-parked-*.jpg`, `lod-traffic-*.jpg`: mid to 152 m). No pop, hole or smear was seen in them apart
+from the far copies forced.
+
+### 3. The city view as cheap as the street
+
+| | scene calls before / after | how |
+|---|---|---|
+| 2,500 m out | 1,225 / 116 | flat layers whole, house cells as 16 districts, small parts left out |
+| 1,200 m out | 818 / 114 | the same |
+| 300 m out | 594 / 201 | flat layers whole |
+| the owner's junction, 95 m | (not read before) / 111 to 119 | flat layers whole |
+| A (street) | 350 / 297 | the one-pass road layers |
+
+- **The flat layers in one piece from above** (`src/render/perf/flatBatches.ts`): the ground, skirts, pavements,
+  kerbs, tram beds, gutters, road strips, paint and bays are each one buffer cut into 400 m tiles, a mesh a tile, so
+  the street view can leave out what is hidden. Each layer also gets one mesh over the same buffers with its whole
+  index (the ground's: its untiled index under the base slab's material, whose clip is the whole plane), and the
+  camera's height picks one (above 70 m, back under 50 m). Proofs (`__milano.ab`, zero tolerance): 5 px by 1 level at
+  the owner's junction, 2, 1 and 2 px at 300 m, the north-east diagonal and 1,200 m, 0 at 2,500 m and at night.
+- **House districts** (`src/render/perf/districts.ts`): the 118 cells joined into 16 districts of 1,200 m behind the
+  loader while the programs build, sent to the card and drawn in place of the cells whenever the stream holds every
+  cell and the camera is over 600 m out. 117 MB more on the card; the joined arrays are let go once sent. Proofs: 0 px
+  at 1,200 m; at 2,500 m 29 px at two spots where cells' roofs meet (draw order between coplanar faces).
+- **Every house cell kept on the card** (`src/render/perf/cellUpload.ts`): sent behind the loader, never freed, so a
+  climb sends nothing; it sent two cells a frame before (frames of 70 to 83 ms).
+- **Small things from high up** (`src/render/perf/farHide.ts`): the network's own car's parts under 0.8 m (17 of them,
+  cables, chrome, trims) beyond 320 m of camera distance, the trams' interiors beyond 420 m.
+- **The flat blended layers in one pass** (`?single=1` until now, the default now): 0 pixels differ at A, S, H, M, Z,
+  T, D and A at night; 49 calls off at A, 45 at Z, 31 at M.
+
+### 4. The beat and the governor (`src/render/perf/governor.ts`)
+
+**The beat.** The display's refresh is read from the browser's own frame callbacks (the middle of the seven smallest
+gaps: a callback comes on a blank, and between two beats every callback is cheap). A frame is drawn on every n-th
+callback, n the fewest blanks that hold a 16 ms frame (`?pace=<ms>`, `?pace=0` for every blank): **18.18 ms on the
+165 Hz desktop (three blanks, 55 fps)**, 16.67 ms at 60 and 120 Hz, 20.8 ms at 144 Hz. The callbacks in between draw
+nothing. Why 16 ms: the worst view is the street drive, and the page's own time for its frames runs to 14.8 to 16 ms
+at the 95th percentile at full detail on this machine (19 to 20 ms at the 99th); 12.12 ms (two blanks) would be
+missed by one frame in five to ten there, which is the uneven 12 / 18 ms the owner sees as stutter. From above the
+frame now costs the page 5 to 9 ms and holds either beat. So the median interval goes from about 12 ms to 18.2 ms
+on this display, by design: a steady 55 frames a second in every view in place of 60 to 85 with drops.
+
+**The governor** replaces the old step-down on the redesign's desktop tier. Each drawn frame it reads the page's own
+time for the frame and whether the frame missed its beat (an interval over 1.4 beats), averaged over half a second,
+a single long frame clipped. Over budget (the beat less 0.6 ms) for 1.2 s: the scene's level of detail steps down (a
+bias of 1, 0.85, 0.7, 0.55 on the props' reach, the trees' and cards' radii, the relief's shadow reach and the cars'
+level distances). Under 80 % of the budget and still missing beats: the drawing buffer steps down (1, 0.9, 0.8),
+the graphics card being the slower then. Each step is checked two seconds on and taken back if it did not lower
+what it was for (that knob then rests 30 s); well under budget for 4 s, it steps back up, the resolution first. It
+is held at full detail for the first 8 s after the hand-over and whenever a helper pins the stage (stills, proofs,
+`bench`). It never changes anything a shader program depends on. `?govern=0`: the old step-down.
+
+The timer queries are logged, not used to decide. They do measure the card's work: held at 1,200 m, 14.8 ms at full
+resolution and 11.8 ms at 0.8 (`__milano.trial`, `review/final-gpu-trial.json`; at A 11.5 and 10.5). But while the
+page is the slower they also count the card waiting for its calls, so alone they cannot say which side holds a frame
+back; an earlier version that took them as the card's load stepped the resolution down where it bought nothing.
+
+**Readings, before and after** (`PERF-LOG.md`, 17:50 and 19:45 entries). Before: `base-views.json`, pinned at full
+detail, no beat. After: the app as it runs, beat and governor at work (`final-governed.json`); "gaps" are the intervals
+between frames drawn, counted in the display's blanks.
+
+| view | before: median / 95th / 99th / worst (ms), scene calls | after: median / 95th / 99th / worst (ms), gaps of one beat, scene calls |
+|---|---|---|---|
+| A held | 9.1 / 11.4 / 12.8 / 16.3, 350 | 18.2 / 18.4 / 18.5 / 18.6, 565 of 565, 297 |
+| drive from A | 11.8 / 16.5 / 19.2 / 26.2, 425 | 18.2 / 18.3 / 18.4 / 24.3, 1,107 of 1,114, 356 |
+| drive from M | 8.5 / 12.9 / 15.7 / 24.7, 206 | 18.2 / 18.4 / 24.3 / 60.6, 1,068 of 1,101, 172 |
+| night, A held | 10.0 / 12.4 / 13.7 / 16.8, 356 | 18.2 / 18.3 / 18.5 / 18.6, 565 of 566, 307 |
+| night, drive from A | (not read) | 18.2 / 18.6 / 30.3 / 36.5, 1,038 of 1,091, 379 |
+| 300 m out | 13.8 / 16.6 / 18.3 / 29.2, 594 | 18.2 / 18.3 / 18.4 / 18.5, 561 of 562, 200 |
+| 1,200 m out | 15.8 / 20.3 / 24.2 / 35.5, 818 | 18.2 / 18.3 / 18.4 / 18.6, 561 of 561, 136 |
+| 2,500 m out | 21.8 / 31.8 / 33.9 / 38.0, 1,225 | 18.2 / 18.3 / 18.4 / 18.5, 561 of 561, 138 |
+| the owner's junction, 95 m | (not read) | 18.2 / 18.3 / 18.3 / 18.4, 560 of 561, 114 |
+| street to the city view and back | 19.1 / 36.9 / 50.7 / 82.8, 710 | not counted in gaps; frame record 18.6 / 25.8 / 30.6 / 48.0, 262 |
+
+(The after column is the intervals between frames drawn, from the frame callbacks' own times. The camera move was
+not gap-counted; in the app's own tour (`final-tour.json`) the steps up to the city view and back down drew three
+frames of 36 to 37 ms and none longer, the rest on the beat.)
+
+**Does every view hold the beat?** Held and from above, yes: every gap one beat. Driving, 97 to 99 % of the frames
+by day and 95 % at night; the rest come a blank or two late (24 to 30 ms), with one of 60.6 ms in the drive from M.
+Pinned at full detail with no beat, the new code is faster at the street than the old in alternated runs (A held
+9.0 to 10.2 against 11.5 to 12.0 ms median; drive from A 11.3 to 13.8 against 16.8 to 19.6).
+
+**What still runs over** (the frame records' worst frames): the reflection probe's face in a frame that also sorts
+the view (+5 to 9 ms of page time), the simulation's step (2 to 6 ms, peaks of 10), the view and its followers'
+sorts (3 to 8 ms at their 99th percentile), the first frames of the climb to the city view (up to 713 calls while the
+tiles are still drawn and the cells come in, 48 ms), evolve's start (133 ms). Each is under a beat on its own; it is
+their meeting in one frame that drops a beat.
+
+### Switches (all `?v=next`, desktop tier)
+
+| switch | default | as before |
+|---|---|---|
+| frames on a beat | `?pace=16` (the frame budget in ms) | `?pace=0` |
+| the governor | on | `?govern=0` (the old step-down) |
+| flat layers whole from 70 m up | on | `?batches=0`; `?batches=all` at every height (not proven at S) |
+| house districts from 600 m out | on | `?districts=0` |
+| every house cell kept on the card | on | `?keepcells=0` |
+| the flat blended layers in one pass | on | `?single=0` |
+| the cars' mid copy out to 200 m | on | `?carfar=42` |
+| small parts left out from high up | off | `?farhide=1` |
+
+### Not met, or not done
+
+- **Not every frame of a drive holds the beat**: 1 to 5 % come a blank or two late (above). A 12.12 ms beat (two
+  blanks) is out of reach at the street on this machine: the drive's page time runs to 15.6 to 20.5 ms at its 95th
+  percentile, most of it three.js sending 350 to 450 draws.
+- **The load** may be about a second longer with the cells and districts sent behind the loader (one clean pair);
+  the final runs loaded in 13.7 and 14.3 s against 13.5 to 15.8 s at the start. The house fronts' program (9.6 to
+  15.2 s to build) is still the floor.
+- **The far copies of the cars** have holes and stray dark patches (all three, `review/lod-*.jpg`, far forced); the
+  mid copy stands in to 200 m instead. A rebuild of the far shells is the models lead's.
+- **The network's own car** was photographed close (`review/lod-hero.jpg`, 12 and 31 m, clean); from 60 m on, one
+  ladder looks at a roof and the steep one (`lod-hero-above.jpg`) into the plane tree it stands under at A. It is one
+  model with no levels of detail. Set beside the owner's middle car (`review/owner-car-vs-hero.png`: the owner's crop,
+  and the network's car from 40 m above in the drive view M, `fr-after-m.jpg`) it is not that car: the network's car
+  reads green with a chequered rack and its wheels inside its outline, the owner's car grey with dark slabs standing
+  out of both sides at both axles, as the Punto's far copy did. The traffic Punto no longer shows them from above at
+  13 to 152 m (`lod-traffic-punto.jpg`, `lods-above.json`). The 60 to 100 m shots of the network's car at the junction
+  (`tools/perf/jobs-hero-owner.json`) were not run: the lock was held elsewhere.
+- **Shared files outside git**: `public/models` in every worktree is a junction into the main checkout's folder. The
+  Punto's `punto.atlas.glb` and `punto.far.{base,fx,mask}.webp` there were replaced (near and mid byte for byte the
+  same; the old far copy is not kept anywhere), and 18 files were added (`*.midp.*`, `*.farp.*`). The bake outputs are
+  in `review/bake/`.
+- **The trams' interiors and the car's small parts** from high up: built, off (they changed the trams from 1,200 m).
+- **Whole flat layers at the street**: 106 calls fewer at A and pictures the same at seven of nine views, but 73 px
+  of road wear change at S and the ground behind the houses would be shaded; not timed, not taken.
+- **The frame at +1.2 s after the hand-over** read 48 ms in the final tour but 61 and 73 ms in the two before it:
+  "no frame over 50 ms in the first 20 s" held once in three. It is the interface arriving (PERF-LOG), not the scene.
+- **"No program after ready"** was shown over the local server. The hand-over waits for every file three's loaders
+  fetch (cars, tram, trees, the landmark) for up to 90 s (`assetsReady`); on a link slower than that, a model that
+  lands after the hand-over still builds its programs in the frame that first draws it.
+- **What changed at the street**: the near copies and the full-detail look are untouched, but a car 20 to 45 m off
+  now wears the mid copy's filled picture and one 42 to 200 m off the mid copy in place of the far (pixel changes on
+  those cars, by design). Every house cell held on the card plus the districts: about 170 MB more card memory at the
+  street than before (cells 117 MB in all, of which 55 to 65 MB were held there before; districts 117 MB).
+- **History**: commit 145befc bundles four small steps and its job generator did not parse; 0b096a2 fixes it.
 
 ## The load
 
@@ -96,8 +294,18 @@ now also times each program's build, made to ready, and lists what was made afte
 index, the workers' tiles, the early look, the kept prefilter, the warming (programs, textures, buffers), the start in
 tasks, the classic atlas drawn early. `?warm=0` and `?split=0` bring back the old start.
 
-**Behind switches, off:** `?single=1` (one pass for the flat blended road layers), `?cull=+reach` (the city's entries
-against the view's own frustum).
+**Behind switches, off** (at the wrap-up; both are on by default since: `reach` from 51e11ae, the one-pass layers from
+728cb61, see "A frame rate that holds" above): `?single=1` (one pass for the flat blended road layers),
+`?cull=+reach` (the city's entries against the view's own frustum).
+
+**Shared lines added by the stability work** (other leads' files, each in a block of its own):
+`src/main.ts` (the imports; the batches, districts and far-hide blocks after the bays; the cells' and districts'
+upload in the warming; `city.detail?.drain()` before the first frame; the beat and governor block before `frame`; the
+skip at the head of `frame` and the governor at its tail; `bench`'s `governed`; `PERF.lodSheet`; the traffic's far
+distance), `src/render/stage.ts` (`governed`, `drawMs`, `setRenderScale`), `src/render/cityStream.ts` (`keepAll`,
+`meshes`, `allUp`, eight held cells a frame), `src/render/cityNext.ts` (`DetailStream`: one relief cell a frame,
+`drain`), `src/render/parkedCars.ts` (`CAR_FAR_FROM`), `src/render/models/atlasCar.ts` (the filled sets),
+`tools/blender/car_atlas.py` (`face_bounds`, the filled sets, the far bake's options).
 
 **Shared lines** (other leads' files): `src/render/city.ts` (ground and skirt tiles taken from the worker, `tilesFor`),
 `src/render/cityNext.ts` (`tiled` takes the worker's tiles), `src/render/stage.ts` (`post` getter; `reflectSky` and

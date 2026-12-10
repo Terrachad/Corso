@@ -7,6 +7,8 @@ import type { ParkedSpot } from '../sim/parking';
 import { CULL, type View } from './cull';
 
 const NEAR = 24;          // cars drawn at once (the nearest to the camera's focus)
+/** (?v=next, atlas cars) where the far copy takes over from the mid one (m); ?carfar=42 as it was, for comparison */
+export const CAR_FAR_FROM = CAR_ATLAS ? Number(new URLSearchParams(location.search).get('carfar') ?? 200) : 0;
 const RADIUS = 130;       // metres
 
 type Spot = ParkedSpot;
@@ -48,6 +50,8 @@ export class ParkedCars {
     if (this.fleet.shadows && CULL.lod) { this.fleet.nearFrom = 24; this.fleet.farFrom = 24; this.fleet.flatFrom = 40; }
     // (atlas cars: every level is one draw, so the mid copy is used again and the small far copy waits for 45 m)
     if (this.fleet.shadows && CULL.lod && CAR_ATLAS) { this.fleet.nearFrom = 20; this.fleet.farFrom = 45; }
+    // (the far copy waits for 200 m, traffic's as well: src/main.ts)
+    if (this.fleet.shadows && CULL.lod && CAR_ATLAS && CAR_FAR_FROM) this.fleet.farFrom = CAR_FAR_FROM;
   }
 
   /** The parked cars to draw: the simulation's layout (src/sim/parking.ts), so what is drawn is what cars meet. */

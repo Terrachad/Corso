@@ -37,6 +37,12 @@ OUT_FX = opt('--fx', 1024)
 OUT_MASK = opt('--mask', 512)
 MID_SIZE = opt('--mid', 512)
 FAR_SIZE = opt('--far', 256)
+# the far copy's bake: how far out its rays start and how far they reach to find the near copy (m), and the angle its
+# unwrap splits islands at. A bake at 0.12 / 0.6 / 80 degrees left the far copies' dark patches as they were (they are
+# holes in the simplified shell and parts the mask misses, not missed rays: design/PERF.md), so these stay as they were
+FAR_CAGE = opt('--far-cage', 0.03)
+FAR_RAY = opt('--far-ray', 0.3)
+FAR_ANGLE = opt('--far-angle', 70.0)
 AO_SAMPLES = opt('--ao', 128)
 ONLY = [a for a in ARGS if not a.startswith('--') and not a.isdigit()]
 
@@ -600,15 +606,15 @@ def paint_mask_tree(mat, target, image, src_uv='UVMap'):
     t = nt.nodes.new('ShaderNodeTexImage'); t.image = target
     nt.nodes.active = t; t.select = True
 
-def run_bake(obj, kind='EMIT', margin=16, selected_to_active=None):
+def run_bake(obj, kind='EMIT', margin=16, selected_to_active=None, cage=0.03, ray=0.3):
     sc = bpy.context.scene
     if selected_to_active:
         select([selected_to_active, obj], obj)
     else:
         select([obj])
     sc.render.bake.use_selected_to_active = bool(selected_to_active)
-    sc.render.bake.cage_extrusion = 0.03
-    sc.render.bake.max_ray_distance = 0.3
+    sc.render.bake.cage_extrusion = cage
+    sc.render.bake.max_ray_distance = ray
     sc.render.bake.margin = margin
     sc.render.bake.margin_type = 'EXTEND'
     sc.render.bake.use_clear = True
@@ -1028,14 +1034,14 @@ def build(name):
     select([far])
     bpy.ops.object.mode_set(mode='EDIT')
     bpy.ops.mesh.select_all(action='SELECT')
-    bpy.ops.uv.smart_project(angle_limit=math.radians(70), island_margin=0.012, area_weight=0.0, correct_aspect=False, scale_to_bounds=False)
+    bpy.ops.uv.smart_project(angle_limit=math.radians(FAR_ANGLE), island_margin=0.012, area_weight=0.0, correct_aspect=False, scale_to_bounds=False)
     bpy.ops.object.mode_set(mode='OBJECT')
     far_out = {}
     for nm in ('base', 'fx', 'mask'):
         target = bake_image('far_' + nm, FAR_SIZE * 2)
         emit_tree(hm, target, image=keep[nm], src_uv='atlas')
         emit_tree(fm, target, colour=(0, 0, 0))
-        run_bake(far, selected_to_active=high, margin=8)
+        run_bake(far, selected_to_active=high, margin=8, cage=FAR_CAGE, ray=FAR_RAY)
         far_out[nm] = pixels(target)
     bpy.data.objects.remove(high)
     sizes['far.base'] = save_texture(os.path.join(OUT_DIR, name + '.far.base'), resized(far_out['base'], FAR_SIZE), True)

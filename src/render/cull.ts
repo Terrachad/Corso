@@ -1,44 +1,9 @@
 import * as THREE from 'three';
-import { NEXT } from '../flags';
 
-// What the redesign (?v=next, desktop tier) leaves undrawn: everything outside the view, everything behind the
-// house fronts, and every shadow caster whose shadow cannot reach the view.
-//
-// Switches, for measuring one against the other: ?cull=0 turns all of it off (the city as it was drawn before),
-// ?cull=-occlusion,-casters turns the named ones off. `occlusion`, `casters` and `frustum` can also be flipped
-// while the app runs (window.__milano.cull): the picture must not change when they are.
-const param = new URLSearchParams(typeof location === 'undefined' ? '' : location.search).get('cull');
-const off = new Set(param === '0' ? ['*'] : (param ?? '').split(',').filter((s) => s.startsWith('-')).map((s) => s.slice(1)));
-// (none of it without the redesign's flag)
-const flag = (name: string) => NEXT && !off.has('*') && !off.has(name);
-/** ?cells=400: the side of a cell, to measure one size against another */
-const cellParam = Number(new URLSearchParams(typeof location === 'undefined' ? '' : location.search).get('cells'));
-export const CULL = {
-  /** ground, pavements and road layer cut into 400 m cells in place of 800 m ones, each entered in the view; at load.
-   *  (200 m cells drew fewer triangles and cost more: a frame here is bound by its draw calls, not its triangles) */
-  cells: flag('cells'),
-  /** the side of a cell of ground, pavement and road layer, and of house blocks (m) */
-  cellSize: flag('cells') ? (cellParam >= 100 ? cellParam : 400) : 800,
-  /** nothing behind the house fronts is drawn (the horizon below) */
-  occlusion: flag('occlusion'),
-  /** instanced things (trees, props, cars) outside the view are not sent to the graphics card */
-  frustum: flag('frustum'),
-  /** the shadow pass draws only what can throw a shadow into the view */
-  casters: flag('casters'),
-  /** lighter copies sooner: trees, cars, shadow stand-ins, relief; at load */
-  lod: flag('lod'),
-  /** the reflection probe sees the street, not its furniture */
-  probe: flag('probe'),
-  /** cheaper full-screen passes */
-  post: flag('post'),
-  /** house blocks drawn before the ground and the sky after everything solid, so neither is shaded where a house stands */
-  // (off unless asked for with ?cull=+order: timed against the old order it gained nothing, 12.0 against 12.7 ms
-  // in a reading that drifts by more, and it moves one-pixel lines where a wall's foot meets the pavement)
-  order: flag('order') && (param ?? '').includes('+order'),
-  /** (proofs only, set while the app runs) every tree and car at its full detail whatever its distance, so that a
-   *  picture drawn from an old sort and one from a new sort can differ only by what was culled */
-  proof: false,
-};
+// The switches (?cull, ?cells) are in src/render/cullFlags.ts.
+import { CULL } from './cullFlags';
+import { hyp } from '../sim/fmath';
+export { CULL };
 
 const BINS = 1024, STEPS = 10;
 /** how far the camera may move while an answer is in use (m); every test allows for it */
@@ -78,7 +43,7 @@ export class Horizon {
     const n = walls.length / 5;
     for (let i = 0; i < n; i++) {
       // (a wall no longer than twice the allowance is narrowed to nothing from anywhere: never entered)
-      if (Math.hypot(walls[i * 5 + 2] - walls[i * 5], walls[i * 5 + 3] - walls[i * 5 + 1]) <= MOVE * 2) continue;
+      if (hyp(walls[i * 5 + 2] - walls[i * 5], walls[i * 5 + 3] - walls[i * 5 + 1]) <= MOVE * 2) continue;
       const k = this.key((walls[i * 5] + walls[i * 5 + 2]) / 2, (walls[i * 5 + 1] + walls[i * 5 + 3]) / 2);
       let l = this.grid.get(k);
       if (!l) this.grid.set(k, (l = []));
@@ -107,7 +72,7 @@ export class Horizon {
     this.cx = cam.x; this.cy = cam.y; this.cz = cam.z;
     this.cnt.fill(0);
     const W = this.walls, R = this.reach, eye = cam.y + 0.5;
-    const cdx = cut ? cut.x - cam.x : 0, cdz = cut ? cut.z - cam.z : 0, cl = Math.hypot(cdx, cdz) || 1;
+    const cdx = cut ? cut.x - cam.x : 0, cdz = cut ? cut.z - cam.z : 0, cl = hyp(cdx, cdz) || 1;
     // walls by distance, two metres to a bucket, so each direction's stairs come out sorted
     const order = this.order;
     for (let b = 0; b < order.length; b++) if (order[b]) order[b].length = 0;
@@ -121,12 +86,12 @@ export class Horizon {
         const top = W[i * 5 + 4];
         if (top <= eye) continue;
         const ax = W[i * 5] - cam.x, az = W[i * 5 + 1] - cam.z, bx = W[i * 5 + 2] - cam.x, bz = W[i * 5 + 3] - cam.z;
-        const da = Math.hypot(ax, az), db = Math.hypot(bx, bz), far = Math.max(da, db) + MOVE;
+        const da = hyp(ax, az), db = hyp(bx, bz), far = Math.max(da, db) + MOVE;
         if (far > R) continue;
         // nearest point of the wall to the camera
         const ex = bx - ax, ez = bz - az, el2 = ex * ex + ez * ez || 1;
         const u = Math.max(0, Math.min(1, -(ax * ex + az * ez) / el2));
-        const near = Math.hypot(ax + ex * u, az + ez * u);
+        const near = hyp(ax + ex * u, az + ez * u);
         if (near < 4) continue;
         if (cut) {
           // (the cutaway's corridor: 5 m and widening, from the camera to 5 m short of the car)
@@ -181,7 +146,7 @@ export class Horizon {
     if (!this.on) return true;
     const cx = this.cx, cz = this.cz;
     const nx = cx < x0 ? x0 - cx : cx > x1 ? cx - x1 : 0, nz = cz < z0 ? z0 - cz : cz > z1 ? cz - z1 : 0;
-    const near = Math.hypot(nx, nz) - MOVE;
+    const near = hyp(nx, nz) - MOVE;
     if (near < 6) return true;
     const mx = (x0 + x1) / 2 - cx, mz = (z0 + z1) / 2 - cz;
     const mid = Math.atan2(mz, mx);
@@ -191,7 +156,7 @@ export class Horizon {
       let a = Math.atan2(pz, px) - mid;
       if (a > Math.PI) a -= TWO_PI; else if (a < -Math.PI) a += TWO_PI;
       if (a < lo) lo = a; if (a > hi) hi = a;
-      const d = Math.hypot(px, pz);
+      const d = hyp(px, pz);
       if (d > far) far = d;
     }
     const pad = MOVE / near;
@@ -300,7 +265,7 @@ export class View {
     if (!CULL.casters) return true;
     const ex = x + this.sx * top, ez = z + this.sz * top;
     const x0 = Math.min(x, ex) - r, x1 = Math.max(x, ex) + r, z0 = Math.min(z, ez) - r, z1 = Math.max(z, ez) + r;
-    const R = Math.hypot(x1 - x0, z1 - z0) / 2;
+    const R = hyp(x1 - x0, z1 - z0) / 2;
     return this.inView((x0 + x1) / 2, top / 2, (z0 + z1) / 2, R + top / 2) && this.horizon.box(x0, z0, x1, z1, top);
   }
 

@@ -15,6 +15,7 @@ import { SkyPanorama, panoramaSky, CITY_GLOW } from './skyBake';
 import { atmosphereOf } from './world/atmosphere';
 import { FarCity } from './world/farCity';
 import { LAMP_FIELD } from './world/lampField';
+import { hyp } from '../sim/fmath';
 
 /** the street lamps' light: a warm sodium white, and how many times the night's own light a lamp lays under itself */
 const LAMP_LIGHT = new THREE.Color(1, 0.66, 0.34), LAMP_GAIN = 14;
@@ -76,6 +77,8 @@ export class Stage {
   /** the redesign's computed sky, one panorama per look (src/render/skyBake.ts) */
   private pano: SkyPanorama | null = null;
   private composer: EffectComposer;
+  /** the post chain, for the load's program warming (src/render/perf/warm.ts): its passes and the buffer the scene is drawn into */
+  get post() { return this.composer; }
   private ao: any;
   private tilt: TiltShiftEffect;
   private bloom: BloomEffect;
@@ -315,7 +318,7 @@ export class Stage {
       this.probeRT = new THREE.WebGLCubeRenderTarget(256, { type: THREE.HalfFloatType });
       // (with the culling on: 350 m of street; what stands further off is behind the houses or in the haze)
       this.probeCam = new THREE.CubeCamera(0.3, CULL.probe ? 350 : 900, this.probeRT);
-      this.pmrem = new THREE.PMREMGenerator(this.renderer);
+      this.pmrem ??= new THREE.PMREMGenerator(this.renderer);
     }
     if (whole || this.probeFace < 0) {
       this.probeCam.position.set(x, y, z);
@@ -366,11 +369,24 @@ export class Stage {
     sky.frustumCulled = false;
     dome.add(sky);
     if (this.next) dome.add(streetProbe(this.sunDir, new THREE.Color(this.look.sun)));
-    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    // (one prefilter for the sky and the street's probe, kept: its programs are made once, src/render/perf/warm.ts)
+    const pmrem = this.pmrem ??= new THREE.PMREMGenerator(this.renderer);
     this.scene.environment = this.skyEnv = pmrem.fromScene(dome, 0, 1, 12000).texture;
-    pmrem.dispose();
     this.uniforms.uNight.value = night;
     this.scene.environmentIntensity = strength * this.fill;
+  }
+
+  /**
+   * (the load's program warming, src/render/perf/warm.ts) The probe's prefilter asks for its program now, drawn as
+   * it will be into a render target, so the street's first capture waits for no program.
+   */
+  prepareProbe(target: THREE.WebGLRenderTarget) {
+    if (!this.next || this.lite) return;
+    const pmrem = this.pmrem ??= new THREE.PMREMGenerator(this.renderer);
+    const held = this.renderer.getRenderTarget();
+    this.renderer.setRenderTarget(target);
+    pmrem.compileCubemapShader();
+    this.renderer.setRenderTarget(held);
   }
 
   /** Bakes a look's sky ahead of its first use (behind the loader), so a cut to it costs nothing. */
@@ -484,7 +500,7 @@ export class Stage {
     let cx = this.focus.x, cz = this.focus.z;
     if (street) {
       this.camera.getWorldDirection(this.tmp);
-      const l = Math.hypot(this.tmp.x, this.tmp.z) || 1;
+      const l = hyp(this.tmp.x, this.tmp.z) || 1;
       cx = this.camera.position.x + (this.tmp.x / l) * 110; cz = this.camera.position.z + (this.tmp.z / l) * 110;
     }
     const texel = (extent * 2) / this.sun.shadow.mapSize.x;
@@ -503,7 +519,7 @@ export class Stage {
     // (the prisms stand everywhere, inside the real blocks too, which cover them. They are left out only where the
     // roofs are cut away between the camera and the car: with a hole as wide as the held city, a cell that had
     // not arrived yet stood as bare ground)
-    const cut = this.uniforms.uCut.value ? Math.min(this.streamEdge * 0.8, Math.hypot(this.camera.position.x - this.uniforms.uFocus.value.x, this.camera.position.z - this.uniforms.uFocus.value.z) + 60) : 0;
+    const cut = this.uniforms.uCut.value ? Math.min(this.streamEdge * 0.8, hyp(this.camera.position.x - this.uniforms.uFocus.value.x, this.camera.position.z - this.uniforms.uFocus.value.z) + 60) : 0;
     this.far?.setHole(this.camera.position.x, this.camera.position.z, cut);
     // (shafts only where the shadow map is the fine one of the street views: from high up a ray never stays in it)
     this.air?.setShadow(this.shafts && street && SHAFTS ? this.sun : null);

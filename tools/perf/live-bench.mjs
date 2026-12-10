@@ -10,14 +10,19 @@
 // It refuses to start when commit headroom is under 6 GB or bf6.exe is running.
 import { spawn, spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
 
 const [query, jobsFile, outFile] = process.argv.slice(2);
 if (!query || !jobsFile || !outFile) { console.error('usage: node live-bench.mjs <query> <jobs.json> <out.json>'); process.exit(2); }
-const ROOT = 'D:/v.o-wt/portfolio-projects/milano-drive';
+// (the checkout this script lies in is the one it serves and writes to: the main one on its review port, a git
+// worktree on the harness's own port with its own dependency cache, tools/perf/vite.config.ts. The lock is shared.)
+const MAIN = 'D:/v.o-wt/portfolio-projects/milano-drive';
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..').split('\\').join('/');
+const WORKTREE = ROOT.toLowerCase() !== MAIN.toLowerCase();
 const CHROME = 'C:/Program Files/Google/Chrome/Application/chrome.exe';
-const SITE = 5191;
+const SITE = WORKTREE ? Number(process.env.CORSO_PORT ?? 5198) : 5191;
 // (the debugging port is the one this Chrome picks for itself, read from its own profile: a fixed port can be held
 // by something else, such as an adb forward to a phone, and the harness would drive that instead)
 let PORT = 0;
@@ -29,9 +34,12 @@ const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 // (each run its own name in the queue: two runs under one name would both think they hold it)
 const LOCK_NAME = `bench-${process.pid}`;
 // ---- the desktop's browser lock, shared with the other project on this PC (tools/perf/desk-lock.sh): wait in line
-const release = () => spawnSync('bash', ['tools/perf/desk-lock.sh', 'release', LOCK_NAME], { cwd: ROOT, stdio: 'inherit' });
+// (CORSO_LOCK_AS=<who>: a sitting that already holds the lock under its own name runs under it and keeps it after)
+const WHO = process.env.CORSO_LOCK_AS ?? LOCK_NAME, KEEP = !!process.env.CORSO_LOCK_AS;
+const release = () => KEEP || spawnSync('bash', ['tools/perf/desk-lock.sh', 'release', WHO], { cwd: ROOT, stdio: 'inherit' });
 log('taking the desktop browser lock');
-spawnSync('bash', ['tools/perf/desk-lock.sh', 'acquire', LOCK_NAME, String(process.pid)], { cwd: ROOT, stdio: 'inherit' });
+// (a run of its own passes its pid: the lock is given back if it dies; under a sitting's name the sitting keeps it)
+spawnSync('bash', ['tools/perf/desk-lock.sh', 'acquire', WHO, ...(KEEP ? [] : [String(process.pid)])], { cwd: ROOT, stdio: 'inherit' });
 
 // ---- guards, with the lock held (no other browser of ours loads meanwhile): commit headroom may wait up to 30 min
 const ps = (cmd) => spawnSync('powershell', ['-NoProfile', '-Command', cmd], { encoding: 'utf8' }).stdout.trim();
@@ -52,26 +60,27 @@ const up = async () => { try { const r = await fetch(`http://localhost:${SITE}/`
 let vite = null;
 if (!(await up())) {
   log('starting the review server');
-  vite = spawn(process.execPath, [`${ROOT}/node_modules/vite/bin/vite.js`, ROOT, '--config', `${ROOT}/vite.review.config.ts`], { cwd: ROOT, stdio: 'ignore' });
+  vite = spawn(process.execPath, WORKTREE ? [`${ROOT}/node_modules/vite/bin/vite.js`, '--config', `${ROOT}/tools/perf/vite.config.ts`] : [`${ROOT}/node_modules/vite/bin/vite.js`, ROOT, '--config', `${ROOT}/vite.review.config.ts`], { cwd: ROOT, stdio: 'ignore' });
   for (let i = 0; i < 120 && !(await up()); i++) await sleep(500);
   if (!(await up())) { console.error('the review server did not come up'); vite.kill(); process.exit(4); }
 }
 
 // ---- Chrome
-rmSync(profile, { recursive: true, force: true });
+// (CORSO_KEEP_PROFILE=1: the profile of the run before is kept, with its shader cache: a second visit)
+if (!process.env.CORSO_KEEP_PROFILE) rmSync(profile, { recursive: true, force: true });
 mkdirSync(profile, { recursive: true });
 const chrome = spawn(CHROME, [
   `--user-data-dir=${profile}`, '--remote-debugging-port=0', '--no-first-run', '--no-default-browser-check',
   '--disable-extensions', '--disable-sync', '--window-position=0,0', '--window-size=1920,1080', '--new-window', 'about:blank',
 ], { stdio: 'ignore' });
-const results = { query, started: new Date().toISOString(), headroomGB: head, jobs: [] };
+const results = { query, root: ROOT, started: new Date().toISOString(), headroomGB: head, jobs: [] };
 const finish = async (code) => {
   writeFileSync(outFile, JSON.stringify(results, null, 2));
   try { await cdp('Browser.close', {}, true); } catch {}
   await sleep(1500);
   spawnSync('taskkill', ['/PID', String(chrome.pid), '/T', '/F'], { stdio: 'ignore' });
   if (vite) vite.kill();
-  spawnSync('bash', ['tools/perf/desk-lock.sh', 'release', LOCK_NAME], { cwd: ROOT, stdio: 'inherit' });
+  release();
   log(`wrote ${outFile}`);
   process.exit(code);
 };
@@ -122,6 +131,8 @@ log(`ready after ${results.loadS} s`);
 const readyAt = Date.now();
 results.page = await ev("({ hidden: document.hidden, visibility: document.visibilityState, focus: document.hasFocus(), w: innerWidth, h: innerHeight, dpr: devicePixelRatio, readyAtMs: Math.round(window.__readyAt ?? -1), gpu: window.__milano.stage.gpuName })");
 log('page', JSON.stringify(results.page));
+// (the load's own account: every stage's mark, and with ?perf=load what the graphics side held the thread for)
+try { results.marks = await ev('window.__loadMarks'); results.load = await ev('window.__loadReport ? window.__loadReport() : null'); } catch (e) { results.loadError = String(e.message ?? e); }
 for (const j of jobs) {
   const s = Date.now();
   try {
@@ -133,6 +144,28 @@ for (const j of jobs) {
       writeFileSync(join(ROOT, j.file), Buffer.from(shot.data, 'base64'));
       results.jobs.push({ name: j.name, atS: Math.round((Date.now() - readyAt) / 100) / 10, file: j.file });
       log(`${j.name}: ${j.file}`);
+      continue;
+    }
+    // (an allocation job: { name, expr, heap: true }: the engine's sampling heap profiler runs while the expression
+    // does, and what was allocated is listed by function, largest first. Diagnosis only: sampling slows the page a
+    // little, so no frame time from such a job is a reading)
+    if (j.heap) {
+      await cdp('HeapProfiler.enable');
+      await cdp('HeapProfiler.startSampling', { samplingInterval: 16384, includeObjectsCollectedByMajorGC: true, includeObjectsCollectedByMinorGC: true });
+      const value = await ev(j.expr, j.timeoutS ?? 120);
+      const { profile } = await cdp('HeapProfiler.stopSampling');
+      const by = new Map();
+      let total = 0;
+      const walk = (n, path) => {
+        const f = n.callFrame, at = `${f.functionName || '(anonymous)'} ${f.url.split('/').pop().split('?')[0]}:${f.lineNumber + 1}`;
+        if (n.selfSize) { total += n.selfSize; const e = by.get(at) ?? { bytes: 0, via: path }; e.bytes += n.selfSize; by.set(at, e); }
+        for (const c of n.children ?? []) walk(c, at);
+      };
+      walk(profile.head, '');
+      const top = [...by].sort((a, b) => b[1].bytes - a[1].bytes).slice(0, j.top ?? 40).map(([at, e]) => ({ at, kB: Math.round(e.bytes / 1024), via: e.via }));
+      results.jobs.push({ name: j.name, ms: Date.now() - s, totalMB: Math.round(total / 104857.6) / 10, top, value });
+      log(`${j.name}: ${Math.round(total / 1048576)} MB allocated`);
+      writeFileSync(outFile, JSON.stringify(results, null, 2));
       continue;
     }
     const value = await ev(j.expr, j.timeoutS ?? 120);

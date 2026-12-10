@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { uploadInstances, copy16 } from './instanceUpload';
 import type { View } from './cull';
+import { hyp } from '../sim/fmath';
 
 interface Item {
   mesh: THREE.InstancedMesh;
@@ -63,7 +64,7 @@ export class InstanceCuller {
   update(x: number, z: number, cameraDistance: number, force = false) {
     const r = cameraDistance > 900 ? 0 : THREE.MathUtils.clamp(cameraDistance * 2 + 220, 320, 900) * this.scale;
     const view = r > 0 && !force ? this.view : null;
-    if (!force && Math.hypot(x - this.lastX, z - this.lastZ) < 20 && Math.abs(r - this.lastR) < 30 && (!view || view.version === this.lastV || !view.due(2, this.lastV))) return;
+    if (!force && hyp(x - this.lastX, z - this.lastZ) < 20 && Math.abs(r - this.lastR) < 30 && (!view || view.version === this.lastV || !view.due(2, this.lastV))) return;
     this.lastX = x; this.lastZ = z; this.lastR = r; this.lastV = view ? view.version : -1;
     this.drawn = 0;
     for (const it of this.items) {

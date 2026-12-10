@@ -10,6 +10,8 @@
   <body>
     <canvas id="scene" aria-label="3D map of central Milan"></canvas>
     <div id="app"></div>
+    <!-- the city's build starts before the app has loaded (src/loadEarly.ts) -->
+    <script type="module" async src="/src/loadEarly.ts"></script>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

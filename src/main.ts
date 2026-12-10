@@ -21,10 +21,9 @@ import { Fleet, heroMesh, loadCarModels, loadHeroModel, poseWheels, WHEEL_R } fr
 import { setCarNight } from './render/carLamps';
 import { loadTreeModels } from './render/props';
 import { RouteLine, Rays, Beacon, Halo } from './render/overlays';
-import type { CityBuild, WorkerMsg } from './city/build.worker';
+import type { CityBuild, CityMap, WorkerMsg } from './city/build.worker';
 import type { DetailMesh } from './city/buildingsNext';
-import BuildWorker from './city/build.worker?worker';
-import { World, STEP, type Mode, type Destination } from './sim/world';
+import { World, STEP, type Mode, type Destination, type WorldEvent } from './sim/world';
 import { Brain } from './sim/brain';
 import { RAY_ANGLES, RAY_LEN, Fate } from './sim/agent';
 import type { Route } from './sim/route';
@@ -49,6 +48,11 @@ import { ROAD } from './render/streetMaterial';
 import { RoadLayer } from './render/roadLayer';
 import { CULL, View } from './render/cull';
 import { mark, markOnce } from './loadMarks';
+import { early, startBuild } from './loadEarly';
+import { LOAD_PROBE, loadReport, longTasks } from './render/perf/loadProbe';
+import { ProgramWarmer, nextTask } from './render/perf/warm';
+import { drawCensus } from './render/perf/drawCensus';
+import { hyp } from './sim/fmath';
 
 const ACCENT = 0xff5b14;
 // bump whenever network inputs or the road surface change, so an old saved brain can't override a retrain
@@ -67,6 +71,14 @@ const canvas = document.getElementById('scene') as HTMLCanvasElement;
 const ui = buildHud(document.getElementById('app')!);
 const stage = new Stage(canvas);
 mark('stage built');
+/** how many shader programs the renderer holds: a load mark that carries it says which stage made them */
+const programCount = () => `programs ${stage.renderer.info.programs?.length ?? 0}`;
+(window as any).__loadReport = () => loadReport(stage.renderer.info.programs as any, (window as any).__loadMarks);
+// (?perf=load) every file three's loaders fetch is marked as it arrives: the last one in is what the loader waited for
+if (LOAD_PROBE) {
+  const manager = THREE.DefaultLoadingManager, itemEnd = manager.itemEnd.bind(manager);
+  manager.itemEnd = (url: string) => { mark(`file in: ${url.slice(url.lastIndexOf('/') + 1).slice(0, 60)}`); itemEnd(url); };
+}
 if (NEXT) {
   document.body.classList.add('v-next');
   document.title = `${BRAND.name} · ${BRAND.place}`;
@@ -75,6 +87,12 @@ if (NEXT) {
 const params = new URLSearchParams(location.search);
 const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches || params.has('still') || params.has('cam');
 if (params.has('still') || params.has('cam')) document.body.classList.add('review');
+// lighting look (src/render/looks.ts): ?look=golden | fog | blue (afternoon by default). Set now, while the city is
+// built: its sky is prefiltered and the full-screen passes take their final form before any program is asked for
+const lookParam = params.get('look');
+if (lookParam) stage.setLook(lookParam);
+else if (NEXT) stage.setLook('sera');
+mark('look set', stage.lookName);
 
 // ------------------------------------------------------------------ boot
 let shown = 0;
@@ -99,13 +117,20 @@ const furniturePromise = awaited('furniture', loadCarModels(new URL('models/furn
 const kitPromise = params.get('v') === 'next' && params.get('kit') !== '0' ? awaited('street kit', loadStreetKit(new URL('models/', document.baseURI).href)) : null;
 const heroPromise = awaited('hero', loadHeroModel(new URL('models/hero.glb', document.baseURI).href).catch(() => false));
 const treesPromise = awaited('trees', loadTreeModels(new URL('models/trees.glb', document.baseURI).href).catch(() => 0));
-const worker = new BuildWorker();
-worker.onerror = (e) => mark('worker error', `${e.message} at ${e.filename}:${e.lineno}`);
-worker.onmessageerror = () => mark('worker message error');
 // (?v=next on a desktop GPU: the worker also builds the redesign's facades and pavements, and stays to stream relief)
 const nextCity = NEXT && !stage.lite;
+// (the build was started by src/loadEarly.ts before this code had loaded. Where the GPU turned out weak (the lite
+// tier builds the classic city) those workers are let go and the classic build is started here)
+const crew = early.next === nextCity ? early.crew : (early.crew.forEach((m) => m.worker.terminate()), mark('build started again', nextCity ? 'redesign' : 'lite tier'), startBuild(nextCity, early.split));
+/** the worker that stays after the build, to stream relief (?v=next) */
+const worker = crew[0].worker;
 // (the look's packed arrays are asked for now, so they download and transcode while the worker builds the city)
 if (nextCity) lookTextures(stage.renderer);
+// (?v=next on a desktop GPU: shader programs are asked for ahead of the frames that need them and built by the
+// browser beside the page, src/render/perf/warm.ts; no frame is drawn behind the loader until they are ready.
+// The full-screen passes' programs are asked for now, while the worker builds the city. ?warm=0: as it was)
+const warmer = nextCity && params.get('warm') === '1' ? new ProgramWarmer(stage.renderer, () => stage.post.inputBuffer) : null;
+warmer?.passes(stage.post.passes as any).then((n) => mark('programs asked for: full-screen passes', `${n} new, ${programCount()}`));
 // (?v=next) the avenue plane trees grown in Blender (public/models/trees-next): their manifest first, for the
 // crown sizes the rows are fitted to; the meshes follow and take over from the card trees near the camera
 type PlaneManifest = { variants: { name: string; habit: number; footRadius: number; extent: { back: number; front: number } }[] };
@@ -114,23 +139,51 @@ const planeManifestPromise = nextCity
   ? awaited('plane tree manifest', fetch(new URL('models/trees-next/trees.json', document.baseURI).href).then((r) => r.json() as Promise<PlaneManifest>).then((j) => { planeManifest = j; }).catch(() => {}))
   : Promise.resolve();
 let onDetail: ((mesh: DetailMesh) => void) | null = null;
-worker.postMessage({ url: new URL('data/milano.json', document.baseURI).href, next: nextCity, chunk: CULL.cells ? Math.min(400, CULL.cellSize) : 400,
-  // (?world=...: the world lead's switches for the kerbs and pavements, read by the worker: src/city/pavement.ts)
-  world: (new URLSearchParams(location.search).get('world') ?? '').split(',') });
-worker.onmessage = async (e: MessageEvent<WorkerMsg>) => {
+const shares: Partial<CityBuild>[] = [];
+let loadShown = 0;
+// (the simulation's world is built from the map alone: it is built as soon as the map is read, while the workers
+// build the city, and the start takes it over when the city is in)
+let gotMap!: (map: CityMap) => void;
+const mapIn = new Promise<CityMap>((r) => { gotMap = r; });
+const worldIn = mapIn.then(startWorld);
+const onWorker = (from: Worker, tag: string) => async (e: MessageEvent<WorkerMsg>) => {
   const m = e.data;
-  if (m.type === 'progress') { mark(`worker: ${m.stage}`); setLoad(m.stage, m.value); }
+  // (three workers report side by side: the loader shows the furthest of them and never steps back)
+  if (m.type === 'progress') { mark(`worker${tag}: ${m.stage}`); if (m.value >= loadShown) { loadShown = m.value; setLoad(m.stage, m.value); } }
+  else if (m.type === 'part') mark(`worker${tag} part: ${m.name}`, `${m.ms} ms`);
   else if (m.type === 'error') { mark('worker failed', m.message); setLoad(`Could not load the map: ${m.message}`, 1); ui.loader.classList.add('failed'); }
   else if (m.type === 'detail') onDetail?.(m.mesh);
+  else if (m.type === 'map') { mark('map in'); gotMap(m.map); }
   else {
-    if (!nextCity) worker.terminate();
+    if (from !== worker || !nextCity) from.terminate();
+    if (m.share) { mark(`worker${tag} done`); shares.push(m.build); if (shares.length < 3) return; }
+    // (the pieces of one build: each key comes from one worker; the counts are added together)
+    const build = Object.assign({}, await mapIn, ...(m.share ? shares : [m.build]), { stats: Object.assign({}, ...(m.share ? shares : [m.build]).map((b) => b.stats)) }) as CityBuild;
     mark('worker done');
     setLoad('Starting the engine', 0.97);
     const [brainFile] = await Promise.all([brainPromise, carsPromise, treesPromise, furniturePromise, heroPromise, planeManifestPromise, kitPromise]);
     mark('assets in');
-    boot(m.build, brainFile);
+    if (LOAD_PROBE && params.get('perf')!.split(',').includes('hash')) mark('build hash', buildHash(build));
+    await boot(build, brainFile, await worldIn);
   }
 };
+for (const m of crew) m.take(onWorker(m.worker, m.only && m.only !== 'buildings' ? ` (${m.only})` : ''));
+
+/** (?perf=load,hash) every buffer and list of a build in one figure, to show that a build shared between workers is the build of one */
+function buildHash(build: CityBuild) {
+  let h = 0x811c9dc5, bytes = 0;
+  const eat = (u: Uint8Array) => { for (let i = 0; i < u.length; i++) h = Math.imul(h ^ u[i], 0x01000193); bytes += u.length; };
+  const text = new TextEncoder();
+  const walk = (v: unknown, key: string) => {
+    eat(text.encode(key));
+    if (ArrayBuffer.isView(v)) eat(new Uint8Array(v.buffer, v.byteOffset, v.byteLength));
+    else if (Array.isArray(v) && (v.length === 0 || typeof v[0] !== 'object')) eat(text.encode(JSON.stringify(v)));
+    else if (v && typeof v === 'object') for (const k of Object.keys(v).sort()) walk((v as Record<string, unknown>)[k], k);
+    else eat(text.encode(String(v)));
+  };
+  walk(build, '');
+  return `${(h >>> 0).toString(16)} over ${bytes} bytes`;
+}
 
 function loadPilot(file: any): { brain: Brain; source: 'saved' | 'shipped' | 'preview' | 'none' } {
   if (previewBrain) {
@@ -146,8 +199,47 @@ function loadPilot(file: any): { brain: Brain; source: 'saved' | 'shipped' | 'pr
   return b ? { brain: b, source: 'shipped' } : { brain: new Brain(), source: 'none' };
 }
 
+/**
+ * The simulation's world: its streets, traffic, trams and the car's first trip, from the map alone. The calls and
+ * their order are the start's own, so a seed gives the same world. What the world says meanwhile (the first trip's
+ * route) is kept and given to the start when it listens.
+ */
+async function startWorld(map: CityMap) {
+  const brainFile = await brainPromise;
+  const names = map.meta.names;
+  const landmarks: Destination[] = map.meta.landmarks.map(([label, x, y]) => ({ label, x: x / 10, y: y / 10 }));
+  const pilot = loadPilot(brainFile);
+  // (?seed=N: the simulation's seed, to replay a start; otherwise from the clock)
+  const seedParam = Number(params.get('seed'));
+  const seed = params.has('seed') && Number.isInteger(seedParam) ? seedParam & 0xffff : Date.now() & 0xffff;
+  mark('world', `seed ${seed}`);
+  const world = new World(map.graph, map.asphalt, map.furniture, names, pilot.brain, landmarks, seed, map.meta.bounds.map((v) => v / 10) as [number, number, number, number]);
+  let said: WorldEvent[] | null = [];
+  world.on((e) => said?.push(e));
+  await nextTask();
+  mark('world: traffic, trams, parking');
+  // denser traffic and trams on the real lines (src/sim/appSetup.ts: the measuring tools use the same setup)
+  // weak GPUs (lite tier): a little less traffic and fewer trams in the bubble around the car
+  setupLikeApp(world, map.trams, stage.phone, Number(params.get('trams') ?? (stage.lite ? 8 : 10)), stage.lite ? (stage.phone ? 55 : 95) : undefined);
+  // (two route searches a simulation step for traffic, the rest wait a step: a step stays a few milliseconds in a
+  // frame instead of 10 to 30 when a car tries goal after goal; ?plans=N, 0 for as many as needed)
+  world.traffic.planBudget = Number(params.get('plans') ?? 2) || Infinity;
+  await nextTask();
+  // --- the first trip: from the Castello to the Duomo
+  const byName = (s: string) => landmarks.find((l) => l.label.includes(s)) ?? landmarks[0];
+  mark('world: first trip');
+  world.begin(byName('Castello'), byName('Duomo'));
+  mark('world: trip set');
+  /** the start listens from here on: what the world said before, to be said again where the first trip was set */
+  const listen = () => { const s = said ?? []; said = null; return s; };
+  return { world, names, landmarks, pilot, listen };
+}
+
 // ------------------------------------------------------------------ app
-function boot(build: CityBuild, brainFile: any) {
+async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnType<typeof startWorld>>) {
+  // (with the programs warmed ahead, the start is cut into tasks at its stages, so the loader keeps moving and the
+  // models that arrive meanwhile are parsed between them; otherwise it is one task, as it was)
+  const breathe = warmer ? nextTask : () => undefined;
   // what the ground looks like everywhere (stone streets, tram corridors, parking, water as well as asphalt):
   // trees, poles and lamps are kept off anything that reads as roadway
   mark('boot');
@@ -167,6 +259,7 @@ function boot(build: CityBuild, brainFile: any) {
   const view = nextCity && build.occluders ? new View(build.occluders) : null;
   if (view) stage.shadowHook = (on) => view.show(on);
   // (weak GPUs keep the lighter ground under ?v=next too)
+  await breathe();
   mark('boot: view');
   const city = createCity(build, stage.uniforms, createFacadeAtlas(stage.renderer), nextCity, nextCity ? { u: stage.uniforms, renderer: stage.renderer, sunDir: stage.sunUniform, worker, wet: stage.wet, view: view ?? undefined } : undefined);
   city.forest.view = view;
@@ -175,17 +268,13 @@ function boot(build: CityBuild, brainFile: any) {
   // (?v=next) what lies on the roadway: lane lines, wear, covers, zebras, arrows, bays
   const roadLayer = nextCity && build.roadMarks ? new RoadLayer(build.roadMarks, stage.renderer, view ?? undefined) : null;
   if (roadLayer) stage.scene.add(roadLayer.group);
+  // (the city's programs are asked for now, while the rest of the start runs: they are most of them)
+  warmer?.scene(stage.scene, stage.camera).then((n) => mark('programs asked for: the city', `${n} new, ${programCount()}`)).catch((e) => mark('warming failed', String((e as Error)?.stack ?? e).slice(0, 1500)));
+  await breathe();
   mark('boot: city and road layer');
   // modelled landmarks stream in after the first frame
   placeLandmarks(stage.scene);
-  const names = build.meta.names;
-  const landmarks: Destination[] = build.meta.landmarks.map(([label, x, y]) => ({ label, x: x / 10, y: y / 10 }));
-  const pilot = loadPilot(brainFile);
-  // (?seed=N: the simulation's seed, to replay a start; otherwise from the clock)
-  const seedParam = Number(params.get('seed'));
-  const seed = params.has('seed') && Number.isInteger(seedParam) ? seedParam & 0xffff : Date.now() & 0xffff;
-  mark('boot: world', `seed ${seed}`);
-  const world = new World(build.graph, build.asphalt, build.furniture, names, pilot.brain, landmarks, seed, build.meta.bounds.map((v) => v / 10) as [number, number, number, number]);
+  const { world, names, landmarks, pilot } = started;
 
   ui.nBuildings.textContent = build.stats.buildings.toLocaleString('en');
   ui.nStreets.textContent = world.streets.roadWidth.length.toLocaleString('en');
@@ -215,13 +304,7 @@ function boot(build: CityBuild, brainFile: any) {
   // a Milan mix: Fiats everywhere, white Prius taxis
   const modelOf = (t: number) => { const u = (t * 7.31) % 1; return u < 0.42 ? 'fiat_500' : u < 0.8 ? 'punto' : 'prius'; };
   const colourOf = (t: number) => (modelOf(t) === 'prius' && (t * 13.7) % 1 < 0.7 ? 0xf4f3ef : Fleet.colorFor(t));
-  // denser traffic and trams on the real lines (src/sim/appSetup.ts: the measuring tools use the same setup)
-  // weak GPUs (lite tier): a little less traffic and fewer trams in the bubble around the car
-  mark('boot: traffic, trams, parking');
-  setupLikeApp(world, build.trams, stage.phone, Number(params.get('trams') ?? (stage.lite ? 8 : 10)), stage.lite ? (stage.phone ? 55 : 95) : undefined);
-  // (two route searches a simulation step for traffic, the rest wait a step: a step stays a few milliseconds in a
-  // frame instead of 10 to 30 when a car tries goal after goal; ?plans=N, 0 for as many as needed)
-  world.traffic.planBudget = Number(params.get('plans') ?? 2) || Infinity;
+  await breathe();
   mark('boot: street furniture');
   if (world.parked) parked.setSpots(world.parked.spots);
   if (roadLayer && world.parked) roadLayer.setBays(world.parked.spots, (x, z, dx, dz, max) => world.surface.ray(x, z, dx, dz, max));
@@ -265,6 +348,7 @@ function boot(build: CityBuild, brainFile: any) {
   culler.add(lampPosts); culler.add(lamps); culler.add(city.chimneys, 0.8);
   if (overhead) { stage.scene.add(overhead.group); if (!kit) culler.add(overhead.poles); }
   // (?v=next) the tree rows of the viali and wide streets, fitted between kerb and house fronts
+  await breathe();
   mark('boot: tree rows');
   let planeTrees: PlaneTrees | null = null;
   let avenue: AvenueRows | null = null, avenueStats: ReturnType<typeof avenueTrees>['stats'] | null = null;
@@ -302,6 +386,7 @@ function boot(build: CityBuild, brainFile: any) {
     for (const t of rows.trees) trunks.push(t.x, t.z);
   }
   // (?v=next) bollards and bins on the pavements
+  await breathe();
   mark('boot: street life');
   // (models: the ground's surface and the bus stops, so a kiosk stands on paving and clear of a shelter)
   const life = nextCity ? streetLife(world.streets, placeOn, trunks, kit, build.walls, (x, z) => groundMap.surfAt(x, z), build.furniture.busStops) : null;
@@ -354,6 +439,7 @@ function boot(build: CityBuild, brainFile: any) {
   const beams = new Headlights(220, stage.uniforms.uNight);
   stage.scene.add(beams.mesh);
 
+  await breathe();
   mark('boot: camera, interface');
   const rig = new CameraRig(stage.camera, canvas);
   if (NEXT) {
@@ -395,7 +481,8 @@ function boot(build: CityBuild, brainFile: any) {
   syncNarrow();
 
   let currentRoute: Route | null = null;
-  world.on((e) => {
+  const heard = started.listen();
+  const onWorld = (e: WorldEvent) => {
     if (e.type === 'route') {
       pickLook();
       currentRoute = e.route;
@@ -411,7 +498,8 @@ function boot(build: CityBuild, brainFile: any) {
       ui.adopt.toggleAttribute('disabled', false);
     }
     markStops();
-  });
+  };
+  world.on(onWorld);
 
   function markStops() {
     for (const [label, b] of stopButtons) b.setAttribute('aria-current', String(world.mode !== 'evolve' && world.destination?.label === label));
@@ -481,24 +569,22 @@ function boot(build: CityBuild, brainFile: any) {
   canvas.addEventListener('pointerleave', () => { ui.tip.classList.remove('show'); document.body.classList.remove('picking'); });
 
   // --- opening shot: high above the Castello, sweeping down to the car
-  const byName = (s: string) => landmarks.find((l) => l.label.includes(s)) ?? landmarks[0];
-  mark('boot: first trip');
-  world.begin(byName('Castello'), byName('Duomo'));
-  mark('boot: trip set');
+  // (the first trip was set when the world was built, src/main.ts startWorld: what it said is heard here)
+  for (const e of heard) onWorld(e);
   rig.jumpTo(world.hero.x, world.hero.y);
   rig.azimuth = world.hero.h - 1.2;
   rig.distance = reduceMotion ? CHASE.d : 1900;
   rig.polar = reduceMotion ? CHASE.p : 0.42;
   rig.frame(CHASE.d, CHASE.p);
   rig.ease = reduceMotion ? 6 : 1.1; // slow, cinematic first descent
-  setTimeout(() => { rig.ease = 6; }, 4200);
+  // (the descent eases slowly for its first four seconds on screen: from the hand-over when no frame is drawn
+  // behind the loader, from here when frames run behind it as they did)
+  const quicken = () => setTimeout(() => { rig.ease = 6; }, 4200);
+  if (!warmer) quicken();
 
   function setPressed(b: HTMLElement, v: boolean) { b.setAttribute('aria-pressed', String(v)); }
 
-  // lighting look (src/render/looks.ts): ?look=golden | fog | blue (afternoon by default)
-  const lookParam = params.get('look');
-  if (lookParam) stage.setLook(lookParam);
-  else if (NEXT) stage.setLook('sera');
+  // (the lighting look was set at the start, lookParam above)
   // (?v=next) the director's light: of the two suns, the one that lies closer to the axis of the street the car
   // is on, so it rakes one side and runs along the roadway. Chosen when a trip starts or the car is placed: a cut,
   // never a blend while driving
@@ -726,7 +812,7 @@ function boot(build: CityBuild, brainFile: any) {
     const far = rig.distance > 160;
     for (let i = 0; i < landmarks.length; i++) {
       const l = landmarks[i], e = labelEls[i];
-      const d = Math.hypot(l.x - stage.camera.position.x, l.y - stage.camera.position.z);
+      const d = hyp(l.x - stage.camera.position.x, l.y - stage.camera.position.z);
       const show = far ? d < rig.distance * 2.6 : d < 520 && d > 50;
       if (show) {
         v3.set(l.x, far ? 40 : 44, l.y).project(stage.camera);
@@ -912,7 +998,7 @@ function boot(build: CityBuild, brainFile: any) {
     stage.scene.traverse((o) => { if (o.frustumCulled) { culled.push(o); o.frustumCulled = false; } });
     mark('reveal: warm-up frame');
     stage.render(0);
-    mark('reveal: warm-up frame drawn');
+    mark('reveal: warm-up frame drawn', programCount());
     for (const o of culled) o.frustumCulled = true;
     stage.camera.position.copy(saved.p);
     stage.camera.quaternion.copy(saved.q);
@@ -924,18 +1010,45 @@ function boot(build: CityBuild, brainFile: any) {
     mark('reveal: first frame drawn');
     setLoad('Ready', 1);
     (window as any).__readyAt = performance.now(); // time to interactive, for the perf readout
+    live = true;
+    if (warmer) quicken();
     revealUi();
   };
   // the warm-up frame inside reveal() compiles and uploads everything through the real post chain;
   // a timer (not rAF / compileAsync polling) keeps this working in background tabs
   // (the picture is not handed over on stand-ins: the warm-up frame and the first frame wait for the look's arrays,
   // the photo sets, the leaves and the models, and the street is captured for the ground's light once they are in)
-  mark('boot: done, waiting for textures and models');
+  mark('boot: done, waiting for textures and models', programCount());
+  // (the scene's programs are asked for now, and build while the models arrive and are parsed; the relief round
+  // the start is asked of the worker now too, so it stands when the opening comes down to the street)
+  if (warmer) { city.detail?.update(world.hero.x, world.hero.y, 0); stage.prepareProbe(stage.post.inputBuffer); }
+  const askedAtBoot = warmer?.scene(stage.scene, stage.camera).then((n) => { mark('programs asked for: the scene', `${n} new, ${programCount()}`); warmer.textures(stage.scene); }).catch((e) => mark('warming failed', String((e as Error)?.stack ?? e).slice(0, 1500)));
   // (the classic app and the lite tier draw from the palette and hand over as they did)
-  (nextCity ? assetsReady() : Promise.resolve(true)).then((inTime) => {
+  (nextCity ? assetsReady() : Promise.resolve(true)).then(async (inTime) => {
     mark(inTime ? 'assets in, reveal queued' : 'assets late, reveal queued');
+    // (a warming that fails is marked and the start goes on: the first frame then makes what is missing)
+    if (warmer) try {
+      // (what arrived since: car, tram and tree models, the landmark, relief)
+      await askedAtBoot;
+      const late = await warmer.scene(stage.scene, stage.camera) + await warmer.passes(stage.post.passes as any);
+      mark('programs asked for: the models', `${late} new, ${programCount()}`);
+      warmer.textures(stage.scene).then((n) => mark('textures sent', String(n)));
+      // (?bufs=0: the buffers go up with the first frame, as they did)
+      if (params.get('bufs') !== '0') warmer.buffers(stage.scene).then((n) => mark('buffers sent', `${n} meshes`));
+      const s = await warmer.settled();
+      mark('programs ready', `${programCount()}, waited ${s.ms} ms, ${s.left} still building`);
+    } catch (e) { mark('warming failed', String((e as Error)?.stack ?? e).slice(0, 1500)); }
     probe.force = true;
     if (!inTime) photoSetsReady().then(() => { probe.force = true; });
+    if (warmer) {
+      // (the first frame, in a task of its own: the street as the camera stands, its reflection capture taken)
+      await nextTask();
+      const pose = drawCars(1);
+      rig.update(0, pose.x, pose.z, pose.h);
+      present(pose, 0);
+      mark('first frame drawn', programCount());
+      await nextTask();
+    }
     setTimeout(reveal, 30);
   });
 
@@ -943,7 +1056,7 @@ function boot(build: CityBuild, brainFile: any) {
     if (params.has('cam') || params.has('still')) ui.loader.style.display = 'none';
     ui.loader.classList.add('done');
     document.body.classList.add('ready');
-    mark('ready');
+    { const lt = longTasks(0); mark('ready', `${programCount()}; long tasks ${lt.n}, over 200 ms ${lt.over200}, worst ${lt.worst} ms, sum ${lt.sum} ms`); }
     if (pilot.source === 'none') caption('No trained network found', 'Use Evolve to train one', true);
     else if (pilot.source === 'saved') caption('Driving with your evolved network', 'Saved in this browser');
     else if (pilot.source === 'preview') caption(`Driving with the training run's network from generation ${brainFile?.generation ?? '?'}`, 'A preview: the app keeps its own network');
@@ -1000,7 +1113,7 @@ function boot(build: CityBuild, brainFile: any) {
       city.stream.perFrame = rig.distance >= 400 ? 2 : 1;
       city.stream.update(rig.target.x, rig.target.z, rig.distance, !calm);
       // (measured from the camera: it stands behind the view's centre, so the edge is that much nearer to it)
-      stage.setStreamEdge(Math.max(600, city.stream.reachFor(rig.distance) - Math.hypot(stage.camera.position.x - rig.target.x, stage.camera.position.z - rig.target.z)));
+      stage.setStreamEdge(Math.max(600, city.stream.reachFor(rig.distance) - hyp(stage.camera.position.x - rig.target.x, stage.camera.position.z - rig.target.z)));
     }
     if (st) lap('stream');
     if (contact) { contact.position.set(hero.position.x, 0.014, hero.position.z); contact.rotation.y = hero.rotation.y; contact.visible = rig.distance < 400; }
@@ -1008,7 +1121,7 @@ function boot(build: CityBuild, brainFile: any) {
     // (a face a frame, and never in a frame that sorts the view or one of its followers)
     // (the first frame of a load and a change of look take it at once, from however high: until the street has been
     // captured the ground is lit by the bare sky, which is cooler, and the opening descent showed a blue street)
-    if (nextCity && (probe.force || (rig.distance < 400 && calm)) && (probe.force || stage.probeBusy || Math.hypot(hero.position.x - probe.x, hero.position.z - probe.z) > 12)) {
+    if (nextCity && (probe.force || (rig.distance < 400 && calm)) && (probe.force || stage.probeBusy || hyp(hero.position.x - probe.x, hero.position.z - probe.z) > 12)) {
       if (probe.force || !stage.probeBusy) { probe.x = hero.position.x; probe.z = hero.position.z; }
       // (the car and the interface's own marks are not part of the street)
       // (it looks all round the car: every cell held is in it, in sight of the camera or not)
@@ -1018,7 +1131,7 @@ function boot(build: CityBuild, brainFile: any) {
       probe.force = false;
       if (st) lap('probe');
     }
-    if (starting) mark('present: cells and probe');
+    if (starting) mark('present: cells and probe', programCount());
     culler.update(rig.target.x, rig.target.z, rig.distance);
     if (starting) mark('present: props sorted', `camera ${stage.camera.position.toArray().map((v) => Math.round(v)).join(',')} distance ${Math.round(rig.distance)}`);
     stage.stats?.cpu('sort', performance.now() - tp);
@@ -1034,17 +1147,19 @@ function boot(build: CityBuild, brainFile: any) {
     }
     if (planeTrees) { const sc = stage.sun.shadow.camera; planeTrees.uniforms.uShadowSpan.value = sc.far - sc.near; }
     stage.render(dt);
-    if (starting) { mark('present: drawn'); starting = false; }
+    if (starting) { mark('present: drawn', programCount()); starting = false; }
     view?.drawn();
     placeLabels();
   };
 
   /** a measurement is stepping the frames itself */
   let stepping = false;
+  /** frames are drawn (with the programs warmed ahead, none is drawn behind the loader before they are ready) */
+  let live = !warmer;
   const frame = (now: number) => {
     const tf = performance.now();
     if (starting) markOnce('frame: first', `frame time ${now.toFixed(0)}, clock ${performance.now().toFixed(0)}, last ${last.toFixed(0)}`);
-    if (stepping) { last = now; requestAnimationFrame(frame); return; }
+    if (stepping || !live) { last = now; requestAnimationFrame(frame); return; }
     // (never negative: a frame's time is when the browser began it, which can lie seconds before the clock read at
     // the end of a long start or on coming back to the tab; a negative step sent the camera's easing to 1e144 m and
     // the load never finished)
@@ -1262,7 +1377,7 @@ function boot(build: CityBuild, brainFile: any) {
     return {
       worst: worstFrames(opts.live ? 'dt' : 'frame'), spread: spreadOf(),
       view: opts.view ?? null, drive: !!opts.drive, hidden: document.hidden, size: `${canvas.width}x${canvas.height}`, gpuName: stage.gpuName,
-      look: stage.lookName, metres: Math.round(Math.hypot(world.hero.x - from.x, world.hero.y - from.y)), crashes: world.stats.crashes - from.crashes,
+      look: stage.lookName, metres: Math.round(hyp(world.hero.x - from.x, world.hero.y - from.y)), crashes: world.stats.crashes - from.crashes,
       ...sum, stream: city.stream ? { ...city.stream.stats } : null, reliefTris: city.detail?.tris ?? 0,
       cull: { ...CULL }, sight: view ? { ...view.stats, horizon: { ...view.horizon.stats } } : null, rows: avenue ? { ...avenue.stats } : null, props: culler.drawn,
     };
@@ -1478,5 +1593,7 @@ function boot(build: CityBuild, brainFile: any) {
     walk(stage.scene);
     return [...by].sort((a, b) => b[1].tris - a[1].tris).slice(0, 16).map(([k, v]) => `${k}: ${v.calls} calls, ${Math.round(v.tris / 1000)}k tris, casts ${Math.round(v.shadowTris / 1000)}k`);
   };
-  (window as any).__milano = { cull: CULL, view, world, stage, rig, city, build, perf, setMode, ui, advance, hold, capture, shot, place, bench, census, ab, abDrive, trial, worstFrames, spreadOf, avenueRows: avenue, hero, THREE_: THREE, VIEWS, ROAD, roadLayer, LOOKS, overhead, life, parked, modelTraffic, tramView, groundMap, furniture, lampPosts, culler, avenue, avenueStats };
+  /** one frame's draw calls as the renderer makes them, by pass and kind (src/render/perf/drawCensus.ts) */
+  const draws = () => drawCensus(stage.renderer, () => stage.stats?.current ?? '', () => { advance(0); });
+  (window as any).__milano = { draws, cull: CULL, view, world, stage, rig, city, build, perf, setMode, ui, advance, hold, capture, shot, place, bench, census, ab, abDrive, trial, worstFrames, spreadOf, avenueRows: avenue, hero, THREE_: THREE, VIEWS, ROAD, roadLayer, LOOKS, overhead, life, parked, modelTraffic, tramView, groundMap, furniture, lampPosts, culler, avenue, avenueStats };
 }

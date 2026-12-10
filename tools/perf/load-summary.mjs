@@ -12,6 +12,10 @@ if (L) {
   console.log('calls by kind', JSON.stringify(L.totals));
   console.log('slowest programs');
   for (const p of L.slowest.slice(0, 14)) console.log(`  ${String(p.waitMs).padStart(7)} ms  made ${p.madeAt} asked ${p.askedAt}  ${p.name}`);
+  if (L.longestBuilds) {
+    console.log('longest builds, made to ready');
+    for (const p of L.longestBuilds) console.log(`  ${String(p.buildMs).padStart(6)} ms  made ${p.madeAt} ready ${p.readyAt}  ${p.name.replace(/\s+/g, ' ').slice(0, 110)}`);
+  }
   console.log('slowest calls');
   for (const c of L.slowCalls.slice(0, 14)) console.log(`  ${String(c.ms).padStart(7)} ms at ${c.at} ${c.kind} ${c.program ?? ''}`);
   console.log('stages with programs made or 250 ms and more');

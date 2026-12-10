@@ -13,6 +13,7 @@ import { buildBuildingsNext, buildDetail, type DetailMesh } from './buildingsNex
 import { buildPavement, pavementSwitches, type Pavement } from './pavement';
 import { F32 as NextF32 } from './geomUtil';
 import { buildRoadMarks, groundAux, type RoadMarks } from './roadMarks';
+import { byCentroid, byOverlap, slabEnd, type Tiles } from './tiles';
 
 export interface BuildingChunk {
   position: Float32Array;
@@ -64,6 +65,8 @@ export interface CityBuild {
   roadMarks?: RoadMarks;
   /** ?v=next only: every wall drawn from the ground up (ax, az, bx, bz, top in metres): what hides the city behind it */
   occluders?: Float32Array;
+  /** the flat layers split into the page's tiles (src/city/tiles.ts), by layer: ground, skirt, strip, paint, pave, kerb, bed, gutter */
+  tiles?: Record<string, Tiles>;
 }
 /** the parts of a build that come straight from the city file: the simulation's world is built from them */
 export type CityMap = Pick<CityBuild, 'meta' | 'graph' | 'asphalt' | 'furniture' | 'trams'>;
@@ -980,7 +983,7 @@ function wallSegments(f: CityFile) {
 let kept: CityFile | null = null;
 /** what a worker builds when the build is shared between three (`only` in the request): the pieces of one CityBuild */
 export type BuildShare = 'buildings' | 'ground' | 'pavement';
-self.onmessage = async (e: MessageEvent<{ url?: string; next?: boolean; detail?: string; chunk?: number; world?: string[]; only?: BuildShare }>) => {
+self.onmessage = async (e: MessageEvent<{ url?: string; next?: boolean; detail?: string; chunk?: number; world?: string[]; only?: BuildShare; tile?: number }>) => {
   if (e.data.detail !== undefined) {
     if (!kept) return;
     const mesh = buildDetail(kept, e.data.detail);
@@ -1005,6 +1008,9 @@ self.onmessage = async (e: MessageEvent<{ url?: string; next?: boolean; detail?:
     const build: Partial<CityBuild> = {};
     const transfer: Transferable[] = [];
     const stats: Record<string, number> = {};
+    // (the flat layers, split into the page's tiles of `tile` m where they are built: src/city/tiles.ts)
+    const tile = e.data.tile, tiles: Record<string, Tiles> = {};
+    const keepTiles = (name: string, t: Tiles) => { tiles[name] = t; transfer.push(t.keys.buffer, t.start.buffer, t.index.buffer); if (t.box) transfer.push(t.box.buffer); };
     if (does('buildings')) {
       post({ type: 'progress', stage: 'Raising buildings', value: 0.35 });
       let nextChimneys: NextF32 | null = null;
@@ -1061,6 +1067,12 @@ self.onmessage = async (e: MessageEvent<{ url?: string; next?: boolean; detail?:
         transfer.push(ground.position.buffer, ground.color.buffer, ground.index.buffer, ground.surf.buffer, skirt.position.buffer, skirt.alpha.buffer, skirt.index.buffer);
         if (roadMarks) for (const m of [roadMarks.strip, roadMarks.paint]) transfer.push(m.position.buffer, m.uv.buffer, m.a.buffer, m.b.buffer, m.c.buffer, m.index.buffer);
         if (ground.aux) transfer.push(ground.aux.buffer);
+        if (tile) {
+          keepTiles('ground', byOverlap(ground.position, ground.index, tile, slabEnd(ground.position, ground.index)));
+          keepTiles('skirt', byCentroid(skirt.position, skirt.index, tile, true));
+          if (roadMarks) for (const name of ['strip', 'paint'] as const) keepTiles(name, byCentroid(roadMarks[name].position, roadMarks[name].index, tile, true));
+          part('tiles');
+        }
       }
     }
     if (does('pavement') && next) {
@@ -1070,7 +1082,12 @@ self.onmessage = async (e: MessageEvent<{ url?: string; next?: boolean; detail?:
       build.pavement = pavement;
       for (const m of [pavement.pave, pavement.kerb]) transfer.push(m.position.buffer, m.normal.buffer, m.uv.buffer, m.kind.buffer, m.index.buffer);
       transfer.push(pavement.gutter.position.buffer, pavement.gutter.alpha.buffer, pavement.gutter.index.buffer);
+      if (tile) {
+        for (const name of ['pave', 'kerb', 'bed', 'gutter'] as const) keepTiles(name, byCentroid(pavement[name].position, pavement[name].index, tile, true));
+        part('tiles');
+      }
     }
+    if (Object.keys(tiles).length) build.tiles = tiles;
     build.stats = stats;
     // (a share is a piece of the build: the page puts the three together, src/main.ts)
     post({ type: 'done', build: build as CityBuild, share: only }, transfer);

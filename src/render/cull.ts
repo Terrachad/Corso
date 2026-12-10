@@ -189,7 +189,7 @@ export class View {
   private m = new THREE.Matrix4();
   private fr = new THREE.Frustum();
   private dir = new THREE.Vector3(); private lastDir = new THREE.Vector3(); private lastPos = new THREE.Vector3(1e9, 0, 0);
-  private lastH = -1; private lastFlags = '';
+  private lastH = -1; private lastFlags = -1;
   /** grows whenever an answer may have changed: copies are sorted again when it does */
   version = 0;
   /** where a shadow falls from a point a metre up: (x, z) per metre of height */
@@ -210,7 +210,8 @@ export class View {
   }
 
   update(camera: THREE.PerspectiveCamera, cut: THREE.Vector3 | null, force = false) {
-    const flags = `${CULL.occlusion}${CULL.frustum}${CULL.casters}${CULL.proof}`;
+    // (the switches as bits: a string a frame was garbage)
+    const flags = (CULL.occlusion ? 1 : 0) | (CULL.frustum ? 2 : 0) | (CULL.casters ? 4 : 0) | (CULL.proof ? 8 : 0);
     if (flags !== this.lastFlags) { this.lastFlags = flags; force = true; }
     this.horizon.update(camera.position, cut, force);
     camera.getWorldDirection(this.dir);

@@ -20,6 +20,8 @@ export interface BuildCrewMember { worker: Worker; only?: BuildShare; take(f: (e
 export function startBuild(next: boolean, split: boolean): BuildCrewMember[] {
   const request = {
     url: new URL('data/milano.json', document.baseURI).href, next, chunk: CULL.cells ? Math.min(400, CULL.cellSize) : 400,
+    // (the side of the ground's, the pavements' and the road layer's tiles: the workers split them, src/city/tiles.ts)
+    tile: CULL.cellSize,
     // (?world=...: the world lead's switches for the kerbs and pavements, read by the worker: src/city/pavement.ts)
     world: (params.get('world') ?? '').split(','),
   };
@@ -44,8 +46,8 @@ const phone = matchMedia('(pointer: coarse)').matches && Math.min(screen.width, 
  */
 export const early = (() => {
   const next = NEXT && !phone && params.get('lite') !== '1';
-  // (?split=1: the build shared between three workers)
-  const split = params.get('split') === '1';
+  // (the build shared between three workers; ?split=0: one worker builds it all)
+  const split = params.get('split') !== '0';
   mark('build started early', next ? (split ? 'three workers' : 'one worker') : 'classic');
   return { next, split, crew: startBuild(next, split) };
 })();

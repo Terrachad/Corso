@@ -1,33 +1,85 @@
 # Performance: the load, the drive's draw calls, the frame's garbage
 
-The performance lead's record. On-screen readings are in `PERF-LOG.md`; every number there and here that is a time
-on screen comes from `tools/perf/live-bench.mjs`. Counters, load marks and node timings are diagnosis only.
+The performance lead's record. On-screen readings are in `PERF-LOG.md`; every time on screen named here comes from
+`tools/perf/live-bench.mjs`. Counters, load marks, the load report and node timings are diagnosis only.
 
-## Where it started (2026-12-10, `review/load-d0.json`, `?v=next&perf=load`)
+## The load
 
-- 33.7 s from navigation to ready on the desktop (RTX 2070, 1891 x 884, the live harness's fresh profile).
-- The worker built the city in one thread from 1.8 to 7.7 s: buildings 0.95 s, ground and skirts 0.84, trees
-  0.67, road marks 1.1, pavements and kerbs 2.07.
-- The start ran in one task of 3.5 s (7.7 to 11.2 s).
-- The first frame behind the loader held the thread for 13.6 s, compiling shader programs one after another; the
-  models that had arrived meanwhile were parsed and compiled after it, with more long tasks, until 33 s.
-- 93 programs; the thread waited 20.4 s in all for their links. The slowest single program: 4.4 s.
-- Long tasks: 16, 10 of them over 200 ms, worst 13.6 s, 25.2 s in all.
+### Where it started (`review/load-d0.json`, `?v=next&perf=load`, main's code)
 
-## What is built
+- 34.0 s from navigation to ready on the desktop (RTX 2070, 1891 x 884, the harness's fresh profile).
+- The worker built the city in one thread from 1.8 to 7.7 s; the start ran in one task of 3.5 s.
+- The first frame behind the loader held the thread for 13.6 s, compiling shader programs one after another; models
+  that had arrived meanwhile were parsed and compiled after it, with more long tasks, until 33 s.
+- 93 programs; the thread waited 20.4 s in all for their links. 16 long tasks, 10 over 200 ms, 25.2 s in all.
 
-Each behind a switch until it is measured, then made the default.
+### Where it stands (`review/load-w3.json`): ready after 12.6 s
 
-| What | Where | Switch | Proof |
-|---|---|---|---|
-| The build shared between three workers (house blocks and trees; ground and marks; pavements and kerbs) | `build.worker.ts`, `main.ts` | `?split=1` | `tools/perf/build-hash.ts`: one worker against three, and against main's worker: 1,048 entries, 0 differ; ground hashes as in 9.4j |
-| Programs asked for ahead of the frame that needs them (`KHR_parallel_shader_compile`), the scene's, the shadow pass's and the full-screen passes'; no frame behind the loader until they are ready; the start cut into tasks | `src/render/perf/warm.ts`, `main.ts` | `?warm=1` | the load report's programs made after `programs ready` (misses) |
-| The simulation's world (streets, traffic, trams, first trip) built from the map while the workers build the city | `build.worker.ts`, `main.ts` | always | the same calls in the same order; build hashes unchanged |
-| The ground's cell index in typed arrays (was a map of arrays, 5.5 million pushes) | `src/city/groundMap.ts` | always | node: 6.2 million points, no answer differs; road marks' hashes identical; 380 to 125 ms |
+Read with the load marks (`src/loadMarks.ts`) and the load report (`?perf=load`, `src/render/perf/loadProbe.ts`, which
+now also times each program's build, made to ready, and lists what was made after the warm-up);
+`node tools/perf/load-summary.mjs review/<run>.json` prints them.
 
-## Not done yet, in order
+| at | what |
+|---|---|
+| 0.9 s | the build's three workers start (`src/loadEarly.ts`, the page's first script) |
+| 1.1 s | the app's code runs; the look is set, its sky prefiltered (0.56 s, programs made in the frame) |
+| 1.85 s | the house fronts' program asked for, on a stand-in |
+| 2.1 s | the map's streets arrive from the first worker; the simulation's world, traffic and first trip are built (to 3.9 s) |
+| 4.3 to 5.4 s | the workers finish: house blocks and trees, ground and marks, pavements and kerbs (the longest, 3.3 s with the others beside it) |
+| 5.6 to 7.1 s | the start, in tasks; the city's programs asked for as soon as it is made |
+| 8.6 s | the last textures and models in (the plane trees' pictures); their programs asked for |
+| 9.2, 9.7 s | textures and buffers sent to the card, a few at a time |
+| 10.1 s | the house fronts' program ready, the last but one (built for 8.3 s) |
+| 10.9 s | every program ready; 0 made after it |
+| 11.5, 11.8 s | the first frame (its reflection capture), the reveal |
+| 12.3 s | ready (the interface's 450 ms fade) |
 
-1. Read a load with `?warm=1&split=1` and fix what the first frame still compiles; then make both the default.
-2. The first frame's uploads (textures, buffers) and the reveal's warm-up frame, spread over tasks.
-3. Fewer programs: variants that differ only by uniforms merged; the slowest program's compile.
-4. Draw calls on the drive (milestone 2), garbage per frame (milestone 3).
+### What was built, and the proofs
+
+| What | Where | Proof |
+|---|---|---|
+| The build shared between three workers (house blocks and trees; ground and marks; pavements and kerbs); `?split=0` one worker | `build.worker.ts`, `main.ts`, `loadEarly.ts` | `tools/perf/build-hash.ts`: one worker against three, and against main's worker: 1,048 entries, 0 differ; ground hashes as in 9.4j |
+| The build started by a small first script, before the app's code has loaded (a development-server gain: a production build bundles the two) | `src/loadEarly.ts`, `index.html` | marks: the workers start at 0.9 s, the app's code at 1.1 s |
+| The simulation's world built from the map while the workers build the city; the first trip's route heard where it was | `build.worker.ts` (`map` message), `main.ts` | same calls, same order; build hashes unchanged |
+| The ground's cell index in typed arrays, not a map of arrays (380 to 125 ms, on the page and in the road marks) | `src/city/groundMap.ts` | node: 6.2 million points, no answer differs; road marks' hashes identical |
+| The flat layers split into tiles in the workers (about 350 ms off the page) | `src/city/tiles.ts`, `build.worker.ts`, `city.ts`, `cityNext.ts` | `tools/perf/tiles-check.ts`: every layer's tiles, order, runs and bounds equal the page's own split |
+| The look set as the page opens, so its sky is prefiltered while the workers build and the passes take their final form before their programs are asked for | `main.ts` | the same call; the look in the opening frames |
+| One prefilter kept for the sky and the probe (its blur program is no longer let go and made again) | `stage.ts` (`reflectSky`, `updateProbe`, `prepareProbe`) | |
+| Programs asked for ahead of the frame that needs them, built by the browser side by side (`KHR_parallel_shader_compile`): the passes' and their effects' inner passes', the scene's, the shadow pass's (each caster with the depth material three gives it), whatever arrives while they build; no frame behind the loader until they are ready; `?warm=0` as before | `src/render/perf/warm.ts`, `main.ts` | the load report: 0 programs made after the warm-up (w2, w3); 0.74 s of link waits in all |
+| The house fronts' program (the longest build) asked for on a stand-in as the page opens | `main.ts` | w3: ready at 10.1 s, not 13.4 s |
+| Textures and buffers sent a few at a time while the programs build (buffers: each slice drawn once with a plain material into a one-pixel target) | `warm.ts` | w3: the first frame 0.17 s of drawing |
+| The start cut into tasks at its stages | `main.ts` | the long-task list |
+
+### Not met, or not mine
+
+- **The house fronts' program builds for 6 to 8 s** on this machine (`facade-next-v1-walls-blind`: about 100 KB of
+  straight-line GLSL from `facadeMaterial.ts`, `wallsGlsl.ts`, `bareGlsl.ts`; Direct3D's compiler inlines every call).
+  It sets the load's floor near 10 s. Splitting the blind walls into a material of their own, or fewer inlined noise
+  calls, would shorten it: the look lead's files.
+- **Long tasks over 200 ms remain:** the simulation's world, traffic and first trip (0.45, 0.75, 0.46 s, `src/sim`),
+  the look's sky prefiltered at the start (0.74 s), and pieces of the start in other leads' files (city, furniture,
+  tree rows: 0.25 to 0.31 s).
+- **The opening:** the descent now plays on screen from the hand-over; at 1 and 2 s after ready the camera is still
+  coming down (before, it ran behind the loader and the first frame seen was the chase view).
+
+## The drive's draw calls
+
+- `__milano.draws()` (`src/render/perf/drawCensus.ts`) counts one frame's real draw calls by pass and kind, and the
+  objects drawn twice in a pass.
+- First census at A (w1): 722 calls, 592 in the scene. The ground's tiles: 230 calls (the previous count, by meshes
+  in sight, was 29: not yet explained). Road paint 54 and strips 30 calls with half of them second passes, gutters
+  likewise.
+- **The flat blended layers in one pass** (`src/render/perf/singlePass.ts`, `?single=0` as before): three drew each
+  transparent two-sided tile twice and rebuilt its program parameters before each draw. Scene calls with one pass:
+  A 592 to 535, S 141 to 132, H 240 to 224, M 205 to 174, Z 264 to 220, D 154 to 130. Pictures (`__milano.ab`,
+  tolerance 6 of 255): 0 pixels differ at S, H, M, Z and D; 16 at A (largest difference 15), being checked against
+  the comparison's own noise.
+
+## Garbage per frame
+
+- `tools/perf/live-bench.mjs` jobs with `heap: true` list what an expression allocates, by function.
+- On a 10 s drive from A (w1, before the one-pass change): 1.2 GB sampled in 15 s. Three's program parameters and
+  keys made again at each draw of a transparent two-sided material: 720 MB of it. The simulation's routes and
+  traffic, uniforms set by three, the network panel's drawing, the relief and tree sorters follow.
+- Done: `hyp()` for two-number distances in the view, the culler, the frame (bit-identical, 24 million pairs); the
+  view's switches compared as bits, not a string a frame; the probe's list made once.

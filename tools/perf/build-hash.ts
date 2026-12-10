@@ -38,23 +38,24 @@ async function run(file: string, requests: Record<string, unknown>[]) {
     (globalThis as any).fetch = async () => ({ ok: true, json: async () => JSON.parse(map) });
     // (a fresh copy of the module for each request, as each worker has its own)
     await import(`${pathToFileURL(resolve(file)).href}?run=${Math.random()}`);
-    await (globalThis as any).self.onmessage({ data: { url: 'map', next: true, chunk: 400, ...req } });
+    await (globalThis as any).self.onmessage({ data: { url: 'map', next: true, chunk: 400, tile: 400, ...req } });
     builds.push(await got);
   }
-  return Object.assign({}, ...maps, ...builds, { stats: Object.assign({}, ...builds.map((b) => b.stats)) });
+  return Object.assign({}, ...maps, ...builds, { stats: Object.assign({}, ...builds.map((b) => b.stats)), tiles: Object.assign({}, ...builds.map((b) => b.tiles)) });
 }
 
 const here = 'src/city/build.worker.ts';
 const one = hashes(await run(here, [{}]));
 const three = hashes(await run(here, [{ only: 'buildings' }, { only: 'ground' }, { only: 'pavement' }]));
-const compare = (name: string, a: Map<string, string>, b: Map<string, string>) => {
-  const keys = new Set([...a.keys(), ...b.keys()]);
+// (`skip`: entries one side does not make, such as the tiles an older worker did not split)
+const compare = (name: string, a: Map<string, string>, b: Map<string, string>, skip?: RegExp) => {
+  const keys = new Set([...a.keys(), ...b.keys()].filter((k) => !skip?.test(k)));
   const off = [...keys].filter((k) => a.get(k) !== b.get(k));
   console.log(`${name}: ${keys.size} entries, ${off.length} differ`);
   for (const k of off.slice(0, 20)) console.log(`  ${k}: ${a.get(k)} | ${b.get(k)}`);
 };
 compare('one worker against three', one, three);
-if (process.argv[2]) compare(`this worker against ${process.argv[2]}`, one, hashes(await run(process.argv[2], [{}])));
+if (process.argv[2]) compare(`this worker against ${process.argv[2]}, tiles aside`, one, hashes(await run(process.argv[2], [{}])), /^build\.tiles\./);
 const g = (k: string) => one.get(`build.ground.${k}`);
 console.log(`ground: position ${g('position')}, index ${g('index')}, surface ids ${g('surf')}, colour ${g('color')}`);
 const build = await run(here, [{ only: 'buildings' }]) as any;

@@ -62,7 +62,14 @@ export class ProgramWarmer {
   async scene(scene: THREE.Scene, camera: THREE.Camera): Promise<number> {
     const before = this.count;
     const drawn: THREE.Object3D[] = [];
-    scene.traverse((o) => { if ((o as THREE.Mesh).isMesh || (o as THREE.Points).isPoints || (o as THREE.Line).isLine || (o as THREE.Sprite).isSprite) drawn.push(o); });
+    // (an object already asked for with the material it has now is passed over)
+    scene.traverse((o) => {
+      if (!((o as THREE.Mesh).isMesh || (o as THREE.Points).isPoints || (o as THREE.Line).isLine || (o as THREE.Sprite).isSprite)) return;
+      const m = (o as THREE.Mesh).material;
+      if (this.askedWith.get(o) === m) return;
+      this.askedWith.set(o, m);
+      drawn.push(o);
+    });
     await this.ask(drawn, scene, camera);
     await this.ask(this.casters(drawn), scene, camera);
     this.asked += this.count - before;
@@ -86,19 +93,23 @@ export class ProgramWarmer {
       const shape = `${im.isInstancedMesh ? 1 : 0}${im.isInstancedMesh && im.instanceColor ? 1 : 0}${im.isInstancedMesh && im.morphTexture ? 1 : 0}${(o as THREE.SkinnedMesh).isSkinnedMesh ? 1 : 0}${(o as THREE.BatchedMesh).isBatchedMesh ? 1 : 0}${Object.keys(geo.morphAttributes).join('.')}`;
       for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
         if (!m) continue;
-        let depth: THREE.Material;
-        if (mesh.customDepthMaterial) depth = mesh.customDepthMaterial;
-        else {
-          const side = m.shadowSide ?? SHADOW_SIDE[m.side];
-          const s = m as THREE.MeshStandardMaterial;
-          const cut = m.alphaTest > 0, dm = !!s.displacementMap && s.displacementScale !== 0;
-          const key = `${side}|${s.map ? s.map.channel : -1}|${s.alphaMap ? s.alphaMap.channel : -1}|${cut}|${dm}|${s.wireframe}`;
-          depth = this.depths.get(key) ?? this.depths.set(key, Object.assign(new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking }), {
-            side, map: s.map ?? null, alphaMap: s.alphaMap ?? null, alphaTest: m.alphaTest, wireframe: s.wireframe,
+        // (three gives the shadow pass's material, its own or the shared one, the caster's side, maps and cut-out
+        // at each draw: a variant a combination, the caster's own depth material standing behind its variants)
+        const side = m.shadowSide ?? SHADOW_SIDE[m.side];
+        const s = m as THREE.MeshStandardMaterial;
+        const cut = m.alphaTest > 0, dm = !!s.displacementMap && s.displacementScale !== 0;
+        const own = mesh.customDepthMaterial;
+        const key = `${own ? own.uuid : 'shared'}|${side}|${s.map ? s.map.channel : -1}|${s.alphaMap ? s.alphaMap.channel : -1}|${cut}|${dm}|${s.wireframe}`;
+        let depth = this.depths.get(key);
+        if (!depth) {
+          const v = own ? Object.create(own) as THREE.Material : new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
+          Object.assign(v, {
+            side, map: s.map ?? null, alphaMap: s.alphaMap ?? null, alphaTest: m.alphaTest, wireframe: s.wireframe ?? false,
             displacementMap: dm ? s.displacementMap : null, displacementScale: s.displacementScale ?? 1, displacementBias: s.displacementBias ?? 0,
-          })).get(key)!;
+          });
+          this.depths.set(key, (depth = v));
         }
-        const kind = `${shape}|${depth.uuid}`;
+        const kind = `${shape}|${key}`;
         if (kinds.has(kind)) continue;
         kinds.add(kind);
         const stand = Object.create(o) as THREE.Mesh;
@@ -110,6 +121,20 @@ export class ProgramWarmer {
     return out;
   }
 
+  /** each object asked for, with the material it was asked for with */
+  private askedWith = new WeakMap<THREE.Object3D, unknown>();
+
+  /**
+   * Asks for the programs of stand-ins made before the city: a mesh drawn as the city's will be, with a material
+   * from the same function. Their programs are found again by their keys when the city's own materials ask.
+   */
+  async early(meshes: THREE.Mesh[], scene: THREE.Scene, camera: THREE.Camera): Promise<number> {
+    const before = this.count;
+    await this.ask(meshes, scene, camera);
+    await this.ask(this.casters(meshes), scene, camera);
+    return this.count - before;
+  }
+
   /** the shadow pass's own depth materials, one per kind (kept: a program is let go with its last material) */
   private depths = new Map<string, THREE.Material>();
 
@@ -119,18 +144,15 @@ export class ProgramWarmer {
    * target gives the same program: no tone mapping, linear output).
    */
   private async ask(list: THREE.Object3D[], scene: THREE.Scene, camera: THREE.Camera) {
-    let at = 0, per = 32;
+    let at = 0;
     while (at < list.length) {
+      // (the slice ends when its time is up: a new material's program can take tens of milliseconds to ask for)
       const t0 = performance.now();
-      const slice = list.slice(at, at + per);
-      at += slice.length;
-      const holder = { traverse: (f: (o: THREE.Object3D) => void) => { for (const o of slice) f(o); }, traverseVisible: () => {} };
+      const holder = { traverse: (f: (o: THREE.Object3D) => void) => { while (at < list.length) { f(list[at++]); if (performance.now() - t0 > SLICE_MS) break; } }, traverseVisible: () => {} };
       const held = this.renderer.getRenderTarget();
       this.renderer.setRenderTarget(this.target());
       this.renderer.compile(holder as unknown as THREE.Object3D, camera, scene);
       this.renderer.setRenderTarget(held);
-      const ms = performance.now() - t0;
-      per = Math.max(4, Math.min(512, Math.round(per * (ms > SLICE_MS / 2 ? 0.5 : 1.5))));
       if (at < list.length) await nextTask();
     }
   }
@@ -157,14 +179,15 @@ export class ProgramWarmer {
       if (!o || typeof o !== 'object' || seen.has(o)) return;
       if ((o as THREE.Material).isMaterial) { if ((o as THREE.ShaderMaterial).isShaderMaterial) ask(o as THREE.Material, toScreen); return; }
       seen.add(o);
-      if (depth <= 0 || ArrayBuffer.isView(o) || (o as THREE.Object3D).isObject3D && !(o as THREE.Mesh).isMesh || (o as THREE.Texture).isTexture || (o as THREE.WebGLRenderTarget).isWebGLRenderTarget || o instanceof THREE.WebGLRenderer || o instanceof Element) return;
+      // (a pass's own screen mesh is met at any depth: an effect keeps its passes two or three levels down)
       if ((o as THREE.Mesh).isMesh) { look((o as THREE.Mesh).material, 0, toScreen); return; }
+      if (depth <= 0 || ArrayBuffer.isView(o) || (o as THREE.Object3D).isObject3D || (o as THREE.Texture).isTexture || (o as THREE.WebGLRenderTarget).isWebGLRenderTarget || o instanceof THREE.WebGLRenderer || o instanceof Element) return;
       for (const v of o instanceof Map || o instanceof Set ? o.values() : Object.values(o as object)) look(v, depth - 1, toScreen);
     };
     for (const pass of passes) {
       if (pass.screen?.material) ask(pass.screen.material as THREE.Material, !!pass.renderToScreen);
       // (what a pass keeps inside draws into buffers of its own)
-      look(pass, 4, false);
+      look(pass, 6, false);
       if (performance.now() - t0 > SLICE_MS) { await nextTask(); t0 = performance.now(); }
     }
     this.tri.material = new THREE.MeshBasicMaterial();
@@ -183,7 +206,14 @@ export class ProgramWarmer {
     const run = async () => {
       const R = this.renderer;
       const list: THREE.Object3D[] = [];
-      scene.traverse((o) => { if (((o as THREE.Mesh).isMesh || (o as THREE.Line).isLine || (o as THREE.Points).isPoints) && o.visible) list.push(o); });
+      // (a mesh whose buffers went up before is passed over; an instanced one is drawn again, its copies change)
+      scene.traverse((o) => {
+        if (!(((o as THREE.Mesh).isMesh || (o as THREE.Line).isLine || (o as THREE.Points).isPoints) && o.visible)) return;
+        const g = (o as THREE.Mesh).geometry;
+        if (g && this.sentGeo.has(g) && !(o as THREE.InstancedMesh).isInstancedMesh) return;
+        if (g) this.sentGeo.add(g);
+        list.push(o);
+      });
       // (the plain material's programs: one per kind of object, asked for and waited on)
       const kinds = new Map<string, THREE.Object3D>();
       for (const o of list) {
@@ -198,7 +228,7 @@ export class ProgramWarmer {
       const plainReady = () => { for (const p of (R.properties.get(this.plain) as { programs?: Map<string, Program> }).programs?.values() ?? []) if (!p.isReady()) return false; return true; };
       for (let i = 0; i < 2000 && !plainReady(); i++) await pause(4);
       const sm = R.shadowMap;
-      let at = 0, per = 16, drawn = 0;
+      let at = 0, per = 4, drawn = 0;
       while (at < list.length) {
         const t0 = performance.now();
         const slice = list.slice(at, at + per);
@@ -223,6 +253,8 @@ export class ProgramWarmer {
     return this.queue(run);
   }
   private plain = new THREE.MeshBasicMaterial();
+  /** geometries whose buffers were sent */
+  private sentGeo = new WeakSet<THREE.BufferGeometry>();
   private pixel = new THREE.WebGLRenderTarget(1, 1);
   private cam = (() => { const c = new THREE.PerspectiveCamera(); c.layers.set(LAYER); return c; })();
 
@@ -272,12 +304,17 @@ export class ProgramWarmer {
    * Resolves when no program is still being built, or after `limitMs` (a driver that never reports must not hold
    * the loader). Asking is free: the browser answers without waiting for the build.
    */
-  async settled(limitMs = 30000): Promise<{ ms: number; left: number }> {
+  async settled(limitMs = 30000, scene?: THREE.Scene, camera?: THREE.Camera): Promise<{ ms: number; left: number; late: number }> {
     // (the main thread is free while the browser builds: the textures go to the card meanwhile)
     await this.uploads;
     const t0 = performance.now();
-    let left = this.pending();
-    while (left > 0 && performance.now() - t0 < limitMs) { await pause(8); left = this.pending(); }
-    return { ms: Math.round(performance.now() - t0), left };
+    let left = this.pending(), late = 0, looked = t0;
+    // (what is added to the scene meanwhile, the far city say, is asked for as it comes: a look every quarter second)
+    while (left > 0 && performance.now() - t0 < limitMs) {
+      await pause(8);
+      if (scene && camera && performance.now() - looked > 250) { late += await this.scene(scene, camera); looked = performance.now(); }
+      left = this.pending();
+    }
+    return { ms: Math.round(performance.now() - t0), left, late };
   }
 }

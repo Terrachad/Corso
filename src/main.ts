@@ -33,6 +33,7 @@ import { streetLamps, Headlights } from './render/nightLights';
 import { StreetFurniture } from './render/streetFurniture';
 import { InstanceCuller } from './render/instanceCuller';
 import { GroundMap } from './city/groundMap';
+import { keepBuildTiles } from './city/tiles';
 import { BRAND } from './brand';
 import { NEXT } from './flags';
 import { LOOKS } from './render/looks';
@@ -45,6 +46,7 @@ import { photoSetsReady } from './render/textures';
 import { lookTextures } from './render/look/lookKit';
 import { assetsReady } from './render/look/assets';
 import { ROAD } from './render/streetMaterial';
+import { facadeInputs, nextFacade, type NextKit } from './render/cityNext';
 import { RoadLayer } from './render/roadLayer';
 import { CULL, View } from './render/cull';
 import { mark, markOnce } from './loadMarks';
@@ -52,6 +54,7 @@ import { early, startBuild } from './loadEarly';
 import { LOAD_PROBE, loadReport, longTasks } from './render/perf/loadProbe';
 import { ProgramWarmer, nextTask } from './render/perf/warm';
 import { drawCensus } from './render/perf/drawCensus';
+import { flatBlended, singlePass } from './render/perf/singlePass';
 import { hyp } from './sim/fmath';
 
 const ACCENT = 0xff5b14;
@@ -124,13 +127,29 @@ const nextCity = NEXT && !stage.lite;
 const crew = early.next === nextCity ? early.crew : (early.crew.forEach((m) => m.worker.terminate()), mark('build started again', nextCity ? 'redesign' : 'lite tier'), startBuild(nextCity, early.split));
 /** the worker that stays after the build, to stream relief (?v=next) */
 const worker = crew[0].worker;
+// (the classic house blocks' painted atlas, drawn now while the workers build; the redesign's fronts do not read it)
+const facadeAtlas = nextCity ? { albedo: new THREE.Texture(), detail: new THREE.Texture() } : createFacadeAtlas(stage.renderer);
 // (the look's packed arrays are asked for now, so they download and transcode while the worker builds the city)
 if (nextCity) lookTextures(stage.renderer);
 // (?v=next on a desktop GPU: shader programs are asked for ahead of the frames that need them and built by the
 // browser beside the page, src/render/perf/warm.ts; no frame is drawn behind the loader until they are ready.
 // The full-screen passes' programs are asked for now, while the worker builds the city. ?warm=0: as it was)
-const warmer = nextCity && params.get('warm') === '1' ? new ProgramWarmer(stage.renderer, () => stage.post.inputBuffer) : null;
+const warmer = nextCity && params.get('warm') !== '0' ? new ProgramWarmer(stage.renderer, () => stage.post.inputBuffer) : null;
 warmer?.passes(stage.post.passes as any).then((n) => mark('programs asked for: full-screen passes', `${n} new, ${programCount()}`));
+// (the house fronts' program takes the browser about six seconds to build, longer than anything else: it is asked
+// for now, on a stand-in drawn as a house block is, with a material from the same function; the city's own finds it
+// by its key. Its look is the city's: the same flags, the look already set)
+if (warmer) {
+  const kit = { u: stage.uniforms, renderer: stage.renderer, sunDir: stage.sunUniform, wet: stage.wet } as unknown as NextKit;
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(9), 3));
+  g.setAttribute('color', new THREE.BufferAttribute(new Uint8Array(9), 3, true));
+  g.setAttribute('facade', new THREE.BufferAttribute(new Float32Array(12), 4));
+  const front = new THREE.Mesh(g, nextFacade(kit, facadeInputs(kit)));
+  front.castShadow = true;
+  warmer.early([front], stage.scene, stage.camera).then((n) => mark('programs asked for: house fronts, early', `${n} new, ${programCount()}`));
+}
 // (?v=next) the avenue plane trees grown in Blender (public/models/trees-next): their manifest first, for the
 // crown sizes the rows are fitted to; the meshes follow and take over from the card trees near the camera
 type PlaneManifest = { variants: { name: string; habit: number; footRadius: number; extent: { back: number; front: number } }[] };
@@ -158,7 +177,10 @@ const onWorker = (from: Worker, tag: string) => async (e: MessageEvent<WorkerMsg
     if (from !== worker || !nextCity) from.terminate();
     if (m.share) { mark(`worker${tag} done`); shares.push(m.build); if (shares.length < 3) return; }
     // (the pieces of one build: each key comes from one worker; the counts are added together)
-    const build = Object.assign({}, await mapIn, ...(m.share ? shares : [m.build]), { stats: Object.assign({}, ...(m.share ? shares : [m.build]).map((b) => b.stats)) }) as CityBuild;
+    const pieces = m.share ? shares : [m.build];
+    const build = Object.assign({}, await mapIn, ...pieces, { stats: Object.assign({}, ...pieces.map((b) => b.stats)), tiles: Object.assign({}, ...pieces.map((b) => b.tiles)) }) as CityBuild;
+    // (the flat layers' tiles, split by the workers: the city takes them up by their index, src/city/tiles.ts)
+    keepBuildTiles(build);
     mark('worker done');
     setLoad('Starting the engine', 0.97);
     const [brainFile] = await Promise.all([brainPromise, carsPromise, treesPromise, furniturePromise, heroPromise, planeManifestPromise, kitPromise]);
@@ -261,13 +283,18 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
   // (weak GPUs keep the lighter ground under ?v=next too)
   await breathe();
   mark('boot: view');
-  const city = createCity(build, stage.uniforms, createFacadeAtlas(stage.renderer), nextCity, nextCity ? { u: stage.uniforms, renderer: stage.renderer, sunDir: stage.sunUniform, worker, wet: stage.wet, view: view ?? undefined } : undefined);
+  const city = createCity(build, stage.uniforms, facadeAtlas, nextCity, nextCity ? { u: stage.uniforms, renderer: stage.renderer, sunDir: stage.sunUniform, worker, wet: stage.wet, view: view ?? undefined } : undefined);
   city.forest.view = view;
   if (city.detail) onDetail = (mesh) => city.detail!.accept(mesh);
   stage.scene.add(city.group);
+  await breathe();
   // (?v=next) what lies on the roadway: lane lines, wear, covers, zebras, arrows, bays
   const roadLayer = nextCity && build.roadMarks ? new RoadLayer(build.roadMarks, stage.renderer, view ?? undefined) : null;
   if (roadLayer) stage.scene.add(roadLayer.group);
+  // (?v=next) the flat blended layers on the roadway drawn in one pass, both faces at once, not three's two passes
+  // (src/render/perf/singlePass.ts); ?single=0: as it was
+  const flatLayers = nextCity ? flatBlended(stage.scene) : [];
+  singlePass(flatLayers, params.get('single') !== '0');
   // (the city's programs are asked for now, while the rest of the start runs: they are most of them)
   warmer?.scene(stage.scene, stage.camera).then((n) => mark('programs asked for: the city', `${n} new, ${programCount()}`)).catch((e) => mark('warming failed', String((e as Error)?.stack ?? e).slice(0, 1500)));
   await breathe();
@@ -332,11 +359,14 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
   stage.scene.add(halo.mesh);
   const placeOn = groundMap.raster(world.surface);
   const kit = nextCity && streetKit() ? kitBatches(streetKit()!, stage.uniforms.uNight) : undefined;
+  await breathe();
   // (models: the house fronts, so a shelter never stands in a house)
   const furniture = new StreetFurniture(world.streets, world.signals, placeOn, build.furniture.busStops ?? [], kit, nextCity ? build.walls : undefined);
   stage.scene.add(furniture.group);
+  await breathe();
   // (?v=next) the tram overhead: wires over every track, poles on the pavements beside them, lanterns on the spans
   const overhead = nextCity ? tramOverhead(tramLines(build.trams), placeOn, furniture.poles, kit) : null;
+  await breathe();
   const { pools: lamps, posts: lampPosts } = streetLamps(world.streets, stage.uniforms.uNight, placeOn, world.signals.degree, furniture.poles, kit, overhead?.lamps);
   stage.scene.add(lamps, lampPosts);
   // static instanced props are drawn only near the camera (three.js culls an InstancedMesh as one block)
@@ -426,6 +456,8 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
   if (city.detail) probeSkips.push(city.detail.group);
   if (overhead) probeSkips.push(overhead.group);
   if (life) probeSkips.push(life.group);
+  /** what the probe leaves out, gathered once (not an array a face) */
+  const probeHides: THREE.Object3D[] = [hero, halo.mesh, routeLine.mesh, rays.lines, beacon.group, ...(contact ? [contact] : []), ...(CULL.probe ? probeSkips : [])];
   /** house blocks before the ground, the sky after everything solid (or as it was) */
   const applyOrder = (on: boolean) => {
     if (!city.stream) return;
@@ -1035,8 +1067,14 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
       warmer.textures(stage.scene).then((n) => mark('textures sent', String(n)));
       // (?bufs=0: the buffers go up with the first frame, as they did)
       if (params.get('bufs') !== '0') warmer.buffers(stage.scene).then((n) => mark('buffers sent', `${n} meshes`));
-      const s = await warmer.settled();
-      mark('programs ready', `${programCount()}, waited ${s.ms} ms, ${s.left} still building`);
+      const s = await warmer.settled(30000, stage.scene, stage.camera);
+      mark('programs ready', `${programCount()}, waited ${s.ms} ms, ${s.left} still building, ${s.late} asked for meanwhile`);
+      // (what arrived while they built, the trees' pictures say, goes up now, a few at a time, not with the first frame)
+      const lateTex = await warmer.textures(stage.scene), lateBuf = params.get('bufs') !== '0' ? await warmer.buffers(stage.scene) : 0;
+      mark('late uploads sent', `${lateTex} textures, ${lateBuf} meshes`);
+      // (what came in during the wait, the far city say: asked for and waited on in turn)
+      const again = await warmer.scene(stage.scene, stage.camera) + await warmer.passes(stage.post.passes as any);
+      if (again) { const s2 = await warmer.settled(); mark('programs ready again', `${again} new, waited ${s2.ms} ms`); }
     } catch (e) { mark('warming failed', String((e as Error)?.stack ?? e).slice(0, 1500)); }
     probe.force = true;
     if (!inTime) photoSetsReady().then(() => { probe.force = true; });
@@ -1126,7 +1164,7 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
       // (the car and the interface's own marks are not part of the street)
       // (it looks all round the car: every cell held is in it, in sight of the camera or not)
       view?.all();
-      stage.updateProbe(probe.x, 1.6, probe.z, [hero, halo.mesh, routeLine.mesh, rays.lines, beacon.group, ...(contact ? [contact] : []), ...(CULL.probe ? probeSkips : [])], probe.force);
+      stage.updateProbe(probe.x, 1.6, probe.z, probeHides, probe.force);
       view?.show(false);
       probe.force = false;
       if (st) lap('probe');
@@ -1457,7 +1495,9 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
     CULL.proof = false;
     return out;
   };
-  const ab = async (name: string, viewName?: string, tol = 6, which = 'ofcr', stale = false) => {
+  // (`toggle`: any change to compare in place of the culling switches, given true for the change and false for as it was:
+  // a merge of draws, say, whose picture must not differ)
+  const ab = async (name: string, viewName?: string, tol = 6, which = 'ofcr', stale = false, toggle?: (on: boolean) => void) => {
     if (!view) return { error: 'no view' };
     const s = stage as any;
     s.adapt = () => {}; s.dpr = 1; s.setQuality(4); stage.resize();
@@ -1475,9 +1515,10 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
     const w = canvas.width, h = canvas.height;
     const grab = (on: boolean) => {
       // (`which`: the switches under test, by letter; the others stay as they are)
-      const sw = (letter: string, v: boolean) => (which.includes(letter) ? on && v : v);
+      const sw = (letter: string, v: boolean) => (which.includes(letter) && !toggle ? on && v : v);
       CULL.occlusion = sw('o', was.o); CULL.frustum = sw('f', was.f); CULL.casters = sw('c', was.c); CULL.order = sw('r', was.r);
       applyOrder(CULL.order);
+      toggle?.(on);
       // (the cars are sorted by the view of the frame before: once to take the view, again to sort and upload, then the picture)
       let pose = drawCars(1);
       present(pose, 0);
@@ -1505,6 +1546,7 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
       off = grab(false);
     } else { off = grab(false); on = grab(true); }
     CULL.occlusion = was.o; CULL.frustum = was.f; CULL.casters = was.c; CULL.order = was.r;
+    toggle?.(false);
     applyOrder(CULL.order);
     s.grain.blendMode.opacity.value = 0.035;
     stepping = false;
@@ -1595,5 +1637,7 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
   };
   /** one frame's draw calls as the renderer makes them, by pass and kind (src/render/perf/drawCensus.ts) */
   const draws = () => drawCensus(stage.renderer, () => stage.stats?.current ?? '', () => { advance(0); });
-  (window as any).__milano = { draws, cull: CULL, view, world, stage, rig, city, build, perf, setMode, ui, advance, hold, capture, shot, place, bench, census, ab, abDrive, trial, worstFrames, spreadOf, avenueRows: avenue, hero, THREE_: THREE, VIEWS, ROAD, roadLayer, LOOKS, overhead, life, parked, modelTraffic, tramView, groundMap, furniture, lampPosts, culler, avenue, avenueStats };
+  /** the flat layers' passes, for a comparison: `flat(true)` one pass, `flat(false)` three's two */
+  const flat = (on: boolean) => singlePass(flatLayers, on);
+  (window as any).__milano = { draws, flat, flatLayers, cull: CULL, view, world, stage, rig, city, build, perf, setMode, ui, advance, hold, capture, shot, place, bench, census, ab, abDrive, trial, worstFrames, spreadOf, avenueRows: avenue, hero, THREE_: THREE, VIEWS, ROAD, roadLayer, LOOKS, overhead, life, parked, modelTraffic, tramView, groundMap, furniture, lampPosts, culler, avenue, avenueStats };
 }

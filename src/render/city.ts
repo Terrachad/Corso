@@ -2,6 +2,7 @@ import { LOOK, lookTextures } from './look/lookKit';
 import * as THREE from 'three';
 import type { CityBuild } from '../city/build.worker';
 import { Forest, chimney } from './props';
+import { tilesFor, runOf } from '../city/tiles';
 import { streetMaterial } from './streetMaterial';
 import { type NextKit, facadeInputs, nextFacade, groundDepth, pavements, DetailStream, TILE as NEXT_TILE } from './cityNext';
 import { flatSet, photoSet } from './textures';
@@ -326,7 +327,11 @@ export function createCity(build: CityBuild, u: Uniforms, atlas: { albedo: THREE
     slab.receiveShadow = true; slab.renderOrder = -6; slab.frustumCulled = false; slab.matrixAutoUpdate = false;
     group.add(slab);
   }
-  for (let t = lead; t < GI.length; t += 3) {
+  // (split by the worker where it sent the split, src/city/tiles.ts: the same tiles in the same order)
+  const preGround = tilesFor(GI, TILE, lead);
+  const groundTiles: [number, number, ArrayLike<number>][] = [];
+  if (preGround) for (let n = 0; n < preGround.keys.length / 2; n++) groundTiles.push([preGround.keys[n * 2], preGround.keys[n * 2 + 1], runOf(preGround, n)]);
+  else for (let t = lead; t < GI.length; t += 3) {
     const a = GI[t] * 3, b = GI[t + 1] * 3, c = GI[t + 2] * 3;
     const x0 = Math.floor(Math.min(GP[a], GP[b], GP[c]) / TILE), x1 = Math.floor(Math.max(GP[a], GP[b], GP[c]) / TILE);
     const z0 = Math.floor(Math.min(GP[a + 2], GP[b + 2], GP[c + 2]) / TILE), z1 = Math.floor(Math.max(GP[a + 2], GP[b + 2], GP[c + 2]) / TILE);
@@ -337,8 +342,8 @@ export function createCity(build: CityBuild, u: Uniforms, atlas: { albedo: THREE
       list.push(GI[t], GI[t + 1], GI[t + 2]);
     }
   }
-  for (const [k, list] of tiles) {
-    const [i, j] = k.split(',').map(Number);
+  for (const [k, list] of tiles) { const [i, j] = k.split(',').map(Number); groundTiles.push([i, j, list]); }
+  for (const [i, j, list] of groundTiles) {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', pos); g.setAttribute('color', col); g.setAttribute('surf', surf);
     if (aux) g.setAttribute('aux', aux);
@@ -362,27 +367,30 @@ export function createCity(build: CityBuild, u: Uniforms, atlas: { albedo: THREE
   const skirtMat = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false });
   const spos = new THREE.BufferAttribute(SP, 3), scol = new THREE.BufferAttribute(build.skirt.alpha, 4, true);
   const strips = new Map<string, number[]>();
-  for (let t = 0; t < SI.length; t += 3) {
+  const preSkirt = tilesFor(SI, TILE);
+  if (!preSkirt) for (let t = 0; t < SI.length; t += 3) {
     const a = SI[t] * 3, b = SI[t + 1] * 3, c = SI[t + 2] * 3;
     const k = `${Math.floor((SP[a] + SP[b] + SP[c]) / 3 / TILE)},${Math.floor((SP[a + 2] + SP[b + 2] + SP[c + 2]) / 3 / TILE)}`;
     let list = strips.get(k);
     if (!list) strips.set(k, (list = []));
     list.push(SI[t], SI[t + 1], SI[t + 2]);
   }
-  for (const list of strips.values()) {
+  const skirtTiles: ArrayLike<number>[] = preSkirt ? Array.from({ length: preSkirt.keys.length / 2 }, (_, n) => runOf(preSkirt, n)) : [...strips.values()];
+  skirtTiles.forEach((list, n) => {
     const sg = new THREE.BufferGeometry();
     sg.setAttribute('position', spos); sg.setAttribute('color', scol);
     sg.setIndex(new THREE.BufferAttribute(new Uint32Array(list), 1));
-    // bounds from its own vertices (the shared buffer would give the whole city's)
+    // bounds from its own vertices (the shared buffer would give the whole city's; the worker's split carries them)
     const box = new THREE.Box3(), v = new THREE.Vector3();
-    for (const i of list) box.expandByPoint(v.set(SP[i * 3], SP[i * 3 + 1], SP[i * 3 + 2]));
+    if (preSkirt?.box) { const b = preSkirt.box; box.min.set(b[n * 6], b[n * 6 + 1], b[n * 6 + 2]); box.max.set(b[n * 6 + 3], b[n * 6 + 4], b[n * 6 + 5]); }
+    else for (let q = 0; q < list.length; q++) { const i = list[q]; box.expandByPoint(v.set(SP[i * 3], SP[i * 3 + 1], SP[i * 3 + 2])); }
     sg.boundingSphere = box.getBoundingSphere(new THREE.Sphere());
     const skirt = new THREE.Mesh(sg, skirtMat);
     skirt.renderOrder = -4.5;
     skirt.matrixAutoUpdate = false;
     group.add(skirt);
     view?.add(skirt, box.min.x, box.min.z, box.max.x, box.max.z, box.max.y + 0.3);
-  }
+  });
 
   const inputs = next && kit ? facadeInputs(kit) : null;
   const bm = inputs && kit ? nextFacade(kit, inputs) : buildingMaterial(u, atlas, next ? 0.22 : 0);

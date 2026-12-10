@@ -12,7 +12,7 @@
 const asked = typeof location !== 'undefined' ? (new URLSearchParams(location.search).get('perf') ?? '').split(',') : [];
 export const LOAD_PROBE = asked.includes('load');
 
-interface ProgramRec { n: number; made: number; linked: number; firstAsk: number; wait: number; calls: number; draws: number }
+interface ProgramRec { n: number; made: number; linked: number; firstAsk: number; wait: number; calls: number; draws: number; ready: number; gl: WebGL2RenderingContext }
 interface Ev { t: number; kind: string; ms: number; program: number }
 
 const recs = new Map<WebGLProgram, ProgramRec>();
@@ -50,12 +50,17 @@ if (LOAD_PROBE && typeof WebGL2RenderingContext !== 'undefined') {
       return out;
     };
   };
-  const createProgram = proto.createProgram;
+  const createProgram = proto.createProgram, status = proto.getProgramParameter;
   proto.createProgram = function () {
     const p = createProgram.call(this);
-    if (p) recs.set(p, { n: recs.size, made: performance.now(), linked: 0, firstAsk: 0, wait: 0, calls: 0, draws: 0 });
+    if (p) recs.set(p, { n: recs.size, made: performance.now(), linked: 0, firstAsk: 0, wait: 0, calls: 0, draws: 0, ready: 0, gl: this });
     return p;
   };
+  // (when each program's build ended, to 50 ms: asked of the browser without waiting, until the page is ready)
+  const watch = setInterval(() => {
+    for (const [p, r] of recs) if (!r.ready && status.call(r.gl, p, COMPLETION_STATUS)) r.ready = performance.now();
+    if (document.body?.classList.contains('ready')) clearInterval(watch);
+  }, 50);
   const useProgram = proto.useProgram;
   proto.useProgram = function (p: WebGLProgram | null) { current = p ? recs.get(p) ?? null : null; return useProgram.call(this, p); };
   for (const name of QUERY) wrap(name, 'query', (args, ms) => {
@@ -99,7 +104,7 @@ export function loadReport(named: Named | null, marks: { t: number; stage: strin
     nameOf.set(r.n, `${p.name || '-'} [${/^[a-z]+$/i.test(head) ? head : 'own shader'}${tail && tail !== head ? ' … ' + tail : ''}]`);
   }
   const round = (v: number) => Math.round(v * 10) / 10;
-  const programs = [...recs.values()].map((r) => ({ n: r.n, name: nameOf.get(r.n) ?? '(gone or not three\'s)', madeAt: Math.round(r.made), askedAt: Math.round(r.firstAsk), waitMs: round(r.wait), draws: r.draws }));
+  const programs = [...recs.values()].map((r) => ({ n: r.n, name: nameOf.get(r.n) ?? '(gone or not three\'s)', madeAt: Math.round(r.made), askedAt: Math.round(r.firstAsk), waitMs: round(r.wait), draws: r.draws, readyAt: Math.round(r.ready), buildMs: r.ready ? Math.round(r.ready - r.made) : null }));
   // by load mark: what was made and what was waited for between this mark and the next
   const stages = marks.map((m, i) => {
     const end = marks[i + 1]?.t ?? Infinity;
@@ -117,6 +122,8 @@ export function loadReport(named: Named | null, marks: { t: number; stage: strin
     totals: Object.fromEntries(Object.entries(totals).map(([k, v]) => [k, { n: v.n, ms: round(v.ms) }])),
     byName: Object.fromEntries(Object.entries(byName).sort((a, b) => b[1].waitMs - a[1].waitMs)),
     slowest: [...programs].sort((a, b) => b.waitMs - a.waitMs).slice(0, 15),
+    /** the longest builds, made to ready (to 50 ms; a program first used before it was seen ready shows its wait) */
+    longestBuilds: [...programs].filter((p) => p.buildMs !== null).sort((a, b) => b.buildMs! - a.buildMs!).slice(0, 20),
     /** every program, in the order made */
     list: programs,
     slowCalls: [...events].sort((a, b) => b.ms - a.ms).slice(0, 25).map((e) => ({ at: Math.round(e.t), kind: e.kind, ms: round(e.ms), program: e.program >= 0 ? `${e.program} ${nameOf.get(e.program) ?? ''}` : undefined })),

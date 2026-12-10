@@ -9,6 +9,7 @@ import { ROAD } from './streetMaterial';
 import { LOOK, LOOK_TEX } from './look/lookKit';
 import { LOOK_GLSL } from './look/lookGlsl';
 import { CULL, type View, type Entry } from './cull';
+import { tilesFor, runOf } from '../city/tiles';
 
 // The parts of the city that only the redesign (?v=next) has: the facade materials, the raised pavements and
 // kerbs, the depth of the flat ground (so occlusion and haze can see it), and the stream of facade relief.
@@ -165,7 +166,9 @@ export const TILE = CULL.cellSize;
 /** Splits one indexed buffer into tiles by triangle centroid, each its own mesh over the shared attributes, entered in the view. */
 export function tiled(P: Float32Array, I: Uint32Array, attrs: [string, THREE.BufferAttribute][], material: THREE.Material, each: (m: THREE.Mesh) => void, view?: View) {
   const tiles = new Map<string, number[]>();
-  for (let t = 0; t < I.length; t += 3) {
+  // (split by the worker where it sent the split, src/city/tiles.ts: the same tiles in the same order, with their bounds)
+  const pre = tilesFor(I, TILE);
+  if (!pre) for (let t = 0; t < I.length; t += 3) {
     const a = I[t] * 3, b = I[t + 1] * 3, c = I[t + 2] * 3;
     const k = `${Math.floor((P[a] + P[b] + P[c]) / 3 / TILE)},${Math.floor((P[a + 2] + P[b + 2] + P[c + 2]) / 3 / TILE)}`;
     let l = tiles.get(k);
@@ -173,18 +176,20 @@ export function tiled(P: Float32Array, I: Uint32Array, attrs: [string, THREE.Buf
     l.push(I[t], I[t + 1], I[t + 2]);
   }
   const v = new THREE.Vector3();
-  for (const list of tiles.values()) {
+  const lists: ArrayLike<number>[] = pre ? Array.from({ length: pre.keys.length / 2 }, (_, n) => runOf(pre, n)) : [...tiles.values()];
+  lists.forEach((list, n) => {
     const g = new THREE.BufferGeometry();
     for (const [name, at] of attrs) g.setAttribute(name, at);
     g.setIndex(new THREE.BufferAttribute(new Uint32Array(list), 1));
     const box = new THREE.Box3();
-    for (const i of list) box.expandByPoint(v.set(P[i * 3], P[i * 3 + 1], P[i * 3 + 2]));
+    if (pre?.box) { const b = pre.box; box.min.set(b[n * 6], b[n * 6 + 1], b[n * 6 + 2]); box.max.set(b[n * 6 + 3], b[n * 6 + 4], b[n * 6 + 5]); }
+    else for (let q = 0; q < list.length; q++) { const i = list[q]; box.expandByPoint(v.set(P[i * 3], P[i * 3 + 1], P[i * 3 + 2])); }
     g.boundingSphere = box.getBoundingSphere(new THREE.Sphere());
     const mesh = new THREE.Mesh(g, material);
     mesh.matrixAutoUpdate = false;
     each(mesh);
     view?.add(mesh, box.min.x, box.min.z, box.max.x, box.max.z, box.max.y + 0.3);
-  }
+  });
 }
 
 export function pavements(build: CityBuild, kit: NextKit) {

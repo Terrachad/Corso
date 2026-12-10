@@ -1,6 +1,7 @@
 // A planned route turned into a drivable lane line: shifted into the right-hand lane on two-way
 // streets, every bend replaced by a circular arc a car can follow, resampled every 2 m.
 import type { Streets } from './streets';
+import { hyp } from './fmath';
 
 const STEP = 2;
 
@@ -73,7 +74,7 @@ export class Route {
       const nm = road >= 0 && streets.roadName[road] >= 0 ? names[streets.roadName[road]] : undefined;
       if (nm && seen[seen.length - 1] !== nm) seen.push(nm);
       const dx = streets.x[b] - streets.x[a], dy = streets.y[b] - streets.y[a];
-      const l = Math.hypot(dx, dy) || 1e-6;
+      const l = hyp(dx, dy) || 1e-6;
       ux.push(dx / l); uy.push(dy / l); len.push(l);
     }
     this.streets = seen;
@@ -98,7 +99,7 @@ export class Route {
         // intersect a + t·u_i with b + r·u_j
         const t = ((bx - ax) * uy[j] - (by - ay) * ux[j]) / cr;
         const ix = ax + ux[i] * t, iy = ay + uy[i] * t;
-        if (Math.hypot(ix - X, iy - Y) < 0.5 + 1.5 * Math.max(lane[i], lane[j])) { px = ix; py = iy; }
+        if (hyp(ix - X, iy - Y) < 0.5 + 1.5 * Math.max(lane[i], lane[j])) { px = ix; py = iy; }
       }
       vx.push(px); vy.push(py);
     }
@@ -113,7 +114,7 @@ export class Route {
     for (let k = 1; k < n; k++) {
       const p = fwd[fwd.length - 1];
       const sx = streets.x[nodes[k]] - streets.x[nodes[p]], sy = streets.y[nodes[k]] - streets.y[nodes[p]];
-      if (k < n - 1 && (vx[k] - vx[p]) * sx + (vy[k] - vy[p]) * sy <= 0.25 * Math.hypot(sx, sy)) continue;
+      if (k < n - 1 && (vx[k] - vx[p]) * sx + (vy[k] - vy[p]) * sy <= 0.25 * hyp(sx, sy)) continue;
       fwd.push(k);
     }
     const fx = fwd.map((i) => vx[i]), fy = fwd.map((i) => vy[i]);
@@ -121,7 +122,7 @@ export class Route {
     const kx = keep.map((i) => fx[i]), ky = keep.map((i) => fy[i]);
     const turnAt = (k: number) => {
       const ax = kx[k] - kx[k - 1], ay = ky[k] - ky[k - 1], bx = kx[k + 1] - kx[k], by = ky[k + 1] - ky[k];
-      const la = Math.hypot(ax, ay), lb = Math.hypot(bx, by);
+      const la = hyp(ax, ay), lb = hyp(bx, by);
       if (la < 0.05 || lb < 0.05) return 0;
       const a = Math.acos(Math.max(-1, Math.min(1, (ax * bx + ay * by) / (la * lb))));
       return ax * by - ay * bx > 0 ? a : -a; // + = right (y south)
@@ -129,7 +130,7 @@ export class Route {
     //    two bends the same way with a short straight between are one turn: corner where the outer
     //    straights meet, so the arc can use their length
     for (let k = 1; k + 2 < kx.length; k++) {
-      const seg = Math.hypot(kx[k + 1] - kx[k], ky[k + 1] - ky[k]);
+      const seg = hyp(kx[k + 1] - kx[k], ky[k + 1] - ky[k]);
       if (seg > 7) continue;
       const t1 = turnAt(k), t2 = turnAt(k + 1);
       if (t1 * t2 <= 0 || Math.abs(t1 + t2) > 2.6) continue;
@@ -138,7 +139,7 @@ export class Route {
       if (Math.abs(cr) < 1e-6) continue;
       const t = ((kx[k + 1] - kx[k]) * uy2 - (ky[k + 1] - ky[k]) * ux2) / cr;
       const ix = kx[k] + ux1 * t, iy = ky[k] + uy1 * t;
-      if (Math.hypot(ix - (kx[k] + kx[k + 1]) / 2, iy - (ky[k] + ky[k + 1]) / 2) > 10) continue;
+      if (hyp(ix - (kx[k] + kx[k + 1]) / 2, iy - (ky[k] + ky[k + 1]) / 2) > 10) continue;
       kx.splice(k, 2, ix); ky.splice(k, 2, iy);
       k = Math.max(0, k - 2);
     }
@@ -151,7 +152,7 @@ export class Route {
     const want = (k: number) => need(k, bend[k] < 0.5 ? 25 : turnAt(k) > 0 ? 6.5 : 10);
     const tIn = new Float64Array(K), tOut = new Float64Array(K);
     for (let k = 0; k + 1 < K; k++) {
-      const L = Math.hypot(kx[k + 1] - kx[k], ky[k + 1] - ky[k]) * 0.96;
+      const L = hyp(kx[k + 1] - kx[k], ky[k + 1] - ky[k]) * 0.96;
       const mA = need(k, 5), mB = need(k + 1, 5), wA = want(k), wB = want(k + 1);
       let a: number, b: number;
       if (wA + wB <= L) { a = wA + (L - wA - wB) / 2; b = L - a; }
@@ -168,7 +169,7 @@ export class Route {
     for (let k = 1; k < K - 1; k++) {
       let dix = kx[k] - kx[k - 1], diy = ky[k] - ky[k - 1];
       let dox = kx[k + 1] - kx[k], doy = ky[k + 1] - ky[k];
-      const li = Math.hypot(dix, diy), lo = Math.hypot(dox, doy);
+      const li = hyp(dix, diy), lo = hyp(dox, doy);
       const phi = bend[k];
       if (li < 0.05 || lo < 0.05 || phi < 0.06) { ptsX.push(kx[k]); ptsY.push(ky[k]); continue; }
       dix /= li; diy /= li; dox /= lo; doy /= lo;
@@ -206,7 +207,7 @@ export class Route {
     ptsX.push(kx[K - 1]); ptsY.push(ky[K - 1]);
     // 4) resample evenly every STEP metres
     const cum: number[] = [0];
-    for (let i = 1; i < ptsX.length; i++) cum.push(cum[i - 1] + Math.hypot(ptsX[i] - ptsX[i - 1], ptsY[i] - ptsY[i - 1]));
+    for (let i = 1; i < ptsX.length; i++) cum.push(cum[i - 1] + hyp(ptsX[i] - ptsX[i - 1], ptsY[i] - ptsY[i - 1]));
     const total = cum[cum.length - 1];
     const m = Math.max(2, Math.round(total / STEP) + 1);
     this.x = new Float64Array(m);
@@ -229,7 +230,7 @@ export class Route {
       const turnSide = new Int8Array(m);
       for (let q = 2; q + 2 < m; q++) {
         const ax = this.x[q] - this.x[q - 2], ay = this.y[q] - this.y[q - 2], bx = this.x[q + 2] - this.x[q], by = this.y[q + 2] - this.y[q];
-        const la = Math.hypot(ax, ay), lb = Math.hypot(bx, by);
+        const la = hyp(ax, ay), lb = hyp(bx, by);
         if (la < 0.5 || lb < 0.5) continue;
         const cr = (ax * by - ay * bx) / (la * lb), dt = (ax * bx + ay * by) / (la * lb);
         // (the angle between two 4 m chords is 4 m / the radius)
@@ -238,7 +239,7 @@ export class Route {
       for (let q = 0; q < m; q++) {
         const a = Math.max(0, q - 1), b = Math.min(m - 1, q + 1);
         let tx = this.x[b] - this.x[a], ty = this.y[b] - this.y[a];
-        const l = Math.hypot(tx, ty) || 1; tx /= l; ty /= l;
+        const l = hyp(tx, ty) || 1; tx /= l; ty /= l;
         const nx = -ty, ny = tx;
         if (fits(this.x[q], this.y[q], nx, ny)) {
           // fits, but closer than a driver keeps to the kerb (1.6 m: half a car and 0.7 m) on one side with room on
@@ -281,18 +282,18 @@ export class Route {
         if (!sm[q]) continue;
         const a = Math.max(0, q - 1), b = Math.min(m - 1, q + 1);
         let tx = X0[b] - X0[a], ty = Y0[b] - Y0[a];
-        const l = Math.hypot(tx, ty) || 1; tx /= l; ty /= l;
+        const l = hyp(tx, ty) || 1; tx /= l; ty /= l;
         this.x[q] = X0[q] - ty * sm[q]; this.y[q] = Y0[q] + tx * sm[q];
       }
     }
     this.s = new Float64Array(m);
-    for (let i = 1; i < m; i++) this.s[i] = this.s[i - 1] + Math.hypot(this.x[i] - this.x[i - 1], this.y[i] - this.y[i - 1]);
+    for (let i = 1; i < m; i++) this.s[i] = this.s[i - 1] + hyp(this.x[i] - this.x[i - 1], this.y[i] - this.y[i - 1]);
     this.length = this.s[m - 1] ?? 0;
     // tightest bend: circle through samples two apart (≈4 m chords), so resampling noise doesn't count
     let minR = Infinity;
     for (let q = 2; q + 2 < m; q++) {
       const ax = this.x[q - 2], ay = this.y[q - 2], bx = this.x[q], by = this.y[q], cx = this.x[q + 2], cy = this.y[q + 2];
-      const ab = Math.hypot(bx - ax, by - ay), bc = Math.hypot(cx - bx, cy - by), ca = Math.hypot(ax - cx, ay - cy);
+      const ab = hyp(bx - ax, by - ay), bc = hyp(cx - bx, cy - by), ca = hyp(ax - cx, ay - cy);
       const area2 = Math.abs((bx - ax) * (cy - ay) - (by - ay) * (cx - ax));
       if (area2 < 1e-6) continue;
       minR = Math.min(minR, (ab * bc * ca) / (2 * area2));
@@ -388,7 +389,7 @@ export class Route {
       if (d < bd) { bd = d; best = i; bt = t; }
     }
     const dx = this.x[best + 1] - this.x[best], dy = this.y[best + 1] - this.y[best];
-    const l = Math.hypot(dx, dy) || 1;
+    const l = hyp(dx, dy) || 1;
     // positive when the point is to the right of the direction of travel; the true distance to the
     // line (not to the segment's infinite extension), so overshooting a bend never reads as "on lane"
     const cross = dx * (py - this.y[best]) - dy * (px - this.x[best]);
@@ -408,10 +409,10 @@ function simplify(x: number[], y: number[], tol: number): number[] {
   const stack: number[] = [0, n - 1];
   while (stack.length) {
     const b = stack.pop()!, a = stack.pop()!;
-    const dx = x[b] - x[a], dy = y[b] - y[a], l = Math.hypot(dx, dy);
+    const dx = x[b] - x[a], dy = y[b] - y[a], l = hyp(dx, dy);
     let md = -1, mi = -1;
     for (let i = a + 1; i < b; i++) {
-      const d = l < 1e-3 ? Math.hypot(x[i] - x[a], y[i] - y[a]) : Math.abs((x[i] - x[a]) * dy - (y[i] - y[a]) * dx) / l;
+      const d = l < 1e-3 ? hyp(x[i] - x[a], y[i] - y[a]) : Math.abs((x[i] - x[a]) * dy - (y[i] - y[a]) * dx) / l;
       if (d > md) { md = d; mi = i; }
     }
     if (md > tol) { keep[mi] = 1; stack.push(a, mi, mi, b); }

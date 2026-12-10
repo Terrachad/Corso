@@ -20,6 +20,8 @@ export class ParkedCars {
   /** (?v=next) what is in sight: the cars drawn are the nearest of those the view sees (or whose shadow it sees) */
   view: View | null = null;
   private lastV = -1;
+  /** where the eye was when the cars' detail was last chosen */
+  private lastEye = new THREE.Vector3(1e9, 0, 0);
 
   constructor() {
     this.group.name = 'parked-cars';
@@ -59,8 +61,13 @@ export class ParkedCars {
     // (after a sort of the view the cars wait their turn: this runs before the frame's view is taken, so the age it
     // reads is the last frame's, and 2 here is the third frame after the sort; trees and props have the two before)
     // (in a proof the cars are picked afresh every frame, so two pictures of one moment hold the same cars)
-    if (!this.fleet.ready || (!CULL.proof && time - this.last < 0.5 && (!view || view.version === this.lastV || !view.due(2, this.lastV)))) return;
+    // (a camera that has travelled 12 m since the cars' detail was chosen has outrun that choice: in the opening
+    // descent the one-mesh copy picked from 40 m away was still standing 20 m from the lens. A drive at town speeds
+    // covers 7 m in the half second, so it never asks for more than it did)
+    const swept = !!eye && eye.distanceToSquared(this.lastEye) > 144;
+    if (!this.fleet.ready || (!CULL.proof && !swept && time - this.last < 0.5 && (!view || view.version === this.lastV || !view.due(2, this.lastV)))) return;
     this.last = time; this.lastV = view ? view.version : -1;
+    if (eye) this.lastEye.copy(eye);
     const near: { s: Spot; d: number }[] = [];
     for (const s of this.spots) {
       const d = (s.x - fx) ** 2 + (s.z - fz) ** 2;

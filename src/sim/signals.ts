@@ -7,6 +7,7 @@
 import type { Streets } from './streets';
 import type { Route } from './route';
 import { measureMouth, neighbours, canDrive, type Mouth, type Raster } from '../city/streetRules';
+import { hyp } from './fmath';
 
 export const enum Light { Green, Amber, Red }
 export const enum StopKind { Signal, StopSign }
@@ -109,20 +110,20 @@ export class Signals {
     const parent = nodes.map((_, i) => i);
     const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i])));
     for (let i = 0; i < nodes.length; i++) for (let j = i + 1; j < nodes.length; j++) {
-      if (Math.hypot(st.x[nodes[i]] - st.x[nodes[j]], st.y[nodes[i]] - st.y[nodes[j]]) < 45) parent[find(i)] = find(j);
+      if (hyp(st.x[nodes[i]] - st.x[nodes[j]], st.y[nodes[i]] - st.y[nodes[j]]) < 45) parent[find(i)] = find(j);
     }
     const clusters = new Map<number, number[]>();
     nodes.forEach((n, i) => { const r = find(i); if (!clusters.has(r)) clusters.set(r, []); clusters.get(r)!.push(n); });
 
     // 2) each cluster controls the junction nodes it surrounds
     for (const [root, members] of clusters) {
-      let J = junctions.filter((v) => members.some((n) => Math.hypot(st.x[v] - st.x[n], st.y[v] - st.y[n]) < 25));
+      let J = junctions.filter((v) => members.some((n) => hyp(st.x[v] - st.x[n], st.y[v] - st.y[n]) < 25));
       if (!J.length) {
         let cx = 0, cy = 0;
         for (const n of members) { cx += st.x[n]; cy += st.y[n]; }
         cx /= members.length; cy /= members.length;
         let best = -1, bd = 50;
-        for (const v of junctions) { const d = Math.hypot(st.x[v] - cx, st.y[v] - cy); if (d < bd) { bd = d; best = v; } }
+        for (const v of junctions) { const d = hyp(st.x[v] - cx, st.y[v] - cy); if (d < bd) { bd = d; best = v; } }
         if (best < 0) continue;
         J = [best];
       }
@@ -155,7 +156,7 @@ export class Signals {
       for (let hop = 0; hop < 6 && frontier.length; hop++) {
         const next: number[] = [];
         for (const v of frontier) for (const w of nb[v]) {
-          if (prev.has(w) || Math.hypot(st.x[w] - st.x[n], st.y[w] - st.y[n]) > 40) continue;
+          if (prev.has(w) || hyp(st.x[w] - st.x[n], st.y[w] - st.y[n]) > 40) continue;
           prev.set(w, v);
           if (this.degree[w] >= 3) return canDrive(st, v, w) ? this.mouth(v, w) : null;
           next.push(w);
@@ -189,7 +190,7 @@ export class Signals {
     for (const [v, c] of this.junctionCtrl) nodesOf[c].push(v);
     nodesOf.forEach((vs, c) => {
       let span = 0;
-      for (const a of vs) for (const b of vs) span = Math.max(span, Math.hypot(this.st.x[a] - this.st.x[b], this.st.y[a] - this.st.y[b]));
+      for (const a of vs) for (const b of vs) span = Math.max(span, hyp(this.st.x[a] - this.st.x[b], this.st.y[a] - this.st.y[b]));
       // (up to 6 s: the spread of a big square's lit junctions is no car's way across it. Uncapped, 43 controllers
       // ran an all-red of 8-20 s twice a cycle, and their streets queued)
       this.clearFor[c] = A.allRed + Math.min(span, 32) / 8;

@@ -10,6 +10,7 @@
 import type { Route } from './route';
 import type { Streets } from './streets';
 import type { Signals } from './signals';
+import { hyp } from './fmath';
 
 const ENV = (globalThis as any).process?.env ?? {};
 /** RULES=0: the world of tag world-v1 (no right of way, traffic always gives way to the network's car) */
@@ -26,7 +27,7 @@ export function wayAt(r: Route, k: number, out: Way): boolean {
   const sj = r.s[r.nodeSample[k]];
   const a = r.sampleAt(Math.max(0, sj - 10)), b = r.nodeSample[k], c = r.sampleAt(Math.min(r.length, sj + 10));
   let ix = r.x[b] - r.x[a], iy = r.y[b] - r.y[a], ox = r.x[c] - r.x[b], oy = r.y[c] - r.y[b];
-  const li = Math.hypot(ix, iy), lo = Math.hypot(ox, oy);
+  const li = hyp(ix, iy), lo = hyp(ox, oy);
   if (li < 0.5 || lo < 0.5) return false;
   ix /= li; iy /= li; ox /= lo; oy /= lo;
   out.j = r.nodes[k]; out.m = r.nodes[k - 1]; out.o = r.nodes[k + 1];
@@ -98,7 +99,7 @@ export function mustGiveWay(st: Streets, sig: Signals, r: Route): Uint8Array {
     for (const u of ins[j]) {
       if (u === tmpW.m) continue;
       let ix = st.x[j] - st.x[u], iy = st.y[j] - st.y[u];
-      const l = Math.hypot(ix, iy);
+      const l = hyp(ix, iy);
       if (l < 0.5) continue;
       ix /= l; iy /= l;
       otherW.j = j; otherW.m = u; otherW.o = -1; otherW.inX = ix; otherW.inY = iy; otherW.outX = ix; otherW.outY = iy; otherW.turn = 0;

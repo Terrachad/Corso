@@ -3,9 +3,11 @@ import type { CityBuild } from '../city/build.worker';
 import type { DetailMesh } from '../city/buildingsNext';
 import { DETAIL_CELL } from '../city/buildingsNext';
 import type { PaveBuffers } from '../city/pavement';
-import { photoSet, type PhotoSet } from './textures';
+import { flatSet, photoSet, type PhotoSet } from './textures';
 import { facadeMaterial, detailMaterial, signAtlas, type FacadeInputs } from './facadeMaterial';
 import { ROAD } from './streetMaterial';
+import { LOOK, LOOK_TEX } from './look/lookKit';
+import { LOOK_GLSL } from './look/lookGlsl';
 import { CULL, type View, type Entry } from './cull';
 
 // The parts of the city that only the redesign (?v=next) has: the facade materials, the raised pavements and
@@ -50,9 +52,12 @@ export function groundDepth(bounds: number[]) {
 function pavementMaterial(asphalt: PhotoSet, offset: boolean) {
   // (a physical material, so the mirror strength can be held down: looking into a low sun a dry pavement keeps its tone)
   const m = new THREE.MeshPhysicalMaterial({ roughness: 0.85, metalness: 0, specularIntensity: 0.4, polygonOffset: offset, polygonOffsetFactor: -1, polygonOffsetUnits: -2 });
+  if (LOOK.paving) m.defines = { ...m.defines, LOOK_PAVING: '' };
+  if (LOOK.stone) m.defines = { ...m.defines, LOOK_STONE: '' };
   m.onBeforeCompile = (s) => {
     s.uniforms.uAsph = asphalt.diff; s.uniforms.uAsphN = asphalt.nor; s.uniforms.uAsphA = asphalt.arm;
     s.uniforms.uSkyFill = ROAD.uSkyFill;
+    if (LOOK.paving || LOOK.stone) { s.uniforms.uGroundC = LOOK_TEX.groundC; s.uniforms.uGroundN = LOOK_TEX.groundN; }
     s.vertexShader = s.vertexShader
       .replace('#include <common>', '#include <common>\nattribute float pk;\nattribute vec2 puv;\nvarying float vPk;\nvarying vec2 vPuv;\nvarying vec3 vWorld;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPk = pk;\nvPuv = puv;\nvWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;');
@@ -61,12 +66,41 @@ function pavementMaterial(asphalt: PhotoSet, offset: boolean) {
         uniform sampler2D uAsph; uniform sampler2D uAsphN; uniform sampler2D uAsphA; uniform vec3 uSkyFill;
         varying float vPk; varying vec2 vPuv; varying vec3 vWorld;
         float gRough = 0.85; vec2 gNxz = vec2(0.0);
+        float lum3p(vec3 c) { return dot(c, vec3(0.3, 0.59, 0.11)); }
         float ph(vec2 i) { i = mod(i, 1024.0); vec3 p3 = fract(vec3(i.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
-        float pn(vec2 p) { vec2 i = floor(p), f = fract(p); vec2 u = f * f * (3.0 - 2.0 * f); return mix(mix(ph(i), ph(i + vec2(1.0, 0.0)), u.x), mix(ph(i + vec2(0.0, 1.0)), ph(i + vec2(1.0, 1.0)), u.x), u.y); }`)
+        float pn(vec2 p) { vec2 i = floor(p), f = fract(p); vec2 u = f * f * (3.0 - 2.0 * f); return mix(mix(ph(i), ph(i + vec2(1.0, 0.0)), u.x), mix(ph(i + vec2(0.0, 1.0)), ph(i + vec2(1.0, 1.0)), u.x), u.y); }
+        ${LOOK.paving || LOOK.stone ? `uniform sampler2DArray uGroundC; uniform sampler2DArray uGroundN; ${LOOK_GLSL}` : ''}`)
       .replace('#include <color_fragment>', /* glsl */ `#include <color_fragment>
         float k = floor(vPk + 0.5);
         vec2 xz = vWorld.xz;
         float big = pn(xz * 0.07), mid = pn(xz * 0.6);
+        #ifdef LOOK_PAVING
+        if (k < 0.5) {
+          // (the look work) poured asphalt from the packed array, laid on the hexagon lattice so no repeat shows;
+          // grey with a little warmth, darker where it was cut and relaid, stained at the scale of a doorway
+          LookSample a = lookHex(uGroundC, uGroundN, vec2(xz.x, -xz.y) / 3.0, 4.0, 4.0);
+          float repair = smoothstep(0.56, 0.6, pn(xz * 0.16 + 11.0));
+          float stain = lum3p(texture(uGroundC, vec3(vec2(xz.y, xz.x) / 9.0, 5.0)).rgb) / 0.1;
+          diffuseColor.rgb = lookTint(a.color, vec3(0.31, 0.2688, 0.2149), vec3(0.165, 0.158, 0.148), 0.3) * mix(1.0, a.aux, 0.6)
+            * (0.84 + 0.26 * big + 0.1 * (mid - 0.5)) * mix(1.0, 0.7, repair) * mix(1.0, clamp(stain, 0.6, 1.4), 0.5);
+          gRough = clamp(a.rough + 0.28 - 0.08 * repair, 0.0, 1.0);
+          gNxz = a.normal.xy / max(a.normal.z, 0.3) * 0.8;
+        } else if (k < 4.5) {
+          // granite kerbs and edges: the photographed grain, grey rather than white, a joint every metre, each
+          // stone its own tone, the foot dark with what the street leaves there. (The picture is of a polished
+          // slab; a kerb is flamed and worn, so its roughness is set here.)
+          float stoneId = floor(vPuv.x / 1.0);
+          float aa = fwidth(vPuv.x);
+          float jd = 0.5 - abs(fract(vPuv.x) - 0.5);
+          float joint = (1.0 - smoothstep(0.006, 0.006 + aa, jd)) * (1.0 - smoothstep(0.02, 0.08, aa));
+          LookSample gr = lookOne(uGroundC, uGroundN, (xz + vWorld.y) / 1.0 + ph(vec2(stoneId, 7.0)), 9.0);
+          vec3 g = lookTint(gr.color, vec3(0.49, 0.4692, 0.4436), vec3(0.335, 0.33, 0.318), 0.5) * (0.82 + 0.3 * ph(vec2(stoneId, 3.0))) * (0.88 + 0.2 * big);
+          if (k < 2.5) g *= 0.5 + 0.5 * smoothstep(0.0, 0.13, vWorld.y);
+          g *= 1.0 - 0.25 * smoothstep(0.5, 0.8, pn(xz * 1.7 + 5.0));
+          diffuseColor.rgb = g * (1.0 - 0.65 * joint);
+          gRough = k > 2.5 ? 0.6 : 0.68;
+        } else
+        #endif
         if (k < 0.5) {
           // poured asphalt, as Milan's pavements are: fine, warm grey, patched and stained
           vec2 uv1 = vec2(xz.x, -xz.y) / 2.3, uv2 = vec2(xz.y, xz.x) / 5.3 + 0.41;
@@ -89,7 +123,13 @@ function pavementMaterial(asphalt: PhotoSet, offset: boolean) {
           float speck = pn(xz * 43.0) * pn(xz * 87.0 + 3.0);
           float nearF = 1.0 - smoothstep(0.012, 0.05, aa);
           vec3 g = vec3(0.095, 0.094, 0.092) * (0.95 + 0.08 * ph(cell)) * (0.88 + 0.2 * big);
+          #ifdef LOOK_STONE
+          // (the look work) the blocks' grain from the photographed granite, turned off the track's axes
+          LookSample gt = lookOne(uGroundC, uGroundN, mat2(0.8, -0.6, 0.6, 0.8) * xz, 9.0);
+          g = lookTint(gt.color, vec3(0.4902, 0.469, 0.4437), g, 0.35);
+          #else
           g *= 1.0 + nearF * (speck * 1.3 - 0.3);
+          #endif
           g *= 0.68 + 0.32 * smoothstep(0.0, 0.3, abs(abs(vPuv.y) - 0.72) - 0.08);
           diffuseColor.rgb = g * (1.0 - 0.35 * joint);
           gRough = 0.86;
@@ -114,7 +154,7 @@ function pavementMaterial(asphalt: PhotoSet, offset: boolean) {
       .replace('#include <normal_fragment_maps>', /* glsl */ `#include <normal_fragment_maps>
         if (vPk < 0.5) normal = normalize((viewMatrix * vec4(normalize(vec3(gNxz.x, 1.0, -gNxz.y)), 0.0)).xyz);`);
   };
-  m.customProgramCacheKey = () => `pavement-next-v3-${offset}`;
+  m.customProgramCacheKey = () => `pavement-next-v3-${offset}${LOOK.paving ? '-look' : ''}${LOOK.stone ? '-stone' : ''}`;
   return m;
 }
 
@@ -149,7 +189,8 @@ export function pavements(build: CityBuild, kit: NextKit) {
   const group = new THREE.Group();
   const pv = build.pavement;
   if (!pv) return group;
-  const asphalt = photoSet('asphalt_03', kit.renderer);
+  // (with the pavements on the packed array the older set is not read where anything is drawn)
+  const asphalt = LOOK.paving ? flatSet() : photoSet('asphalt_03', kit.renderer);
   const add = (b: PaveBuffers, offset: boolean, order: number) => {
     const attrs: [string, THREE.BufferAttribute][] = [
       ['position', new THREE.BufferAttribute(b.position, 3)], ['normal', new THREE.BufferAttribute(b.normal, 3)],

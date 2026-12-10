@@ -10,10 +10,10 @@ This file is written by `tools/look/write-credits.mjs`.
 | | Files | MB |
 |---|---|---|
 | In `public/textures/` before 2026-12-10 (Poly Haven, 7 sets) | 33 | 59.32 |
-| Downloaded 2026-12-10 to `models/textures-src/` (not shipped) | 74 | 279.58 |
-| of which Poly Haven | 57 (18 sets) | 108.22 |
+| Downloaded 2026-12-10 to `models/textures-src/` (not shipped) | 82 | 308.97 |
+| of which Poly Haven | 65 (20 sets) | 137.61 |
 | of which ambientCG | 17 (17 sets) | 171.36 |
-| Built from them in `public/textures/look/` (shipped) | 8 | 46.39 |
+| Built from them in `public/textures/look/` (shipped) | 8 | 51.20 |
 
 ## Downloaded 2026-12-10
 
@@ -95,6 +95,14 @@ An ambientCG row is one archive; the maps kept from it are named. Sizes are as d
 | [Leaking006](https://ambientcg.com/a/Leaking006) | mask: one long streak | Color, Displacement, NormalGL, Opacity, Roughness | https://ambientcg.com/get?file=Leaking006_1K-JPG.zip | CC0 1.0 | 2.10 |
 | [Leaking007](https://ambientcg.com/a/Leaking007) | mask: damp rising from the foot of a wall | Color, Displacement, NormalGL, Opacity, Roughness | https://ambientcg.com/get?file=Leaking007_1K-JPG.zip | CC0 1.0 | 1.83 |
 | [Leaking009](https://ambientcg.com/a/Leaking009) | mask: damp rising from the foot of a wall | Color, Displacement, NormalGL, Opacity, Roughness | https://ambientcg.com/get?file=Leaking009_1K-JPG.zip | CC0 1.0 | 1.64 |
+| [sparse_grass](https://polyhaven.com/a/sparse_grass) | ground: a worn lawn, late in the year | sparse_grass_diff_2k.jpg | https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/sparse_grass/sparse_grass_diff_2k.jpg | CC0 1.0 | 3.56 |
+| [sparse_grass](https://polyhaven.com/a/sparse_grass) | ground: a worn lawn, late in the year | sparse_grass_nor_gl_2k.jpg | https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/sparse_grass/sparse_grass_nor_gl_2k.jpg | CC0 1.0 | 5.62 |
+| [sparse_grass](https://polyhaven.com/a/sparse_grass) | ground: a worn lawn, late in the year | sparse_grass_arm_2k.jpg | https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/sparse_grass/sparse_grass_arm_2k.jpg | CC0 1.0 | 3.66 |
+| [sparse_grass](https://polyhaven.com/a/sparse_grass) | ground: a worn lawn, late in the year | sparse_grass_disp_2k.jpg | https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/sparse_grass/sparse_grass_disp_2k.jpg | CC0 1.0 | 2.21 |
+| [gravelly_sand](https://polyhaven.com/a/gravelly_sand) | ground: rolled pale gravel of park paths | gravelly_sand_diff_2k.jpg | https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/gravelly_sand/gravelly_sand_diff_2k.jpg | CC0 1.0 | 4.20 |
+| [gravelly_sand](https://polyhaven.com/a/gravelly_sand) | ground: rolled pale gravel of park paths | gravelly_sand_nor_gl_2k.jpg | https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/gravelly_sand/gravelly_sand_nor_gl_2k.jpg | CC0 1.0 | 5.68 |
+| [gravelly_sand](https://polyhaven.com/a/gravelly_sand) | ground: rolled pale gravel of park paths | gravelly_sand_arm_2k.jpg | https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/gravelly_sand/gravelly_sand_arm_2k.jpg | CC0 1.0 | 3.26 |
+| [gravelly_sand](https://polyhaven.com/a/gravelly_sand) | ground: rolled pale gravel of park paths | gravelly_sand_disp_2k.jpg | https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/gravelly_sand/gravelly_sand_disp_2k.jpg | CC0 1.0 | 1.21 |
 
 ## In `public/textures/` before 2026-12-10
 
@@ -145,8 +153,8 @@ Made by `tools/look/build-textures.mjs` from the sets above; `look.json` names t
 | decal_c.ktx2 | 1.49 |
 | decal_n.ktx2 | 1.65 |
 | grime.ktx2 | 1.04 |
-| ground_c.ktx2 | 10.83 |
-| ground_n.ktx2 | 10.68 |
+| ground_c.ktx2 | 13.18 |
+| ground_n.ktx2 | 13.13 |
 | look.json | 0.01 |
 
 ## Tools downloaded (not shipped, kept outside the repository)

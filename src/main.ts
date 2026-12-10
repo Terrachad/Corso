@@ -209,6 +209,9 @@ function boot(build: CityBuild, brainFile: any) {
   // weak GPUs (lite tier): a little less traffic and fewer trams in the bubble around the car
   mark('boot: traffic, trams, parking');
   setupLikeApp(world, build.trams, stage.phone, Number(params.get('trams') ?? (stage.lite ? 8 : 10)), stage.lite ? (stage.phone ? 55 : 95) : undefined);
+  // (two route searches a simulation step for traffic, the rest wait a step: a step stays a few milliseconds in a
+  // frame instead of 10 to 30 when a car tries goal after goal; ?plans=N, 0 for as many as needed)
+  world.traffic.planBudget = Number(params.get('plans') ?? 2) || Infinity;
   mark('boot: street furniture');
   if (world.parked) parked.setSpots(world.parked.spots);
   if (roadLayer && world.parked) roadLayer.setBays(world.parked.spots, (x, z, dx, dz, max) => world.surface.ray(x, z, dx, dz, max));

@@ -13,6 +13,7 @@ import { randomTrip, type Bounds } from './trips';
 import { Signals, StopKind, type Furniture } from './signals';
 import { Trams } from './trams';
 import { parkingSpots, ParkedBodies, PARKED_IDS } from './parking';
+import { hyp } from './fmath';
 
 /** tightest lane-line radius (m) the cars can follow; tighter plans are re-planned */
 const DRIVABLE = 3.5;
@@ -25,7 +26,7 @@ function tightSamples(r: Route): number[] {
     const ax = r.x[q - 2], ay = r.y[q - 2], bx = r.x[q], by = r.y[q], cx = r.x[q + 2], cy = r.y[q + 2];
     const area2 = Math.abs((bx - ax) * (cy - ay) - (by - ay) * (cx - ax));
     if (area2 < 1e-6) continue;
-    const R = (Math.hypot(bx - ax, by - ay) * Math.hypot(cx - bx, cy - by) * Math.hypot(ax - cx, ay - cy)) / (2 * area2);
+    const R = (hyp(bx - ax, by - ay) * hyp(cx - bx, cy - by) * hyp(ax - cx, ay - cy)) / (2 * area2);
     if (R < DRIVABLE) out.push(q);
   }
   return out;
@@ -300,7 +301,7 @@ export class World {
 
   private nextCruiseStop(): Destination {
     const h = this.hero;
-    const far = this.landmarks.filter((l) => Math.hypot(l.x - h.x, l.y - h.y) > 500);
+    const far = this.landmarks.filter((l) => hyp(l.x - h.x, l.y - h.y) > 500);
     const pool = far.length ? far : this.landmarks;
     return pool[this.rng.int(pool.length)];
   }
@@ -312,7 +313,7 @@ export class World {
     // a second failure at the same spot restarts just past it instead of replaying it forever
     // (within 30 m: crashes into crossing traffic at Piazza Quattro Novembre spread over 25 m, so at 15 m the count
     // kept starting over and the car crashed there 25 times in 15 min)
-    const same = Math.hypot(h.x - this.lastFail.x, h.y - this.lastFail.y) < 30;
+    const same = hyp(h.x - this.lastFail.x, h.y - this.lastFail.y) < 30;
     if (!retry) this.lastFail = { x: h.x, y: h.y, count: same ? this.lastFail.count + 1 : 1 };
     let s = this.lastFail.count >= 2 ? Math.min(r.length - 10, h.progress + 18) : Math.max(0, h.progress - 4), skip = false;
     // a third failure there: the way is blocked (a tram standing head-on in the lane, a knot of traffic). Go another
@@ -325,7 +326,7 @@ export class World {
       for (let k = 0; k + 1 < r.nodes.length; k++) {
         const a = r.nodes[k], b = r.nodes[k + 1], ux = st.x[b] - st.x[a], uy = st.y[b] - st.y[a], ll = ux * ux + uy * uy || 1;
         const t = Math.max(0, Math.min(1, ((h.x - st.x[a]) * ux + (h.y - st.y[a]) * uy) / ll));
-        if (Math.hypot(st.x[a] + ux * t - h.x, st.y[a] + uy * t - h.y) < 20) { avoid.add(a); avoid.add(b); }
+        if (hyp(st.x[a] + ux * t - h.x, st.y[a] + uy * t - h.y) < 20) { avoid.add(a); avoid.add(b); }
       }
       let k0 = 0;
       for (let k = 1; k < r.nodes.length; k++) if (r.s[r.nodeSample[k]] < h.progress - 30) k0 = k;
@@ -365,7 +366,7 @@ export class World {
       let ok = true;
       this.obstacles.near(p.x, p.y, 10, (b) => {
         if (b.id === h.id) return;
-        const d = Math.hypot(b.x - p.x, b.y - p.y);
+        const d = hyp(b.x - p.x, b.y - p.y);
         if (d < (b.id >= PARKED_IDS && b.id < 16_000_000 ? 2.2 : 8)) ok = false;
       });
       return ok;
@@ -494,7 +495,7 @@ export class World {
         if (s > r.length * 0.5) break;
         r.at(s, p, 0);
         let free = true;
-        this.obstacles.near(p.x, p.y, 9, (b) => { if (Math.hypot(b.x - p.x, b.y - p.y) < 7) free = false; });
+        this.obstacles.near(p.x, p.y, 9, (b) => { if (hyp(b.x - p.x, b.y - p.y) < 7) free = false; });
         if (free) return s;
       }
       return -1;

@@ -1,9 +1,10 @@
+import { LOOK, lookTextures } from './look/lookKit';
 import * as THREE from 'three';
 import type { CityBuild } from '../city/build.worker';
 import { Forest, chimney } from './props';
 import { streetMaterial } from './streetMaterial';
 import { type NextKit, facadeInputs, nextFacade, groundDepth, pavements, DetailStream, TILE as NEXT_TILE } from './cityNext';
-import { photoSet } from './textures';
+import { flatSet, photoSet } from './textures';
 import { cardTree, leafMaterials } from './cardTrees';
 import { CityStream } from './cityStream';
 
@@ -292,7 +293,12 @@ export interface CityMeshes {
 /** `next`: the redesigned street surfaces and calmer roofs (?v=next); without it everything is as before. */
 export function createCity(build: CityBuild, u: Uniforms, atlas: { albedo: THREE.Texture; detail: THREE.Texture }, next = false, kit?: NextKit): CityMeshes {
   const group = new THREE.Group();
-  const photos = next && kit ? { asphalt: photoSet('worn_asphalt', kit.renderer), setts: photoSet('patterned_cobblestone', kit.renderer), fine: photoSet('asphalt_03', kit.renderer), wet: kit.wet } : undefined;
+  // (the look work: with the roadway, the setts and the paving all on the packed arrays, no branch that is drawn
+  // reads the three older sets, so they are not fetched)
+  const packed = LOOK.setts && LOOK.tarmac && LOOK.paving;
+  const photos = next && kit ? (packed ? { asphalt: flatSet(), setts: flatSet(), fine: flatSet(), wet: kit.wet }
+    : { asphalt: photoSet('worn_asphalt', kit.renderer), setts: photoSet('patterned_cobblestone', kit.renderer), fine: photoSet('asphalt_03', kit.renderer), wet: kit.wet }) : undefined;
+  if (next && kit) lookTextures(kit.renderer);
   const groundMat = next ? (time: { value: number }, tile: { value: THREE.Vector4 }) => streetMaterial(time, tile, photos) : groundMaterial;
 
   // the ground in 800 m tiles, so frustum culling skips what is off screen. Every tile shares the one vertex

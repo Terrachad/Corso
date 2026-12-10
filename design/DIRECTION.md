@@ -1,6 +1,6 @@
 # Corso: direction
 
-Status: stage 2, a vertical slice (six passes and a roads milestone; the latest is 9.4h). Two places (camera H, Viale Monte Nero; camera S, the Via Cusani junction)
+Status: stage 2, a vertical slice (the latest sections are 9.4k, performance, and 9.4l, the look). Two places (camera H, Viale Monte Nero; camera S, the Via Cusani junction)
 are built toward the new bar behind `?v=next`. The app that opens without the flag is unchanged. Sections 1 to 8
 are stage 1 as written; where stage 2 overturns them it says so there, and section 9 holds the stage-2 bar, what
 was built, what still falls short and the plan to roll the slice out.
@@ -1193,6 +1193,211 @@ other work (`review/live-k2.json`). Frame interval in ms, median / 95th / 99th /
 6. Then, as briefed: the marking layer on the lanes as driven, bus lanes (bits 512, 1024) and 30 km/h streets
    (bits 16 to 23), relief impostors, cars in Blender (the counts in item 2 point there: 160 of the scene's 517
    calls at A are cars).
+
+### 9.4l The look, first sitting in the app (2026-12-10): values, the ground on packed arrays, decals
+
+The audit, references and plan are in `design/LOOK-PLAN.md`. Everything here is behind `?v=next` and behind its
+own switch, `?lw=values,setts,tarmac,paving,decals` (any of them, or `all`; `src/render/look/lookKit.ts`).
+Without a switch nothing changes and the array loader is not even fetched. (`?look=` was taken: it names a
+lighting look.)
+
+Frames (1891 x 884). Opened at full size: `review/v0-a-sep.jpg`, `v0-t-sep.jpg` (the separation sheets), `v1-t.jpg`,
+`v1-h.jpg`, `v2-s.jpg`, `v2-top-z.jpg`, and the two comparison sheets `v2-sheet-atz.jpg` (A, T, Z) and
+`v2-sheet-shm.jpg` (S, H, M): before, values only, values and ground, left to right. Seen only inside those
+sheets at a third of their size: `v0-*`, `v1-*`, `v2-*` for a, t, z, s, h, m (for M the before is `c1-m.jpg`).
+Earlier takes of `v1-s`, `v1-a`, `v2-a`, `v2-z`, `v2-m` were opened at full size before the last tuning; the
+files of those names now hold the final take. `v0-s-sep`, `v0-z-sep`, `v0-h-sep` were measured, not opened.
+
+**What made the street black: the grade, not the lights.** Cards of known albedo (0.18 and 0.9) were laid on the
+road beside the car and the same moment drawn four ways: as it was, with the grade at identity, with the tone
+curve linear as well, and with the air and bloom off too. Display values, mean of a patch, read from the files:
+
+| At T, all in shade | 18% card | tarmac | yellow front | cream front |
+|---|---|---|---|---|
+| as it was | 42,44,41 | 15,15,13 | 46,42,31 | 117,109,90 |
+| grade off | 93,95,94 | 69,71,68 | 93,89,80 | 133,129,120 |
+| grade off, linear | 82,84,83 | 62,64,61 | 83,81,72 | 124,120,108 |
+| and air off | 76,80,79 | 57,59,58 | 73,70,64 | 118,114,103 |
+
+The grade alone took the shaded tarmac from 6% of the display's linear range to half a percent. AgX against a
+linear curve changes little; the air adds a thin veil. With everything off the card reads 0.076 in shade and
+0.22 to 0.26 in sun (A, H): the lights give a sun to shade step near three to one and expose an 18% card in
+sun at about a quarter, which is sound. So the hemisphere light and the two lifts LOOK-PLAN meant to replace
+were left alone: the measurement did not ask for it. The cause is in `GradeEffect` (`looks.ts`): its contrast
+is a line through 0.5 of the linear display value, which is three quarters of the way up the range as the eye
+reads it, so everything darker than a sunlit wall was pushed toward zero, one channel at a time (blue first:
+the warm cast, the orange setts, the khaki pavements were this too; the cards in shade are neutral without it).
+
+**Built.**
+- `values`: for `sera` and `vespro` the contrast is a curve in the display's own scale about a pivot near
+  mid-grey (0.43), taken on the brightest channel with the colour scaled along it; contrast 1.5, saturation
+  1.15, gain 1.18, no added warmth; the sun a little less orange (`ffe2c0`, `ffdcb4`). No draw call, no
+  texture, no sampler; the full-screen pass it lives in was already there.
+- `setts`: porphyry cubes from the packed ground array at their true size (one repeat 1.45 m, against a
+  country cobble laid at 3.3 m), fields relaid in greyer cubes with the border following the stones' relief,
+  the field's mean hue taken far off (one repeat's red cubes otherwise gather into a grid of rusty spots).
+  Laid plainly: a fan is a repeating pattern, and patches of it at other offsets would break the arcs.
+- `tarmac`: the fine set for grain, the cracked grey set on old sections on a hexagon lattice of offsets (laid
+  plainly, its cracks repeated every 3 m and could be followed from above), tone a car to a junction wide from
+  the cracked set laid 11 m across. Colour still from the binder constant.
+- `paving`: raised pavements in the photographed poured asphalt on the lattice; kerbs and pavement edges in
+  the photographed granite, mid-grey where they were near white (albedo 0.47 to 0.33), a joint a metre, a
+  darker foot; squares in long granite slabs; yard concrete from its set.
+- `decals`: in the road layer the drawn lids become four photographed covers, the kerb drains a photographed
+  grate, and here and there the tarmac is broken through in a wheel path. Colour and coverage only: the layer
+  has no normal of its own.
+- The texture build levels each repeating picture's own broad patches (`flat` in `build-textures.mjs`), so a
+  field of repeats shows no grid of smudges.
+- Two faults met on the way: the tree impostor's vertex shader named a matrix `im`, as the renderer does, and
+  failed to compile under the `afternoon` look (renamed); parked cars kept the one-mesh copy chosen from 40 m
+  when the opening descent brought the camera to 20 m (`review/k2-descent.jpg`: the grey Punto): their detail
+  is chosen again once the camera has swept 12 m (`parkedCars.ts`). The second is reasoned from the code and
+  was not seen in a descent.
+
+**Cost, by construction and by count, none of it timed** (the coordinator times it on the live bench):
+- Draw calls: no mesh was added by any switch.
+- Samplers: with every switch on, the program with the most active samplers in the whole scene has 9 (a wall);
+  the device's limit read 16. Counted after the frames were drawn.
+- Fetches a fragment, counted in the source: setts 7 before, 4 now. Tarmac 9 before, 9 now (2 fine, 6 cracked
+  on the lattice, 1 wide). Raised pavement 5 before, 7 now. Kerb 0 before, 2 now. Slabs 3 before, 3 now. A lid
+  or a grate: 1 inside its rectangle, none outside it.
+- Texture memory, computed: the three arrays in use are 28 + 6.3 MB as BC7 (the device has it); the JPEG sets
+  they stand in for are still loaded while the old branches remain, so today the total is up, not down.
+- Download: 22 MB for the ground pair and 3.3 MB for the decals come in addition to what was fetched before.
+- Load: every load of this sitting came up; none was timed.
+
+**Still wrong, or not known.**
+- The picture is now readable and neutral, and it is also paler and cooler than the frames the owner liked for
+  their low warm light (p5, p6). Whether the pivot grade keeps enough of that is his call; `v2-sheet-atz.jpg`
+  shows it side by side.
+- H, toward the sun, is milky: the air's glow and the roadway's mirror term over a now lighter road.
+- From straight above at Z a pale wedge two metres long lies on the roadway behind the car
+  (`v2-top-z.jpg`, right of centre, low). It stays put when the car moves. Not identified.
+- Decals were seen from above only (one round cover, one square one, two grates): from the driving camera none
+  was found in a frame. The breaks were not found in any frame. The covers' foreign lettering was therefore not
+  judged either.
+- Roofs went pale pink with the new grade (M); the walls' ageing shows more than before but was not touched.
+- Tram streets, the masselli, the lawn, gravel paths, the granite strips and the tram bed's stone still run on
+  the old branches. The old photo sets cannot be dropped until they do not.
+- `fog`, `afternoon`, `blue` and night keep the old grade; night was not looked at with anything here.
+- Nothing was watched in motion: shimmer of setts and cracks at speed, and the lattice's seams, are untested.
+- The viewport setting of the review pane is dropped between sittings: two trial frames came out at 1024 x 768
+  before it was set again. Every frame named above is 1891 x 884.
+
+### 9.4m The look, second sitting (2026-12-10): the hot light back, the crush still gone
+
+The owner on the sheets of 9.4l: "It lost that sweet hot look." He wants the warm, low, sun-baked picture of
+the earlier frames (`c1-a`, `c1-t`, `p5-A`, `p6b-A`, the left column of the v2 sheets), not a neutral one.
+Behind `?v=next&lw=hot` (it wins over `values`, so `?lw=all` now gives it; `values` is kept as it was for
+comparison). `?lw=hotb` is a second take, by name only.
+
+**Why 9.4l went pale.** Undoing its sun colour would not have been enough. The old warmth setting was 0.01:
+the heat of the old picture was the old contrast line working on each channel, which pushed blue down first
+and so deepened every warm tone under a sunlit wall. 9.4l's curve is taken on the brightest channel with the
+colour scaled along it: that holds the hue, and with the crush it took the depth of colour away. It also
+exposed higher (gain 1.18 about a pivot of 0.43), which put shaded tarmac at 67 to 81 of 255.
+
+**Built (`looks.ts`, `lookKit.ts`).**
+- `hot`: the same pivot curve, in the display's own scale, taken on each channel (`chan` 1), about a pivot of
+  0.5, contrast 1.9, from a lower exposure (gain 0.78), saturation 1.3, warmth 0.012, the bright end balanced
+  a little warm (1.02, 1, 0.97). A power about the pivot reaches zero only at zero, so nothing is cut: the
+  fix of the crush stays. The sun is the golden one again (`ffd9ae`, `ffc890`), the bounce from the ground a
+  little warmer (`8a7a66` for `80786c`), the air thinner (0.00035 a metre for 0.0006), which is what cleared H.
+- `hotb`: the hue held along the curve as in 9.4l (`chan` 0), the warmth from balance (0.045) and saturation
+  (1.5) alone. Same exposure, pivot, contrast, sun, bounce and air.
+- The grade gained three uniforms (`uChan`, `uShade`, `uLight`); with their defaults the `values` path computes
+  what it did, and without a switch the older branch runs untouched. `uShade` (a balance of the dark end) is
+  wired and unused: leaning the darks cool was tried and dropped.
+- The ground textures of 9.4l were not changed: under this light they were looked at (below) and left.
+
+**Frames** (1891 x 884, each set from a fresh load of its own; the cars parked and passing differ from load to
+load). Sheets, opened at full size: `review/h-sheet-atz.jpg` (A, T, Z) and `review/h-sheet-shm.jpg` (S, H, M):
+before | the last sitting | hot | hot, second take. Single frames: `h0-*` before (no switch), `h1-*` the last
+sitting (`values,setts,tarmac,paving,decals`), `h-*` hot, `hb-*` the second take, for a, t, s, h, m, z. The six
+`h-*` frames were opened at full size in the take before the last (the dark-end lean still on; the patch
+values moved by three units at most when it was dropped) and in the sheets after; `h0-*`, `h1-*`, `hb-*` were
+seen in the sheets only, at a third of their size.
+
+Display values, mean of a patch, read from the files (r,g,b and red over blue):
+
+| Patch | before | last sitting | hot | second take |
+|---|---|---|---|---|
+| T, tarmac in shade | 17,16,14 | 67,71,70 | 29,31,27 | 31,31,28 |
+| A, tarmac in shade | 30,27,24 | 81,83,80 | 35,36,31 | 37,37,32 |
+| A, tarmac in sun | 157,136,109 | 198,186,171 | 162,133,97 | 170,146,115 |
+| A, yellow front in sun | 99,79,36 (2.75) | 136,128,109 (1.25) | 91,72,44 (2.07) | 98,83,56 (1.75) |
+| T, cream front in shade | 130,115,94 (1.38) | 158,154,144 (1.10) | 113,101,79 (1.43) | 120,109,91 (1.32) |
+| Z, front in sun | 179,149,110 (1.63) | 206,186,161 (1.28) | 180,143,91 (1.98) | 187,148,100 (1.87) |
+| S, setts in sun | 129,79,24 (5.38) | 149,129,111 (1.34) | 109,66,36 (3.03) | 117,86,56 (2.09) |
+| S, setts in shade | 47,35,22 | 78,75,69 | 39,31,22 | 43,36,28 |
+| M, roof | 152,89,43 (3.53) | 190,148,123 (1.54) | 161,86,43 (3.74) | 172,111,65 (2.65) |
+| H, far air | 143,124,100 | 180,168,153 | 141,116,86 | 148,127,100 |
+
+**The pick: `hot`.** It puts the roofs back at the old terracotta (161,86,43 against 152,89,43; the second
+take leaves them orange-pink at 172,111,65), the fronts at the old depth of ochre, and the red car red (the
+second take turns it orange). Shaded tarmac sits at about twice the old display value with no channel near
+zero, and its cracks, patches and the setts' joints read in the shade (`h-t`, `h-z`, `h-s`), where the old
+frames had a black slab. The second take is the cleaner, yellower picture and the safer one for skin-pale
+creams; it is shown because it is credible, not because it is closer to what he liked.
+
+**Cost, by construction, none of it timed.** No draw call, no sampler, no texture, no fetch, no download. In
+the full-screen grade pass that was already there: three vector powers and a smoothstep a pixel more than
+`values`. The coordinator times `?lw=hot` against `?lw=values` on the live bench.
+
+**Still wrong, or not known.**
+- Tarmac in the trees' shade is neutral to faintly olive (35,36,31), not warm: the light there is what the
+  crowns pass. Left alone.
+- The setts in sun are a red-brown (109,66,36): half as orange as before, redder than porphyry is. If he finds
+  them too rusty, the layer's `keep` of its own hue is the knob, not the grade.
+- The roofs' tile pattern still aliases from M's height, and the shops' rooms are still blocks of colour:
+  both were there before and the deeper contrast shows them more.
+- H is clear and golden to the vanishing point; the sky right at the sun is white there.
+- Night, `fog`, `afternoon` and `blue` were not looked at with these switches. The balance uniforms fade out
+  toward night by construction; no night frame was taken.
+- While tuning in one tab, the shade read warmer than in the fresh loads (something taken once at load, the
+  sky's panorama or the first environment, kept the first take's colours). Every number above is from fresh
+  loads; a look changed while the page runs is not to be trusted for colour.
+- Nothing was watched in motion. The pale wedge at Z from above (9.4l) was not looked for again.
+- Not done this sitting: the walls' grime and render, decals from the driving camera, motion.
+
+**Second milestone of the sitting: the rest of the ground on the packed array.** Switches `stone` and `park`
+(both in `?lw=all`); two notes on `hot` from the coordinator answered in the materials, not in the grade.
+- `stone`: the masselli streets, the granite strips and the tram bed's blocks take their grain from the
+  photographed granite (layer 9, read once, turned off the axes); layout, joints and tones stay drawn. The
+  masselli's drawn pink and blue blocks read as coloured brick under the warm light and are held to 45% of
+  their colour.
+- `park`: the lawn and the park paths from two new layers, `lawn_worn` (Poly Haven sparse_grass) and
+  `gravel_path` (gravelly_sand), both CC0, on the lattice of offsets; their colour stays the palette's. Their
+  repeat (2 m) was not read from the source: an estimate.
+- With `setts`, `tarmac` and `paving` on, the three older street sets and the pavement's set are no longer
+  fetched (flat stand-ins take their slots; no drawn branch reads them). Read from the page's own list of
+  requests: the only JPEG sets left are the wall plaster and the roof tiles.
+- Under `hot`: the setts' field is pulled toward porphyry's grey-violet brown, and that is only partly met. In
+  sun at S they went 109,66,36 (red over blue 3.03) to 100,66,39 (2.56), in shade 1.77 to 1.33; a pull half as
+  strong had given the same in sun, so the material's knob is spent. In the same sun a zebra's white paint
+  reads 148,117,81 (1.83) and a white front 154,131,92 (1.67): what is left is vespro's orange sun through
+  the per-channel curve, and bringing the setts nearer grey means the sun's colour or the curve, not the stone;
+  the open
+  sky's share on the street leans from green to red (`uSkyFill` 1.88, 1.56, 1.42), so tarmac in the trees' shade
+  went from 35,36,31 to 39,33,26 at A and 29,31,27 to 32,28,24 at T.
+- Frames (1891 x 884, `?lw=hot,setts,tarmac,paving,stone,park,decals`), opened at full size: `review/m2-lawn.jpg`
+  (a masselli street, strips, the lawn, from above), `m2-bed.jpg` (the tram bed at H with setts between the
+  tracks), `m2-a.jpg`, and `m2-s.jpg` in its first take. Two paths of the shader text edited here were not
+  compiled: `?v=next` with no switch, and `hot` with the ground but without `stone` and `park` (the string the
+  owner's frames and the bench used); the browser lock was held by another sitting. The `h-*` frames are
+  superseded for the setts and the tarmac's shade by these. `m2-t`, `m2-h`, `m2-m`, `m2-z` were measured, not opened.
+  `m2-a`, `m2-t`, `m2-z` and `m2-bed` hold the sky-share value set while the page ran; it is the value now in
+  the source, not yet seen from a fresh load.
+- Cost, counted, none timed. Draw calls: none added. Samplers: the fullest program still has 9. Fetches a
+  fragment: masselli, strips and tram bed 0 before, 2 now; lawn 0 before, 6 now; every fragment of the footway
+  kind, park path or not, 6 more than before (the lattice read is taken before the two are mixed). Texture memory, computed: the ground pair 27.9 to 33.5 MB as BC7 (12 layers); nine 1K JPEG maps of
+  about 5.6 MB each with their mips are no longer created. Download: the ground pair 21.5 to 26.3 MB; 8.8 MB of
+  JPEG no longer fetched.
+- Not done or not known: a gravel path was not found in a frame; the lawn was seen from 26 m up only; the
+  strips only at that height; nothing in motion. The world lead now owns kerb and walkway geometry, the air,
+  sky, fog and lights: the air density `hot` sets in `looks.ts` stays as it is and is theirs to supersede.
+- A load that hangs at "downloading the map 0%" on the review server is the dependency cache gone stale
+  after another worker added a package: restart the server.
 
 ### 9.5 Revised plan
 

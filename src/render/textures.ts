@@ -42,5 +42,13 @@ export function photoSet(name: string, renderer: THREE.WebGLRenderer): PhotoSet 
   return set;
 }
 
+/** A set that is never fetched: the flat stand-ins only (for a material whose surfaces have all moved to the packed arrays). */
+export function flatSet(): PhotoSet {
+  return { diff: { value: flat(128, 128, 128, true) }, nor: { value: flat(128, 128, 255) }, arm: { value: flat(255, 200, 0) } };
+}
+
+/** Another load the review frames should wait for (the packed arrays of the look work). */
+export function trackPending(p: Promise<unknown>) { pending.push(p); }
+
 /** Resolves when every set asked for so far has loaded (review frames wait for it). */
 export function photoSetsReady() { return Promise.all(pending); }

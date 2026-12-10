@@ -3,6 +3,7 @@
 // Night mode blends from whichever look is active towards the night values in Stage.setNight.
 import * as THREE from 'three';
 import { Effect } from 'postprocessing';
+import { LOOK } from './look/lookKit';
 
 export interface Look {
   name: string;
@@ -13,7 +14,9 @@ export interface Look {
   /** sky gradient, linear RGB as the sky shader uses it */
   horizon: [number, number, number]; zenith: [number, number, number];
   aoColor: number; aoIntensity: number;
-  grade: { warmth: number; saturation: number; contrast: number; lift: number; gain: number };
+  /** `pivot`: the contrast as a curve about this display value (0..1, as the eye reads it); without it, the older line */
+  /** `chan`: share of that curve taken channel by channel (deepens colour in the darks, as film does); `shade`, `light`: balance of the dark and the bright end */
+  grade: { warmth: number; saturation: number; contrast: number; lift: number; gain: number; pivot?: number; chan?: number; shade?: [number, number, number]; light?: [number, number, number] };
   /** filmic tone curve instead of the neutral one */
   filmic?: boolean;
   /** haze: metres added to the camera distance where it starts and where it is full (defaults 400 and 2600) */
@@ -79,13 +82,67 @@ export const LOOKS: Record<string, Look> = {
 // may cut to it between places; it is never blended while driving)
 LOOKS.vespro = { ...LOOKS.sera, name: 'Tardo pomeriggio', sunAzimuth: 250, sunElevation: 20, sun: 0xffc890, sunIntensity: 7.6 };
 
+// The look work (?lw=values): the redesign's two suns under a grade that pivots at mid-grey (GradeEffect), a
+// sun a little less orange (the old grade's crush of the blue channel was most of the warmth in the picture,
+// and with it gone the lamp-coloured sun read as sodium light), no added warmth.
+if (LOOK.values) {
+  const grade = { warmth: 0, saturation: 1.15, contrast: 1.5, lift: 0, gain: 1.18, pivot: 0.43 };
+  Object.assign(LOOKS.sera, { sun: 0xffe2c0, grade });
+  Object.assign(LOOKS.vespro, { sun: 0xffdcb4, grade });
+}
+// The look work (?lw=hot; it wins over `values`): the low golden sun as it was drawn, under the pivot curve
+// instead of the line that crushed the shade. Most of the old picture's heat was that line working channel by
+// channel (blue fell first, so every warm tone deepened), and a curve taken on the brightest channel holds the
+// hue and loses it. So here the curve is taken on each channel, about a pivot at half of the display's own
+// scale and from a lower exposure: sunlit plaster and tiles deepen as they did, and a power about the pivot
+// reaches zero only at zero, so the shade keeps its detail. The bright end is balanced a little warmer, the
+// bounce from the ground is a little warmer, the air thinner.
+// ?lw=hotb: the second take, the hue held along the curve and the warmth from balance and saturation alone.
+if (LOOK.hot) {
+  const grade: Look['grade'] = LOOK.hotb
+    ? { warmth: 0.045, saturation: 1.5, contrast: 1.9, lift: 0, gain: 0.78, pivot: 0.5, chan: 0, light: [1.02, 1, 0.97] }
+    : { warmth: 0.012, saturation: 1.3, contrast: 1.9, lift: 0, gain: 0.78, pivot: 0.5, chan: 1, light: [1.02, 1, 0.97] };
+  Object.assign(LOOKS.sera, { sun: 0xffd9ae, ground: 0x8a7a66, airDensity: 0.00035, grade });
+  Object.assign(LOOKS.vespro, { sun: 0xffc890, ground: 0x8a7a66, airDensity: 0.00035, grade });
+}
+
+const ONE = new THREE.Vector3(1, 1, 1);
 /** Light grade on the tone-mapped image: warmth (+ amber / − blue), saturation, contrast, lift and gain. */
 export class GradeEffect extends Effect {
   constructor() {
     super('GradeEffect', /* glsl */ `
-      uniform float uWarmth; uniform float uSat; uniform float uContrast; uniform float uLift; uniform float uGain; uniform float uToe; uniform float uKnee;
+      uniform float uWarmth; uniform float uSat; uniform float uContrast; uniform float uLift; uniform float uGain; uniform float uToe; uniform float uKnee; uniform float uPivot; uniform float uChan; uniform vec3 uShade; uniform vec3 uLight;
       void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor) {
         vec3 c = inputColor.rgb;
+        if (uPivot > 0.0) {
+          // (the look work, ?lw=values) The older grade below draws its contrast as a line through 0.5 of the
+          // LINEAR display value, which is three quarters of the way up the range as the eye reads it: everything
+          // darker than a sunlit wall was pushed down, a street in shade to a hundredth. Here the contrast is a
+          // curve in the display's own (gamma) scale about a pivot near mid-grey: darks and lights are spread
+          // away from it, black stays black, white stays white, and nothing is cut.
+          c *= uGain;
+          c *= vec3(1.0 + uWarmth, 1.0 + uWarmth * 0.25, 1.0 - uWarmth);
+          float lw = dot(c, vec3(0.2126, 0.7152, 0.0722));
+          c = max(mix(vec3(lw), c, uSat), 0.0);
+          // the curve is taken on the brightest channel and the colour scaled with it: hues hold in the darks
+          float m = clamp(max(c.r, max(c.g, c.b)), 1e-5, 1.0);
+          float g = pow(m, 1.0 / 2.2);
+          float g2 = g < uPivot ? uPivot * pow(g / uPivot, uContrast) : 1.0 - (1.0 - uPivot) * pow((1.0 - g) / (1.0 - uPivot), uContrast);
+          vec3 held = c * (pow(g2, 2.2) / m);
+          if (uChan > 0.0) {
+            // (?lw=hot) the same curve on each channel: a warm dark gets warmer and deeper, never cut (a power
+            // about the pivot reaches zero only at zero)
+            vec3 gc = pow(clamp(c, 1e-5, 1.0), vec3(1.0 / 2.2));
+            vec3 lo = uPivot * pow(gc / uPivot, vec3(uContrast)), hi = 1.0 - (1.0 - uPivot) * pow((1.0 - gc) / (1.0 - uPivot), vec3(uContrast));
+            held = mix(held, pow(mix(lo, hi, step(uPivot, gc)), vec3(2.2)), uChan);
+          }
+          c = held;
+          // balance of the dark end and of the bright end (both 1: nothing)
+          c *= mix(uShade, uLight, smoothstep(0.12, 0.7, pow(max(dot(c, vec3(0.2126, 0.7152, 0.0722)), 0.0), 1.0 / 2.2)));
+          c += uLift * (1.0 - c);
+          outputColor = vec4(clamp(c, 0.0, 1.0), inputColor.a);
+          return;
+        }
         c *= vec3(1.0 + uWarmth, 1.0 + uWarmth * 0.25, 1.0 - uWarmth);
         float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
         c = mix(vec3(l), c, uSat);
@@ -104,7 +161,8 @@ export class GradeEffect extends Effect {
       }`, {
       uniforms: new Map<string, THREE.Uniform>([
         ['uWarmth', new THREE.Uniform(0)], ['uSat', new THREE.Uniform(1)], ['uContrast', new THREE.Uniform(1)],
-        ['uLift', new THREE.Uniform(0)], ['uGain', new THREE.Uniform(1)], ['uToe', new THREE.Uniform(0)], ['uKnee', new THREE.Uniform(0.16)],
+        ['uLift', new THREE.Uniform(0)], ['uGain', new THREE.Uniform(1)], ['uToe', new THREE.Uniform(0)], ['uKnee', new THREE.Uniform(0.16)], ['uPivot', new THREE.Uniform(0)],
+        ['uChan', new THREE.Uniform(0)], ['uShade', new THREE.Uniform(new THREE.Vector3(1, 1, 1))], ['uLight', new THREE.Uniform(new THREE.Vector3(1, 1, 1))],
       ]),
     });
   }
@@ -112,6 +170,11 @@ export class GradeEffect extends Effect {
   set(g: Look['grade'], night: number, soft = false) {
     const d = 1 - night;
     this.uniforms.get('uToe')!.value = soft ? 1 : 0;
+    this.uniforms.get('uPivot')!.value = g.pivot ?? 0;
+    this.uniforms.get('uChan')!.value = (g.chan ?? 0) * d;
+    // (toward night the balance goes back to none)
+    (this.uniforms.get('uShade')!.value as THREE.Vector3).fromArray(g.shade ?? [1, 1, 1]).lerp(ONE, night);
+    (this.uniforms.get('uLight')!.value as THREE.Vector3).fromArray(g.light ?? [1, 1, 1]).lerp(ONE, night);
     this.uniforms.get('uWarmth')!.value = g.warmth * d;
     this.uniforms.get('uSat')!.value = 1 + (g.saturation - 1) * d;
     this.uniforms.get('uContrast')!.value = 1 + (g.contrast - 1) * d;

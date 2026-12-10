@@ -1,3 +1,4 @@
+import { hyp } from './fmath';
 // Tram track spacing. On most double-track streets OpenStreetMap draws the two tracks about 3 m apart, as Milan lays
 // them, but in places (about 4 km of track) the mappers drew them 1.5-2.7 m apart. A tram is 2.4 m wide, so two
 // trams there overlap as they pass, and a car between such tracks is in the way of both: trams stood face to face
@@ -21,7 +22,7 @@ export function spaceTracks(lines: number[][], gap = GAP): number[][] {
   for (let i = 0; i < ends.length; i++) {
     if (done[i]) continue;
     const group = [i];
-    for (let j = i + 1; j < ends.length; j++) if (!done[j] && Math.hypot(ends[j].x - ends[i].x, ends[j].y - ends[i].y) < 2.5) group.push(j);
+    for (let j = i + 1; j < ends.length; j++) if (!done[j] && hyp(ends[j].x - ends[i].x, ends[j].y - ends[i].y) < 2.5) group.push(j);
     if (group.length < 2) continue;
     let mx = 0, my = 0;
     for (const g of group) { const e = ends[g]; mx += out[e.li][e.k]; my += out[e.li][e.k + 1]; done[g] = 1; }
@@ -46,17 +47,17 @@ export function bridgeGaps(lines: number[][], maxGap = 12): number[][] {
     if (n < 2) return;
     for (const atEnd of [false, true]) {
       const k = atEnd ? n - 1 : 0, q = atEnd ? n - 2 : 1;
-      const x = p[k * 2], y = p[k * 2 + 1], dx = x - p[q * 2], dy = y - p[q * 2 + 1], l = Math.hypot(dx, dy) || 1;
+      const x = p[k * 2], y = p[k * 2 + 1], dx = x - p[q * 2], dy = y - p[q * 2 + 1], l = hyp(dx, dy) || 1;
       ends.push({ li, atEnd, x, y, ux: dx / l, uy: dy / l });
     }
   });
-  const joined = (e: E) => ends.some((o) => o !== e && Math.hypot(o.x - e.x, o.y - e.y) < 2.5);
+  const joined = (e: E) => ends.some((o) => o !== e && hyp(o.x - e.x, o.y - e.y) < 2.5);
   const loose = ends.filter((e) => !joined(e));
   const pairs: [E, E, number][] = [];
   for (let i = 0; i < loose.length; i++) for (let j = i + 1; j < loose.length; j++) {
     const a = loose[i], b = loose[j];
     if (a.li === b.li) continue;
-    const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy);
+    const dx = b.x - a.x, dy = b.y - a.y, d = hyp(dx, dy);
     if (d < 2.5 || d > maxGap) continue;
     // a points at b, b points back at a, and the two run on in line
     if ((dx * a.ux + dy * a.uy) / d < 0.85 || (-dx * b.ux - dy * b.uy) / d < 0.85 || a.ux * b.ux + a.uy * b.uy > -0.85) continue;
@@ -80,7 +81,7 @@ function spaceApart(lines: number[][], gap: number): number[][] {
     for (let k = 0; k + 1 < p.length; k += 2) {
       out.push(p[k], p[k + 1]);
       if (k + 3 >= p.length) break;
-      const ax = p[k], ay = p[k + 1], bx = p[k + 2], by = p[k + 3], l = Math.hypot(bx - ax, by - ay);
+      const ax = p[k], ay = p[k + 1], bx = p[k + 2], by = p[k + 3], l = hyp(bx - ax, by - ay);
       const n = Math.ceil(l / 4);
       for (let j = 1; j < n; j++) out.push(ax + ((bx - ax) * j) / n, ay + ((by - ay) * j) / n);
     }
@@ -107,13 +108,13 @@ function spaceApart(lines: number[][], gap: number): number[][] {
     // short pieces (switches, connectors in a junction) stay as drawn: moved, some came to lie on another track and
     // were dropped as its duplicate, cutting the line there
     let len = 0;
-    for (let q = 1; q < n; q++) len += Math.hypot(p[q * 2] - p[q * 2 - 2], p[q * 2 + 1] - p[q * 2 - 1]);
+    for (let q = 1; q < n; q++) len += hyp(p[q * 2] - p[q * 2 - 2], p[q * 2 + 1] - p[q * 2 - 1]);
     if (len < 30) return;
     for (let q = 0; q < n; q++) {
       const x = p[q * 2], y = p[q * 2 + 1];
       const a = Math.max(0, q - 1), b = Math.min(n - 1, q + 1);
       let tx = p[b * 2] - p[a * 2], ty = p[b * 2 + 1] - p[a * 2 + 1];
-      const tl = Math.hypot(tx, ty);
+      const tl = hyp(tx, ty);
       if (tl < 1e-6) continue;
       tx /= tl; ty /= tl;
       // the nearest point of each other line running alongside
@@ -126,10 +127,10 @@ function spaceApart(lines: number[][], gap: number): number[][] {
           const lj = list[i], k = list[i + 1];
           if (lj === li) continue;
           const o = dense[lj];
-          const ax = o[k], ay = o[k + 1], vx = o[k + 2] - ax, vy = o[k + 3] - ay, vl = Math.hypot(vx, vy);
+          const ax = o[k], ay = o[k + 1], vx = o[k + 2] - ax, vy = o[k + 3] - ay, vl = hyp(vx, vy);
           if (vl < 1e-6 || Math.abs((vx * tx + vy * ty) / vl) < 0.94) continue;
           const t = Math.max(0, Math.min(1, ((x - ax) * vx + (y - ay) * vy) / (vl * vl)));
-          const fx = ax + vx * t, fy = ay + vy * t, d = Math.hypot(x - fx, y - fy);
+          const fx = ax + vx * t, fy = ay + vy * t, d = hyp(x - fx, y - fy);
           const cur = best.get(lj);
           if (!cur || d < cur.d) best.set(lj, { d, fx, fy });
         }
@@ -161,8 +162,8 @@ function spaceApart(lines: number[][], gap: number): number[][] {
     const keep: number[] = [out[0], out[1]];
     for (let q = 1; q + 1 < n; q++) {
       const ax = keep[keep.length - 2], ay = keep[keep.length - 1], bx = out[q * 2 + 2], by = out[q * 2 + 3], x = out[q * 2], y = out[q * 2 + 1];
-      const vx = bx - ax, vy = by - ay, vl = Math.hypot(vx, vy) || 1;
-      if (Math.abs(-(x - ax) * vy + (y - ay) * vx) / vl > 0.03 || Math.hypot(x - ax, y - ay) > 40) keep.push(x, y);
+      const vx = bx - ax, vy = by - ay, vl = hyp(vx, vy) || 1;
+      if (Math.abs(-(x - ax) * vy + (y - ay) * vx) / vl > 0.03 || hyp(x - ax, y - ay) > 40) keep.push(x, y);
     }
     keep.push(out[out.length - 2], out[out.length - 1]);
     return keep;

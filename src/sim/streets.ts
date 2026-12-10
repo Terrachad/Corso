@@ -2,6 +2,7 @@
 // Units are metres, x east, y south.
 
 import { laneOffset, URBAN_LIMIT } from './route';
+import { hyp } from './fmath';
 export { URBAN_LIMIT };
 /** bans: the turn bans, [fromRoad, viaNode, toRoad, only] (research/driving/plan/world-rules-build.md) */
 export interface GraphSource { nodes: number[]; roads: number[]; bans?: number[] }
@@ -116,7 +117,7 @@ export class Streets {
       this.adj[e] = b;
       this.edgeRoad[e] = r;
       this.edgeFrom[e] = a;
-      let c = Math.hypot(this.x[b] - this.x[a], this.y[b] - this.y[a]) * (classCost[cls[r]] ?? 1) * Math.sqrt(URBAN_LIMIT / limit[r]);
+      let c = hyp(this.x[b] - this.x[a], this.y[b] - this.y[a]) * (classCost[cls[r]] ?? 1) * Math.sqrt(URBAN_LIMIT / limit[r]);
       if (access[r] === 1) c = c * 4 + 100;
       else if (access[r] === 2) c = c * 4 + 3000;
       if (oneLane[r]) c *= 1.6;
@@ -185,7 +186,7 @@ export class Streets {
       for (const c of comp.values()) size.set(c, (size.get(c) ?? 0) + 1);
       for (const e of list) {
         const [a, b] = edges[e];
-        if (comp.get(a) !== undefined && comp.get(a) === comp.get(b)) len.set(comp.get(a)!, (len.get(comp.get(a)!) ?? 0) + Math.hypot(this.x[b] - this.x[a], this.y[b] - this.y[a]));
+        if (comp.get(a) !== undefined && comp.get(a) === comp.get(b)) len.set(comp.get(a)!, (len.get(comp.get(a)!) ?? 0) + hyp(this.x[b] - this.x[a], this.y[b] - this.y[a]));
       }
       // compact loops only (a piazza, not a boulevard's two carriageways)
       const box = new Map<number, number[]>();
@@ -218,7 +219,7 @@ export class Streets {
     const oneWay = (r: number) => !this.roadTwoWay[r] && this.roadName[r] >= 0;
     edges.forEach(([a, b, r], e) => {
       if (!oneWay(r)) return;
-      const l = Math.hypot(this.x[b] - this.x[a], this.y[b] - this.y[a]);
+      const l = hyp(this.x[b] - this.x[a], this.y[b] - this.y[a]);
       for (let d = 0; d <= l; d += 8) {
         const t = l ? d / l : 0, k = key(this.x[a] + (this.x[b] - this.x[a]) * t, this.y[a] + (this.y[b] - this.y[a]) * t);
         const list = grid.get(k) ?? []; if (!list.length) grid.set(k, list);
@@ -227,7 +228,7 @@ export class Streets {
     });
     edges.forEach(([a, b, r], e) => {
       if (!oneWay(r)) return;
-      const ux = this.x[b] - this.x[a], uy = this.y[b] - this.y[a], l = Math.hypot(ux, uy);
+      const ux = this.x[b] - this.x[a], uy = this.y[b] - this.y[a], l = hyp(ux, uy);
       if (l < 1) return;
       const mx = (this.x[a] + this.x[b]) / 2, my = (this.y[a] + this.y[b]) / 2;
       const cx = Math.floor(mx / CELL), cy = Math.floor(my / CELL);
@@ -235,10 +236,10 @@ export class Streets {
         for (const f of grid.get((gx + 5000) * 10000 + gy + 5000) ?? []) {
           const [c, d, q] = edges[f];
           if (f === e || this.roadName[q] !== this.roadName[r]) continue;
-          const vx = this.x[d] - this.x[c], vy = this.y[d] - this.y[c], m = Math.hypot(vx, vy);
+          const vx = this.x[d] - this.x[c], vy = this.y[d] - this.y[c], m = hyp(vx, vy);
           if (m < 1 || (ux * vx + uy * vy) / (l * m) > -0.8) continue;
           const t = Math.max(0, Math.min(1, ((mx - this.x[c]) * vx + (my - this.y[c]) * vy) / (m * m)));
-          const dist = Math.hypot(this.x[c] + vx * t - mx, this.y[c] + vy * t - my);
+          const dist = hyp(this.x[c] + vx * t - mx, this.y[c] + vy * t - my);
           if (dist > 1.5 && dist < 16) { twin[e] = 1; break; }
         }
       }
@@ -261,7 +262,7 @@ export class Streets {
     const n = this.count;
     const inE: number[][] = Array.from({ length: n }, () => []);
     for (let e = 0; e < this.adj.length; e++) inE[this.adj[e]].push(e);
-    const unit = (a: number, b: number) => { const dx = this.x[b] - this.x[a], dy = this.y[b] - this.y[a], l = Math.hypot(dx, dy) || 1; return [dx / l, dy / l]; };
+    const unit = (a: number, b: number) => { const dx = this.x[b] - this.x[a], dy = this.y[b] - this.y[a], l = hyp(dx, dy) || 1; return [dx / l, dy / l]; };
     for (let v = 0; v < n; v++) {
       const twoWay: number[] = [], out1: number[] = [], in1: number[] = [];
       for (let e = this.off[v]; e < this.off[v + 1]; e++) {
@@ -312,7 +313,7 @@ export class Streets {
     for (let a = 0; a < this.count; a++) for (let e = this.off[a]; e < this.off[a + 1]; e++) {
       const r = this.edgeRoad[e];
       if (this.roadTwoWay[r]) continue;
-      const b = this.adj[e], ux = this.x[b] - this.x[a], uy = this.y[b] - this.y[a], l = Math.hypot(ux, uy);
+      const b = this.adj[e], ux = this.x[b] - this.x[a], uy = this.y[b] - this.y[a], l = hyp(ux, uy);
       if (l < 4) continue;
       let hits = 0, tries = 0;
       for (const t of [0.25, 0.5, 0.75]) {
@@ -324,10 +325,10 @@ export class Streets {
           if (!list) continue;
           for (let n = 0; n < list.length && !found; n += 2) {
             const p = lines[list[n]], k = list[n + 1];
-            const vx = p[k + 2] - p[k], vy = p[k + 3] - p[k + 1], m = Math.hypot(vx, vy);
+            const vx = p[k + 2] - p[k], vy = p[k + 3] - p[k + 1], m = hyp(vx, vy);
             if (m < 0.5 || Math.abs((ux * vx + uy * vy) / (l * m)) < 0.9) continue;
             const tt = Math.max(0, Math.min(1, ((px - p[k]) * vx + (py - p[k + 1]) * vy) / (m * m)));
-            if (Math.hypot(p[k] + vx * tt - px, p[k + 1] + vy * tt - py) < this.roadWidth[r] / 2 + 0.5) found = true;
+            if (hyp(p[k] + vx * tt - px, p[k + 1] + vy * tt - py) < this.roadWidth[r] / 2 + 0.5) found = true;
           }
         }
         if (found) hits++;
@@ -437,7 +438,7 @@ export class Streets {
     const key = (x: number, y: number) => (Math.floor(x / CELL) + 5000) * 10000 + Math.floor(y / CELL) + 5000;
     lines.forEach((l, li) => {
       for (let k = 0; k + 1 < l.x.length; k++) {
-        const len = Math.hypot(l.x[k + 1] - l.x[k], l.y[k + 1] - l.y[k]);
+        const len = hyp(l.x[k + 1] - l.x[k], l.y[k + 1] - l.y[k]);
         for (let d = 0; d <= len; d += 4) {
           const t = len ? d / len : 0, kk = key(l.x[k] + (l.x[k + 1] - l.x[k]) * t, l.y[k] + (l.y[k + 1] - l.y[k]) * t);
           let g = grid.get(kk); if (!g) grid.set(kk, (g = []));
@@ -448,7 +449,7 @@ export class Streets {
     const SEP = 2.2;
     for (let a = 0; a < this.count; a++) for (let e = this.off[a]; e < this.off[a + 1]; e++) {
       const b = this.adj[e], r = this.edgeRoad[e], W = this.roadWidth[r];
-      const ux = this.x[b] - this.x[a], uy = this.y[b] - this.y[a], l = Math.hypot(ux, uy);
+      const ux = this.x[b] - this.x[a], uy = this.y[b] - this.y[a], l = hyp(ux, uy);
       if (l < 4) continue;
       const hx = ux / l, hy = uy / l, nx = -hy, ny = hx; // right normal (y south)
       const lane = laneOffset(W, this.roadTwoWay[r] || this.keepsRight(a, b));
@@ -462,7 +463,7 @@ export class Streets {
           if (!g) continue;
           for (let n = 0; n < g.length; n += 2) {
             const L = lines[g[n]], k = g[n + 1];
-            const vx = L.x[k + 1] - L.x[k], vy = L.y[k + 1] - L.y[k], m = Math.hypot(vx, vy);
+            const vx = L.x[k + 1] - L.x[k], vy = L.y[k + 1] - L.y[k], m = hyp(vx, vy);
             if (m < 0.5) continue;
             const cos = (vx * hx + vy * hy) / m;
             if (Math.abs(cos) < 0.9) continue;
@@ -515,11 +516,13 @@ export class Streets {
     let lo = 0, hi = N - 1;
     while (lo < hi) { const m = (lo + hi + 1) >> 1; if (r.s[r.nodeSample[m]] <= s) lo = m; else hi = m - 1; }
     const k = Math.min(lo, N - 2), a = r.nodes[k], b = r.nodes[k + 1];
-    const near = (v: number) => this.portal![v] === 1 && Math.hypot(this.x[v] - x, this.y[v] - y) < 30;
-    if (near(a) || near(b)) return 2;
+    if (this.nearPortal(a, x, y) || this.nearPortal(b, x, y)) return 2;
     const rd = this.roadBetween(a, b);
     return rd >= 0 && this.roadTunnel[rd] ? 1 : 0;
   }
+
+  /** (levelAt) node v is a tunnel mouth within 30 m of (x, y) */
+  private nearPortal(v: number, x: number, y: number) { return this.portal![v] === 1 && hyp(this.x[v] - x, this.y[v] - y) < 30; }
 
   /** Road (index) joining two consecutive route nodes, preferring the directed edge. */
   roadBetween(a: number, b: number): number {
@@ -543,6 +546,8 @@ export class Streets {
   private stamp?: Uint32Array;
   private closed?: Uint32Array;
   private gen = 0;
+  /** edges the last search took from its queue (a measure of its cost) */
+  lastExpanded = 0;
 
   /**
    * A* over the directed edges, so that turns can be banned (the turn bans: a turn from one road onto another at a
@@ -551,14 +556,15 @@ export class Streets {
    * `avoid`: nodes that cost 300 m more to pass through (World.plan: where a bend came out too tight to drive).
    * A route never turns straight back the way it came (as before, when no node was ever visited twice).
    */
-  route(start: number, goal: number, noFirst = -1, turnWeight = 1, avoid: Set<number> | null = null): number[] | null {
+  route(start: number, goal: number, noFirst = -1, turnWeight = 1, avoid: Set<number> | null = null, maxExpand = Infinity): number[] | null {
+    this.lastExpanded = 0;
     if (start === goal) return [start];
     const E = this.adj.length;
     if (!this.g) { this.g = new Float64Array(E); this.from = new Int32Array(E); this.stamp = new Uint32Array(E); this.closed = new Uint32Array(E); }
     const g = this.g!, from = this.from!, stamp = this.stamp!, closed = this.closed!;
     const gen = ++this.gen;
     const gx = this.x[goal], gy = this.y[goal];
-    const h = (i: number) => Math.hypot(this.x[i] - gx, this.y[i] - gy) * 0.8;
+    const h = (i: number) => hyp(this.x[i] - gx, this.y[i] - gy) * 0.8;
     // binary heap of [f, node]
     const heapF: number[] = [], heapN: number[] = [];
     const push = (f: number, v: number) => {
@@ -603,19 +609,23 @@ export class Streets {
       if (noFirst >= 0) ng += turnWeight * turnCost(this.x[noFirst], this.y[noFirst], this.x[start], this.y[start], this.x[v], this.y[v]);
       relax(f, ng, -1);
     }
+    let expanded = 0;
     while (heapF.length) {
       const e = pop();
       if (closed[e] === gen) continue;
       closed[e] = gen;
+      // (a search may be given a ceiling: past it, no plan; the caller tries another goal)
+      if (++expanded > maxExpand) { this.lastExpanded = expanded; return null; }
       const u = this.edgeFrom[e], v = this.adj[e];
       if (v === goal) {
+        this.lastExpanded = expanded;
         const path: number[] = [v];
         for (let k = e; k !== -1; k = from[k]) path.push(this.edgeFrom[k]);
         return path.reverse();
       }
       // incoming direction over the last ~8 m (short OSM stubs would hide a U-turn from a one-hop view)
       let px = this.x[u], py = this.y[u];
-      for (let k = from[e], hops = 0; hops < 2 && Math.hypot(this.x[v] - px, this.y[v] - py) < 8; hops++) {
+      for (let k = from[e], hops = 0; hops < 2 && hyp(this.x[v] - px, this.y[v] - py) < 8; hops++) {
         if (k >= 0) { px = this.x[this.edgeFrom[k]]; py = this.y[this.edgeFrom[k]]; k = from[k]; }
         else { if (noFirst >= 0) { px = this.x[noFirst]; py = this.y[noFirst]; } break; }
       }
@@ -630,6 +640,7 @@ export class Streets {
         relax(f, ng, e);
       }
     }
+    this.lastExpanded = expanded;
     return null;
   }
 }
@@ -643,7 +654,7 @@ const FORK_MIN_W = 7;
 const AVOID = Number((globalThis as any).process?.env?.AVOID ?? 300);
 function turnCost(ax: number, ay: number, bx: number, by: number, cx: number, cy: number) {
   const ix = bx - ax, iy = by - ay, ox = cx - bx, oy = cy - by;
-  const l = Math.hypot(ix, iy) * Math.hypot(ox, oy);
+  const l = hyp(ix, iy) * hyp(ox, oy);
   if (l < 1e-9) return 0;
   const c = (ix * ox + iy * oy) / l;
   return c < -0.71 ? 400 : c < -0.17 ? 60 : c < 0.5 ? 6 : 0;

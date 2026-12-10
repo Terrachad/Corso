@@ -18,7 +18,9 @@
     { "id": "yellow_plaster_02", "res": "1k", "maps": ["Displacement"], "use": "facade: height for the set already present" },
     { "id": "roof_09", "res": "2k", "use": "roof: old barrel tiles" },
     { "id": "ceramic_roof_01", "res": "2k", "use": "roof: barrel tiles with lichen" },
-    { "id": "clay_roof_tiles_02", "res": "1k", "maps": ["Displacement"], "use": "roof: height for the set already present" }
+    { "id": "clay_roof_tiles_02", "res": "1k", "maps": ["Displacement"], "use": "roof: height for the set already present" },
+    { "id": "sparse_grass", "res": "2k", "use": "ground: a worn lawn, late in the year" },
+    { "id": "gravelly_sand", "res": "2k", "use": "ground: rolled pale gravel of park paths" }
   ],
   "ambientcg": [
     { "id": "PavingStones050", "res": "2K-JPG", "use": "ground: porphyry setts in fans, red-brown" },

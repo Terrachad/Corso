@@ -7,6 +7,7 @@ import type { Obstacles } from './obstacles';
 import { StopTracker, StopKind, type Signals } from './signals';
 import { PARKED_IDS } from './parking';
 import { RULES, mustGiveWay } from './rules';
+import { hyp } from './fmath';
 
 /** (the road rules) speeding counts only beyond this much over the limit (m/s, 3 km/h) */
 const SPEED_TOL = 0.83;
@@ -272,7 +273,7 @@ export class Agent {
         const st = this.stops.stopAhead(front);
         if (st && st.kind === StopKind.Signal && st.s - front < STOP_RANGE) {
           r.at(st.s, tmp, this.idx);
-          const ex = c.x + Math.cos(c.h) * 0.8, ey = c.y + Math.sin(c.h) * 0.8, L = Math.hypot(tmp.x - ex, tmp.y - ey);
+          const ex = c.x + Math.cos(c.h) * 0.8, ey = c.y + Math.sin(c.h) * 0.8, L = hyp(tmp.x - ex, tmp.y - ey);
           let hidden = false;
           if (L > 1) { obstacles.ray(ex, ey, (tmp.x - ex) / L, (tmp.y - ey) / L, L, this.id, camRay); hidden = camRay.d < L; }
           if (hidden && this.camStop === st) camDist = this.camRed ? st.s - front : Infinity;
@@ -309,7 +310,7 @@ export class Agent {
         if (b.id === this.id) return;
         r.project(b.x, b.y, this.idx, pp);
         if (Math.abs(pp.lat) > 1.9 || pp.s - this.progress < 0) return;
-        const dx = b.x - c.x, dy = b.y - c.y, dist = Math.hypot(dx, dy);
+        const dx = b.x - c.x, dy = b.y - c.y, dist = hyp(dx, dy);
         if (Math.abs(Math.atan2(dy * hx - dx * hy, dx * hx + dy * hy)) > RADAR_FOV) return;
         const g = Math.max(0, dist - CAR.length);
         if (g >= gap) return;
@@ -664,7 +665,7 @@ function bendNeed(r: Route, s: number, hint: number, v: number) {
     const ax = r.x[q - 2], ay = r.y[q - 2], bx = r.x[q], by = r.y[q], cx = r.x[q + 2], cy = r.y[q + 2];
     const area2 = Math.abs((bx - ax) * (cy - ay) - (by - ay) * (cx - ax));
     if (area2 < 1e-4) continue;
-    const R = (Math.hypot(bx - ax, by - ay) * Math.hypot(cx - bx, cy - by) * Math.hypot(ax - cx, ay - cy)) / (2 * area2);
+    const R = (hyp(bx - ax, by - ay) * hyp(cx - bx, cy - by) * hyp(ax - cx, ay - cy)) / (2 * area2);
     const vs2 = 2.6 * R;
     if (v * v <= vs2) continue;
     const d = Math.max(1, r.s[q] - s - 2);
@@ -684,7 +685,7 @@ function bendLimit(r: Route, s: number, hint: number) {
     const ax = r.x[q - 2], ay = r.y[q - 2], bx = r.x[q], by = r.y[q], cx = r.x[q + 2], cy = r.y[q + 2];
     const area2 = Math.abs((bx - ax) * (cy - ay) - (by - ay) * (cx - ax));
     if (area2 < 1e-4) continue;
-    const R = (Math.hypot(bx - ax, by - ay) * Math.hypot(cx - bx, cy - by) * Math.hypot(ax - cx, ay - cy)) / (2 * area2);
+    const R = (hyp(bx - ax, by - ay) * hyp(cx - bx, cy - by) * hyp(ax - cx, ay - cy)) / (2 * area2);
     v2 = Math.min(v2, 2.6 * R + 2 * 2.5 * Math.max(0, r.s[q] - s - 2));
   }
   return Math.sqrt(v2);

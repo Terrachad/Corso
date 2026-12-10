@@ -1,6 +1,9 @@
 import * as THREE from 'three';
 import { GROUND_COMMON } from './city';
 import type { PhotoSet } from './textures';
+import { LOOK, LOOK_TEX } from './look/lookKit';
+import { GROUND_LAYERS } from './look/lookLayers';
+import { LOOK_GLSL } from './look/lookGlsl';
 
 /**
  * The street surfaces of the redesign (?v=next): the same flat, paint-ordered ground mesh, lit as stone and
@@ -21,6 +24,11 @@ export const ROAD = {
   uSkyFill: { value: new THREE.Vector3(1.8, 1.62, 1.42) },
 };
 
+// (the look work, ?lw=hot) the open sky's share over the street leans from green toward red: tarmac in the trees'
+// shade read olive under the warm grade, and now takes the bounce's warmth
+if (LOOK.hot) ROAD.uSkyFill.value.set(1.88, 1.56, 1.42);
+const layerMean = (i: number) => `vec3(${(GROUND_LAYERS[i]?.mean ?? [0.2, 0.2, 0.2]).map((v) => Math.max(v, 0.03)).join(', ')})`;
+
 /** The roadway's tarmac, shared with the street-aligned layer (src/render/roadLayer.ts): needs lum3, fnoise, vnoise, R1, R2. */
 export const ASPHALT_GLSL = /* glsl */ `
   uniform vec4 uRoadA; uniform vec4 uRoadB; uniform vec3 uSkyFill;
@@ -38,6 +46,36 @@ export const ASPHALT_GLSL = /* glsl */ `
     // (distance to the border between the two nearest sections, metres)
     return vec3(h21(id + 2.3), h21(id + 8.1), (sqrt(f2) - sqrt(f1)) * 17.0);
   }
+  #ifdef LOOK_TARMAC
+  // (the look work) Tarmac from the packed ground array. Its grain is the fine set; each laid section has an
+  // age, and the old ones take the cracked, greyer set, laid on a hexagon lattice of offsets so no crack repeats,
+  // its border following the stones' relief; over both lies tone at the scale of a car and of a
+  // junction, read from the cracked set laid large. Colour is the binder's, from the palette: the pictures give
+  // only the variation round their own means.
+  vec3 asphalt(vec2 xz, float px, out float rough, out vec2 tilt) {
+    vec3 sec = roadSection(xz);
+    float big = vnoise(xz * 0.035), mid = vnoise(xz * 0.21);
+    vec2 uf = R1 * xz / 2.05, uk = R2 * xz / 3.0 + 0.31;
+    // (the fine set is grain with its broad patches levelled, so it is laid plainly; the cracked set draws lines
+    // an eye can follow from one repeat to the next, so that one goes on the lattice of offsets)
+    LookSample f = lookOne(uGroundC, uGroundN, uf, 0.0);
+    LookSample k = lookHex(uGroundC, uGroundN, uk, 2.0, 6.0);
+    f.normal.xy = f.normal.xy * R1; k.normal.xy = k.normal.xy * R2;   // (back to the world's axes: v * M is M's transpose at work)
+    vec3 binder = vec3(uRoadA.x) * mix(vec3(1.0), vec3(0.88, 1.0, 1.16), uRoadA.y);
+    f.color = lookTint(f.color, vec3(0.0849, 0.0575, 0.0404), binder * 1.06, 0.0);
+    k.color = lookTint(k.color, vec3(0.1121, 0.1102, 0.098), binder * 1.49 * vec3(1.03, 1.0, 0.95), 0.4);
+    float old = smoothstep(0.45, 0.8, sec.x + 0.25 * (mid - 0.5));
+    LookSample t = lookBlend(f, k, old * 0.9, 0.25);
+    vec3 c = t.color * mix(1.0, t.aux, 0.6);
+    // weathering a stride to a car across: the cracked set laid eleven metres wide, as tone only
+    float wide = lum3(texture(uGroundC, vec3(vec2(xz.y, xz.x) / 11.0, 2.0)).rgb) / 0.11;
+    c *= mix(1.0, clamp(wide, 0.6, 1.5), 0.55) * (1.0 + uRoadB.z * (sec.x - 0.5) * 2.0) * (0.9 + 0.2 * big);
+    float polish = smoothstep(0.45, 0.8, vnoise(xz * 0.4 + 9.0));
+    rough = clamp(t.rough + 0.08 - uRoadB.w * polish, 0.3, 1.0);
+    tilt = t.normal.xy / max(t.normal.z, 0.3) * uRoadA.z * 1.6;
+    return c;
+  }
+  #else
   vec3 asphalt(vec2 xz, float px, out float rough, out vec2 tilt) {
     float big = vnoise(xz * 0.035), mid = vnoise(xz * 0.21), blot = vnoise(xz * 1.3 + 2.0);
     // fine photographed tarmac at two scales and two turns, cross-faded in patches so no repeat can be followed
@@ -67,11 +105,24 @@ export const ASPHALT_GLSL = /* glsl */ `
     rough = mix(uRoadA.w - 0.16, uRoadA.w + 0.08, arm.g) - uRoadB.w * polish + 0.05 * (sec.x - 0.5);
     return c;
   }
+  #endif
 `;
 
 /** Stone and concrete that only the redesign has: masselli, and the plain paved ground. Needs the same helpers as ASPHALT_GLSL. */
 const PAVING_GLSL = /* glsl */ `
   vec3 yard(vec2 xz, float px, float big, float mid, float bays) {
+    #ifdef LOOK_PAVING
+    // (the look work) poured concrete from the packed array on the hexagon lattice, cast in bays, stained
+    LookSample y = lookHex(uGroundC, uGroundN, vec2(xz.y, xz.x) / 2.1, 5.0, 4.0);
+    vec3 cy = lookTint(y.color, vec3(0.1036, 0.1036, 0.0876), vec3(0.15, 0.148, 0.14), 0.3) * mix(1.0, y.aux, 0.6) * (0.82 + 0.3 * big + 0.14 * (mid - 0.5));
+    vec2 bayL = xz / 3.0;
+    vec2 fL = abs(fract(bayL) - 0.5);
+    float jdL = (0.5 - max(fL.x, fL.y)) * 3.0;
+    float jointL = (1.0 - smoothstep(0.008, 0.012 + px, jdL)) * (1.0 - smoothstep(0.03, 0.12, px));
+    cy *= mix(1.0, (0.86 + 0.28 * h21(floor(bayL))) * (1.0 - 0.5 * jointL), bays);
+    cy *= 1.0 - 0.22 * smoothstep(0.55, 0.8, vnoise(xz * 0.31 + 17.0));
+    return cy;
+    #else
     vec2 u1 = vec2(xz.y, xz.x) / 2.3;
     float gl = lum3(texture2D(uFine, u1).rgb) / (lum3(textureLod(uFine, vec2(0.5), 10.0).rgb) + 1e-3);
     vec3 c = vec3(0.118, 0.118, 0.116) * clamp(gl, 0.5, 1.6) * (0.8 + 0.3 * big + 0.16 * (mid - 0.5));
@@ -84,6 +135,7 @@ const PAVING_GLSL = /* glsl */ `
     // stains that have run and dried
     c *= 1.0 - 0.22 * smoothstep(0.55, 0.8, vnoise(xz * 0.31 + 17.0));
     return c;
+    #endif
   }
   vec3 masselli(vec2 xz, float px, float big, out float rough, out vec2 tilt) {
     vec2 q = vec2(0.7071 * (xz.x + xz.y), 0.7071 * (xz.y - xz.x));
@@ -100,7 +152,15 @@ const PAVING_GLSL = /* glsl */ `
     float close = 1.0 - smoothstep(0.006, 0.03, aa);
     float speck = fnoise(R1 * xz * 47.0) * fnoise(R2 * xz * 91.0 + 3.0);
     vec3 c = vec3(0.115) * tone * (0.78 + 0.44 * hw) * (0.86 + 0.24 * big);
+    #ifdef LOOK_STONE
+    // (the look work) each block's grain from the photographed granite; the layout, the tones and the joints stay drawn
+    LookSample gm = lookOne(uGroundC, uGroundN, R1 * xz, 9.0);
+    c = lookTint(gm.color, vec3(0.4902, 0.469, 0.4437), c, 0.35);
+    // (under a warm light the drawn pink and blue blocks read as coloured brick: granite is grey first)
+    c = mix(vec3(lum3(c)), c, 0.45);
+    #else
     c *= 1.0 + close * (speck * 1.5 - 0.35);
+    #endif
     c *= 1.0 - 0.6 * joint;
     // each block sits a hair off level, so a low sun picks some out
     tilt = (vec2(h21(id + 1.7), h21(id + 2.9)) - 0.5) * 0.05 * (1.0 - smoothstep(0.05, 0.2, aa));
@@ -116,6 +176,14 @@ export function streetMaterial(time: { value: number }, tile: { value: THREE.Vec
     ? new THREE.MeshPhysicalMaterial({ vertexColors: true, depthWrite: false, side: THREE.DoubleSide, roughness: 0.9, metalness: 0, envMapIntensity: 0.6, specularIntensity: photos.wet.value > 0 ? 1 : 0.4 })
     : new THREE.MeshStandardMaterial({ vertexColors: true, depthWrite: false, side: THREE.DoubleSide, roughness: 0.9, metalness: 0, envMapIntensity: 0.8 });
   if (photos) m.defines = { ...m.defines, PHOTO: '' };
+  // (the look work: surfaces moved onto the packed material arrays, one switch each: src/render/look/lookKit.ts)
+  const arrays = !!photos && (LOOK.setts || LOOK.tarmac || LOOK.paving || LOOK.stone || LOOK.park);
+  if (photos && LOOK.setts) m.defines = { ...m.defines, LOOK_SETTS: '' };
+  if (photos && LOOK.tarmac) m.defines = { ...m.defines, LOOK_TARMAC: '' };
+  if (photos && LOOK.paving) m.defines = { ...m.defines, LOOK_PAVING: '' };
+  if (photos && LOOK.stone) m.defines = { ...m.defines, LOOK_STONE: '' };
+  if (photos && LOOK.park) m.defines = { ...m.defines, LOOK_PARK: '' };
+  if (photos && LOOK.hot) m.defines = { ...m.defines, LOOK_HOT: '' };
   m.onBeforeCompile = (s) => {
     s.uniforms.uTime = time;
     s.uniforms.uTile = tile;
@@ -126,6 +194,7 @@ export function streetMaterial(time: { value: number }, tile: { value: THREE.Vec
       s.uniforms.uFine = photos.fine.diff; s.uniforms.uFineN = photos.fine.nor; s.uniforms.uFineA = photos.fine.arm;
       s.uniforms.uRoadA = ROAD.uRoadA; s.uniforms.uRoadB = ROAD.uRoadB; s.uniforms.uSkyFill = ROAD.uSkyFill;
     }
+    if (arrays) { s.uniforms.uGroundC = LOOK_TEX.groundC; s.uniforms.uGroundN = LOOK_TEX.groundN; }
     s.vertexShader = s.vertexShader
       .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = vec3(0.0, 1.0, 0.0);')
       .replace('#include <common>', '#include <common>\nattribute float surf;\nvarying float vSurf;\nvarying vec2 vXZ;\n#ifdef PHOTO\nattribute float aux;\nvarying float vAux;\n#endif')
@@ -140,6 +209,7 @@ export function streetMaterial(time: { value: number }, tile: { value: THREE.Vec
         // kilometre from the origin and draws a plaid; this one repeats every 1024 cells and stays exact
         + 'float fh(vec2 i) { i = mod(i, 1024.0); vec3 p3 = fract(vec3(i.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }\n'
         + 'float fnoise(vec2 p) { vec2 i = floor(p), f = fract(p); vec2 u = f * f * (3.0 - 2.0 * f); return mix(mix(fh(i), fh(i + vec2(1.0, 0.0)), u.x), mix(fh(i + vec2(0.0, 1.0)), fh(i + vec2(1.0, 1.0)), u.x), u.y); }\n'
+        + (arrays ? `uniform sampler2DArray uGroundC; uniform sampler2DArray uGroundN; ${LOOK_GLSL}` : '')
         + (photos ? ASPHALT_GLSL + PAVING_GLSL : ''))
       .replace('#include <color_fragment>', `#include <color_fragment>
         if (vXZ.x < uTile.x || vXZ.y < uTile.y || vXZ.x >= uTile.z || vXZ.y >= uTile.w) discard;
@@ -175,7 +245,14 @@ export function streetMaterial(time: { value: number }, tile: { value: THREE.Vec
           c = mix(vec3(lum3(c)), c, 0.55) * 0.5;   // (the street's share of open sky lifts it again)
           #endif
           c = mix(c, c * vec3(1.16, 1.04, 0.78), smoothstep(0.6, 0.9, big) * 0.6);
+          #ifdef LOOK_PARK
+          // (the look work) worn grass and bare soil from the packed array, on the lattice of offsets; the colour stays the lawn's
+          LookSample lw = lookHex(uGroundC, uGroundN, vXZ / 2.0, 10.0, 3.0);
+          c = lookTint(lw.color, ${layerMean(10)}, c, 0.55) * mix(1.0, lw.aux, 0.5);
+          gTilt = vec2(lw.normal.x, -lw.normal.y) / max(lw.normal.z, 0.3) * 0.7;
+          #else
           c *= 1.0 + close * (fnoise(vXZ * 29.0) - 0.5) * 0.5;
+          #endif
           gRough = 1.0;
         } else if (sid == 3.0) {
           // granite pavement: slabs with tight joints, tone per slab, salt-and-pepper speckle
@@ -189,6 +266,15 @@ export function streetMaterial(time: { value: number }, tile: { value: THREE.Vec
             // a car park is tarmac like the street beside it, a little paler and more patched
             c = asphalt(vXZ * 1.13 + 40.0, px, gRough, gTilt) * 1.25;
           } else {
+            #ifdef LOOK_PAVING
+            // (the look work) squares and flat paving: long granite slabs from the packed array, a worn mid-grey
+            // (the picture's own slabs are near white and far apart in tone: both are held down), with the staining of the yard concrete laid wide over them
+            LookSample sl = lookOne(uGroundC, uGroundN, vec2(vXZ.x, -vXZ.y) / 2.4, 8.0);
+            float wideS = lum3(texture(uGroundC, vec3(vec2(vXZ.y, vXZ.x) / 13.0, 5.0)).rgb) / 0.1;
+            c = mix(vec3(0.21, 0.207, 0.198), lookTint(sl.color, vec3(0.3607, 0.3368, 0.2779), vec3(0.21, 0.207, 0.198), 0.2), 0.6) * mix(1.0, sl.aux, 0.7) * (0.84 + 0.3 * mid) * mix(1.0, clamp(wideS, 0.6, 1.4), 0.5);
+            gRough = clamp(sl.rough + 0.2, 0.3, 1.0);
+            gTilt = vec2(sl.normal.x, -sl.normal.y) / max(sl.normal.z, 0.3);
+            #else
             // squares and flat paving: grey granite slabs, weathered, each its own tone, dark joints
             vec2 u1 = vec2(vXZ.x, -vXZ.y) / 2.9;
             float gl = lum3(texture2D(uAsph, u1).rgb) / (lum3(textureLod(uAsph, vec2(0.5), 10.0).rgb) + 1e-3);
@@ -196,6 +282,7 @@ export function streetMaterial(time: { value: number }, tile: { value: THREE.Vec
             c = mix(c, vec3(lum3(c)), 0.8) * 0.125 * clamp(gl, 0.6, 1.5) * (0.8 + 0.4 * mid) * (0.88 + 0.24 * h21(slab + 9.0)) * vec3(1.0, 0.99, 0.96);
             gRough = 0.93;
             gTilt = vec2(n1.x, -n1.y) * 0.45;
+            #endif
           }
           #endif
         } else if (sid == 4.0) {
@@ -209,6 +296,11 @@ export function streetMaterial(time: { value: number }, tile: { value: THREE.Vec
           // a footway mapped on its own beside a street: the same poured asphalt as the raised pavements
           float tread = vnoise(vXZ * 0.5 + 13.0);
           vec3 gravel = vec3(0.3, 0.262, 0.2) * (0.74 + 0.3 * big + 0.24 * (tread - 0.5)) * (1.0 + close * (fnoise(vXZ * 43.0) * fnoise(vXZ * 71.0 + 5.0) * 1.6 - 0.4));
+          #ifdef LOOK_PARK
+          // (the look work) the path's grit from the packed array; its pale colour stays the palette's
+          LookSample gv = lookHex(uGroundC, uGroundN, vXZ / 2.0, 11.0, 3.0);
+          gravel = lookTint(gv.color, ${layerMean(11)}, vec3(0.3, 0.262, 0.2) * (0.74 + 0.3 * big + 0.24 * (tread - 0.5)), 0.25) * mix(1.0, gv.aux, 0.5);
+          #endif
           float park = smoothstep(0.3, 0.7, vAux + 0.3 * (vnoise(vXZ * 0.8) - 0.5));
           c = mix(yard(vXZ, px, big, mid, 0.0), gravel, park);
           gRough = mix(0.9, 0.96, park);
@@ -219,7 +311,33 @@ export function streetMaterial(time: { value: number }, tile: { value: THREE.Vec
         } else if (sid == 6.0) {
           // porphyry setts: greyer than painted, polished where tyres run
           // (the stone-by-stone pattern gives way to its mean tone before single setts fall under a pixel)
-          #ifdef PHOTO
+          #ifdef LOOK_SETTS
+          // porphyry cubes of 6 to 10 cm laid in fans, at their true size. A fan is a repeating pattern, so
+          // the picture is laid plainly (patches of it at other offsets would break the arcs); what would give
+          // a repeat away, the same stones every 1.45 m, is broken by tone at two scales and by fields relaid
+          // in greyer cubes, their edge following the stones' relief
+          gFill = 0.0;
+          vec2 up = vec2(vXZ.x, -vXZ.y) / 1.45, ug = vec2(vXZ.y, vXZ.x) / 1.55 + 0.37;
+          LookSample sp = lookOne(uGroundC, uGroundN, up, 6.0);
+          LookSample sg = lookOne(uGroundC, uGroundN, ug, 7.0);
+          sg.normal.xy = sg.normal.yx * vec2(1.0, -1.0);
+          sg.color = mix(sg.color, vec3(lum3(sg.color)) * vec3(1.04, 0.98, 0.96), 0.35) * 0.8;
+          float relaid = smoothstep(0.6, 0.68, vnoise(vXZ * 0.045 + 31.0) + 0.12 * (vnoise(vXZ * 0.6) - 0.5));
+          sp = lookBlend(sp, sg, relaid, 0.12);
+          c = sp.color * mix(1.0, sp.aux, 0.8) * (0.86 + 0.24 * big) * (0.9 + 0.2 * vnoise(vXZ * 0.9 + 4.0));
+          // (older fields are greyer; where tyres run the cubes are polished and a little darker)
+          c = mix(c, vec3(lum3(c)), 0.25 * mid);
+          // (far off, the red cubes of one repeat gather into a grid of rusty spots: there the field takes its mean hue)
+          #ifdef LOOK_HOT
+          // (under the hot grade the cubes read rust: porphyry is a grey-violet brown, so the field is pulled there)
+          c = mix(c, lum3(c) * vec3(1.05, 0.98, 0.99), 0.75);
+          c = mix(c, lum3(c) * vec3(1.06, 0.98, 0.97), 0.85 * smoothstep(0.008, 0.03, px));
+          #else
+          c = mix(c, lum3(c) * vec3(1.19, 0.97, 0.85), 0.85 * smoothstep(0.008, 0.03, px));
+          #endif
+          gTilt = vec2(sp.normal.x, -sp.normal.y) / max(sp.normal.z, 0.3);
+          gRough = clamp(sp.rough - 0.1 * (mid - 0.5), 0.3, 1.0);
+          #elif defined(PHOTO)
           // porphyry setts in their fans, photographed; two placements cross-faded in patches
           // (stone streets keep the light they were tuned in: the extra share of sky is the tarmac's and the paving's)
           gFill = 0.0;
@@ -255,6 +373,11 @@ export function streetMaterial(time: { value: number }, tile: { value: THREE.Vec
           float speck = fnoise(R1 * vXZ * 23.0) * fnoise(R2 * vXZ * 41.0 + 3.0);
           c = mix(c, vec3(lum), 0.4) * (0.92 + 0.1 * h21(slab) - 0.2 * joints(vXZ, vec2(0.9, 0.6))) * (0.9 + 0.24 * speck);
           gRough = 0.42 + 0.1 * h21(slab + 5.0);
+          #ifdef LOOK_STONE
+          // (the look work) the strips' grain from the photographed granite in place of the drawn speckle
+          LookSample gs = lookOne(uGroundC, uGroundN, R2 * vXZ, 9.0);
+          c = lookTint(gs.color, vec3(0.4902, 0.469, 0.4437), c / (0.9 + 0.24 * speck), 0.35);
+          #endif
           #ifdef PHOTO
           c *= 0.42;
           }
@@ -309,6 +432,6 @@ export function streetMaterial(time: { value: number }, tile: { value: THREE.Vec
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n metalnessFactor = gMetal;')
       .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n normal = normalize((viewMatrix * vec4(normalize(vec3(gTilt.x, 1.0, gTilt.y)), 0.0)).xyz);');
   };
-  m.customProgramCacheKey = () => (photos ? 'street-v13-photo' : 'street-v1');
+  m.customProgramCacheKey = () => (photos ? 'street-v13-photo' + (LOOK.setts ? '-setts' : '') + (LOOK.tarmac ? '-tarmac' : '') + (LOOK.paving ? '-paving' : '') + (LOOK.stone ? '-stone' : '') + (LOOK.park ? '-park' : '') + (LOOK.hot ? '-hot' : '') : 'street-v1');
   return m;
 }

@@ -337,3 +337,39 @@ from `node_modules/three/examples/jsm/libs/basis/` served under `basis/`.
    layers by house on the walls, on T and H.
 
 Then #6 to #10 in order, each with its before and after frame and its cost read from the bench.
+
+## 6. Phase B, first sitting (2026-12-10)
+
+What was built and seen is DIRECTION.md 9.4l. What it changes in this plan:
+
+- **#1 turned out to be one cause.** The separation with cards showed the grade's contrast line (through half of
+  the linear display value) did nearly all of it; the lights and AgX measured sound. The hemisphere light and
+  the lifts stay. Section 1.1's item 1 named the grade as a candidate; the albedo and the lights were not it.
+- **Hex tiling is for pictures without a pattern.** Fans of setts and courses of slabs are laid plainly and
+  broken by tone and relaid fields; the lattice is used where lines repeat (cracks) or nothing does (poured
+  asphalt, concrete).
+- **The switch is `?lw=`**, not `?look=`.
+- Done behind switches: #1 (values), #2 for setts, tarmac, slabs and yard concrete, #3 (decals, colour only),
+  #5 (kerbs, pavements). Not started: #4 (wall grime, render by house), #6 to #13, the room atlas, the download
+  budget by tier.
+- Next, in order: the rest of the ground onto the arrays (tram streets, masselli, strips) so the old sets can
+  go; the walls (#4); then the air at H (#10) and the roofs (#8).
+
+## 7. Phase B, second sitting (2026-12-10)
+
+The owner on the first sitting's sheets: "It lost that sweet hot look." What was built and seen is
+DIRECTION.md 9.4m. What it changes in this plan:
+
+- **The grade is `?lw=hot` now** (`values` kept for comparison; `?lw=all` gives `hot`). The target for mood is
+  the old frames, not a neutral chart: low exposure, a pivot at half of the display's scale, the curve per
+  channel so warm tones deepen, the golden sun, a thinner air. Section 1.1's "everything is warm" and the
+  grade row of 1.2 ("neutral greys, colour in the facades only") no longer stand as goals: the readable
+  shade does, the neutrality does not.
+- #10 (air) is partly answered for H by the thinner air under `hot`.
+- Next, in order, unchanged: the rest of the ground onto the arrays (tram streets, masselli, lawn and gravel,
+  granite strips, the tram bed), then the walls (#4), then decals from the driving camera and a drive watched
+  as a contact sheet.
+- Done since (9.4m, second milestone): the rest of the ground is on the array behind `stone` and `park` (the
+  array has 12 layers now), and the old street JPEG sets are no longer fetched with the ground switches on.
+  Next: the walls (#4: grime masks and render by house, which also retires the last two JPEG sets), then
+  decals from the driving camera and a drive watched as a contact sheet.

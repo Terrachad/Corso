@@ -5,7 +5,11 @@ import { Route } from './route';
 
 /** minX, minY, maxX, maxY in metres */
 export type Bounds = [number, number, number, number];
-export interface TripOptions { min: number; max: number; centerX?: number; centerY?: number; radius?: number; bounds?: Bounds; minRadius?: number }
+export interface TripOptions {
+  min: number; max: number; centerX?: number; centerY?: number; radius?: number; bounds?: Bounds; minRadius?: number;
+  /** route searches still allowed (each search takes one; none left: no trip) and the ceiling of each (Streets.route) */
+  searches?: { left: number }; maxExpand?: number;
+}
 
 /** True when every node of the path lies inside the bounds (with a margin). */
 export function inside(st: Streets, nodes: number[], b: Bounds, margin = 25) {
@@ -24,7 +28,8 @@ export function randomTrip(st: Streets, rng: Rng, names: string[], o: TripOption
     // plan on, and stood in the lane there for good, in view)
     const b = st.nearest(st.x[a] + Math.cos(ang) * dist, st.y[a] + Math.sin(ang) * dist, 120, true);
     if (b < 0 || b === a || !st.openNode[b]) continue;
-    const nodes = st.route(a, b);
+    if (o.searches) { if (o.searches.left <= 0) return null; o.searches.left--; }
+    const nodes = st.route(a, b, -1, 1, null, o.maxExpand ?? Infinity);
     if (!nodes || nodes.length < 3) continue;
     if (o.bounds && !inside(st, nodes, o.bounds)) continue; // trips never leave the mapped area
     const r = new Route(st, nodes, names);

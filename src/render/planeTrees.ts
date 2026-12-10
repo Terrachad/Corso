@@ -280,14 +280,14 @@ function impostorMaterial(map: THREE.Texture, normals: THREE.Texture, info: Impo
       .replace('#include <common>', `#include <common>
         uniform vec2 uFrames[9]; uniform vec4 uFrame; varying vec2 vImpUv; varying vec2 vImpYaw; varying float vImpTop;`)
       .replace('#include <project_vertex>', /* glsl */ `
-        mat4 im = modelMatrix;
+        mat4 treeM = modelMatrix;
         #ifdef USE_INSTANCING
-        im = modelMatrix * instanceMatrix;
+        treeM = modelMatrix * instanceMatrix;
         #endif
-        vec3 o = im[3].xyz;
-        float sc = length(im[1].xyz);
+        vec3 o = treeM[3].xyz;
+        float sc = length(treeM[1].xyz);
         // the tree's own +x and +z on the ground
-        vec2 ax = normalize(im[0].xz), az = normalize(im[2].xz);
+        vec2 ax = normalize(treeM[0].xz), az = normalize(treeM[2].xz);
         vec3 toCam = cameraPosition - o;
         vec2 h = normalize(toCam.xz);
         // the camera's azimuth in the tree's frame: frame k was baked from (cos, -sin) of k * 45 degrees

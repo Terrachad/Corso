@@ -34,18 +34,22 @@ const OUT = path.join(root, 'public/textures/look');
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'look-tex-'));
 fs.mkdirSync(OUT, { recursive: true });
 
-// ---- the layers. `m`: metres one repeat covers (Poly Haven states it; `est` marks sizes read off the picture)
+// ---- the layers. `m`: metres one repeat covers (Poly Haven states it; `est` marks sizes read off the picture);
+// `flat`: the picture's own light and dark patches (anything broader than a sixteenth of it) are levelled, so a
+// field of repeats shows no grid of smudges; tone at that scale is the shader's to give, differently everywhere
 const GROUND = [
-  { name: 'tarmac_fine', set: 'asphalt_03', m: 2.05 },
-  { name: 'tarmac_worn', set: 'worn_asphalt', m: 2.0 },
+  { name: 'tarmac_fine', set: 'asphalt_03', m: 2.05, flat: true },
+  { name: 'tarmac_worn', set: 'worn_asphalt', m: 2.0, flat: true },
   { name: 'tarmac_cracked', set: 'asphalt_02', m: 3.0 },
-  { name: 'tarmac_fresh', set: 'asphalt_track', m: 2.0 },
-  { name: 'pavement_asphalt', set: 'asphalt_06', m: 3.0 },
+  { name: 'tarmac_fresh', set: 'asphalt_track', m: 2.0, flat: true },
+  { name: 'pavement_asphalt', set: 'asphalt_06', m: 3.0, flat: true },
   { name: 'yard_concrete', set: 'gravel_concrete_03', m: 2.1 },
-  { name: 'setts_porphyry', set: 'PavingStones050', m: 1.45, est: true },
-  { name: 'setts_grey', set: 'PavingStones048', m: 1.55, est: true },
+  { name: 'setts_porphyry', set: 'PavingStones050', m: 1.45, est: true, flat: true },
+  { name: 'setts_grey', set: 'PavingStones048', m: 1.55, est: true, flat: true },
   { name: 'slabs_granite', set: 'PavingStones128', m: 2.4, est: true },
-  { name: 'granite_grain', set: 'Granite002A', m: 1.0, est: true },
+  { name: 'granite_grain', set: 'Granite002A', m: 1.0, est: true, flat: true },
+  { name: 'lawn_worn', set: 'sparse_grass', m: 2.0, est: true, flat: true },
+  { name: 'gravel_path', set: 'gravelly_sand', m: 2.0, est: true, flat: true },
 ];
 const BUILDING = [
   { name: 'render_smooth', set: 'beige_wall_001', m: 3.0 },
@@ -133,6 +137,21 @@ async function layer(L, n, decal) {
     N[i * 5 + 4] = decal ? (arm ? arm[i * 3 + 2] : metal ? metal[i] : 0) : arm ? arm[i * 3] : ao ? ao[i] : 1;
     const k = decal ? C[i * 4 + 3] : 1;
     mean[0] += r * k; mean[1] += g * k; mean[2] += b * k; mr += ro * k; w += k;
+  }
+  if (L.flat && !decal) {
+    const G = 16, cell = n / G, low = new Float32Array(G * G);
+    for (let i = 0; i < n * n; i++) { const x = i % n, y = (i / n) | 0; low[((y / cell) | 0) * G + ((x / cell) | 0)] += 0.2126 * C[i * 4] + 0.7152 * C[i * 4 + 1] + 0.0722 * C[i * 4 + 2]; }
+    let all = 0;
+    for (let k = 0; k < G * G; k++) { low[k] /= cell * cell; all += low[k] / (G * G); }
+    for (let i = 0; i < n * n; i++) {
+      // the coarse grid read back smoothly, wrapping at the edges as the picture does
+      const gx = (i % n) / cell - 0.5, gy = ((i / n) | 0) / cell - 0.5;
+      const x0 = Math.floor(gx), y0 = Math.floor(gy), fx = gx - x0, fy = gy - y0;
+      const at = (x, y) => low[((y + G) % G) * G + ((x + G) % G)];
+      const l = (at(x0, y0) * (1 - fx) + at(x0 + 1, y0) * fx) * (1 - fy) + (at(x0, y0 + 1) * (1 - fx) + at(x0 + 1, y0 + 1) * fx) * fy;
+      const k = Math.min(1.7, Math.max(0.6, all / Math.max(l, 1e-4)));
+      C[i * 4] *= k; C[i * 4 + 1] *= k; C[i * 4 + 2] *= k;
+    }
   }
   return { C, N, mean: mean.map((v) => +(v / w).toFixed(4)), rough: +(mr / w).toFixed(3) };
 }
@@ -246,6 +265,14 @@ if (on('building')) manifest.building = await array('building', BUILDING, 1024);
 if (on('decal')) manifest.decal = await array('decal', DECAL, 512, true);
 if (on('grime')) manifest.grime = await grime(1024);
 fs.writeFileSync(manifestFile, JSON.stringify(manifest, null, 1));
+// the same table for the shaders, which are built before any file is fetched
+{
+  const row = (l) => `  { name: '${l.name}', metres: ${l.metres}, mean: [${l.mean.join(', ')}], rough: ${l.rough} },`;
+  const block = (k) => `export const ${k.toUpperCase()}_LAYERS: LayerInfo[] = [\n${manifest[k].layers.map(row).join('\n')}\n];`;
+  fs.writeFileSync(path.join(root, 'src/render/look/lookLayers.ts'), `// Written by tools/look/build-textures.mjs: the layers of the packed material arrays, in file order.\n`
+    + `export interface LayerInfo { name: string; metres: number; mean: [number, number, number]; rough: number }\n`
+    + ['ground', 'building', 'decal'].filter((k) => manifest[k]).map(block).join('\n') + '\n');
+}
 fs.rmSync(TMP, { recursive: true, force: true });
 let total = 0;
 for (const k of Object.keys(manifest)) for (const [f, b] of Object.entries(manifest[k].files)) { total += b; console.log(f, (b / 1048576).toFixed(2), 'MB'); }

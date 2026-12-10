@@ -1,0 +1,58 @@
+import * as THREE from 'three';
+import { NEXT } from '../../flags';
+import { trackPending } from '../textures';
+
+/**
+ * The look work's switches and its shared textures (?v=next only).
+ *   ?lw=values,hot,setts,tarmac,paving,stone,park,decals,grime   any of them, or ?lw=all; ?lw=none turns all off
+ *   `hot` is the grade that follows `values` (the low warm light kept, the crush gone) and wins over it when
+ *   both are asked for, as in ?lw=all; ?lw=hotb is its second take (hue held, warmth by balance), only by name
+ *   (?look= is taken: it names a lighting look)
+ * Each switch moves one thing onto the new values or the packed material arrays, so a frame can be taken with
+ * and without it. What a switch does is said where it is read.
+ */
+const asked = new Set((new URLSearchParams(location.search).get('lw') ?? '').split(',').filter(Boolean));
+const on = (k: string) => NEXT && !asked.has('none') && (asked.has('all') || asked.has(k));
+const on2 = (k: string) => NEXT && !asked.has('none') && asked.has(k);
+export const LOOK = {
+  values: on('values'), hot: on('hot') || on2('hotb'), hotb: on2('hotb'), setts: on('setts'), tarmac: on('tarmac'), paving: on('paving'), stone: on('stone'), park: on('park'), decals: on('decals'), grime: on('grime'),
+};
+export const LOOK_ARRAYS = LOOK.setts || LOOK.tarmac || LOOK.paving || LOOK.stone || LOOK.park || LOOK.decals || LOOK.grime;
+
+function stand(r: number, g: number, b: number, a: number, srgb: boolean) {
+  const t = new THREE.DataArrayTexture(new Uint8Array([r, g, b, a]), 1, 1, 1);
+  t.format = THREE.RGBAFormat;
+  if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.needsUpdate = true;
+  return t;
+}
+function stand2D() {
+  const t = new THREE.DataTexture(new Uint8Array([0, 0, 0, 0]), 1, 1, THREE.RGBAFormat);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.needsUpdate = true;
+  return t;
+}
+
+/** Uniform slots: flat stand-ins until the files have loaded, then the arrays (the slots are shared by every material). */
+export const LOOK_TEX = {
+  groundC: { value: stand(128, 128, 128, 128, true) as THREE.Texture }, groundN: { value: stand(128, 128, 200, 255, false) as THREE.Texture },
+  buildingC: { value: stand(128, 128, 128, 128, true) as THREE.Texture }, buildingN: { value: stand(128, 128, 200, 255, false) as THREE.Texture },
+  decalC: { value: stand(0, 0, 0, 0, true) as THREE.Texture }, decalN: { value: stand(128, 128, 200, 0, false) as THREE.Texture },
+  grime: { value: stand2D() as THREE.Texture },
+};
+let started = false;
+/** Starts the load once (no-op unless a switch needs the arrays). */
+export function lookTextures(renderer: THREE.WebGLRenderer) {
+  if (started || !LOOK_ARRAYS) return LOOK_TEX;
+  started = true;
+  // (fetched as its own piece of the build, so the app without a switch never carries the loader)
+  trackPending(import('./lookTextures').then((m) => m.loadLookTextures(renderer)).then((t) => {
+    const put = (slot: { value: THREE.Texture }, tex: THREE.Texture) => { const old = slot.value; slot.value = tex; old.dispose(); };
+    put(LOOK_TEX.groundC, t.ground.c); put(LOOK_TEX.groundN, t.ground.n);
+    put(LOOK_TEX.buildingC, t.building.c); put(LOOK_TEX.buildingN, t.building.n);
+    put(LOOK_TEX.decalC, t.decal.c); put(LOOK_TEX.decalN, t.decal.n);
+    put(LOOK_TEX.grime, t.grime);
+  }).catch((e) => console.warn('look textures not loaded', e)));
+  return LOOK_TEX;
+}

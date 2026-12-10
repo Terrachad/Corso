@@ -1,3 +1,4 @@
+import { LOOK, LOOK_TEX } from './look/lookKit';
 import * as THREE from 'three';
 import type { MarkBuffers, RoadMarks } from '../city/roadMarks';
 import { MarkMesh, PAINT } from '../city/roadMarks';
@@ -57,6 +58,20 @@ function baseMaterial(key: string, body: string, extraUniforms: Record<string, T
   m.customProgramCacheKey = () => key;
   return m;
 }
+
+/** (the look work) Photographed lids, grates and breaks from the decal array: colour times coverage in rgb, coverage in a. */
+const DECAL_HEAD = /* glsl */ `
+  #define LOOK_DECALS
+  uniform sampler2DArray uDecalC;
+  // p: metres from the decal's centre along and across the street; nothing is read outside its rectangle
+  vec4 decal(vec2 p, vec2 size, float layer) {
+    vec2 uv = p / size + 0.5;
+    vec2 dx = dFdx(p) / size, dy = dFdy(p) / size;
+    if (uv.x <= 0.0 || uv.y <= 0.0 || uv.x >= 1.0 || uv.y >= 1.0) return vec4(0.0);
+    return textureGrad(uDecalC, vec3(uv, layer), dx, dy);
+  }
+  void layDecal(vec4 d, float tone, float k, float r) { if (d.a > 0.004) lay(d.rgb / d.a * tone, d.a * k, r); }
+`;
 
 /** Everything that runs along the street. vUv: metres along, metres across (right positive), no kerb left / right. */
 const STRIP = /* glsl */ `
@@ -151,6 +166,14 @@ const STRIP = /* glsl */ `
       v0 = clamp(v0, -kl + 0.7, kr - 0.7);
       vec2 d = vec2(u - uc, v - v0);
       float r = length(d);
+      #ifdef LOOK_DECALS
+      // (the look work) the lids are photographs from the decal array: two round ones in a collar of newer
+      // asphalt, a square one filled with concrete, a double one
+      float kind = h.x < 0.2 ? 0.0 : h.x < 0.36 ? 1.0 : h.x < 0.5 ? 2.0 : 3.0;
+      vec2 lidSize = kind < 1.5 ? vec2(0.68) : kind < 2.5 ? vec2(0.74) : vec2(1.2, 0.84);
+      if (kind < 1.5) lay(base * 0.7 * grain, 0.5 * cover(d.x, 0.55, aaU) * cover(d.y, 0.55, aaV) * wearK, 0.8);
+      layDecal(decal(d, lidSize, kind), 0.85, wearK, 0.55);
+      #else
       if (h.x < 0.44) {
         float lid = cover(r, 0.305, px), collar = cover(d.x, 0.55, aaU) * cover(d.y, 0.55, aaV);
         lay(base * 0.7 * grain, 0.5 * collar * wearK, 0.8);
@@ -166,16 +189,36 @@ const STRIP = /* glsl */ `
         float tread = step(0.5, fract((d.x + d.y) / 0.05)) * step(0.5, fract((d.x - d.y) / 0.05));
         lay(vec3(0.034, 0.031, 0.028) * (1.0 + nearK * (0.8 * tread - 0.2)), lid * wearK, 0.5);
       }
+      #endif
     }
   }
+  #ifdef LOOK_DECALS
+  // ---- tarmac broken through to its bed, here and there in a wheel path (grey: the picture's gravel is a yellow stone)
+  {
+    float cell = floor((u + 3.0) / 43.0);
+    vec3 h = vec3(h21(vec2(cell, s1 + 61.0)), h21(vec2(cell, s1 + 62.0)), h21(vec2(cell, s1 + 63.0)));
+    if (h.x < 0.38) {
+      vec2 d = vec2(u - (cell * 43.0 - 3.0 + 5.0 + 33.0 * h.y), v - clamp((h.z < 0.5 ? cA : cB) + (h.z - 0.5) * 1.6, -kl + 0.8, kr - 0.8));
+      vec4 br = decal(d, vec2(0.8 + 0.7 * h.y), 5.0 + floor(h.z * 3.99));
+      br.rgb = vec3(dot(br.rgb, vec3(0.3, 0.59, 0.11))) * vec3(0.5, 0.5, 0.49);
+      layDecal(br, 1.0, wearK, 0.9);
+    }
+  }
+  #endif
   // ---- drains at the foot of each kerb, every twenty-odd metres
   {
     float per = 23.0, du = mod(u + seed * per, per) - per * 0.5;
     float slots = step(0.5, fract(du / 0.07));
     vec3 iron = vec3(0.028, 0.026, 0.024) * (1.0 - nearK * 0.75 * slots);
     float along2 = cover(du, 0.25, aaU);
+    #ifdef LOOK_DECALS
+    // (the look work) a photographed cast-iron grate at the foot of each kerb
+    layDecal(decal(vec2(du, v - (kr - 0.26)), vec2(0.52, 0.36), 4.0), 0.7, (1.0 - step(0.01, vUv.w)) * wearK, 0.5);
+    layDecal(decal(vec2(-du, -v - (kl - 0.26)), vec2(0.52, 0.36), 4.0), 0.7, (1.0 - step(0.01, vUv.z)) * wearK, 0.5);
+    #else
     lay(iron, along2 * cover(v - (kr - 0.24), 0.17, aaV) * (1.0 - step(0.01, vUv.w)) * wearK, 0.5);
     lay(iron, along2 * cover(v + (kl - 0.24), 0.17, aaV) * (1.0 - step(0.01, vUv.z)) * wearK, 0.5);
+    #endif
   }
 
   // ---- paint: lane lines (three metres on, four and a half off), a solid centre line on main streets, edge lines
@@ -290,7 +333,9 @@ export class RoadLayer {
 
   constructor(marks: RoadMarks, renderer: THREE.WebGLRenderer, private view?: View) {
     this.stats = { ...marks.stats };
-    const stripMat = baseMaterial('road-strip-v6', STRIP);
+    const stripMat = LOOK.decals
+      ? baseMaterial('road-strip-v6-decals', STRIP, { uDecalC: LOOK_TEX.decalC }, DECAL_HEAD)
+      : baseMaterial('road-strip-v6', STRIP);
     this.paintMat = baseMaterial('road-paint-v5', PAINTED, { uGlyphs: { value: glyphAtlas(renderer) } }, 'uniform sampler2D uGlyphs;\n');
     this.add(marks.strip, stripMat, -4.49);
     this.add(marks.paint, this.paintMat, -4.48);

@@ -10,6 +10,7 @@ import { Rng } from './rng';
 import { randomTrip, type Bounds } from './trips';
 import { StopTracker, StopKind, type Signals } from './signals';
 import { RULES, priority, wayAt, type Way } from './rules';
+import { hyp } from './fmath';
 
 /** a car that should give way still goes when it reaches the conflict this much (s) before the car with priority */
 const GAP_ACCEPT = 2.5;
@@ -25,6 +26,8 @@ const oneProj = { s: 0, lat: 0, i: 0 };
  * same process, so training scored the same network on the same trip differently from run to run.
  */
 const POOL_CELL = 200, POOL_MAX = 2400;
+/** the most edges a traffic plan may search when the step has a budget (Traffic.planBudget, the app) */
+const PLAN_CAP = 4000;
 export type Pool = { cells: Map<number, Route[]>; all: Route[]; frozen?: boolean };
 const cellKey = (x: number, y: number) => (Math.floor(x / POOL_CELL) + 500) * 1000 + (Math.floor(y / POOL_CELL) + 500);
 function poolAdd(p: Pool, r: Route) {
@@ -83,6 +86,8 @@ export class TrafficCar implements Body {
   route!: Route;
   /** seconds until the next try to plan on from the end of this trip (see Traffic.continueTrip) */
   nextTry = 0;
+  /** the tries already made at planning on (Traffic.continueTrip goes on from here when a step's plans ran out) */
+  planTries = 0;
   /** sideways shift from the lane line (m, + = right): pulling aside for the network's car */
   aside = 0;
   /** seconds left in which this car stops predicting the network's car's path (to clear a junction) */
@@ -183,6 +188,18 @@ export class Traffic {
   bubble = 520;
   /** training only: cars further than this from the focus update every third step (0 = off; in the app they're visible) */
   lodRadius = 0;
+  /**
+   * Route searches a step may make for new arrivals and for trips planned on (Infinity: as many as needed, the tools).
+   * A plan is usually a fraction of a millisecond, but a car planning on tries up to ten goals and a search can take
+   * several: steps of 10 to 30 ms. The app sets a small number, so the rest wait a step; a car near its trip's end
+   * has 120 m in hand.
+   */
+  planBudget = Infinity;
+  /** this step's searches left (shared with randomTrip, which may search several times for one new arrival) */
+  private searches = { left: Infinity };
+  /** with a budget, each search also has a ceiling (Streets.route): most plans take a few hundred edges, one in a
+   *  hundred 10,000, one that finds nothing the whole map (21,600, 6 ms); past 4,000 the car tries another goal */
+  private get planCap() { return Number.isFinite(this.planBudget) ? PLAN_CAP : Infinity; }
   sig: Signals | null = null;
   /** true within a tram's swept width of a tram track (set when trams run): no car waits there by choice */
   onTrack: ((x: number, y: number) => boolean) | null = null;
@@ -216,7 +233,7 @@ export class Traffic {
   private remove(c: TrafficCar, reason: string) {
     if (!c.active) return;
     c.active = false;
-    if (this.removals.length < 50000) this.removals.push({ reason, d: Math.hypot(c.x - this.fx, c.y - this.fy) });
+    if (this.removals.length < 50000) this.removals.push({ reason, d: hyp(c.x - this.fx, c.y - this.fy) });
   }
 
   /** distance from a car's centre to the give-way line of the next ring it enters (within 60 m), or -1 */
@@ -257,7 +274,8 @@ export class Traffic {
       }
       if (!r) {
         if (this.pool.frozen && t < 11) continue;
-        r = randomTrip(this.st, this.rng, this.names, { min: 250, max: 900, centerX: fx, centerY: fy, radius: this.bubble * 0.85, bounds: this.bounds });
+        if (this.searches.left <= 0) continue;
+        r = randomTrip(this.st, this.rng, this.names, { min: 250, max: 900, centerX: fx, centerY: fy, radius: this.bubble * 0.85, bounds: this.bounds, searches: this.searches, maxExpand: this.planCap });
         if (!r) continue;
         poolAdd(this.pool, r);
       }
@@ -265,11 +283,11 @@ export class Traffic {
       const i = r.at(s, tmp, 0);
       const x = tmp.x, y = tmp.y;
       // a reused route may run elsewhere: the point must lie in the bubble round the focus
-      if (Math.hypot(x - fx, y - fy) > this.bubble * 1.2) continue;
+      if (hyp(x - fx, y - fy) > this.bubble * 1.2) continue;
       // new arrivals appear out of sight where possible
-      if (far && Math.hypot(x - fx, y - fy) < 140) continue;
+      if (far && hyp(x - fx, y - fy) < 140) continue;
       let clear = true;
-      obstacles.near(x, y, 14, (b) => { if (Math.hypot(b.x - x, b.y - y) < 12) clear = false; });
+      obstacles.near(x, y, 14, (b) => { if (hyp(b.x - x, b.y - y) < 12) clear = false; });
       if (!clear) continue;
       r.at(s + 2, tmp, i);
       c.route = r; c.idx = i; c.idxF = i; c.progress = s; c.stuck = 0; c.blocker = 0; c.ignore = 0; c.ignoreFor = 0; c.nextTry = 0; c.aside = 0; c.goFirst = 0; c.faceHero = 0;
@@ -298,7 +316,9 @@ export class Traffic {
     // the junction to branch from: the last one still ahead of the car, or an earlier one if the trip
     // ends in a dead end (the way on may only exist from a junction before)
     const firstAhead = Math.min(n - 1, r.nodeAhead(c.progress, 15));
-    for (let t = 0; t < 10; t++) {
+    for (let t = c.planTries; t < 10; t++) {
+      // (no searches left this step: go on from this try in the next one)
+      if (this.searches.left <= 0) { c.planTries = t; c.nextTry = 0; return; }
       const k = Math.max(firstAhead, n - 1 - (t % 3));
       if (k < 1) break;
       const from = r.nodes[k], prev = r.nodes[k - 1];
@@ -307,7 +327,8 @@ export class Traffic {
       const gx = this.st.x[from] + Math.cos(a) * d * (1 - TOWARD) + (fx - this.st.x[from]) * TOWARD, gy = this.st.y[from] + Math.sin(a) * d * (1 - TOWARD) + (fy - this.st.y[from]) * TOWARD;
       const goal = this.st.nearest(gx, gy, 300, true);
       if (goal < 0 || goal === from) { this.contFail.goal = (this.contFail.goal ?? 0) + 1; continue; }
-      const tail = this.st.route(from, goal, prev, t < 5 ? 4 : 12);
+      this.searches.left--;
+      const tail = this.st.route(from, goal, prev, t < 5 ? 4 : 12, null, this.planCap);
       if (!tail || tail.length < 3) { this.contFail.route = (this.contFail.route ?? 0) + 1; continue; }
       // keep the stretch the car is on (from ~40 m behind it) so its position projects onto the new trip
       let back = Math.max(0, r.nodeAhead(c.progress, 0) - 1);
@@ -326,8 +347,10 @@ export class Traffic {
       c.stops.reset(stops, p.s - 1);
       c.pathStamp = -1;
       c.nextTry = 0;
+      c.planTries = 0;
       return;
     }
+    c.planTries = 0;
   }
 
   /** A fresh trip from the street nearest the car, if the car sits on its lane line. */
@@ -355,7 +378,7 @@ export class Traffic {
 
   /** Clears every car within `radius` of a point (they respawn out of sight). */
   clearAround(x: number, y: number, radius: number) {
-    for (const c of this.cars) if (c.active && Math.hypot(c.x - x, c.y - y) < radius) this.remove(c, 'cleared');
+    for (const c of this.cars) if (c.active && hyp(c.x - x, c.y - y) < radius) this.remove(c, 'cleared');
   }
 
   /** Removes a car (it will respawn out of sight). */
@@ -363,11 +386,16 @@ export class Traffic {
 
   /** Re-seeds every car around a point (used when the camera jumps). */
   scatter(fx: number, fy: number, obstacles: Obstacles) {
+    // (every car at once, as many plans as that takes: the street is filled before anyone sees it)
+    const left = this.searches.left;
+    this.searches.left = Infinity;
     for (const c of this.cars) this.spawn(c, fx, fy, obstacles, false);
+    this.searches.left = left;
   }
 
   update(dt: number, fx: number, fy: number, obstacles: Obstacles) {
     this.stamp++;
+    this.searches.left = this.planBudget;
     this.fx = fx; this.fy = fy;
     // how long the network's car (at the focus) has stood still
     let hv = -1, hb: Body | null = null;
@@ -394,7 +422,7 @@ export class Traffic {
         c.nextTry -= dt;
         if (c.nextTry <= 0) { c.nextTry = 1.5; this.continueTrip(c, fx, fy); }
       }
-      const d = Math.hypot(c.x - fx, c.y - fy);
+      const d = hyp(c.x - fx, c.y - fy);
       const atEnd = c.active && c.route.length - c.progress < 4;
       // Cars leave the road only out of sight: beyond the area around the focus, or (when no way on could be
       // planned) at the end of their trip once nobody can see them. In view they wait at the trip's end.
@@ -459,7 +487,7 @@ export class Traffic {
     for (let k = 1; k < Math.min(o.pathN, 5); k++) {
       const px = o.path[k * 2], py = o.path[k * 2 + 1];
       let hit = false;
-      obstacles.near(px, py, 3, (b) => { if (!hit && b.id !== o.id && Math.hypot(b.x - px, b.y - py) < 2) hit = true; });
+      obstacles.near(px, py, 3, (b) => { if (!hit && b.id !== o.id && hyp(b.x - px, b.y - py) < 2) hit = true; });
       if (hit) return false;
     }
     return true;
@@ -541,7 +569,7 @@ export class Traffic {
       const o = this.byId.get(c.ignore);
       // (or it didn't help: still standing long after it was given, the pass is dropped; kept, it barred this car
       // from ever breaking another loop, and a three-car knot at Largo D'Ancona stood for good)
-      if (!o || !o.active || Math.hypot(o.x - car.x, o.y - car.y) > CAR.length + 1.5 || c.stuck > 12) c.ignore = 0;
+      if (!o || !o.active || hyp(o.x - car.x, o.y - car.y) > CAR.length + 1.5 || c.stuck > 12) c.ignore = 0;
     }
     if (c.goFirst > 0) c.goFirst -= dt;
     if (c.passFor > 0) c.passFor -= dt;
@@ -650,7 +678,7 @@ export class Traffic {
         obstacles.near(nx, ny, 7, (b) => {
           if (boxBlocker || b.id === c.id || b.id === c.ignore || b.id >= PARKED_IDS) return;
           // inside the box (its middle, 5 m round the node: a car waiting at its line stands further out)
-          if (b.v > 1 || Math.hypot(b.x - nx, b.y - ny) > 5) return;
+          if (b.v > 1 || hyp(b.x - nx, b.y - ny) > 5) return;
           const o = this.byId.get(b.id);
           // (one waiting at its own line, or waiting to enter a box itself, stands outside: two cars at closely
           // spaced junctions each counted the other as in its box and waited for each other for good)
@@ -831,7 +859,7 @@ export class Traffic {
         // a car that is itself still waiting to enter (at this or another entry) occupies nothing: only ring
         // traffic, cars already entering, the network's car and trams count
         if (other && !bRing) { const bm = this.beforeMerge(other); if (bm > 0.3 || bm < -CAR.length) return; }
-        const dx = mx - b.x, dy = my - b.y, dd = Math.hypot(dx, dy);
+        const dx = mx - b.x, dy = my - b.y, dd = hyp(dx, dy);
         const toward = (Math.cos(b.h) * dx + Math.sin(b.h) * dy) / Math.max(dd, 0.1);
         if (dd < 6.5 && !(b.v > 2 && toward < 0)) { yieldTo = b.id; return; }          // the merge is occupied
         if (toward < -0.3 && dd < 11 && b.v < 1.5) { yieldTo = b.id; return; }         // no room just past it

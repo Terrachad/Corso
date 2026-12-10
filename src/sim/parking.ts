@@ -9,6 +9,7 @@ import type { Streets } from './streets';
 import type { Surface } from './surface';
 import type { Body, Obstacles } from './obstacles';
 import { laneOffset, Route, COMFORT_KERB, COMFORT_MAX } from './route';
+import { hyp } from './fmath';
 
 export const PARKED_IDS = 8_000_000;
 export const PARKED_W = 1.78, PARKED_L = 3.66;
@@ -28,7 +29,7 @@ export function parkingSpots(st: Streets, sf: Surface, tram: ArrayLike<number>[]
   const near = (x: number, z: number, list: Map<number, number[]>, r: number) => {
     for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
       const c = list.get(key(x + i * 20, z + j * 20));
-      if (c) for (let k = 0; k < c.length; k += 2) if (Math.hypot(c[k] - x, c[k + 1] - z) < r) return true;
+      if (c) for (let k = 0; k < c.length; k += 2) if (hyp(c[k] - x, c[k + 1] - z) < r) return true;
     }
     return false;
   };
@@ -39,7 +40,7 @@ export function parkingSpots(st: Streets, sf: Surface, tram: ArrayLike<number>[]
     for (let k = 0; k + 1 < l.length; k += 2) {
       add(grid, l[k], l[k + 1]);
       if (k + 3 >= l.length) break;
-      const dx = l[k + 2] - l[k], dz = l[k + 3] - l[k + 1], n = Math.floor(Math.hypot(dx, dz) / 2);
+      const dx = l[k + 2] - l[k], dz = l[k + 3] - l[k + 1], n = Math.floor(hyp(dx, dz) / 2);
       for (let q = 1; q < n; q++) add(grid, l[k] + (dx * q) / n, l[k + 1] + (dz * q) / n);
     }
   }
@@ -69,7 +70,7 @@ export function parkingSpots(st: Streets, sf: Surface, tram: ArrayLike<number>[]
   const segGrid = new Map<number, number[]>();
   const sk = (x: number, z: number) => (Math.floor(x / 25) + 2000) * 4000 + Math.floor(z / 25) + 2000;
   for (let i = 0; i < st.segA.length; i++) {
-    const a = st.segA[i], b = st.segB[i], l = Math.hypot(st.x[b] - st.x[a], st.y[b] - st.y[a]);
+    const a = st.segA[i], b = st.segB[i], l = hyp(st.x[b] - st.x[a], st.y[b] - st.y[a]);
     for (let d = 0; d <= l; d += 10) {
       const t = l ? d / l : 0, k = sk(st.x[a] + (st.x[b] - st.x[a]) * t, st.y[a] + (st.y[b] - st.y[a]) * t);
       const list = segGrid.get(k) ?? []; if (!list.length) segGrid.set(k, list);
@@ -86,7 +87,7 @@ export function parkingSpots(st: Streets, sf: Surface, tram: ArrayLike<number>[]
         // 6 m away, while the twin carriageway of a divided road can meet mine at a node and run right alongside)
         const vx = st.x[b] - st.x[a], vz = st.y[b] - st.y[a], m2 = vx * vx + vz * vz || 1;
         const t = Math.max(0, Math.min(1, ((x - st.x[a]) * vx + (z - st.y[a]) * vz) / m2));
-        const d = Math.hypot(st.x[a] + vx * t - x, st.y[a] + vz * t - z);
+        const d = hyp(st.x[a] + vx * t - x, st.y[a] + vz * t - z);
         // within that street's own half width plus half a parked car: standing in its carriageway
         if (d < st.roadWidth[st.segRoad[q]] / 2 + PARKED_W / 2) return true;
       }
@@ -109,7 +110,7 @@ export function parkingSpots(st: Streets, sf: Surface, tram: ArrayLike<number>[]
     const a = st.segA[i], b = st.segB[i], r = st.segRoad[i];
     if (st.roadTunnel[r]) continue; // nobody parks in a tunnel
     const ax = st.x[a], az = st.y[a], bx = st.x[b], bz = st.y[b];
-    const len = Math.hypot(bx - ax, bz - az);
+    const len = hyp(bx - ax, bz - az);
     if (len < PARKED_L + 4) continue;
     const w = st.roadWidth[r], two = st.roadTwoWay[r];
     // the lane rule of routes: two-way streets and divided-road carriageways keep right, other one-ways the centre

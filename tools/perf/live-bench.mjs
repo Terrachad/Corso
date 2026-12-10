@@ -17,7 +17,10 @@ const [query, jobsFile, outFile] = process.argv.slice(2);
 if (!query || !jobsFile || !outFile) { console.error('usage: node live-bench.mjs <query> <jobs.json> <out.json>'); process.exit(2); }
 const ROOT = 'D:/v.o-wt/portfolio-projects/milano-drive';
 const CHROME = 'C:/Program Files/Google/Chrome/Application/chrome.exe';
-const PORT = 9333, SITE = 5191;
+const SITE = 5191;
+// (the debugging port is the one this Chrome picks for itself, read from its own profile: a fixed port can be held
+// by something else, such as an adb forward to a phone, and the harness would drive that instead)
+let PORT = 0;
 const profile = join(tmpdir(), 'corso-live-bench-profile');
 const jobs = JSON.parse(readFileSync(jobsFile, 'utf8'));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -30,6 +33,10 @@ const bf6 = ps("(Get-Process bf6 -ErrorAction SilentlyContinue | Measure-Object)
 log(`commit headroom ${head} GB, bf6 processes ${bf6}`);
 if (!(head >= 6)) { console.error(`REFUSED: commit headroom ${head} GB < 6`); process.exit(3); }
 if (bf6 !== '0') { console.error('REFUSED: bf6.exe is running'); process.exit(3); }
+
+// ---- the desktop's browser lock, shared with the other project on this PC (tools/perf/desk-lock.sh): wait in line
+log('taking the desktop browser lock');
+spawnSync('bash', ['tools/perf/desk-lock.sh', 'acquire', 'bench'], { cwd: ROOT, stdio: 'inherit' });
 
 // ---- the review server
 const up = async () => { try { const r = await fetch(`http://localhost:${SITE}/`); return r.ok; } catch { return false; } };
@@ -45,7 +52,7 @@ if (!(await up())) {
 rmSync(profile, { recursive: true, force: true });
 mkdirSync(profile, { recursive: true });
 const chrome = spawn(CHROME, [
-  `--user-data-dir=${profile}`, `--remote-debugging-port=${PORT}`, '--no-first-run', '--no-default-browser-check',
+  `--user-data-dir=${profile}`, '--remote-debugging-port=0', '--no-first-run', '--no-default-browser-check',
   '--disable-extensions', '--disable-sync', '--window-position=0,0', '--window-size=1920,1080', '--new-window', 'about:blank',
 ], { stdio: 'ignore' });
 const results = { query, started: new Date().toISOString(), headroomGB: head, jobs: [] };
@@ -55,6 +62,7 @@ const finish = async (code) => {
   await sleep(1500);
   spawnSync('taskkill', ['/PID', String(chrome.pid), '/T', '/F'], { stdio: 'ignore' });
   if (vite) vite.kill();
+  spawnSync('bash', ['tools/perf/desk-lock.sh', 'release', 'bench'], { cwd: ROOT, stdio: 'inherit' });
   log(`wrote ${outFile}`);
   process.exit(code);
 };
@@ -75,6 +83,10 @@ const cdp = (method, params = {}, browser = false, timeoutMs = 60000) => new Pro
 });
 
 let targets = null;
+const portFile = join(profile, 'DevToolsActivePort');
+for (let i = 0; i < 60 && !PORT; i++) { try { PORT = Number(readFileSync(portFile, 'utf8').split(/\r?\n/)[0]); } catch { await sleep(500); } }
+if (!PORT) { console.error('Chrome did not write its debugging port'); await finish(5); }
+log(`debugging port ${PORT} (this Chrome's own)`);
 for (let i = 0; i < 60 && !targets; i++) { try { targets = await (await fetch(`http://127.0.0.1:${PORT}/json/list`)).json(); } catch { await sleep(500); } }
 if (!targets) { console.error('Chrome did not open its debugging port'); await finish(5); }
 const page = targets.find((t) => t.type === 'page');

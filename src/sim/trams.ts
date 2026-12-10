@@ -7,6 +7,7 @@ import type { Body, Obstacles } from './obstacles';
 import type { Streets } from './streets';
 import { Light, type Signals } from './signals';
 import { Rng } from './rng';
+import { hyp } from './fmath';
 
 /** module centres behind the tram's front (m) and their lengths: CAF Urbos-style, 5 modules, 35 m */
 export const TRAM_MODULES: { back: number; len: number }[] = [
@@ -99,7 +100,7 @@ export class Trams {
         const n = p.length / 2;
         if (n < 2) continue;
         const x = new Float32Array(n), y = new Float32Array(n), s = new Float32Array(n);
-        for (let k = 0; k < n; k++) { x[k] = p[k * 2]; y[k] = p[k * 2 + 1]; if (k) s[k] = s[k - 1] + Math.hypot(x[k] - x[k - 1], y[k] - y[k - 1]); }
+        for (let k = 0; k < n; k++) { x[k] = p[k * 2]; y[k] = p[k * 2 + 1]; if (k) s[k] = s[k - 1] + hyp(x[k] - x[k - 1], y[k] - y[k - 1]); }
         if (s[n - 1] < 3) continue;
         this.lines.push({ x, y, s, len: s[n - 1] });
       }
@@ -125,7 +126,7 @@ export class Trams {
           for (const e of grid.get(key(l.x[k] + dx * 2, l.y[k] + dy * 2)) ?? []) {
             if (e.line === i) continue;
             const m = this.lines[e.line], q = e.atStart ? 0 : m.x.length - 1;
-            if (Math.hypot(m.x[q] - l.x[k], m.y[q] - l.y[k]) < 2.5 && !out.some((o) => o.line === e.line && o.atStart === e.atStart)) out.push(e);
+            if (hyp(m.x[q] - l.x[k], m.y[q] - l.y[k]) < 2.5 && !out.some((o) => o.line === e.line && o.atStart === e.atStart)) out.push(e);
           }
         }
         return out;
@@ -172,7 +173,7 @@ export class Trams {
           const ax = l.x[k], ay = l.y[k], dx = l.x[k + 1] - ax, dy = l.y[k + 1] - ay;
           const len2 = dx * dx + dy * dy || 1;
           const u = Math.max(0, Math.min(1, ((n.x - ax) * dx + (n.y - ay) * dy) / len2));
-          const d = Math.hypot(ax + dx * u - n.x, ay + dy * u - n.y);
+          const d = hyp(ax + dx * u - n.x, ay + dy * u - n.y);
           if (d < best) { best = d; bs = l.s[k] + (l.s[k + 1] - l.s[k]) * u; }
         }
         if (best > LIGHT_NEAR) continue;
@@ -262,7 +263,7 @@ export class Trams {
         const l = this.lines[list[n]], k = list[n + 1];
         const vx = l.x[k + 1] - l.x[k], vy = l.y[k + 1] - l.y[k], m2 = vx * vx + vy * vy || 1;
         const t = Math.max(0, Math.min(1, ((x - l.x[k]) * vx + (y - l.y[k]) * vy) / m2));
-        if (Math.hypot(l.x[k] + vx * t - x, l.y[k] + vy * t - y) < r) return true;
+        if (hyp(l.x[k] + vx * t - x, l.y[k] + vy * t - y) < r) return true;
       }
     }
     return false;
@@ -308,7 +309,7 @@ export class Trams {
               if (Math.abs(ux * vx + uy * vy) < 0.94) continue;
               const t = Math.max(0, Math.min(ml, (px - m.x[q]) * vx + (py - m.y[q]) * vy));
               const dx = m.x[q] + vx * t - px, dy = m.y[q] + vy * t - py;
-              const dist = Math.hypot(dx, dy);
+              const dist = hyp(dx, dy);
               if (dist < 1.8 || dist >= best) continue;
               best = dist;
               // right-hand normal (y south) is (-uy, ux)
@@ -362,7 +363,7 @@ export class Trams {
               if (ml < 0.1) continue;
               const vx = (m.x[q + 1] - m.x[q]) / ml, vy = (m.y[q + 1] - m.y[q]) / ml;
               const t = Math.max(0, Math.min(ml, (px - m.x[q]) * vx + (py - m.y[q]) * vy));
-              if (Math.hypot(m.x[q] + vx * t - px, m.y[q] + vy * t - py) < 0.9) { hit = j; break; }
+              if (hyp(m.x[q] + vx * t - px, m.y[q] + vy * t - py) < 0.9) { hit = j; break; }
             }
           }
           if (hit >= 0) { on++; with_.set(hit, (with_.get(hit) ?? 0) + 1); }
@@ -395,7 +396,7 @@ export class Trams {
     for (let i = 0; i < st.segA.length; i++) {
       const a = st.segA[i], b = st.segB[i];
       if (!st.roadTwoWay[st.segRoad[i]]) continue;
-      const l = Math.hypot(st.x[b] - st.x[a], st.y[b] - st.y[a]);
+      const l = hyp(st.x[b] - st.x[a], st.y[b] - st.y[a]);
       for (let d = 0; d <= l; d += 8) {
         const t = l ? d / l : 0, k = key(st.x[a] + (st.x[b] - st.x[a]) * t, st.y[a] + (st.y[b] - st.y[a]) * t);
         const list = grid.get(k) ?? []; if (!list.length) grid.set(k, list);
@@ -416,11 +417,11 @@ export class Trams {
           for (let gx = cx - 1; gx <= cx + 1; gx++) for (let gy = cy - 1; gy <= cy + 1; gy++) {
             for (const q of grid.get((gx + 5000) * 10000 + gy + 5000) ?? []) {
               const a = st.segA[q], b = st.segB[q];
-              const vx = st.x[b] - st.x[a], vy = st.y[b] - st.y[a], m = Math.hypot(vx, vy);
+              const vx = st.x[b] - st.x[a], vy = st.y[b] - st.y[a], m = hyp(vx, vy);
               if (m < 1 || Math.abs((ux * vx + uy * vy) / m) < 0.9) continue;
               const t = Math.max(0, Math.min(m, ((px - st.x[a]) * vx + (py - st.y[a]) * vy) / m));
               const qx = st.x[a] + (vx / m) * t, qy = st.y[a] + (vy / m) * t;
-              const dist = Math.hypot(px - qx, py - qy);
+              const dist = hyp(px - qx, py - qy);
               if (dist >= best) continue;
               best = dist;
               // right of the centre line when moving along the points (right normal, y south, is (-uy, ux))
@@ -464,7 +465,7 @@ export class Trams {
     const t = (s - l.s[k - 1]) / Math.max(1e-6, l.s[k] - l.s[k - 1]);
     out.x = l.x[k - 1] + (l.x[k] - l.x[k - 1]) * t;
     out.y = l.y[k - 1] + (l.y[k] - l.y[k - 1]) * t;
-    const d = Math.hypot(l.x[k] - l.x[k - 1], l.y[k] - l.y[k - 1]) || 1;
+    const d = hyp(l.x[k] - l.x[k - 1], l.y[k] - l.y[k - 1]) || 1;
     out.hx = (l.x[k] - l.x[k - 1]) / d; out.hy = (l.y[k] - l.y[k - 1]) / d;
   }
 
@@ -476,7 +477,7 @@ export class Trams {
       const l = this.lines[i];
       if (l.len < TRAM_LENGTH + 10) continue;
       const mid = l.x.length >> 1;
-      const d = Math.hypot(l.x[mid] - fx, l.y[mid] - fy);
+      const d = hyp(l.x[mid] - fx, l.y[mid] - fy);
       if (d < this.bubble * 0.9 && d > Math.max(60, this.hideBeyond - 40)) cands.push(i);
     }
     if (!cands.length) return;
@@ -486,13 +487,13 @@ export class Trams {
       const l = this.lines[i];
       const mid = l.x.length >> 1;
       // not on top of another tram
-      if (this.trams.some((o) => o.active && Math.hypot(o.bodies[0].x - l.x[mid], o.bodies[0].y - l.y[mid]) < 80)) continue;
+      if (this.trams.some((o) => o.active && hyp(o.bodies[0].x - l.x[mid], o.bodies[0].y - l.y[mid]) < 80)) continue;
       t.line = i; t.dir = this.way[i] || (this.rng.next() < 0.5 ? 1 : -1);
       t.s = t.dir > 0 ? TRAM_LENGTH + 2 + this.rng.range(0, l.len - TRAM_LENGTH - 4) : this.rng.range(2, l.len - TRAM_LENGTH - 2);
       // the front and the whole body out of sight: a tram never appears in view
-      this.point(l, t.s, p0); const a0 = Math.hypot(p0.x - fx, p0.y - fy);
+      this.point(l, t.s, p0); const a0 = hyp(p0.x - fx, p0.y - fy);
       this.point(l, t.s - TRAM_LENGTH * t.dir, p0);
-      if (Math.min(a0, Math.hypot(p0.x - fx, p0.y - fy)) < this.hideBeyond) continue;
+      if (Math.min(a0, hyp(p0.x - fx, p0.y - fy)) < this.hideBeyond) continue;
       t.v = this.rng.range(3, 7); t.dwell = 0; t.nextStop = this.rng.range(150, 500);
       // trail: back along the line from the front
       t.trail.length = 0;
@@ -513,7 +514,7 @@ export class Trams {
       const over = atEnd ? t.s - l.len : -t.s;
       const k = atEnd ? l.x.length - 1 : 0;
       const kp = atEnd ? l.x.length - 2 : 1;
-      const hx = l.x[k] - l.x[kp], hy = l.y[k] - l.y[kp], hl = Math.hypot(hx, hy) || 1;
+      const hx = l.x[k] - l.x[kp], hy = l.y[k] - l.y[kp], hl = hyp(hx, hy) || 1;
       let best: End | null = null, bestCos = 0.5;
       const ends = this.ends[t.line][atEnd ? 1 : 0];
       // keep right: never onto a track that runs the other way, if there is any other choice
@@ -521,7 +522,7 @@ export class Trams {
       for (const e of rightWay.length ? rightWay : ends) {
         const m = this.lines[e.line];
         const q = e.atStart ? 0 : m.x.length - 1, q2 = e.atStart ? 1 : m.x.length - 2;
-        const ex = m.x[q2] - m.x[q], ey = m.y[q2] - m.y[q], el = Math.hypot(ex, ey) || 1;
+        const ex = m.x[q2] - m.x[q], ey = m.y[q2] - m.y[q], el = hyp(ex, ey) || 1;
         const cos = (hx * ex + hy * ey) / (hl * el);
         if (cos > bestCos) { bestCos = cos; best = e; }
       }
@@ -532,7 +533,7 @@ export class Trams {
         const p = { x: 0, y: 0, hx: 0, hy: 0 };
         this.point(l, atEnd ? l.len : 0, p);
         // (at most 30 s: it stands in the street, and the cars behind it must not wait for ever)
-        if (Math.hypot(p.x - this.fx, p.y - this.fy) < this.hideBeyond && t.endWait < 30) { t.s = atEnd ? l.len : 0; t.v = 0; t.dwell = 2; t.endWait += 2; return; }
+        if (hyp(p.x - this.fx, p.y - this.fy) < this.hideBeyond && t.endWait < 30) { t.s = atEnd ? l.len : 0; t.v = 0; t.dwell = 2; t.endWait += 2; return; }
         t.endWait = 0;
         t.active = false;
         return;
@@ -559,7 +560,7 @@ export class Trams {
       const l = this.lines[t.line];
       this.point(l, t.s, p);
       const hx = p.hx * t.dir, hy = p.hy * t.dir;
-      if (Math.hypot(p.x - fx, p.y - fy) > this.bubble) { t.active = false; continue; }
+      if (hyp(p.x - fx, p.y - fy) > this.bubble) { t.active = false; continue; }
       // anything standing in the swept path ahead (not our own bodies): stop short of it
       let gap = 40, blocker = 0, bx = 0, by = 0, bv = 0;
       // Trams have priority (as in the Highway Code): traffic predicts a tram's path and gives way before its
@@ -582,7 +583,7 @@ export class Trams {
       if (blocker && t.v < 0.2 && t.dwell <= 0) {
         if (blocker === t.waitOn) t.waitFor += dt; else { t.waitOn = blocker; t.waitFor = 0; }
         // only where nobody is watching: in view, a car never just disappears
-        if (t.waitFor > 8 && blocker < 16_000_000 && this.onBlocked && Math.hypot(p.x - fx, p.y - fy) > this.retireBeyond && Math.hypot(bx - fx, by - fy) > this.retireBeyond) { this.onBlocked(blocker); t.waitFor = 0; }
+        if (t.waitFor > 8 && blocker < 16_000_000 && this.onBlocked && hyp(p.x - fx, p.y - fy) > this.retireBeyond && hyp(bx - fx, by - fy) > this.retireBeyond) { this.onBlocked(blocker); t.waitFor = 0; }
         // face to face with another tram on one track (one came onto it against its direction, with no other way
         // on at a junction): after a while the one running against its track reverses, as trams do at a stub end
         if (t.waitFor > 8 && blocker >= 16_000_000) {
@@ -646,7 +647,7 @@ export class Trams {
       // back to where the tram appeared, across pavements and through cars.)
       this.point(this.lines[t.line], t.s, p);
       const n = t.trail.length;
-      if (n < 4 || Math.hypot(p.x - t.trail[n - 4], p.y - t.trail[n - 3]) >= 1) {
+      if (n < 4 || hyp(p.x - t.trail[n - 4], p.y - t.trail[n - 3]) >= 1) {
         t.trail.push(p.x, p.y);
         if (t.trail.length > (TRAM_LENGTH + 8) * 2) t.trail.splice(0, 2);
       } else { t.trail[n - 2] = p.x; t.trail[n - 1] = p.y; }
@@ -668,10 +669,10 @@ export class Trams {
       let best = 1.5, bi = -1, bs = 0, bd = 1;
       this.lines.forEach((m, i) => {
         for (let k = 0; k < m.x.length - 1; k++) {
-          const vx = m.x[k + 1] - m.x[k], vy = m.y[k + 1] - m.y[k], len = Math.hypot(vx, vy);
+          const vx = m.x[k + 1] - m.x[k], vy = m.y[k + 1] - m.y[k], len = hyp(vx, vy);
           if (len < 0.1) continue;
           const tt = Math.max(0, Math.min(len, ((rx - m.x[k]) * vx + (ry - m.y[k]) * vy) / len));
-          const d = Math.hypot(m.x[k] + (vx / len) * tt - rx, m.y[k] + (vy / len) * tt - ry);
+          const d = hyp(m.x[k] + (vx / len) * tt - rx, m.y[k] + (vy / len) * tt - ry);
           const along = (vx * hx + vy * hy) / len;
           if (d < best && Math.abs(along) > 0.8) { best = d; bi = i; bs = m.s[k] + tt; bd = along > 0 ? 1 : -1; }
         }
@@ -701,7 +702,7 @@ export class Trams {
     this.cum[0] = 0;
     for (let j = 1; j < n; j++) {
       const k = tr.length - 2 * j;
-      this.cum[j] = this.cum[j - 1] + Math.hypot(tr[k] - tr[k - 2], tr[k + 1] - tr[k - 1]);
+      this.cum[j] = this.cum[j - 1] + hyp(tr[k] - tr[k - 2], tr[k + 1] - tr[k - 1]);
     }
     this.cumN = n;
   }

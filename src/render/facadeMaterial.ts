@@ -97,7 +97,7 @@ export function facadeMaterial(u: Uniforms, inp: FacadeInputs) {
     s.uniforms.uCut = u.uCut;
     s.uniforms.uSunDir = inp.sunDir;
     s.uniforms.uBays = { value: bayTexture() };
-    if (LOOK.walls) { s.uniforms.uBuildC = LOOK_TEX.buildingC; s.uniforms.uBuildN = LOOK_TEX.buildingN; s.uniforms.uGrime = LOOK_TEX.grime; }
+    if (LOOK.walls) { s.uniforms.uBuildC = LOOK_TEX.buildingC; s.uniforms.uBuildN = LOOK_TEX.buildingN; s.uniforms.uGrime = LOOK_TEX.grime; if (LOOK.blind) s.uniforms.uSigns = inp.signs; }
     else {
       s.uniforms.uPlaster = inp.plaster.diff; s.uniforms.uPlasterN = inp.plaster.nor; s.uniforms.uPlasterA = inp.plaster.arm;
       s.uniforms.uRoof = inp.roof.diff; s.uniforms.uRoofN = inp.roof.nor; s.uniforms.uRoofA = inp.roof.arm;
@@ -507,7 +507,7 @@ export function facadeMaterial(u: Uniforms, inp: FacadeInputs) {
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n metalnessFactor = gMetal;')
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += gEmit;');
   };
-  m.customProgramCacheKey = () => 'facade-next-v1' + (LOOK.walls ? '-walls' : '');
+  m.customProgramCacheKey = () => 'facade-next-v1' + (LOOK.walls ? '-walls' : '') + (LOOK.blind ? '-blind' : '');
   return m;
 }
 

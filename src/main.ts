@@ -41,6 +41,8 @@ import { avenueTrees, AvenueRows } from './render/avenueTrees';
 import { loadPlaneTrees, type PlaneTrees } from './render/planeTrees';
 import { streetLife } from './render/streetLife';
 import { photoSetsReady } from './render/textures';
+import { lookTextures } from './render/look/lookKit';
+import { assetsReady } from './render/look/assets';
 import { ROAD } from './render/streetMaterial';
 import { RoadLayer } from './render/roadLayer';
 import { CULL, View } from './render/cull';
@@ -98,6 +100,8 @@ worker.onerror = (e) => mark('worker error', `${e.message} at ${e.filename}:${e.
 worker.onmessageerror = () => mark('worker message error');
 // (?v=next on a desktop GPU: the worker also builds the redesign's facades and pavements, and stays to stream relief)
 const nextCity = NEXT && !stage.lite;
+// (the look's packed arrays are asked for now, so they download and transcode while the worker builds the city)
+if (nextCity) lookTextures(stage.renderer);
 // (?v=next) the avenue plane trees grown in Blender (public/models/trees-next): their manifest first, for the
 // crown sizes the rows are fitted to; the meshes follow and take over from the card trees near the camera
 type PlaneManifest = { variants: { name: string; habit: number; footRadius: number; extent: { back: number; front: number } }[] };
@@ -912,8 +916,16 @@ function boot(build: CityBuild, brainFile: any) {
   };
   // the warm-up frame inside reveal() compiles and uploads everything through the real post chain;
   // a timer (not rAF / compileAsync polling) keeps this working in background tabs
-  mark('boot: done, reveal queued');
-  setTimeout(reveal, 30);
+  // (the picture is not handed over on stand-ins: the warm-up frame and the first frame wait for the look's arrays,
+  // the photo sets, the leaves and the models, and the street is captured for the ground's light once they are in)
+  mark('boot: done, waiting for textures and models');
+  // (the classic app and the lite tier draw from the palette and hand over as they did)
+  (nextCity ? assetsReady() : Promise.resolve(true)).then((inTime) => {
+    mark(inTime ? 'assets in, reveal queued' : 'assets late, reveal queued');
+    probe.force = true;
+    if (!inTime) photoSetsReady().then(() => { probe.force = true; });
+    setTimeout(reveal, 30);
+  });
 
   const revealUi = () => setTimeout(() => {
     if (params.has('cam') || params.has('still')) ui.loader.style.display = 'none';

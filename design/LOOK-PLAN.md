@@ -403,3 +403,15 @@ What was built and seen is DIRECTION.md 9.4q. What it changes in this plan:
 - The ground's colour depends on where the car is first placed in a load (9.4q): shoot A first until it is fixed.
 - Next: the older branches and JPEG sets out once the owner has seen the default; round lids and breaks found and
   judged; the fans and the tram bed in motion; shop rooms at night; the facade kit's second pass (9.5 step 3).
+
+## 10. Phase B, fifth sitting (2026-12-10)
+
+What was built and seen is DIRECTION.md 9.4s. What it changes in this plan:
+
+- Walls without openings have their own branch of the wall shader (`bareGlsl.ts`, `?lw=blind`): party walls above a
+  neighbour's roof, bare brick, dressed stone, yard walls. The "huge flat orange plane" was the Castello.
+- The worker says what such a wall is (length, neighbour's height, material) in attributes the older shader ignores.
+- The Castello has merlons (geometry), its outworks are brick, its round towers stone.
+- Offline tools: `_milano-look-tools/scan/walls.ts` and `blind.ts` (a census of wall quads by class, run on the map
+  with `npx tsx`), `mk.js` gained `wallAt` (which wall a pixel shows), `lids`, `cam`, `face`.
+- Open: the style 3 towers (flat slabs); the Castello's roofs and court windows; far roofs banding seen obliquely.

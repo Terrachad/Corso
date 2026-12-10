@@ -31,6 +31,8 @@ const BRICK = [0xa65c42, 0x9b5440, 0xb0664a].map(hex);
 const FLAT_ROOFS = [0x8f8a82, 0x9b968d, 0x86827c, 0xa39d92].map(hex);
 const LANDMARK_WALL = hex(0xeee7da);
 const STONE: [number, number, number] = [214, 205, 190];
+/** the grey serizzo of a fortress's round towers */
+const FORT_STONE: [number, number, number] = [158, 150, 136];
 const STONE_DARK: [number, number, number] = [186, 177, 162];
 const IRON: [number, number, number] = [34, 33, 32];
 const COPPER: [number, number, number] = [74, 58, 48];
@@ -47,6 +49,10 @@ interface Prep {
   rings: Ring[]; signs: number[];
   corniceH: number; wallTop: number; plan: FacadePlan;
   tall: boolean; sacred: boolean; isPart: boolean; spire: boolean; canopy: boolean;
+  /** what a plain wall is built of: 1 bare brick, 2 dressed stone, 3 a low rendered wall */
+  bare: number;
+  /** the Castello's own brick walls: they end in merlons */
+  crenel: boolean;
 }
 
 interface Site { start: number; outerLen: number; holeLens: number[]; bi: number }
@@ -57,6 +63,10 @@ class Sites {
   /** footprints by 32 m cell, for the party-wall test */
   private grid = new Map<number, number[]>();
   private outer: (Ring | null)[] = [];
+  /** outlines of the fortresses */
+  private forts: Ring[] = [];
+  /** of those, the Castello: what is tagged historic and stands inside it, or under its walls, is part of it */
+  private castle: Ring[] = [];
   constructor(readonly f: CityFile) {
     const B = f.buildings;
     this.replaced = replacedBuildings(f);
@@ -76,6 +86,10 @@ class Sites {
         if (x < x0) x0 = x; if (x > x1) x1 = x; if (z < z0) z0 = z; if (z > z1) z1 = z;
       }
       this.outer.push(r);
+      if ((B.kind[bi] & 7) === 4 && (Math.abs(signedArea(r)) > 2500 || B.height[bi] / 10 > 30)) {
+        this.forts.push(r);
+        if (f.landmarks.some(([name, lx, lz]) => name.startsWith('Castello') && this.within(r, lx / 10, lz / 10, 60))) this.castle.push(r);
+      }
       for (let cx = Math.floor(x0 / 32); cx <= Math.floor(x1 / 32); cx++) for (let cz = Math.floor(z0 / 32); cz <= Math.floor(z1 / 32); cz++) {
         const key = (cx + 4096) * 8192 + (cz + 4096);
         let l = this.grid.get(key);
@@ -83,6 +97,16 @@ class Sites {
         l.push(bi);
       }
     }
+  }
+  /** inside the outline, or within `d` metres of it */
+  private within(r: Ring, x: number, z: number, d: number) {
+    let inside = false;
+    for (let k = 0, j = r.x.length - 1; k < r.x.length; j = k++) {
+      if ((r.z[k] > z) !== (r.z[j] > z) && x < ((r.x[j] - r.x[k]) * (z - r.z[k])) / (r.z[j] - r.z[k]) + r.x[k]) inside = !inside;
+      const ex = r.x[k] - r.x[j], ez = r.z[k] - r.z[j], t = Math.min(1, Math.max(0, ((x - r.x[j]) * ex + (z - r.z[j]) * ez) / (ex * ex + ez * ez || 1)));
+      if (Math.hypot(x - r.x[j] - ex * t, z - r.z[j] - ez * t) < d) return true;
+    }
+    return inside;
   }
   /** height of another building standing at (x, z), or 0 */
   heightAt(x: number, z: number, self: number) {
@@ -102,11 +126,18 @@ class Sites {
   }
   /** a wall is blind where a neighbour at least 70% as tall stands right against it along its whole length */
   party(p: Prep, ax: number, az: number, bx: number, bz: number, nx: number, nz: number) {
+    return this.against(p, ax, az, bx, bz, nx, nz) > 0;
+  }
+  /** the same test, giving the height of the tallest neighbour met along the wall (0: the wall is not blind) */
+  against(p: Prep, ax: number, az: number, bx: number, bz: number, nx: number, nz: number) {
+    let tallest = 0;
     for (const t of [0.2, 0.5, 0.8]) {
       const x = ax + (bx - ax) * t + nx * 0.6, z = az + (bz - az) * t + nz * 0.6;
-      if (this.heightAt(x, z, p.bi) < p.h * 0.7) return false;
+      const h = this.heightAt(x, z, p.bi);
+      if (h < p.h * 0.7) return 0;
+      if (h > tallest) tallest = h;
     }
-    return true;
+    return tallest;
   }
 
   prep(s: Site): Prep | null {
@@ -128,14 +159,19 @@ class Sites {
     if (flags & 32) for (let ri = 0; ri < rings.length; ri++) rings[ri] = offsetRing(rings[ri], signs[ri], -0.08);
     const area = Math.abs(signedArea(rings[0]));
     const historic = kind === 4;
-    // a fortress is bare brick; an ordinary old house tagged historic is a palazzo like its neighbours
-    const fortress = historic && (area > 2500 || h > 30);
+    // a fortress is bare brick, and so are the Castello's outworks (what stands in its courts or within 45 m of its
+    // walls: it stands alone in its park; round any other fortress 45 m reaches the houses across the street);
+    // an ordinary old house tagged historic is a palazzo like its neighbours
+    const fortress = historic && (area > 2500 || h > 30 || this.castle.some((q) => this.within(q, rings[0].x[0], rings[0].z[0], 45)));
+    // (the map gives a fortress's stone towers a grey: those are dressed stone, not brick)
+    const greyFort = fortress && B.wall[bi] >= 0 && hex(B.wall[bi])[0] < hex(B.wall[bi])[2] * 1.4;
     const tall = !historic && kind !== 1 && (kind === 3 || h > 45);
     const taggedPart = (flags & 16) !== 0;
     const spire = kind === 1 && taggedPart && area < 45 && h > 14;
     const sacred = kind === 1 || B.wall[bi] === 0xece6dc;
     let wall: [number, number, number];
     if (B.wall[bi] === 0xece6dc || spire) wall = LANDMARK_WALL;
+    else if (greyFort) wall = FORT_STONE;
     else if (fortress) wall = BRICK[Math.floor(r * BRICK.length)];
     else if (B.wall[bi] >= 0) wall = hex(B.wall[bi]);
     else if (tall) wall = MODERN[Math.floor(r * MODERN.length)];
@@ -150,6 +186,9 @@ class Sites {
     return {
       bi, h, mh, kind, flags, wall, style, rings, signs, corniceH, wallTop,
       plan: planFacade(bi, style, wallTop - mh, isPart), tall, sacred, isPart, spire, canopy: kind === 5,
+      // (a church given a red wall by the map is brick like a fortress)
+      crenel: fortress && !greyFort && !low && this.castle.some((q) => this.within(q, rings[0].x[0], rings[0].z[0], 45)),
+      bare: greyFort ? 2 : fortress || (sacred && wall[0] > wall[2] * 1.5 && wall[1] < wall[0] * 0.72) ? 1 : sacred ? 2 : 3,
     };
   }
 }
@@ -198,6 +237,14 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK): {
       else A.idx.quad(ids[0], ids[3], ids[2], ids[1]);
       tris += 2;
     };
+    const tri3 = (p: number[][], n: [number, number, number], c: [number, number, number], fc: number[][], fw: number) => {
+      const ids = p.map((q, k) => v(q[0], q[1], q[2], n[0], n[1], n[2], c, fc[k][0], fc[k][1], fc[k][2], fw));
+      const e1 = [p[1][0] - p[0][0], p[1][1] - p[0][1], p[1][2] - p[0][2]];
+      const e2 = [p[2][0] - p[0][0], p[2][1] - p[0][1], p[2][2] - p[0][2]];
+      const cx = e1[1] * e2[2] - e1[2] * e2[1], cy = e1[2] * e2[0] - e1[0] * e2[2], cz = e1[0] * e2[1] - e1[1] * e2[0];
+      if (cx * n[0] + cy * n[1] + cz * n[2] >= 0) A.idx.p3(ids[0], ids[1], ids[2]); else A.idx.p3(ids[0], ids[2], ids[1]);
+      tris++;
+    };
     const Z4 = [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]];
 
     if (P.canopy) {
@@ -238,16 +285,21 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK): {
         const nx = (sign * dz) / len, nz = (-sign * dx) / len;
         const forward = (dx * nz - dz * nx) > 0;
         if (style === 30) {
-          // plain wall: metres along and up, for the plaster and stone detail
-          g0 = g1 = g2 = g3 = 0;
+          // plain wall: metres along and up, for the plaster and stone detail. What it is built of rides with the
+          // building's row (1 bare brick, 2 dressed stone, 3 a low rendered wall); the shader of the older look reads none of it
+          g0 = plan.seedRow + 64 * P.bare; g1 = g2 = 0; g3 = len;
           const ua = forward ? along : along + len, ub = forward ? along + len : along;
           quad([[ax, mh, az], [bx, mh, bz], [bx, wallTop, bz], [ax, wallTop, az]], [nx, 0, nz], wall,
             [[ua, 0, wallTop - mh], [ub, 0, wallTop - mh], [ub, wallTop - mh, wallTop - mh], [ua, wallTop - mh, wallTop - mh]], 30);
         } else {
           const bays = Math.max(1, Math.round(len / BAY));
-          const blind = !P.isPart && S.party(P, ax, az, bx, bz, nx, nz);
-          g0 = plan.seedRow + 64 * wallSalt(bi, ri, k); g1 = plan.floors; g2 = plan.groundH; g3 = blind ? 0 : len / bays;
-          const ua = forward ? 0 : bays, ub = forward ? bays : 0;
+          const against = P.isPart ? 0 : S.against(P, ax, az, bx, bz, nx, nz), blind = against > 0;
+          // a blind wall has no bays: in their place it carries, as one negative number, its own length (eighths of a
+          // metre, 1 to 2047) and the height of the neighbour it stands against (quarters of a metre, times 2048),
+          // and runs in metres along. No rule reads a bay narrower than 2 m, so nothing else changes
+          g0 = plan.seedRow + 64 * wallSalt(bi, ri, k); g1 = plan.floors; g2 = plan.groundH;
+          g3 = blind ? -(Math.min(2047, Math.max(1, Math.round(len * 8))) + 2048 * Math.min(1023, Math.round(against * 4))) : len / bays;
+          const ua = forward ? 0 : blind ? len : bays, ub = forward ? (blind ? len : bays) : 0;
           quad([[ax, mh, az], [bx, mh, bz], [bx, wallTop, bz], [ax, wallTop, az]], [nx, 0, nz], wall,
             [[ua, 0, plan.top], [ub, 0, plan.top], [ub, plan.top, plan.top], [ua, plan.top, plan.top]], style);
         }
@@ -255,10 +307,39 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK): {
         if (corniceH > 0) {
           const o = EAVE;
           const cax = ax + nx * o, caz = az + nz * o, cbx = bx + nx * o, cbz = bz + nz * o;
-          quad([[cax, wallTop, caz], [cbx, wallTop, cbz], [cbx, h, cbz], [cax, h, caz]], [nx, 0, nz], STONE,
+          // (the Castello's is the corbel table its merlons stand on, in the wall's own brick)
+          quad([[cax, wallTop, caz], [cbx, wallTop, cbz], [cbx, h, cbz], [cax, h, caz]], [nx, 0, nz], P.crenel ? wall : STONE,
             [[along, 0, 0], [along + len, 0, 0], [along + len, corniceH, 0], [along, corniceH, 0]], 30);
-          quad([[ax, wallTop, az], [bx, wallTop, bz], [cbx, wallTop, cbz], [cax, wallTop, caz]], [0, -1, 0], STONE_DARK,
+          quad([[ax, wallTop, az], [bx, wallTop, bz], [cbx, wallTop, cbz], [cax, wallTop, caz]], [0, -1, 0], P.crenel ? [wall[0] * 0.6, wall[1] * 0.6, wall[2] * 0.6] : STONE_DARK,
             [[along, 0, 0], [along + len, 0, 0], [along + len, o, 0], [along, o, 0]], 30);
+        }
+        if (P.crenel && len > 3.4) {
+          // Ghibelline merlons along the wall's head: 1.5 m wide and half a metre thick, a metre apart, each ending
+          // in a swallow tail. They read the wall's own brick (the same row and material as the wall under them)
+          const MW = 1.5, PITCH = 2.5, MT = 0.5, MH = 1.95, TAIL = 0.6;
+          const count = Math.floor((len - 0.9 + (PITCH - MW)) / PITCH);
+          const tx = dx / len, tz = dz / len, o = corniceH > 0 ? EAVE : 0;
+          const first = (len - (count * PITCH - (PITCH - MW))) / 2;
+          const fy0 = h - mh, ftop = fy0 + MH;
+          g0 = plan.seedRow + 64 * P.bare; g3 = len;
+          const at = (u: number, y: number, d: number) => [ax + tx * u + nx * (o - d), y, az + tz * u + nz * (o - d)];
+          const fa = (u: number, y: number) => [along + u, fy0 + (y - h), ftop];
+          const slope = Math.hypot(MW / 2, TAIL);
+          for (let m = 0; m < count; m++) {
+            const u0 = first + m * PITCH, u1 = u0 + MW, uc = (u0 + u1) / 2, yt = h + MH, ym = yt - TAIL;
+            for (const [d, sg] of [[0, 1], [MT, -1]]) {
+              const nn: [number, number, number] = [nx * sg, 0, nz * sg];
+              tri3([at(u0, h, d), at(u1, h, d), at(uc, ym, d)], nn, wall, [fa(u0, h), fa(u1, h), fa(uc, ym)], 30);
+              tri3([at(u1, h, d), at(u1, yt, d), at(uc, ym, d)], nn, wall, [fa(u1, h), fa(u1, yt), fa(uc, ym)], 30);
+              tri3([at(u0, h, d), at(uc, ym, d), at(u0, yt, d)], nn, wall, [fa(u0, h), fa(uc, ym), fa(u0, yt)], 30);
+            }
+            for (const [u, sg] of [[u0, -1], [u1, 1]]) {
+              quad([at(u, h, MT), at(u, h, 0), at(u, yt, 0), at(u, yt, MT)], [tx * sg, 0, tz * sg], wall, [[0, fy0, ftop], [MT, fy0, ftop], [MT, ftop, ftop], [0, ftop, ftop]], 30);
+              // the tail's slope on this side, falling to the middle
+              quad([at(u, yt, 0), at(u, yt, MT), at(uc, ym, MT), at(uc, ym, 0)], [(-sg * tx * TAIL) / slope, MW / 2 / slope, (-sg * tz * TAIL) / slope], wall, [[0, 0, 0], [MT, 0, 0], [MT, 1, 0], [0, 1, 0]], 30);
+            }
+          }
+          g0 = g1 = g2 = g3 = 0;
         }
         along += len;
       }

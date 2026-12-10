@@ -1,4 +1,6 @@
 import { LOOK_GLSL } from './lookGlsl';
+import { LOOK } from './lookKit';
+import { BARE_PARS, BARE_WALL } from './bareGlsl';
 
 /**
  * The house fronts of the look work (?lw=walls): the wall shader of src/render/facadeMaterial.ts written again on
@@ -56,6 +58,7 @@ export const WALLS_PARS = /* glsl */ `
     float jx = mix((0.5 - abs(fract(xs / 1.1) - 0.5)) * 1.1, 1.0, bands);
     return 1.0 - smoothstep(jw - aa, jw + aa, min(jy, jx));
   }
+  ${LOOK.blind ? BARE_PARS : ''}
 `;
 
 export const WALLS_COLOR = /* glsl */ `#include <color_fragment>
@@ -80,7 +83,7 @@ export const WALLS_COLOR = /* glsl */ `#include <color_fragment>
     float aaY = fwidth(vFacade.y);
     float aaW = max(length(gdx), length(gdy));     // metres of wall under a pixel
     // one house, one render: the layer, its place in the picture and its age all from the house's own colour and row
-    float seedRow = mod(floor(vFac2.x + 0.5), 64.0);
+    float seedRow = ${LOOK.blind ? '' : 'kind > 29.5 ? 0.0 : '}mod(floor(vFac2.x + 0.5), 64.0);
     float house = hash12(floor(tint.rg * 255.0 + 0.5) + seedRow * 3.0);
     float age = hash12(vec2(house * 91.0, 7.0));
     int li = house < 0.34 ? 0 : house < 0.6 ? 4 : house < 0.8 ? 2 : house < 0.93 ? 1 : 3;
@@ -101,7 +104,7 @@ export const WALLS_COLOR = /* glsl */ `#include <color_fragment>
     vec3 openCol = vec3(0.0), openN = vec3(0.0, 0.0, 1.0), openEmit = vec3(0.0);
     float openRough = 0.9, openMetal = 0.0, openSun = 1.0, openEnv = 1.0, cov = 0.0;
     float runs = 0.0;                              // how much dirt rain has carried down to this point
-    if (kind < 2.5) {
+    if (kind < 2.5${LOOK.blind ? ' && vFac2.w > -0.5' : ''}) {
       float top = vFacade.z, y = vFacade.y;
       float salt = floor(floor(vFac2.x + 0.5) / 64.0);
       float floors = floor(vFac2.y + 0.5), groundH = vFac2.z, bayW = vFac2.w;
@@ -484,6 +487,15 @@ export const WALLS_COLOR = /* glsl */ `#include <color_fragment>
       }
     } else {
       // plain walls and stone trim: the same render, the cornice with its mouldings
+      ${LOOK.blind ? `// (the look work) walls without openings: a party wall (its bays negative: length and the neighbour's height
+      // packed), or a plain wall of brick, stone or render (what it is built of rides above the building's row)
+      if ((kind < 2.5 && vFac2.w < -0.5) || (kind > 29.5 && vFacade.z > 0.5 && abs(Nw.y) < 0.5)) {
+        float pk = floor(-vFac2.w + 0.5);
+        float bareMat = kind < 2.5 ? 0.0 : floor((vFac2.x + 0.5) / 64.0);
+        float bareLen = kind < 2.5 ? mod(pk, 2048.0) / 8.0 : vFac2.w;
+        float bareFrom = kind < 2.5 ? floor(pk / 2048.0) / 4.0 : 0.0;
+        ${BARE_WALL}
+      } else` : ''}
       if (kind > 29.5 && vFacade.z < 0.5 && vFacade.y > 0.0 && abs(Nw.y) < 0.5) {
         float yy = vFacade.y;
         float line = (1.0 - smoothstep(0.0, 0.02 + aaY, abs(yy - 0.17))) + (1.0 - smoothstep(0.0, 0.02 + aaY, abs(yy - 0.4)));

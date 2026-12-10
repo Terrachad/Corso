@@ -1958,6 +1958,140 @@ far fronts (the window pattern is in the far material now) and lamps along the f
 grid; shadows of the mapped prisms; a facade pattern that holds at 300 to 700 m; a view down a street that
 leaves the map. Each load needs the desk lock; the review server is `tools/world/vite.config.ts` on port 5197.
 
+### 9.4s The look, fifth sitting (2026-12-10): the walls without openings, the Castello
+
+Behind `?lw=blind` (on by default with `walls`; `?lw=-blind` turns it off), in `src/render/look/bareGlsl.ts`, a
+part of the wall shader. The worker (`src/city/buildingsNext.ts`) tells the shader what such a wall is; that and
+the merlons are geometry and are there with or without the switch.
+
+**What the flat orange plane was.** `review/g3-pair-park.jpg` shows the Castello's curtain wall, not a party wall:
+a ray cast at it in the app hit a quad of style 30 (plain), brick by the fortress rule, 19 m high. The census
+(`_milano-look-tools/scan/walls.ts`, `blind.ts`, the worker run offline on the map) gave every wall without
+openings its share:
+
+| Class | Quads | Area | What shows |
+|---|---|---|---|
+| party walls (blind, styles 0 to 2) | 15 700 | 2.85 km2 | only the strip above the lower neighbour: 0.32 km2 in 10 700 walls, up to 7 m high |
+| plain, bare brick (fortress, red churches) | 2 500 | 0.19 km2 | all of it: the Castello (its merlons' faces counted), campanili |
+| plain, dressed stone (churches, grey towers) | 1 480 | 0.18 km2 | all of it |
+| plain, low (yard walls, sheds) | 620 | 0.01 km2 | all of it |
+| towers (style 3, curtain wall) | 316 | 0.23 km2 | all of it; NOT touched, see below |
+
+A party wall facing a neighbour's courtyard and so blind by mistake: 20 walls in the map, left.
+
+**Built, shader** (all in the wall's own fragment):
+- Party walls and low walls: render weathered in fields of 22 m and 7 m from value noise in world metres (a tiled
+  mask repeats along sixty metres with no window to hide it); render fallen from the brick under it, sooner toward
+  the foot, the coping and the neighbour's roof, its broken edge 2 cm proud with its shadow and a paler rim;
+  mends in cement render, one cell of 6.5 x 4.5 m in two and a half; rain as dark runs of each column's own
+  length and pale washed lanes, the photographed runs for the near view; soot under the coping, splash above the
+  neighbour's roof, damp at the foot. The rusticated base and the frieze no longer run round onto a party wall.
+- On a party wall with nine metres of length and 3.6 m clear above the neighbour, one in three: the ghost of a
+  painted sign, a ruled panel and one word from the shop names (`Merceria`, `s4-c-blind.jpg`), worn through by
+  noise and by the runs. It reads from the right side whichever way the wall was built.
+- Brick: courses of 7 cm breaking joint, each brick its own firing and the firings in clusters, pale joints; the
+  days' lifts; stretches relaid paler; putlog holes in rows 1.5 m apart, a third of them missing, each weeping;
+  on a wall over 11 m a stone cordon at a third of its height and a darker, damp, battered foot under it; salts
+  low down; soot and runs from the top. The palette's brick is taken deeper by a third: in this sun it bleached to salmon.
+- Dressed stone: courses of 46 cm, blocks of their own tone, a fine joint, a dark crust where rain does not reach.
+  The photographed render is not read here: on the church at -144, 1414 its stains repeated as a wallpaper
+  (`s5-pair-walls.jpg`, middle row, left).
+- The photographed render on a bare wall is read twice (turned, at another size) and the two change places in
+  fields of 3 m, so its own repeat cannot be followed.
+- Every pattern gives way to its mean before it nears two pixels. Half-pixel maps at 16 m and 80 m from the
+  Castello's wall (`s5-al-w1.jpg`, opened): the wall's face is quiet; trees and the merlons' edges light up. The
+  map at 16 m (`s5-al-w2.jpg`) is not evidence: the picture changed between two takes of the same view (still 13.7 against a mean of 0.8).
+
+**Built, worker.**
+- A blind wall carries, in place of a bay width, one negative number: its length and the height of the
+  neighbour it stands against; it runs in metres along. A plain wall carries its building's row and its material.
+  No rule of `facadeRules.ts` changed, and the older wall shader reads none of it.
+- What is tagged historic and stands inside the Castello's outline or within 45 m of it is brick like it (the
+  Castello only: a first take applied it to all 78 fortresses and blanked some 340 house fronts across their
+  streets, found by the recount and never drawn in a frame of record): the house
+  with shops in the Castello's park (an `Erboristeria` under the curtain wall) is now an outwork. A fortress's
+  towers that the map colours grey are dressed stone (the two round towers), not brick.
+- The Castello (the fortress within 60 m of the landmark of that name, and its outworks) ends in Ghibelline
+  merlons: 751 of them, 1.5 m wide, a metre apart, 1.95 m high with a swallow tail, standing on the cornice, which
+  there is brick and reads as the corbel table. 10 514 triangles (1.1% of the building mesh), 1.6 MB of buffers.
+
+**Frames** (1891 x 884, each load shot A first). Before | after, `?lw=-blind` against the default, each from one
+fresh load: `review/s5-pair-castle.jpg` (the curtain wall from 80 m and 16 m, view D; opened) and
+`s5-pair-walls.jpg` (a party wall's strip with its sign, the stone church, a yard wall; opened). The merlons are in
+both columns (geometry); the Castello before any of it is `d5-d.jpg` and `g3-pair-park.jpg`. From above:
+`s3-sheet.jpg` (opened: the Castello whole, as the opening shot sees it). Party walls above the roofs:
+`s4-sheet.jpg`, crops `s4-c-blind.jpg` (opened). Night: `s5n-w1`, `s5n-b4` (opened in `s5-sheet-al.jpg`: nothing glows).
+Every program linked and the console was clean in the default, `?lw=-blind`, `?lw=-walls` and the classic app (73 programs).
+
+**Cost, counted, none timed.** Draw calls: none. Samplers: a wall has 7 for 6 (the shop names, read only inside a
+sign's panel). Fetches on a bare wall's fragment: 2 more of the render (colour and normal), 1 of the grime runs;
+a wall with openings reads what it read. Texture memory and download: none. Arithmetic on a bare wall: about
+forty noise reads on render (three takes of the fallen field for the edge), fifteen on brick. Geometry: 10 514
+triangles, 1.6 MB.
+
+**The opening seconds (asked for by the coordinator, ahead of the rest).** A live load of plain `?v=next`, shot
+after the page said ready: at 1 s the ground was white as snow and the avenue's trees bare, at 6 s the leaves were
+in and the ground still pale, at 15 s the picture was right (`review/open-sheet.jpg`, opened). Cause: the loader
+handed over while the look's arrays, the photo sets and the tree models were still arriving, and a ground shader
+divides its picture by the layer's mean, so a mid-grey stand-in read three times too bright.
+- `src/render/look/assets.ts` (new): one promise for what the first frame shows, the list of
+  `src/render/textures.ts` (photo sets, the look's arrays) and every file three's loaders fetch (leaves, bark,
+  cars, tram, landmark: they report to the default loading manager); it gives up after 90 s so a stalled file
+  cannot hold the loader. Only `?v=next` on the desktop tier waits; the classic app and the lite tier hand over as before.
+- `src/main.ts`, three edits and nothing else: two imports; `lookTextures(stage.renderer)` called as soon as the
+  desktop tier is known, so the arrays download and transcode while the worker builds the city (they were asked
+  for only once the city was built); and where `reveal` was queued on a 30 ms timer it is now queued when
+  `assetsReady()` settles, with `probe.force = true` so the street is captured for the ground's light with the
+  real textures in (and once more if the assets were late). The loader's own behaviour and the probe's are untouched.
+- `lookKit.ts`: a stand-in array has one texel a layer at that layer's mean colour and roughness (from
+  `lookLayers.ts`), so a layer that is late reads as the palette's colour, never white.
+- Proof: `node tools/perf/live-bench.mjs "v=next" tools/perf/jobs-opening.json review/live-opening.json`, six
+  frames from 1 to 15 s after ready (`review/open-sheet-after.jpg`, opened): every one shows the finished warm
+  look, leaves on, ground dark. `loadS` 33.7 s (31.3 before), `readyAtMs` 32 940 (30 375 before): the gate costs
+  about 2.5 s on this load. Where the 33 s go, by the load's marks: the worker 7.7 s, boot 4 s, then one frame
+  drawn before `reveal` that takes 13.7 s (11.7 to 25.4 s: cells, probe and every program compiled), the plane
+  trees in at 28.9 s, the last asset at 32.7 s, the warm-up frame 0.1 s. The downloads already overlap the build;
+  what is long is that first frame, which holds the main thread while models wait to be parsed. Not changed here.
+  The proof is one load from localhost on the desktop. Not seen: the late path (the stand-ins at their means),
+  a slow link, and the classic app after the gate was made conditional (it type-checks; it was loaded clean before the gate).
+  Which file settled last was not logged; if it is the tram or the landmark it could leave the gate.
+
+**Still wrong, or not known.**
+- The towers of style 3 (316 quads, 0.23 km2, the skyline) are flat tinted slabs with no glazing: untouched here.
+- The Castello's roofs are the worker's flat brown slabs over every wing; its court sides have no windows; the
+  outwork in the park is a blank brick block.
+- The fortress rule takes every historic building over 2 500 m2 (78 in the map) as bare brick: some are palazzi.
+- Motion on these walls was judged by the half-pixel maps only (a free camera does not move with `advance`).
+- Far roofs seen obliquely from above show the tile picture's rows as soft bands (`s4-sheet.jpg`): last sitting's
+  coarser read holds from M's height, not from every angle.
+- A mend can lie across a sign (as in life), and a sign's word is one of thirty-two.
+
+**Hand-off** (the sitting stopped here, after the walls and the opening; the lids and the rest are not done).
+- Written, compiled offline, never seen in the app, NOT in the tree: `_milano-look-tools/wip-unseen.patch`
+  (`git apply` it). It holds: a curtain wall for the style 3 towers (storeys, spandrels, mullions, mirror glass,
+  blinds, offices lit at night; under `blind`); a shop at night lit by its own downlights (pools on the floor,
+  scallops down the back wall, the counter a dark shape) for "rooms, not panes"; far roofs read with a round
+  filter footprint so the tile rows cannot band when seen along the roof; the round lids at worn iron's tone
+  (0.82 for 0.5) and sheen, the second lid's blue ring taken to iron, a firmer collar. Each needs a before and an
+  after from the app before it is committed.
+- The lids, as far as reasoning went without the app: the decal array holds all nine pictures with sound alpha
+  (`ktx extract`, looked at). Strips are laid only on tarmac without tram tracks, so the drive from H never had a
+  lid. On the drive from A the hash gives about three covers in 150 m, six in ten of them round, and a round cast
+  lid at tone 0.5 is the tarmac's own value (0.06 against 0.065 to 0.085): drawn, and lost. `mk.js` has `lids(x, z, R)`,
+  the shader's hash redone in single precision, to put a camera over each. Lettering: at the chase camera (19 m,
+  42 degrees of view) a lid 6 m off is 136 x 33 pixels and its letters two pixels high: it cannot read. Not yet seen.
+- Not started: the `blue` look's ground (`LOOKS` is on `window.__milano`: tune sky, hemisphere and a pivot grade
+  live); the grime mask's seam (measured offline: across the wrap its columns differ no more than neighbours
+  inside it do, 10 against 5 to 14 of 255, so sideways it tiles; top to bottom it does not, by design); the fans
+  at S and the tram bed in motion; the setts in sun.
+- For the coordinator's edge fade (`STREAM_FADE` of `cityStream.ts`, not in main when this was written): add the
+  uniform, `STREAM_FADE.glsl` and `if (streamGone(vWorld.xz)) discard;` to `facadeMaterial` and `detailMaterial`
+  in `src/render/facadeMaterial.ts` (roofs are drawn by `facadeMaterial` too).
+- Offline shader check: `npx tsx ../_milano-look-tools/glsl/check.mts [lw]` from the main checkout compiles the whole
+  wall fragment with glslang (official npm `@webgpu/glslang`, wasm) and names the line of an error: use it before a load.
+- The desk lock: never start `acquire` twice for one name (a second waiter re-makes the ticket and takes the lock
+  again after a release).
+
 ### 9.5 Revised plan
 
 | # | Step | Files | Accept on |

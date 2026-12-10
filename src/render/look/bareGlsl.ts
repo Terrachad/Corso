@@ -1,0 +1,236 @@
+/**
+ * Walls without openings (?lw=blind, part of the wall shader of wallsGlsl.ts): the party wall that shows above a
+ * lower neighbour's roof (frontespizio cieco), the bare brick of a fortress or a church, dressed stone, and the low
+ * rendered walls of yards and sheds. Before this they were one flat tint with a blotch.
+ *
+ * What a bare wall is given, all of it drawn in the wall's own fragment (no draw call, no picture of its own):
+ *  - render that has weathered in fields some metres across, never the same twice along a wall (value noise in
+ *    world metres: a tiled mask would repeat along sixty metres with no window to hide it);
+ *  - render fallen away where water gets behind it (toward the foot, the top and the line of the neighbour's
+ *    roof), the brick under it in true courses, the render's broken edge two centimetres proud with its shadow;
+ *  - mends: rectangles of newer cement render, greyer, smoother, not yet stained;
+ *  - rain: dark runs from the coping, long and short, and pale washed lanes between them;
+ *  - soot under the coping, splash above the neighbour's roof, damp at the foot;
+ *  - on a party wall with room for it, the ghost of a painted sign: a panel and one word, worn nearly through;
+ *  - brick: courses of 7 cm, headers and stretchers breaking joint, each brick its own firing, the putlog holes
+ *    of a Lombard wall in their rows, pale salts low down, soot high up;
+ *  - stone: ashlar courses with fine joints, each block its own tone, a dark crust where rain does not reach.
+ * Every pattern gives way to its mean before it nears two pixels (aa: metres of wall under a pixel).
+ */
+export const BARE_PARS = /* glsl */ `
+  uniform sampler2D uSigns;
+  // where the render still holds (below thr) and where it has fallen (above): fields of 6 m, 2 m and 40 cm
+  float fallField(vec2 p, float hs) {
+    return 0.5 * rnoise(p * 0.17 + hs * 7.0) + 0.3 * rnoise(p * 0.55 + hs * 3.0) + 0.14 * rnoise(p * 2.3 + hs) + 0.06 * rnoise(p * 9.0);
+  }
+  // brickwork: bricks 25 x 5.5 cm in courses of 7 cm, breaking joint. base: the clay's colour. Its joints and
+  // each brick's own firing give way to the wall's mean before a course nears two pixels
+  vec3 brickwork(vec2 p, float aa, float hs, vec3 base, out float relief) {
+    vec3 mortar = vec3(0.47, 0.41, 0.33);
+    float keep = 1.0 - smoothstep(0.014, 0.034, aa);
+    float row = floor(p.y / 0.07);
+    float xs = p.x + mod(row, 2.0) * 0.135 + hash12(vec2(row, hs * 31.0)) * 0.04;
+    vec2 id = vec2(floor(xs / 0.27), row);
+    float jy = (0.5 - abs(fract(p.y / 0.07) - 0.5)) * 0.07, jx = (0.5 - abs(fract(xs / 0.27) - 0.5)) * 0.27;
+    float joint = 1.0 - clamp((min(jy, jx) - 0.006) / max(aa, 1e-4) + 0.5, 0.0, 1.0);
+    float h1 = hash12(id + hs * 17.0), h2 = hash12(id + 41.0);
+    // most bricks near the clay's colour, a few over-fired to a dark plum, a few under-fired and pale; a load
+    // from one firing was laid together, so the tone drifts in clusters of a dozen bricks
+    vec3 one = base * (0.84 + 0.32 * h1) * (0.9 + 0.2 * rnoise(id * vec2(0.3, 0.12) + hs * 5.0));
+    one = mix(one, base * vec3(0.6, 0.5, 0.5), step(0.94, h2));
+    one = mix(one, base * vec3(1.2, 1.16, 1.02) + 0.015, step(h2, 0.06));
+    vec3 mean = mix(base * 0.97, mortar, 0.2);
+    relief = joint * keep;
+    return mix(mean, mix(one, mortar, joint), keep);
+  }
+`;
+
+/**
+ * The bare wall's own colour, relief and light. Reads what the wall shader has set up before it (wuv, um, vm, gdx,
+ * gdy, aaW, tint, house, age, rel, grain, pl, dirt, stone, foot, footM, dxy, sunSlope, St) and writes wallCol,
+ * wallN, wallRough, wallSun, wallAo. `bareMat`: 0 a party wall, 1 brick, 2 stone, 3 a low rendered wall;
+ * `bareLen`: the wall's length; `bareFrom`: the height of the neighbour's roof (0: the wall shows from its foot).
+ */
+export const BARE_WALL = /* glsl */ `
+      float topB = vFacade.z, yB = vFacade.y, underB = topB - yB;
+      float hs = house + seedRow * 0.137;
+      // (a party wall's metres run from either end: the word is read from the street's side)
+      float alongB = dFdx(vFacade.x) * gdx.x + dFdy(vFacade.x) * gdy.x < 0.0 ? -1.0 : 1.0;
+      vec2 wp = wuv + hs * 53.0;
+      // fields with no repeat: 22 m and 7 m for the weather, a column's worth for the rain
+      float f22 = rnoise(wp * 0.045), f7 = rnoise(wp * 0.14 + 9.0), f2 = rnoise(wp * 0.5 + 3.0);
+      float colA = rnoise(vec2(um * 0.42 + hs * 11.0, 0.5)), colB = rnoise(vec2(um * 2.3 + hs * 5.0, 1.5)), colC = rnoise(vec2(um * 8.0, vm * 0.12 + 2.5));
+      // (the photographed render repeats every two or three metres, and on a wall without a window the eye finds the
+      // repeat: it is read a second time, turned and at another size, and the two change places in fields of 3 m)
+      {
+        float rep2 = rep * 1.37;
+        LookSample pl2 = bRead(wuv.yx / rep2 + hs * 3.0, float(li), gdx.yx / rep2, gdy.yx / rep2);
+        float swap = smoothstep(0.35, 0.65, rnoise(wp * 0.31 + 17.0));
+        rel = mix(rel, mix(vec3(1.0), clamp(pl2.color / RMEAN[li], 0.4, 1.8), RKEEP[li]), swap);
+        rel = mix(vec3(1.0), rel, 0.7);
+        grain = lumw(rel);
+      }
+      float above = max(yB - bareFrom, 0.0);            // metres above the neighbour's roof (or the ground)
+      float nearK = 1.0 - smoothstep(0.03, 0.09, aaW);   // decimetre things drawn
+      // rain from the coping: each column runs its own length; dark where dirt is carried, pale where it is washed
+      float runLen = 1.2 + 7.0 * colA * colA + 1.5 * f7;
+      float lane = smoothstep(0.42, 0.75, colB * 0.7 + colC * 0.3 * nearK + 0.15 * nearK);
+      float fromTop = (1.0 - smoothstep(0.0, runLen, underB)) * (0.55 + 0.45 * smoothstep(0.0, 0.5, underB));
+      float darkRun = lane * fromTop * (0.5 + 0.5 * colA);
+      float paleRun = smoothstep(0.55, 0.8, 1.0 - colB) * (1.0 - smoothstep(0.0, runLen * 0.7, underB)) * smoothstep(0.1, 0.6, underB);
+      // (the photographed runs give the near view its detail; their repeat along the wall is broken by the columns)
+      vec2 ruvB = vec2(um / 3.1 + house * 7.0, clamp(underB / 3.4, 0.004, 0.996));
+      vec2 rmB = textureGrad(uGrime, ruvB, vec2(gdx.x / 3.1, -gdx.y / 3.4), vec2(gdy.x / 3.1, -gdy.y / 3.4)).rg;
+      darkRun = max(darkRun, mix(rmB.r, rmB.g, step(0.5, fract(house * 29.0))) * (1.0 - smoothstep(1.6, 3.4, underB)) * smoothstep(0.25, 0.6, colA + 0.25));
+      float soot = (1.0 - smoothstep(0.0, 1.1 + 1.2 * f7, underB)) * (0.3 + 0.4 * age);
+      float splash = bareFrom > 0.5 ? (1.0 - smoothstep(0.0, 0.5 + 1.1 * f2, above)) * smoothstep(-1.2, 0.0, yB - bareFrom) : 0.0;
+      float dampB = bareFrom > 0.5 ? 0.0 : clamp(footM.b * (1.0 - smoothstep(1.0, 2.4, foot)) * (0.5 + 0.5 * age) + 0.22 * (1.0 - smoothstep(0.0, 1.1, foot)), 0.0, 1.0);
+      if (bareMat < 0.5 || bareMat > 2.5) {
+        // ---- render over brick
+        float old = bareMat > 2.5 ? 0.35 + 0.65 * age : 0.45 + 0.55 * age;     // a wall nobody looks at is never fresh
+        vec3 render = tint * mix(vec3(grain), rel, 0.3) * mix(1.02, 0.8, old);
+        render = mix(render, vec3(lumw(render)) * vec3(1.05, 1.0, 0.92), 0.2 + 0.3 * old);
+        // weathered in fields: bleached where the sun and rain reach, darker where it stays damp
+        render *= 0.8 + 0.4 * f22;
+        render = mix(render, render * vec3(0.8, 0.77, 0.72), smoothstep(0.45, 0.8, f7) * (0.35 + 0.4 * old));
+        render = mix(render, render * 0.76 + dirt * 0.05, blot * (0.2 + 0.5 * old) * (1.0 - 0.5 * smoothstep(0.22, 0.55, lumw(tint))));
+        // mends: rectangles of newer cement render in their own cells of 6.5 x 4.5 m, about two cells in five
+        vec2 mc = floor(wp / vec2(6.5, 4.5));
+        vec4 mh = vec4(hash12(mc + 3.0), hash12(mc + 17.0), hash12(mc + 29.0), hash12(mc + 43.0));
+        vec2 mpos = (wp / vec2(6.5, 4.5) - mc - 0.5) * vec2(6.5, 4.5) - (mh.xy - 0.5) * vec2(2.4, 1.4);
+        mpos += (vec2(rnoise(wp * 2.1), rnoise(wp * 2.1 + 7.0)) - 0.5) * 0.22;
+        float mend = inRect(mpos, vec2(0.0), vec2(0.7 + 1.3 * mh.z, 0.5 + 1.0 * mh.w), max(aaW, 0.012)) * step(mh.x, 0.42);
+        vec3 cement = mix(mix(tint, vec3(0.38, 0.34, 0.28), 0.72) * (0.86 + 0.3 * mh.y), render * 1.1 + 0.01, step(0.72, mh.z)) * (0.92 + 0.08 * grain);
+        // where it has fallen: sooner toward the foot, under the coping and above the neighbour's roof
+        float thr = mix(0.74, 0.62, old) - 0.1 * (1.0 - smoothstep(0.0, 2.6, bareFrom > 0.5 ? above : foot)) - 0.05 * (1.0 - smoothstep(0.0, 1.5, underB));
+        float ew = max(aaW * 0.25, 0.006);
+        float ff = fallField(wp, hs);
+        float gone = smoothstep(thr - ew, thr + ew, ff) * (1.0 - mend);
+        // the render stands 2 cm proud of the brick: its broken edge is seen from the side and shades the brick beside it
+        float thick = 0.022 * nearK;
+        float goneBack = thick > 0.0 ? smoothstep(thr - ew, thr + ew, fallField(wp + dxy * thick, hs)) * (1.0 - mend) : gone;
+        float litB = thick > 0.0 ? smoothstep(thr - ew, thr + ew, fallField(wp + dxy * thick + sunSlope * thick, hs)) : 1.0;
+        float bareBrick = gone * goneBack, lipB = gone * (1.0 - goneBack);
+        float bumpB;
+        vec3 brick = brickwork(wuv + dxy * thick, aaW, hs, vec3(0.34, 0.115, 0.058) * (0.8 + 0.4 * f7), bumpB);
+        // (old brick behind render keeps a skin of lime)
+        brick = mix(brick, vec3(0.5, 0.44, 0.36), 0.18 + 0.2 * rnoise(wp * 1.3));
+        wallCol = mix(render, cement, mend * 0.8);
+        // a rim of raw, paler render round each wound, where the paint went first
+        wallCol = mix(wallCol, wallCol * 1.12 + 0.02, (smoothstep(thr - 0.045, thr - ew, ff) - gone) * 0.5 * nearK * (1.0 - mend));
+        wallCol = mix(wallCol, brick, bareBrick);
+        wallCol = mix(wallCol, vec3(0.56, 0.5, 0.42) * (0.75 + 0.3 * grain), lipB);
+        wallSun *= 1.0 - bareBrick * (1.0 - litB) * 0.9;
+        wallAo *= 1.0 - 0.25 * bareBrick;
+        wallN = mix(vec3(pl.normal.xy * 0.8 * RKEEP[li], 1.0), vec3(0.0, bumpB * 0.25, 1.0), bareBrick);
+        wallRough = mix(mix(clamp(pl.rough + 0.14, 0.6, 1.0), 0.8, mend), 0.96, bareBrick);
+        // rain and dirt lie on everything that is old; a mend has had less of it
+        float fresh = 1.0 - 0.4 * mend;
+        wallCol = mix(wallCol, wallCol * 1.16 + vec3(0.02, 0.018, 0.014), paleRun * 0.4 * fresh * (1.0 - bareBrick));
+        wallCol = mix(wallCol, wallCol * 0.48 + dirt * 0.12, clamp(darkRun * (0.45 + 0.5 * old) + soot + splash * 0.6, 0.0, 0.85) * fresh);
+        wallCol = mix(wallCol, wallCol * 0.52 + dirt * 0.1, dampB);
+        wallRough = mix(wallRough, 0.97, clamp(darkRun + dampB + soot, 0.0, 1.0) * 0.6);
+        // ---- a painted sign from before the war: a panel and a word, where the wall has ten metres and four clear
+        if (bareMat < 0.5 && bareLen > 9.0 && topB - bareFrom > 3.6 && fract(hs * 37.0) < 0.34) {
+          float sw = min(bareLen - 2.4, 13.0), shh = sw / 8.0;
+          vec2 sc = vec2(bareLen * (0.38 + 0.24 * fract(hs * 71.0)), mix(max(bareFrom + shh * 0.5 + 0.9, topB - 1.0 - shh * 0.5 - 2.0 * fract(hs * 13.0)), topB - 0.9 - shh * 0.5, step(topB - bareFrom, 5.0)));
+          vec2 sp = (vec2(vFacade.x, yB) - sc) / vec2(sw, shh) * vec2(alongB, 1.0);
+          if (abs(sp.x) < 0.56 && abs(sp.y) < 0.75) {
+            float row = floor(fract(hs * 97.0) * 32.0);
+            vec2 suv = vec2(sp.x + 0.5, (row + clamp(sp.y + 0.5, 0.04, 0.96)) / 32.0);
+            float ink = textureGrad(uSigns, suv, vec2(gdx.x / sw, gdx.y / shh / 32.0), vec2(gdy.x / sw, gdy.y / shh / 32.0)).r * step(abs(sp.x), 0.5) * step(abs(sp.y), 0.5);
+            float panel = inRect(sp * vec2(sw, shh), vec2(0.0), vec2(sw * 0.53, shh * 0.68), max(aaW, 0.01));
+            float border = panel - inRect(sp * vec2(sw, shh), vec2(0.0), vec2(sw * 0.53 - 0.09, shh * 0.68 - 0.09), max(aaW, 0.01));
+            // what is left of the paint: worn through in patches, most where the rain runs
+            float left = smoothstep(0.3, 0.62, 0.55 * rnoise(wp * 0.8 + 21.0) + 0.3 * rnoise(wp * 3.7) + 0.15 * rnoise(wp * 14.0) + 0.12 - 0.3 * darkRun) * (1.0 - bareBrick) * (1.0 - mend);
+            bool darkPanel = fract(hs * 53.0) < 0.5;
+            vec3 ground = darkPanel ? vec3(0.07, 0.1, 0.13) + 0.05 * tint : vec3(0.62, 0.56, 0.42);
+            vec3 letter = darkPanel ? vec3(0.66, 0.6, 0.47) : fract(hs * 59.0) < 0.5 ? vec3(0.3, 0.06, 0.04) : vec3(0.05, 0.06, 0.08);
+            wallCol = mix(wallCol, mix(wallCol, ground, 0.55), panel * left * 0.8);
+            wallCol = mix(wallCol, mix(wallCol, letter, 0.75), max(ink, border * 0.8) * left * 0.85);
+          }
+        }
+      } else if (bareMat < 1.5) {
+        // ---- bare brick: a fortress, a church, a campanile
+        float bumpB;
+        // (the palette's brick is the colour of a wall in open shade: in this sun it bleaches to salmon, so the clay is taken deeper)
+        vec3 clay = tint * vec3(0.64, 0.55, 0.5) * (0.8 + 0.4 * f22) * mix(vec3(1.0), vec3(1.1, 0.97, 0.88), f7);
+        wallCol = brickwork(wuv, aaW, hs, clay, bumpB);
+        // lifts of the work: every metre and a half or so the next day's bricks, from another firing; whole
+        // stretches relaid paler, others gone dark
+        float lift = floor(yB / 1.47 + 0.3 * rnoise(vec2(um * 0.08, 0.0)));
+        wallCol *= 1.0 + (0.22 * hash12(vec2(lift, seedRow)) - 0.11) * smoothstep(0.25, 0.6, rnoise(vec2(um * 0.06 + lift * 3.7, hs)));
+        float relaid = smoothstep(0.58, 0.66, rnoise(wp * vec2(0.07, 0.19) + 5.0));
+        wallCol = mix(wallCol, wallCol * vec3(1.22, 1.16, 1.05) + 0.014, relaid * 0.6);
+        wallCol = mix(wallCol, wallCol * vec3(0.72, 0.68, 0.7), smoothstep(0.6, 0.75, rnoise(wp * vec2(0.11, 0.06) + 31.0)) * 0.6);
+        // a tall wall stands on a battered foot that ends in a stone cordon: below it the brick is darker and damp
+        float cordon = 0.0;
+        if (topB > 11.0) {
+          float hC = min(6.4, topB * 0.33) + 0.6 * fract(hs * 43.0);
+          float inC = 1.0 - smoothstep(0.17 - aaW, 0.17 + aaW, abs(yB - hC));
+          cordon = inC;
+          float foot2 = smoothstep(hC + 0.17, hC - 0.3, yB);
+          wallCol = mix(wallCol, wallCol * vec3(0.74, 0.72, 0.7), foot2 * (0.55 + 0.45 * f7));
+          // the cordon sheds its water down the foot
+          darkRun = max(darkRun, lane * foot2 * (1.0 - smoothstep(0.0, 1.0 + 3.0 * colA, hC - yB)) * 0.9);
+          wallSun *= 1.0 - (1.0 - inC) * step(yB, hC) * (1.0 - smoothstep(0.17 + 0.09 * sunSlope.y, 0.17 + 0.09 * sunSlope.y + aaW + 0.01, hC - yB)) * 0.9;
+        }
+        // putlog holes: where the scaffold's poles went into the wall, left open, in rows 1.5 m apart
+        {
+          float hrow = floor(yB / 1.47);
+          vec2 hc = vec2(um / 2.3 + 0.5 * mod(hrow, 2.0) + hash12(vec2(hrow, seedRow)) * 0.3, yB / 1.47);
+          vec2 hi = floor(hc);
+          vec2 hd = (fract(hc) - 0.5) * vec2(2.3, 1.47) - vec2((hash12(hi + seedRow) - 0.5) * 0.7, (hash12(hi + 11.0) - 0.5) * 0.14);
+          float keepH = 1.0 - smoothstep(0.035, 0.11, aaW);
+          float hole = inRect(hd + dxy * 0.03 * nearK, vec2(0.0), vec2(0.07, 0.075), aaW) * step(1.2, yB) * step(1.0, underB) * step(0.3, hash12(hi + 7.0));
+          wallCol = mix(wallCol, vec3(0.018, 0.014, 0.012), hole * keepH * 0.92);
+          wallAo *= 1.0 - 0.2 * hole * (1.0 - keepH);
+          // each hole weeps a little
+          darkRun = max(darkRun, 0.5 * (1.0 - smoothstep(0.05, 0.1, abs(hd.x))) * step(hd.y, 0.0) * (1.0 - smoothstep(0.0, 0.6, -hd.y)) * keepH * step(0.4, hash12(hi + 23.0)));
+        }
+        // salts bloom pale low on the wall; lime runs from the coping; soot and rain's dirt above
+        float salts = smoothstep(0.45, 0.7, f2 * 0.5 + rnoise(wp * 1.7) * 0.3 + rnoise(wp * 7.0) * 0.2) * (1.0 - smoothstep(0.4, 3.2 + 2.0 * f7, bareFrom > 0.5 ? above : foot));
+        wallCol = mix(wallCol, wallCol * 1.3 + vec3(0.1, 0.085, 0.065), salts * (0.25 + 0.3 * rnoise(wp * 19.0) * nearK));
+        wallCol = mix(wallCol, vec3(0.52, 0.46, 0.38), paleRun * 0.3);
+        wallCol = mix(wallCol, wallCol * 0.45 + dirt * 0.1, clamp(darkRun * 0.9 + soot * 1.3 + splash * 0.6, 0.0, 0.88));
+        wallCol = mix(wallCol, wallCol * 0.55 + dirt * 0.08, dampB);
+        wallN = vec3(pl.normal.xy * 0.25, 1.0); wallN.y += bumpB * 0.3 * sign(fract(wuv.y / 0.07) - 0.5);
+        wallRough = 0.94;
+        wallAo *= 1.0 - 0.3 * bumpB * (1.0 - cordon);
+        // the cordon itself: a round of grey stone, lit on its back, dull under
+        vec3 cordonCol = vec3(0.3, 0.275, 0.24) * (0.8 + 0.25 * grain) * (0.82 + 0.3 * f2);
+        wallCol = mix(wallCol, cordonCol, cordon);
+        wallN = mix(wallN, vec3(0.0, clamp((yB - (min(6.4, topB * 0.33) + 0.6 * fract(hs * 43.0))) / 0.17, -1.0, 1.0) * 0.8, 1.0), cordon);
+        wallRough = mix(wallRough, 0.8, cordon);
+      } else {
+        // ---- dressed stone: courses 46 cm high, blocks of their own length and tone, a fine joint
+        float rowS = floor(yB / 0.46);
+        float xsS = um + hash12(vec2(rowS, seedRow)) * 1.3;
+        float bw = 0.95;
+        vec2 bid = vec2(floor(xsS / bw), rowS);
+        float jyS = (0.5 - abs(fract(yB / 0.46) - 0.5)) * 0.46, jxS = (0.5 - abs(fract(xsS / bw) - 0.5)) * bw;
+        float keepS = 1.0 - smoothstep(0.02, 0.07, aaW);
+        float jointS = (1.0 - clamp((min(jyS, jxS) - 0.004) / max(aaW, 1e-4) + 0.5, 0.0, 1.0)) * keepS;
+        float bt = hash12(bid + seedRow);
+        // (no photographed render here: its stains are a plasterer's, and they repeat)
+        wallCol = tint * (0.93 + 0.1 * rnoise(wp * 13.0) * nearK + 0.06 * rnoise(wp * 3.1)) * (0.86 + 0.2 * f22) * (1.0 + keepS * (0.16 * bt - 0.08));
+        wallCol = mix(wallCol, wallCol * vec3(1.04, 0.97, 0.86), step(0.7, bt) * keepS * 0.5);
+        wallCol = mix(wallCol, wallCol * 0.5 + dirt * 0.1, jointS * 0.8);
+        // the dark crust of a city's air where rain never washes, washed lanes where it does
+        float crust = smoothstep(0.4, 0.75, f7 * 0.6 + f2 * 0.4) * (0.25 + 0.45 * (1.0 - smoothstep(0.0, 5.0, underB)));
+        wallCol = mix(wallCol, wallCol * 0.55 + dirt * 0.1, clamp(crust + darkRun * 0.7 + soot * 0.8 + splash * 0.5, 0.0, 0.8));
+        wallCol = mix(wallCol, wallCol * 1.1 + 0.02, paleRun * 0.35 * (1.0 - crust));
+        wallCol = mix(wallCol, wallCol * 0.55 + dirt * 0.1, dampB);
+        wallN = vec3(pl.normal.xy * 0.4, 1.0);
+        wallRough = 0.8;
+        wallAo *= 1.0 - 0.3 * jointS;
+      }
+      // a wall too low for a cornice ends in a coping of cement or stone, a hand high, with its line of shadow
+      if (topB < 5.4 && bareMat > 0.5) {
+        float cope = 1.0 - smoothstep(0.16 - aaW, 0.16 + aaW, underB);
+        wallCol = mix(wallCol, vec3(0.44, 0.41, 0.36) * (0.8 + 0.25 * grain) * (0.75 + 0.25 * (1.0 - soot)), cope);
+        wallSun *= 1.0 - (1.0 - cope) * (1.0 - smoothstep(0.16 + 0.04 * sunSlope.y, 0.16 + 0.04 * sunSlope.y + aaW + 0.01, underB)) * 0.9;
+      }
+      // the coping keeps the sky off the top of the wall
+      wallAo *= 0.7 + 0.3 * smoothstep(0.0, 0.9, underB);
+`;

@@ -10,13 +10,15 @@
 // It refuses to start when commit headroom is under 6 GB or bf6.exe is running.
 import { spawn, spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
 
 const [query, jobsFile, outFile] = process.argv.slice(2);
 if (!query || !jobsFile || !outFile) { console.error('usage: node live-bench.mjs <query> <jobs.json> <out.json>'); process.exit(2); }
-const ROOT = process.env.CORSO_ROOT ?? 'D:/v.o-wt/portfolio-projects/corso-world';
-const LOCKROOT = 'D:/v.o-wt/portfolio-projects/milano-drive';
+// (the checkout this script lies in, or CORSO_ROOT; the lock is the main checkout's, which every worktree shares)
+const ROOT = process.env.CORSO_ROOT ?? resolve(dirname(fileURLToPath(import.meta.url)), '../..').split('\\').join('/');
+const LOCKROOT = resolve(spawnSync('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'], { cwd: ROOT, encoding: 'utf8' }).stdout.trim(), '..').split('\\').join('/');
 // (CORSO_KEEP_LOCK=1: the sitting already holds the lock as corso-world and keeps it after the run)
 const KEEP = process.env.CORSO_KEEP_LOCK === '1';
 const CHROME = 'C:/Program Files/Google/Chrome/Application/chrome.exe';

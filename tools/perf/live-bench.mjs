@@ -18,8 +18,9 @@ const [query, jobsFile, outFile] = process.argv.slice(2);
 if (!query || !jobsFile || !outFile) { console.error('usage: node live-bench.mjs <query> <jobs.json> <out.json>'); process.exit(2); }
 // (the checkout this script lies in is the one it serves and writes to: the main one on its review port, a git
 // worktree on the harness's own port with its own dependency cache, tools/perf/vite.config.ts. The lock is shared.)
-const MAIN = 'D:/v.o-wt/portfolio-projects/milano-drive';
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..').split('\\').join('/');
+// (the main checkout: the one every worktree's git directory belongs to)
+const MAIN = resolve(spawnSync('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'], { cwd: ROOT, encoding: 'utf8' }).stdout.trim(), '..').split('\\').join('/');
 const WORKTREE = ROOT.toLowerCase() !== MAIN.toLowerCase();
 const CHROME = 'C:/Program Files/Google/Chrome/Application/chrome.exe';
 const SITE = WORKTREE ? Number(process.env.CORSO_PORT ?? 5198) : 5191;

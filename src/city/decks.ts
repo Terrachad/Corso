@@ -5,7 +5,7 @@
 // builds what is drawn: the deck's top (in squares small enough that the height follows the road), its edge and
 // underside, the walls of an embankment where it is low, piers where it stands over open ground, a kerb and a railing
 // along its outer edge (concrete kerb, posts, rails, wavy vertical bars and a mesh behind, as on the Cavalcavia Bussa in
-// the owner's street view of 2026-12-10), and a kerb where the carriageway meets the pavement beside it.
+// street-level photographs of it), and a kerb where the carriageway meets the pavement beside it.
 import ClipperLib from 'clipper-lib';
 import earcut from 'earcut';
 import { DECK_MOUTH } from '../sim/decks';

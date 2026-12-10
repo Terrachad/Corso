@@ -399,7 +399,7 @@ function buildBuildings(f: CityFile): { chunks: BuildingChunk[]; tris: number; p
       }
       continue;
     }
-    // (a station hall whose height OSM does not give is drawn flat-roofed, as Porta Garibaldi's in the owner's aerial;
+    // (a station hall whose height OSM does not give is drawn flat-roofed, as Porta Garibaldi's is in aerial photographs;
     // with tiles it read as a house. One with its levels keeps its roof)
     const wantPitch = !tall && !isPart && !(kind === 2 && B.kind[bi] & 8) && h >= 6 && style !== 2 && !(sacred && h > 30) && thickness > 2.2 && rand(bi + 41) < 0.92;
     const overhang = corniceH > 0 ? 0.38 : 0;

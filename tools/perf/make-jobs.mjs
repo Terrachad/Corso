@@ -15,7 +15,7 @@ function views() {
   V.O300 = { cam: [-520, -760, 300, 1.12, -60] };
   V.O1200 = { cam: [-300, -420, 1200, 0.85, -90] };
   V.O2500 = { cam: [-222, -406, 2500, 0.6, -90] };
-  // (the north-east diagonal where the far-plane cut once failed, and the junction of the owner's picture)
+  // (the north-east diagonal where the far-plane cut once failed, and the junction in the reported picture)
   V.NE300 = { cam: [1450, -1500, 300, 1.2, 134] };
   V.J95 = { cam: [-604, -711, 95, 0.75, -120] };
   __milano.stage.stats.keep = 4000;
@@ -112,7 +112,7 @@ async function carSheets(x, z) {
     P.setSpots(P.spots);
   };
   const ladder = (fl) => [12, 30, 60, 90, 150].map((d) => ({ d, label: 'as drawn' })).concat(['near', 'mid', 'far'].map((l) => ({ d: 14, label: `${l} forced`, setup: force(fl, l), undo: back })));
-  // (from above, as the owner's picture was taken: 60 to 100 m up, looking down at the street)
+  // (from above, as the reported picture was taken: 60 to 100 m up, looking down at the street)
   const POLAR = 0.8;
   const out = [];
   for (const [type, s] of seen) out.push(await __perf.lodSheet(`lod-parked-${type.replace('_', '-')}`, [s.x, 0.7, s.z], ladder(F), 7, POLAR, (s.h * 180) / Math.PI + 60));
@@ -154,7 +154,7 @@ async function treeSheet(name, x, z, ds, polar = 1.25) {
   return __perf.lodSheet(name, [best[0], 7, best[1]], ds.map((d) => ({ d, label: 'as drawn' })), 22, polar, 20);
 }
 
-/** the network's own car, from above as in the owner's picture, out to where its small parts are left out */
+/** the network's own car, from above as in the reported picture, out to where its small parts are left out */
 async function heroSheet(name, ds, polar = 0.8, az) {
   const h = __milano.world.hero;
   __milano.hold(true);
@@ -327,11 +327,11 @@ const lists = {
     job('views', 10, views),
     job('the network own car, steeply from above', 120, heroSheet, 'lod-hero-above', [12, 30, 60, 95, 150, 350], 0.4),
     job('street row tree, steeply from above', 120, treeSheet, 'lod-row-tree-above', -634, -1160, [15, 35, 70, 140, 300, 600], 0.4),
-    job('cars at the owner junction', 300, carSheets, -604, -711),
+    job('cars at the reported junction', 300, carSheets, -604, -711),
   ],
   'jobs-hero-owner.json': [
     job('views', 10, views),
-    ...[60, 80, 100].map((d) => job(`the network own car at the owner junction, ${d} m`, 120, async (name, at, dist) => __milano.shot(name, { at, follow: { d: dist, p: 0.8 } }, 1, 'sera'), `hero-owner-${d}`, [-604, -711, 0.05, 1], d)),
+    ...[60, 80, 100].map((d) => job(`the network own car at the reported junction, ${d} m`, 120, async (name, at, dist) => __milano.shot(name, { at, follow: { d: dist, p: 0.8 } }, 1, 'sera'), `hero-owner-${d}`, [-604, -711, 0.05, 1], d)),
   ],
   'jobs-census.json': [
     job('views', 10, views),

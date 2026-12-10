@@ -3,7 +3,7 @@
 **The owner's calls:**
 - "Fix first": the world fixes go in before session 3, and the turn-ban download is approved.
 - The network's driver follows the rules too.
-- Git is allowed. Today's world is tag `world-v1` (commit c68fab7); every session 1–2 figure belongs to it.
+- Git is allowed. Today's world is tag `world-v1` (commit 8fe7ad0); every session 1–2 figure belongs to it.
 
 **The data** (kept drivable ways: 5483):
 - **Speed limits:** 1331 tagged 30, 890 tagged 50, a handful lower. Untagged ways take Italy's urban default of 50.
@@ -164,7 +164,7 @@ Eight of those drives re-driven:
 - The remaining keep-right marks round Sassetti are the older divided-road rule (`findTwins`), there in the old world
   too.
 
-**The fix:** forks keep right only on carriageways 7 m or wider (48 forks, Turati included; commit 0a7b774). The first
+**The fix:** forks keep right only on carriageways 7 m or wider (48 forks, Turati included; commit 44c3ad7). The first
 re-measure is kept as `data-raw/drives/rules1-*` and `research/driving/world-rules/forks1/`.
 
 **Also from that run, valid in either fork version:** the held-out trips were measured with every fork, so they are

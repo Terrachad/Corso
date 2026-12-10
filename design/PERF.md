@@ -294,7 +294,7 @@ now also times each program's build, made to ready, and lists what was made afte
 index, the workers' tiles, the early look, the kept prefilter, the warming (programs, textures, buffers), the start in
 tasks, the classic atlas drawn early. `?warm=0` and `?split=0` bring back the old start.
 
-**Behind switches, off** (at the wrap-up; both are on by default since: `reach` from 51e11ae, the one-pass layers from
+**Behind switches, off** (at the wrap-up; both are on by default since: `reach` from 7f6aa58, the one-pass layers from
 728cb61, see "A frame rate that holds" above): `?single=1` (one pass for the flat blended road layers),
 `?cull=+reach` (the city's entries against the view's own frustum).
 

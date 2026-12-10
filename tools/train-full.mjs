@@ -82,7 +82,7 @@ const trainEnv = {
   // trips as the app drives (2026-11-28): traffic on every trip (half ran on empty streets, the app never does) that
   // has been driving for 30 s before the trip starts, so the car meets queues at the lights as in the app
   ALL_TRAFFIC: '1', WARMUP: '30',
-  // the owner's reference (the first network of the old line, before trams and full traffic): a new network must
+  // the reference network (the first network of the old line, before trams and full traffic): a new network must
   // beat it as well as the app's on the validation trips before it is checked for the app
   BAR_ALSO: env.BAR_ALSO ?? 'data-raw/champions/g288-46of48.json',
 };

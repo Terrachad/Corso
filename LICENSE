@@ -1,0 +1,25 @@
+Copyright (c) 2026 Vladyslav Olshevkyi. All rights reserved.
+
+This repository is published so the work can be seen. No licence is granted to
+copy, modify, merge, publish, distribute, sublicense, sell or otherwise use the
+source code, documentation, design files or brand assets in it, in whole or in
+part, without the copyright holder's prior written permission. Viewing the
+repository and forking it on GitHub are allowed only as far as GitHub's Terms of
+Service require.
+
+Third-party material in this repository keeps its own licence:
+
+- Map data. data-raw/milano.json, data-raw/furniture.json, data-raw/restrictions/
+  and public/data/milano.json are derived from OpenStreetMap,
+  (c) OpenStreetMap contributors, and are available under the Open Database
+  License 1.0 (https://opendatacommons.org/licenses/odbl/1-0/).
+  See https://www.openstreetmap.org/copyright.
+- Fonts. The Bodoni Moda files in src/ui/fonts/ are under the SIL Open Font
+  License 1.1, (c) 2020 The Bodoni Moda Project Authors; see
+  licenses/OFL-Bodoni-Moda.txt.
+- The Basis Universal transcoder in public/basis/ is under the Apache License 2.0,
+  (c) Binomial LLC, as distributed with three.js.
+- Packages installed from npm are under their own licences (see package.json).
+
+The 3D models and photographic textures the app loads are not part of this
+repository. Their sources and licences are credited in the app.

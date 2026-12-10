@@ -192,7 +192,7 @@ if (!isMainThread) {
     championBrain = ck.championBrain ? brainOf(ck.championBrain) : null;
   }
   // BAR_ALSO=path: another network a candidate must also beat on the validation trips before it is checked (the
-  // owner's reference, the first network of the old line, g288, outscores the app's on the good-driver score)
+  // reference network, the first of the old line, g288, outscores the app's on the good-driver score)
   let alsoBar = -Infinity;
   const BAR_ALSO = process.env.BAR_ALSO ?? '';
   if (BAR_ALSO && existsSync(BAR_ALSO)) {

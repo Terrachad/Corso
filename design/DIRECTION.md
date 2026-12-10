@@ -779,7 +779,7 @@ Proofs: ground hashes after the last edit equal 9.3's for position, index, surfa
 `eaa162e0`, `a3712e06`, `2bc6fcb5`), as before the first. The asphalt-outline hash (`9b68628c`) could not be
 reproduced: how it was taken is not written down (the outline is a plain array, and four ways of hashing it
 gave other values, before and after alike). Neither the map nor the worker was edited; `git diff` since
-`2349f68` touches only `src/main.ts`, `src/render/planeTrees.ts`, `avenueTrees.ts`, `city.ts`, `cityStream.ts`,
+`648f23f` touches only `src/main.ts`, `src/render/planeTrees.ts`, `avenueTrees.ts`, `city.ts`, `cityStream.ts`,
 `sky.ts`, `stage.ts` and this file. Nothing off limits was edited.
 
 Still wrong, and not seen or not verified:
@@ -908,7 +908,7 @@ and compares the two pictures pixel by pixel.
 
 **Numbers** (RTX 2070, 1891 x 884 at 1x, full tier, pane hidden, frames stepped; GPU ms are means over 5 s held
 or 18 s driven). "Before" is `?cull=0` on the same build in the same hour, so the new trees are in both and the
-table shows what the switches do, not what the trees did. The counts first read at `1f60882` (A: 624 calls and
+table shows what the switches do, not what the trees did. The counts first read at `be3098f` (A: 624 calls and
 7.0 million triangles in the scene, 274 and 4.0 million in the shadow pass) were with the old trees and other
 traffic on the street: `?cull=0` gives 578 and 5.96 million, 330 and 5.86 million, and of that difference only
 the traffic (1.7 million triangles of cars near A in this run) was looked at.
@@ -957,7 +957,7 @@ against a 16.7 ms frame says it does not yet, at the full tier, on this card.
 - The order switch is not pixel-identical (one-pixel lines where a wall's foot meets the pavement: S 390 pixels,
   D 38, M 10, H 3, A and Z 0), which is one reason it is off.
 - Ground hashes after the last edit: position `d74760a1`, index `eaa162e0`, surface ids `a3712e06`, colour
-  `2bc6fcb5`, asphalt outline `9b68628c`, as before the first (read with the flag at `11918dd` and without it on
+  `2bc6fcb5`, asphalt outline `9b68628c`, as before the first (read with the flag at `e19d1e0` and without it on
   the last commit of the sitting). The outline's hash, which pass 7 could not
   reproduce, is FNV-1a over the bytes of `Int32Array.from(build.asphalt.coords)`.
 - Nothing off limits was edited. The worker's change (`buildingsNext.ts`, `build.worker.ts`) adds the wall list
@@ -965,7 +965,7 @@ against a 16.7 ms frame says it does not yet, at the full tier, on this card.
   running page), and the classic look is as it was (`review/c2-classic-check.jpg` beside `r1-classic-check.jpg`,
   looked at; not the same view, so not compared pixel by pixel).
 
-**The trees** (the generator was re-run by a second session, commits `8f79a82` to `253d26e`): limbs in straight
+**The trees** (the generator was re-run by a second session, commits `1159b36` to `611b2a1`): limbs in straight
 lengths with elbows, stems close to plumb at 60 to 81 cm, leaves above 5.8 m on the road side, bark painted as
 flakes in four sizes, wood triangles down by a third (near) and a half (mid), impostors baked. In the app
 (`c1-a.jpg`, `c1-t.jpg`) the avenue reads as planes for the first time. The session advised removing the bark
@@ -1052,7 +1052,7 @@ This pass takes the performance faults in order, one milestone at a time. Everyt
 - *Why only sometimes.* It needs a frame to be delivered between the end of the start and the warm-up (a 30 ms
   timer). A hidden pane delivers none, which is why most loads there came up; a window on screen, or a tab just
   fronted, often does. In this sitting a fronted tab met the condition in five loads of nine on the fixed build, and in three of four before the fix.
-- *The fix* (`e31d540`). The loop's step is never negative (`main.ts`); the camera rig takes a step that is not
+- *The fix* (`e19d1e0`). The loop's step is never negative (`main.ts`); the camera rig takes a step that is not
   positive as none (`cameraRig.ts`); the horizon takes a camera that is nowhere (beyond 1,000 km, or not a
   number) as "hide nothing" and returns (`cull.ts`), so no input can make that walk endless again.
 - *Load marks* (`src/loadMarks.ts`). Every stage of the start is marked as it is reached: each worker stage,
@@ -1134,7 +1134,7 @@ This pass takes the performance faults in order, one milestone at a time. Everyt
 - *Frames looked at:* `review/k1-a.jpg`, `k1-t.jpg` (cars close, their shadows from the stand-ins: nothing
   missing, no stripes on the bodies; both are mostly in tree shade, so a car in open sun at close range was not
   judged), `k1-classic-check.jpg` (the classic look, without the flag: trees, props and cars all there).
-- *After the last commit (`135a453`), one load:* the opening as the app plays it (no view placed): the descent
+- *After the last commit (`b2b79a1`), one load:* the opening as the app plays it (no view placed): the descent
   ran to the chase view, the stream went from 56 cells held to 67 with 9 freed on the way, the read-outs ran, no
   error marks; `review/k2-descent.jpg` is the frame at its end (looked at: the street whole, a white and a grey
   parked car in open sun with clean bodies and their shadows under them). No frame from the middle of the
@@ -1155,7 +1155,7 @@ This pass takes the performance faults in order, one milestone at a time. Everyt
   47. The next cuts by those counts: the ground's seven layers a cell merged where their order allows; one atlas
   a car (two draws a level, in Blender); the hero's 35 materials merged.
 
-**The live run on `8ac8efd` (coordinator, 2026-12-10).** `tools/perf/live-bench.mjs` with
+**The live run on `b2b79a1` (coordinator, 2026-12-10).** `tools/perf/live-bench.mjs` with
 `tools/perf/jobs-drive.json`: one visible Chrome window, 1891 x 884, 165 Hz, the machine at 22 to 28% CPU from
 other work (`review/live-k2.json`). Frame interval in ms, median / 95th / 99th / worst, and frames over 20 ms of
 1,200:
@@ -1178,7 +1178,7 @@ other work (`review/live-k2.json`). Frame interval in ms, median / 95th / 99th /
 - Main thread at the median on the drive: draw 8.2, frame 9.4; GPU 6.8. The drive is bound by the main thread.
 
 **Hand-off (the sitting stopped after item 2 because its context was long), in order:**
-1. The coordinator's live run of the drive on `135a453` or later, on a quiet machine; the bench result carries
+1. The coordinator's live run of the drive on `b2b79a1` or later, on a quiet machine; the bench result carries
    `worst` and `spread`, so if the target is missed the frames say where. If it is missed by the median (draw
    calls), the cuts are in item 2's last paragraph, the ground's layers first; if by single frames, read `worst`:
    the simulation's steps (99th percentile 5.5 to 10 ms, worst 9.6 to 14.7) are the coordinator's.
@@ -1774,7 +1774,7 @@ cumulus of 9.4e were already computed, so they were kept and taken apart:
   7.5 m of a crossing), on the `models` branch. Not used yet.
 
 **Frames** (1891 x 884, `review/` of `corso-world`, `?v=next&lw=hot,setts,tarmac,paving,stone,park,decals&still`,
-port 5197). `s0-*` before (main at 6cb566e), `s1-*` the sky alone, `b1-*`, `b2-*`, `b3-*` three takes with the far
+port 5197). `s0-*` before (main at 4817de3), `s1-*` the sky alone, `b1-*`, `b2-*`, `b3-*` three takes with the far
 city (`b3` is the build committed).
 - Opened at full size: `s0-k4`, `s0-f3`, `s1-k4`, `b1-f3`, `b1-f2`, `b1-h`, `b2-f3`, `b2-edge`, `b3-edge`, `b3-k4`,
   `b3-night-park`; the pairs `b3-f3-compare.jpg` (before above, after below), `b3-h-compare.jpg`, `b1-k4-compare.jpg`
@@ -2303,7 +2303,7 @@ them. At the edge's real distance (1.2 to 1.44 km in a street view, in haze) tha
 - Links: `?lw=-blind` (at HEAD and as committed), `?lw=-walls` and the classic app, each with towers, a night
   view and shops drawn before counting.
 
-**2. Tram streets** (`ede9580`, `src/city/roadMarks.ts`). The last lead's edit was sound and is kept: a station
+**2. Tram streets** (`b3575da`, `src/city/roadMarks.ts`). The last lead's edit was sound and is kept: a station
 with a tram bed in its roadway carries a strip on the tarmac beside the bed (1.6 m at least, so a cover's collar
 is never cut). Added to it: a ribbon never joins across a bed (not where it changes from kerb-to-kerb to the side
 of a bed, not to a station whose kerbs lie over a bed, not where the bed's edge steps more than 0.7 m from one
@@ -2321,7 +2321,7 @@ apart) each lay their own strip, so there the wear is drawn twice; a map matter.
   two tram-only tiles at the map's edge (5, 2 with 48 triangles; -6, 2 with 55) add a draw call each when in
   view, none in the shadow pass (strips cast nothing); at 800 m cells, none. The marks' build, run offline: 1.04 to 1.24 s.
 
-**3. Roofs** (`5824e87`). The banding was found by taking the roof's shader apart in the app (one recompile per
+**3. Roofs** (`b3575da`). The banding was found by taking the roof's shader apart in the app (one recompile per
 guess, no reload): not the sun's shadow (off: bands stay), not the ambient occlusion, the air, the environment
 or the roof's noise; with the colour flat the bands went, and with the photograph's colour left out they went. The
 coppi picture is lit unevenly across itself, so its copies make a grid of squares a shade apart every 1.4 or
@@ -2335,14 +2335,14 @@ loaded fresh (`?lw=-blind`, roofs untouched by that switch), draws the same (`v-
 1.4 to 5 grey levels, moving cars and grain). Cost: one fetch of the colour array at a fixed level on a tiled
 roof's fragment, a `fwidth`.
 
-**4. Setts in sun** (`1811527`). Before, the fans at S read one honey-terracotta, cube for cube (`v-crop-setts.jpg`,
+**4. Setts in sun** (`b3575da`). Before, the fans at S read one honey-terracotta, cube for cube (`v-crop-setts.jpg`,
 left, full size). Each cube now keeps its difference from the picture's mean hue, laid on a violet grey: grey, rose
 and violet-brown stones, warmed by the sun, the grade untouched (`v-crop-setts.jpg` right, `v-pair-setts.jpg`).
 Measured in the close view (`rg.mjs`, mean R/G): the open field 1.52 to 1.39; a fresher, less greyed field
 1.58 to 1.52, so less red but now redder than the field round it, where before the two were nearer. Cost: a
 division and a mix.
 
-**5. Shops at night** (`79369d8`). Before, a lit shop was a grey sheet with a counter (`v-crop-nshops.jpg` left).
+**5. Shops at night** (`b3575da`). Before, a lit shop was a grey sheet with a counter (`v-crop-nshops.jpg` left).
 Each downlight now throws a scallop down the back wall, a hard-rimmed cone that opens as it falls (the soft wide
 ones of 9.4u ran together into an even wash); the light is a warmer white (about 2800 K), stronger, and the back
 keeps its light (`v-crop-nshops2.jpg`: left before, right after). The whole night frame is darker in some later
@@ -2352,7 +2352,7 @@ run none of the changed code. So it is load order (S is where the director turns
 Cost: an `abs`, a `smoothstep` and a `step` on a shop's back wall, at night only. Closer to rooms, not there: there is no light on the pavement in front of a lit
 shop, which is the strongest cue a real one gives (that is the night lights' work, `nightLights.ts`).
 
-**6. The blue hour** (`be08c2f`). From `?look=blue` (`v-pair-blue.jpg`: A, Z, H; `v-crop-blue-f3.jpg`: F3): its
+**6. The blue hour** (`b3575da`). From `?look=blue` (`v-pair-blue.jpg`: A, Z, H; `v-crop-blue-f3.jpg`: F3): its
 shade, which is all of it with the sun at 3 degrees, went to black under the older contrast line, and the thick
 default air turned the city an orange murk from above. Under `hot` it now takes the pivot curve (a little warm),
 a brighter, greyer sky light, a warm bounce, the last sun on the roofs, a thin air and the filmic curve: a slate
@@ -2424,7 +2424,7 @@ that parts them; shallower ones are touches). Six seeds of ten minutes; results 
 multi-seed run in `runs/`, added up in `runs/SUMMARY.txt`: `main-*` the main without the branch, `final-*` the branch on it, `base-*` the old main, `after-*`
 the change alone on the old main, `nobox-*` and `rect-*` the two switches below).
 
-| | main (`d6fd5cc`) | `traffic-fit` on it |
+| | main (`b0e3e7f`) | `traffic-fit` on it |
 |---|---|---|
 | overlaps of 0.15 m or more | 208 in 2,239 car-km (0.093 per car-km) | 8 in 2,210 car-km (0.004 per car-km) |
 | within 160 m of the network's car | 23 | 4 |
@@ -2434,7 +2434,7 @@ the change alone on the old main, `nobox-*` and `rect-*` the two switches below)
 | the network's car with a car or tram | 4 | 4 (0.21 to 0.61 m: three with only the network's car moving, one with both) |
 | by the drawn models | | 10, 4 of them only by the models' size (a Prius or Punto with its mirrors against a tram's flank, 0.15 to 0.24 m); none car with car |
 
-(The old main, `5404a0e`, before the world's lane fit: 220 in 2,197 car-km, 0.100 per car-km, 30 in view.) The worst
+(The old main, `7f6aa58`, before the world's lane fit: 220 in 2,197 car-km, 0.100 per car-km, 30 in view.) The worst
 spots there were the junction of Viale Giovanni Milton, Via Mario Pagano and Via Antonio Canova (23 overlaps in the
 hour) and Largo Paolo D'Ancona (14). Nothing was counted at a bridge deck before.
 

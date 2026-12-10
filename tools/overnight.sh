@@ -24,6 +24,6 @@ for s in 1 2 3; do TRAMS=10 npx tsx tools/soak.ts 30 $s >> overnight-report.txt 
 # Model card: training curves of every run + fresh measurements of the network now live
 npx tsx tools/stats/training-history.ts >> overnight-report.txt 2>&1
 npx tsx tools/stats/model-card.ts >> overnight-report.txt 2>&1
-# no build here: the share link is updated only after the owner has seen frames
+# no build here: the share link is updated only after the frames have been reviewed
 echo "done $(date)" >> overnight-report.txt
 rm -f "$FLAG"

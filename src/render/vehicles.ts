@@ -501,8 +501,8 @@ let heroModel: THREE.Object3D | null = null;
 export async function loadHeroModel(url: string) {
   const gltf = await new GLTFLoader().loadAsync(url);
   heroModel = gltf.scene;
-  // (the hero keeps its parts as modelled: merging them saved a few draw calls on one car and the owner saw the
-  // wheels go wrong after a drive; the glass below is what cost a whole extra scene render)
+  // (the hero keeps its parts as modelled: merging them saved a few draw calls on one car and the
+  // wheels went wrong after a drive; the glass below is what cost a whole extra scene render)
   // glass with physical transmission makes three.js render the whole opaque scene a second time, every frame,
   // just for these windows to refract it. Plain tinted see-through glass looks the same from the chase camera.
   heroModel.traverse((o) => {

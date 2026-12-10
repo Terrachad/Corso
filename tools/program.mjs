@@ -1,5 +1,5 @@
 // The training program's launcher (research/driving/PLAN.md, item 5): runs tools/race.ts in its own window
-// ("Corso training") with the PC kept awake, around the clock until the owner pauses or stops it.
+// ("Corso training") with the PC kept awake, around the clock until it is paused or stopped.
 //   node tools/program.mjs start     start, or carry on from the checkpoint
 //   node tools/program.mjs pause     wait after the running generation (the trainer stays loaded, 0 CPU)
 //   node tools/program.mjs resume

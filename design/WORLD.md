@@ -96,7 +96,7 @@ This sitting built the first two. Kerbs and shimmer are not started. Behind `?v=
   from 3 s on; hung lanterns light the tram street's stone; nothing under a lamp is blown out.
 - **Timed, live, 1891 x 884, RTX 2070:** the drive from A at night 14.6 ms median (p95 20.0, none over 34), by
   day 14.1 ms (p95 19.3, one frame of 39.9). The air pass 0.27 ms on the card by day and 0.31 at night, one
-  draw. The scene pass 752 draws by day, 773 at night. There is no run of main at 01a26f3 beside it: the
+  draw. The scene pass 752 draws by day, 773 at night. There is no run of main at 0b5d1e4 beside it: the
   9.5 ms the coordinator had is from before the street kit, so what of the 14 is this branch's is not known.
   Nothing here adds a draw.
 
@@ -268,7 +268,7 @@ was clean in every load. Every sheet named here was opened; the 1:1 crops are `s
 The coordinator's list: (1) night that reads as Milan's, (2) shimmer, (3) light shafts, (4) kerbs and the cost of
 `drops` (they stay off by default until they add under 1 s to the worker). The desk lock never came round (models,
 then the other project's Blender jobs, held it the whole sitting), and the owner then called the project to a
-close. Nothing of this sitting was loaded in the app, so nothing of it is on `world`: `world` is as at a4df1ef
+close. Nothing of this sitting was loaded in the app, so nothing of it is on `world`: `world` is as at b03b649
 but for this section.
 
 ### 1. Night: built on the side branch `world-night3` (a8c7086), not seen
@@ -343,7 +343,7 @@ and started no server.
 
 ## Eighth sitting (2026-12-10): the map checked whole; houses, trees, poles and lanes by rules
 
-Branch `world-fit` (from 1216187). The owner's words, with two frames: over Via Giuseppe Ferrari, "There is a road
+Branch `world-fit` (from 7f6aa58). The owner's words, with two frames: over Via Giuseppe Ferrari, "There is a road
 going through the curb directly … and building intesecting the street"; "find all issues like this so the training
 doesnt gets crashes when there isn't none. Do a programatic approach which check all map directly"; at a park, "There
 is also trees inside of buldings ecc, do a programatic approach to build it properly"; and then "Also check lamps and
@@ -534,7 +534,7 @@ on the page) 1.16 s and 0.99 s before, 1.28 s after. A timed pair on a quiet mac
 
 ## Ninth sitting (2026-12-10): the Cavalcavia Bussa raised over the tracks, and every other bridge looked at
 
-Branch `world-fit`, on `main` at 3cef06c (the perf lead's render path, the traffic lead's levels), built in a worktree of its own. The owner, on the eighth sitting's fix
+Branch `world-fit`, on `main` at 2af21b8 (the perf lead's render path, the traffic lead's levels), built in a worktree of its own. The owner, on the eighth sitting's fix
 (the station building cut so that the Cavalcavia ran through it at grade): "Nope, it's a ramp on top of tracks", with
 his aerial (`review/owner-bussa-google.jpg`: the deck crossing the platform canopies diagonally, a car park on it,
 the station's low flat-roofed hall beside it) and his street view from the deck (`review/owner-bussa-street.jpg`:
@@ -660,7 +660,7 @@ layer instead, so the simulation, the cars' drawn height, the placement rules an
 **For the traffic code:** two cars may overlap only when `levelsMeet(streets.levelAt(ra, sa, xa, ya),
 streets.levelAt(rb, sb, xb, yb))` (per sample without tunnels: `(ra.on[ia] & rb.on[ib]) !== 0`). The map's side:
 road flag 2048, `graph.lift`, `asphalt.deck`, `asphalt.deckSide`. The overlaps audit (`tools/audit/overlaps-traffic.ts`)
-now counts its levels from the same layer, a parked car by its own: six seeds of ten minutes (`research/overlaps/runs/deck-overlaps.*`; `main` at 3cef06c without
+now counts its levels from the same layer, a parked car by its own: six seeds of ten minutes (`research/overlaps/runs/deck-overlaps.*`; `main` at 2af21b8 without
 the decks, `deckmain-overlaps.*`):
 
 | | `main` | with the decks |
@@ -767,7 +767,7 @@ on the page) 1.16 s and 0.99 s before, 1.28 s after. A timed pair on a quiet mac
 
 ## Ninth sitting (2026-12-10): the Cavalcavia Bussa raised over the tracks, and every other bridge looked at
 
-Branch `world-fit`, on `main` at 3cef06c (the perf lead's render path, the traffic lead's levels), built in a worktree of its own. The owner, on the eighth sitting's fix
+Branch `world-fit`, on `main` at 2af21b8 (the perf lead's render path, the traffic lead's levels), built in a worktree of its own. The owner, on the eighth sitting's fix
 (the station building cut so that the Cavalcavia ran through it at grade): "Nope, it's a ramp on top of tracks", with
 his aerial (`review/owner-bussa-google.jpg`: the deck crossing the platform canopies diagonally, a car park on it,
 the station's low flat-roofed hall beside it) and his street view from the deck (`review/owner-bussa-street.jpg`:

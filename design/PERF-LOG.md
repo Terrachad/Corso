@@ -13,7 +13,7 @@ Earlier readings are in `DIRECTION.md`:
 
 ## 2026-12-10 ~05:35: the default against the hot look and new ground (`live-k3-default.json`, `live-k3-hot.json`)
 
-- **Builds:** HEAD 0b9e6c8 plus the route-planning limit (e018adc) and the allocation-free distances (9c1505e).
+- **Builds:** HEAD fbb3489 plus the route-planning limit (fbb3489) and the allocation-free distances (fbb3489).
 - **Queries:** `?v=next` against `?v=next&lw=hot,setts,tarmac,paving,decals`.
 - **Machine:** busy with another project's work. CPU was about 67% during the default run, and the two runs were 7 minutes apart.
 
@@ -38,7 +38,7 @@ Earlier readings are in `DIRECTION.md`:
 
 ## 2026-12-10 ~07:10: the full look against the same look without walls (`live-k4-all.json`, `live-k4-nowalls.json`)
 
-- **Builds:** HEAD around 964af74, which includes the walls, glass and railings.
+- **Builds:** HEAD around e8e0694, which includes the walls, glass and railings.
 - **Queries:** `?v=next&lw=all` against `?v=next&lw=hot,setts,tarmac,paving,stone,park,decals`.
 - **Machine:** quiet, with 6.4 and 10.5 GB of headroom. The runs were 29 minutes apart, and both waited about 26 minutes in the lock queue.
 
@@ -81,7 +81,7 @@ Earlier readings are in `DIRECTION.md`:
 
 ## 2026-12-10 ~11:48: the wrap-up, plain `?v=next` on the rebased branch (`live-opening-final.json`, `live-drive-final.json`)
 
-- **Build:** branch `perf` rebased on main at c842f27 (warming and the shared build on by default; the one-pass road layers and the reach test behind switches, off).
+- **Build:** branch `perf` rebased on main at b03b649 (warming and the shared build on by default; the one-pass road layers and the reach test behind switches, off).
 - **Machine:** 9.6 GB of headroom; nothing else in the lock queue.
 - **The opening** (`tools/perf/jobs-opening.json`): ready after **12.8 s** (`readyAtMs` 12 060; the previous lead's same run: 33.7 s). Frames looked at: 1 s (the descent still coming down past a house front, the look finished: leaves on, ground dark), 4 s and 15 s (the chase view, the finished warm look). No program was made after the warm-up; 10 long tasks over 200 ms, the worst 794 ms.
 - **The drive** (`tools/perf/jobs-drive.json`, a second load, ready after 12.5 s):
@@ -102,14 +102,14 @@ Earlier readings are in `DIRECTION.md`:
 
 ## 2026-12-10 ~11:55: the opening held behind the loader (`live-opening-hold.json`)
 
-- **Build:** `perf` at 2ff0fe9: the camera's descent stepped through twelve seconds before the first frame (the coordinator's ruling: hand over on the chase view).
+- **Build:** `perf` at 7f6aa58: the camera's descent stepped through twelve seconds before the first frame (the coordinator's ruling: hand over on the chase view).
 - **Query:** plain `?v=next`, `tools/perf/jobs-opening.json`. **Machine:** 7.9 GB of headroom (9.6 at 11:48); other load not read.
 - **The frames** at 1, 2, 4, 6, 10 and 15 s after ready (all six looked at): the chase view behind the car in every one, the finished warm look (leaves on, ground dark, warm light). The first frame's mark: camera 19 m from the car.
 - **Ready after 15.9 s** (`readyAtMs` 15 085), against 12.8 s seven minutes before on the same code without the hold. Every stage came later in this run (the workers done at 6.4 s against 5.5, the programs ready at 13.7 s against 11.0); the hold itself is 720 steps of the camera's easing, about a millisecond. One run each: the difference is not attributed.
 
 ## 2026-12-10 ~13:00: the final checks on main after every branch was merged (`final-*.json`)
 
-HEAD 8de1cfb. Every run was on a quiet machine, with 10.5 to 10.8 GB of headroom.
+HEAD 7f6aa58. Every run was on a quiet machine, with 10.5 to 10.8 GB of headroom.
 
 - **The opening** (plain `?v=next`): ready after 13.3 s (`readyAtMs` 12528). The frames at 1, 2, 4, 6, 10 and 15 s after ready all show the chase view in the finished warm look (`review/final-open-*.jpg`).
 - **The classic app** (no `?v=next`): ready after 10.4 s, and unchanged (`review/final-classic.jpg`).
@@ -172,7 +172,7 @@ HEAD 8de1cfb. Every run was on a quiet machine, with 10.5 to 10.8 GB of headroom
 ## 2026-12-10 ~17:30: `reach` timed on screen against `cull=-reach` (`reach-timing-*.json`)
 
 **Setup.**
-- HEAD 51e11ae. Four runs alternated: on, off, on, off (`?v=next` against `?v=next&cull=-reach`), each with A held for 10 s and two 20 s drives from A.
+- HEAD 7f6aa58. Four runs alternated: on, off, on, off (`?v=next` against `?v=next&cull=-reach`), each with A held for 10 s and two 20 s drives from A.
 - Commit headroom was 6.6 to 10.9 GB, but the machine was busy: the world lead's checks were running and so was the other project's lock traffic. Absolute times are all above the 13:00 reading, so only the alternated pairs are compared.
 - Every job was visible.
 
@@ -193,7 +193,7 @@ HEAD 8de1cfb. Every run was on a quiet machine, with 10.5 to 10.8 GB of headroom
 
 ## 2026-12-10 ~17:50: the starting point of the stability work (`base-*.json`)
 
-- **Build:** 5404a0e (main at the hand-over: `reach` on by default).
+- **Build:** 7f6aa58 (main at the hand-over: `reach` on by default).
 - **Machine:** quiet, 12.3 to 12.5 GB of headroom, the lock free.
 - **Readings:** `tools/perf/jobs-views.json` (`bench`, pinned at full detail, no beat), `jobs-trace.json` and
   `jobs-census.json`; the overview views are `__milano.place({ cam })` at 300 m (`[-520, -760, 300, 1.12, -60]`),
@@ -322,8 +322,8 @@ warm look).
 
 ## 2026-12-10 ~20:40: no cap on the frame rate (the owner), measured on main after the three merges
 
-The owner: "No, we don't need to implement the cap on fps". The beat is off by default since d6fd5cc (`?pace=16`
-brings it back); the governor stays, with a 16.7 ms budget. Main at f9624b2 (world-fit, perf-stable, traffic-fit),
+The owner: "No, we don't need to implement the cap on fps". The beat is off by default since b0e3e7f (`?pace=16`
+brings it back); the governor stays, with a 16.7 ms budget. Main at 2af21b8 (world-fit, perf-stable, traffic-fit),
 `jobs-views-governed.json`, `review/uncapped-governed.json`, 1891 x 884, RTX 2070, 165 Hz.
 
 The frame-gap recorder read nothing (`gaps.n` 0): it counts the pacer's drawn frames, which the pacer did not count
@@ -345,7 +345,7 @@ The governor took no step in any view (lod 1, res 1, empty log). Not settled by 
 - The load: 30.7 s, ready at 29.8 s, but the script started only at 11.4 s (the review server's first, cold
   transform after the merges), and the worker's parts ran 3 to 30 times their usual length (map parsed in 3.4 s
   against 0.1 s) with other projects' test runs on the machine and commit headroom just back to 6.4 GB. Not a load
-  measurement; a controlled pair against 5404a0e is owed.
+  measurement; a controlled pair against 7f6aa58 is owed.
 - With no beat the pacer still estimates the refresh, and in the views the card holds at two blanks it read 12.1 ms
   (no single blank in 240 gaps reads as a slower display). Harmless with the beat off; with `?pace=16` it would pick
   a 24.2 ms beat there. To fix before the beat is used again.

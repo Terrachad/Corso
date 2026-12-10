@@ -381,7 +381,7 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK): {
       continue;
     }
     const styleOld = P.sacred || P.kind === 4 ? 30 : P.tall ? 3 : rand(bi + 77) < 0.16 ? 2 : 0;
-    // (a station hall whose height OSM does not give is drawn flat-roofed, as Porta Garibaldi's in the owner's aerial;
+    // (a station hall whose height OSM does not give is drawn flat-roofed, as Porta Garibaldi's is in aerial photographs;
     // with tiles it read as a house. One with its levels keeps its roof)
     const wantPitch = !P.tall && !P.isPart && !(P.kind === 2 && P.flags & 8) && h >= 6 && styleOld !== 2 && !(P.sacred && h > 30) && thickness > 2.2 && rand(bi + 41) < 0.92;
     const overhang = corniceH > 0 ? EAVE : 0;

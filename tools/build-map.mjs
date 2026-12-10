@@ -152,8 +152,8 @@ const heightOf = (t, id) => {
       const b = t.building || t['building:part'];
       const base = {
         church: 24, cathedral: 45, garage: 4, garages: 3.5, shed: 3, roof: 5, kiosk: 3, hut: 3, service: 5, transformer_tower: 6,
-        // (a station hall: a long low block, three rows of windows at most, as Porta Garibaldi's in the owner's street
-        // view of 2026-12-10; 22 m drew a six-storey house there)
+        // (a station hall: a long low block, three rows of windows at most, as Porta Garibaldi's is in street-level
+        // photographs; 22 m drew a six-storey house there)
         train_station: 10, house: 10, retail: 12, construction: 14,
       }[b];
       h = base ?? 17 + hash(id) * 7;
@@ -440,7 +440,7 @@ for (const rel of rels) {
 
 // ---------- raised roads: bridges, their ramps, the decks over the rail yards and the streets ----------
 // A flat city drew every bridge at grade: the Cavalcavia Eugenio Bussa, a deck over Porta Garibaldi's tracks, ran into
-// the station and across Via Giuseppe Ferrari, which passes under it (the owner's frames of 2026-12-10). Now a raised
+// the station and across Via Giuseppe Ferrari, which passes under it (seen on 2026-12-10). Now a raised
 // road keeps its height: a bridge, an embankment or a way on a layer above the street, and a ramp joined to one, is a
 // deck. Its height comes from what passes under it (a rail yard, a street, a tram line, water: the clearance each
 // needs), held over that and falling toward where it meets the street at no more than DECK_GRADE; one with nothing
@@ -1176,7 +1176,7 @@ const { asphalt, under, surfaces, sidewalk } = layRoadway(asphaltPaths, passageP
 // the deck's edges). Where a deck comes down to the street it lies over the street's own surface at its foot, at the
 // street's height there, and is drawn over it. Beside it, what OSM puts on the deck that is not driven: a car park on
 // the bridge, its aisles, the footways and cycleways along it (the Cavalcavia Bussa is one wide slab with parking and a
-// pavement behind a kerb, the owner's aerial and street view): `asphalt.deckSide`, drawn and walked, not driven
+// pavement behind a kerb, in aerial and street-level photographs): `asphalt.deckSide`, drawn and walked, not driven
 const deckDrivePaths = bufferedDeck.length ? offsetPaths(offsetPaths(unionPaths(bufferedDeck), KERB_RADIUS, true), -KERB_RADIUS, true) : [];
 const deckAsphalt = deckDrivePaths.length ? toPolygons(deckDrivePaths) : [];
 const deckSide = (() => {

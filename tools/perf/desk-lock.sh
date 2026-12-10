@@ -10,8 +10,14 @@
 #   bash tools/perf/desk-lock.sh acquire <who>   waits its turn (never gives up), then holds the lock
 #   bash tools/perf/desk-lock.sh release <who>   gives it back (only if <who> holds it)
 #   bash tools/perf/desk-lock.sh status          who holds it and who waits
-LOCK=/d/v.o-wt/next-level-20261114/candidates/fv/vo1/proto/rigs/DESKTOP-BROWSER.lock
-QDIR=/d/v.o-wt/portfolio-projects/milano-drive/.desk-queue
+# (the lock file lies outside the project when another project shares it: its path comes from DESK_LOCK, or from
+# .desk-lock-path in the main checkout, kept out of git; without either the lock is the checkout's own. Worktrees
+# share the main checkout's lock and queue.)
+HERE="$(cd "$(dirname "$0")" && pwd)"
+MAIN_ROOT="$(cd "$(git -C "$HERE" rev-parse --path-format=absolute --git-common-dir)/.." && pwd)"
+LOCK="${DESK_LOCK:-$(cat "$MAIN_ROOT/.desk-lock-path" 2>/dev/null)}"
+LOCK="${LOCK:-$MAIN_ROOT/.desk-lock}"
+QDIR="$MAIN_ROOT/.desk-queue"
 cmd="$1"; who="corso-$2"
 mkdir -p "$QDIR"
 stale() { [ -e "$LOCK" ] && [ $(( $(date +%s) - $(stat -c %Y "$LOCK") )) -ge 1800 ]; }

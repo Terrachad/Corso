@@ -475,7 +475,7 @@ cars = [
     build_car('car_van_lo', VAN, level=1, seg=12, spokes=False, target=1300),
     build_car('car_taxi_lo', SEDAN, taxi_sign, level=1, seg=12, spokes=False, target=1450),
 ]
-# spread them out in the .blend so the owner can look at them side by side
+# spread them out in the .blend so they can be compared side by side
 for i, ob in enumerate(cars): ob.location = (0, i * 3.0, 0)
 os.makedirs(os.path.dirname(OUT), exist_ok=True)
 bpy.ops.wm.save_as_mainfile(filepath=BLEND)

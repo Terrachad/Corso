@@ -1,6 +1,8 @@
 {
-  "name": "milano-autopilot",
+  "name": "corso",
   "version": "1.0.0",
+  "private": true,
+  "license": "UNLICENSED",
   "description": "Neural self-driving cars on the real streets of central Milan",
   "scripts": {
     "dev": "vite",
@@ -41,6 +43,5 @@
     "tsx": "^4.23.15",
     "typescript": "5.6",
     "vite": "^6.4.6"
-  },
-  "private": true
+  }
 }

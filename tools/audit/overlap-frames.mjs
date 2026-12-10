@@ -16,7 +16,7 @@ if (!prefix || !out) { console.error('usage: node tools/audit/overlap-frames.mjs
 // spots: where the network's car is put (x, y and a direction), where it drives, the spot's centre and the camera's
 // azimuth (degrees, the camera behind the spot looking that way)
 const SPOTS = [
-  // the owner's frame: Piazzale Biancamano, the network's car on its way up Via Legnano to Via Tommaso da Cazzaniga
+  // the reported frame: Piazzale Biancamano, the network's car on its way up Via Legnano to Via Tommaso da Cazzaniga
   { name: 'biancamano', at: [-745, -870, 1, 1], goto: [-610, -707, 'Via Tommaso da Cazzaniga'], c: [-712, -838], r: 45, az: 71 },
   // Largo Paolo D'Ancona: knots of cars and trams, cars face to face
   { name: 'ancona', at: [-1090, 382, -0.35, 0.94], goto: [-1200, 520, 'Corso Magenta'], c: [-1112, 445], r: 45, az: 110 },

@@ -474,7 +474,7 @@ const crossingPts: number[] = [];
 for (let i = 0; i < city.furniture.crossings.length; i += 2) { const n = city.furniture.crossings[i]; crossingPts.push(st.x[n], st.y[n]); }
 const furniture = new StreetFurniture(st, world.signals, placeOn, city.furniture.busStops ?? [], kit, built.walls);
 const overhead = tramOverhead(tramLines(city.trams), placeOn, furniture.poles, kit, fpPlace);
-const lampsOut = streetLamps(st, { value: 0 }, placeOn, world.signals.degree, furniture.poles, kit, overhead.lamps, fpPlace, ground.deckLamps);
+const lampsOut = streetLamps(st, { value: 0 }, placeOn, world.signals.degree, furniture.poles, kit, overhead.lamps, fpPlace, ground.deckLamps, ground.deckSoffit);
 const xz = (mesh: THREE.InstancedMesh, out: number[]) => { const a = mesh.instanceMatrix.array; for (let i = 0; i < mesh.count; i++) out.push(a[i * 16 + 12], a[i * 16 + 14]); };
 const tall: number[] = [];
 xz(lampsOut.posts as THREE.InstancedMesh, tall);

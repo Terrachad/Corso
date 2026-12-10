@@ -407,7 +407,7 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
   // (?v=next) the tram overhead: wires over every track, poles on the pavements beside them, lanterns on the spans
   const overhead = nextCity ? tramOverhead(tramLines(build.trams), placeOn, furniture.poles, kit, houses) : null;
   await breathe();
-  const { pools: lamps, posts: lampPosts } = streetLamps(world.streets, stage.uniforms.uNight, placeOn, world.signals.degree, furniture.poles, kit, overhead?.lamps, houses, build.deckLamps);
+  const { pools: lamps, posts: lampPosts } = streetLamps(world.streets, stage.uniforms.uNight, placeOn, world.signals.degree, furniture.poles, kit, overhead?.lamps, houses, build.deckLamps, build.deckSoffit);
   stage.scene.add(lamps, lampPosts);
   // static instanced props are drawn only near the camera (three.js culls an InstancedMesh as one block)
   const culler = new InstanceCuller();

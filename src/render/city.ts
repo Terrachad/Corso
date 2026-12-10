@@ -381,7 +381,12 @@ export function createCity(build: CityBuild, u: Uniforms, atlas: { albedo: THREE
     const D = build.decks, g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(D.position, 3));
     g.setAttribute('normal', new THREE.BufferAttribute(D.normal, 3));
-    g.setAttribute('color', new THREE.BufferAttribute(D.color, 3, true));
+    // (its colours are written as sRGB, as seen; a vertex colour is read as linear, so they are converted once here: read
+    // as given they came out a pale near-white)
+    const lin = Array.from({ length: 256 }, (_, v) => { const c = v / 255; return Math.round(255 * (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)); });
+    const col = new Uint8Array(D.color.length);
+    for (let i = 0; i < col.length; i++) col[i] = lin[D.color[i]];
+    g.setAttribute('color', new THREE.BufferAttribute(col, 3, true));
     g.setIndex(new THREE.BufferAttribute(D.index, 1));
     g.computeBoundingSphere();
     const deck = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0.05, side: THREE.DoubleSide }));

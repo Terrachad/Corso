@@ -179,18 +179,46 @@ function outline(deck: PolySet, side?: PolySet): Pt[][] {
   return out;
 }
 
-export interface DeckTop { position: Float32Array; index: Uint32Array; side: Uint8Array }
+export interface DeckTop { position: Float32Array; index: Uint32Array; kind: Uint8Array }
 export interface DeckStructure { position: Float32Array; normal: Float32Array; color: Uint8Array; index: Uint32Array }
+/** the parts of a deck's top (DeckTop.kind): its carriageway, its car park, a footway, a cycle track */
+export const TOP = { carriageway: 0, park: 1, walk: 2, cycle: 3 } as const;
+
+/** the slab beside the carriageway less its footways and cycle tracks: the car park */
+function parkOf(side: PolySet, walk?: PolySet, cycle?: PolySet): Pt[][] {
+  const c = new ClipperLib.Clipper();
+  c.AddPaths(paths(side), ClipperLib.PolyType.ptSubject, true);
+  const cut = [...paths(walk), ...paths(cycle)];
+  if (cut.length) c.AddPaths(cut, ClipperLib.PolyType.ptClip, true);
+  const out = new ClipperLib.Paths();
+  c.Execute(ClipperLib.ClipType.ctDifference, out, ClipperLib.PolyFillType.pftNonZero, ClipperLib.PolyFillType.pftNonZero);
+  return out;
+}
 
 /**
- * The deck's top: the carriageway and what lies beside it, cut into TILE m squares (each square's polygon triangulated
- * on its own, so no triangle spans the road's rise), every vertex at the deck's height there; `side` 1 for a vertex of
- * the pavement or car park beside the carriageway. x, y, z in metres.
+ * The deck's top: the carriageway and the slab beside it (its car park, its footways, its cycle track), cut into TILE
+ * m squares (each square's polygon triangulated on its own, so no triangle spans the road's rise), every vertex at the
+ * deck's height there; `kind` per vertex (TOP). x, y, z in metres.
  */
-export function deckTop(deck: PolySet, decks: Decks, side?: PolySet, TILE = 4): DeckTop {
-  const P: number[] = [], I: number[] = [], Side: number[] = [];
-  for (const [set, isSide] of [[deck, 0], [side, 1]] as [PolySet | undefined, number][]) {
-    const all = paths(set);
+export function deckTop(deck: PolySet, decks: Decks, side?: PolySet, TILE = 4, walk?: PolySet, cycle?: PolySet): DeckTop {
+  const P: number[] = [], I: number[] = [], Kind: number[] = [];
+  const parts: [Pt[][], number][] = [[paths(deck), TOP.carriageway]];
+  if (side) {
+    parts.push([parkOf(side, walk, cycle), TOP.park]);
+    const sidePaths = paths(side);
+    // (a footway or cycle track as far as it lies on the slab)
+    for (const [set, kind] of [[walk, TOP.walk], [cycle, TOP.cycle]] as [PolySet | undefined, number][]) {
+      const own = paths(set);
+      if (!own.length) continue;
+      const c = new ClipperLib.Clipper();
+      c.AddPaths(own, ClipperLib.PolyType.ptSubject, true);
+      c.AddPaths(sidePaths, ClipperLib.PolyType.ptClip, true);
+      const out = new ClipperLib.Paths();
+      c.Execute(ClipperLib.ClipType.ctIntersection, out, ClipperLib.PolyFillType.pftNonZero, ClipperLib.PolyFillType.pftNonZero);
+      parts.push([out, kind]);
+    }
+  }
+  for (const [all, kind] of parts) {
     if (!all.length) continue;
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     for (const p of all) for (const q of p) { if (q.X < x0) x0 = q.X; if (q.X > x1) x1 = q.X; if (q.Y < y0) y0 = q.Y; if (q.Y > y1) y1 = q.Y; }
@@ -216,34 +244,39 @@ export function deckTop(deck: PolySet, decks: Decks, side?: PolySet, TILE = 4): 
           for (let r = 0; r < rings.length; r++) { if (r) holes.push(flat.length / 2); for (const q of rings[r]) flat.push(q.X / CM, q.Y / CM); }
           const tri = earcut(flat, holes, 2);
           const base = P.length / 3;
-          for (let k = 0; k < flat.length; k += 2) { P.push(flat[k], Math.max(0, decks.heightAt(flat[k], flat[k + 1], Decks.REACH)), flat[k + 1]); Side.push(isSide); }
+          for (let k = 0; k < flat.length; k += 2) { P.push(flat[k], Math.max(0, decks.heightAt(flat[k], flat[k + 1], Decks.REACH)), flat[k + 1]); Kind.push(kind); }
           for (const t of tri) I.push(base + t);
         }
       }
     }
   }
-  return { position: Float32Array.from(P), index: Uint32Array.from(I), side: Uint8Array.from(Side) };
+  return { position: Float32Array.from(P), index: Uint32Array.from(I), kind: Uint8Array.from(Kind) };
 }
 
-/** warm tones: the deck's concrete in sun, its shaded underside, the kerb, the railing's galvanised steel, its mesh */
-const CONCRETE: [number, number, number] = [190, 176, 156], SOFFIT: [number, number, number] = [132, 120, 104];
-const KERB: [number, number, number] = [205, 194, 176], STEEL: [number, number, number] = [158, 154, 144], MESH: [number, number, number] = [124, 120, 112];
+/** the deck's weathered concrete, its shaded underside, the kerb, the railing's weathered galvanised steel, its mesh,
+ *  and the car park's bay lines (the street's own warm greys: the hot look) */
+const CONCRETE: [number, number, number] = [158, 148, 134], SOFFIT: [number, number, number] = [122, 112, 100];
+const KERB: [number, number, number] = [168, 160, 146], STEEL: [number, number, number] = [112, 111, 106], MESH: [number, number, number] = [96, 95, 92];
+const BAY: [number, number, number] = [214, 208, 194], YELLOW: [number, number, number] = [214, 176, 64];
 
 /** what the structure is made of, for the stats */
-export interface DeckStats { edges: number; railing: number; kerbs: number; piers: number; abutments: number; steep: number; lamps: number }
+export interface DeckStats { edges: number; railing: number; kerbs: number; piers: number; abutments: number; steep: number; lamps: number; bays: number; soffit: number }
 
 /**
  * What is drawn round the deck's top. Along the outer edge of the whole deck (carriageway and what lies beside it),
  * where it stands above the ground: a fascia DECK_DEPTH deep (down to the ground where it is an embankment, under
- * EMBANKMENT), a concrete kerb 0.45 m wide and 0.15 m high, and a railing (posts every 2.4 m, a top and a bottom rail,
- * vertical bars every 0.15 m with a wave in their width, a mesh of thin wires behind on taller posts); the underside; where the
- * carriageway meets a pavement or a car park beside it, a kerb; piers every 24 m under the centre lines where the deck
- * stands over open ground (`clear`). The outward side of each edge is probed (a point 0.3 m out is off the deck), not
- * read from the rings' winding.
+ * EMBANKMENT), a concrete kerb 0.45 m wide and 0.15 m high, and a railing on it (steel posts every 2.4 m, a top and a
+ * bottom rail, vertical bars every 0.12 m pressed in a wave, and where the deck stands 4.5 m up or more, over the tracks
+ * and the streets, a mesh screen to 2 m behind them on taller posts), as in street-level photographs of the Bussa; the
+ * underside; where the carriageway meets a pavement or a car park beside it, a kerb; piers every 24 m under the centre
+ * lines where the deck stands over open ground (`clear`); the car park's bay lines, the carriageway's yellow edge lines
+ * and its zebra; the lights under the deck (`soffit`). Each ring's outward side is the side most of its edges' probes
+ * find off the deck (a point 0.3 m out), not read from the rings' winding. Colours are sRGB (src/render/city.ts reads
+ * them so).
  */
-export function deckStructure(deck: PolySet, decks: Decks, top: DeckTop, clear: (x: number, z: number) => boolean, side?: PolySet): DeckStructure & { lamps: Float32Array; stats: DeckStats } {
+export function deckStructure(deck: PolySet, decks: Decks, top: DeckTop, clear: (x: number, z: number) => boolean, side?: PolySet, bays?: ArrayLike<number>, zebras?: ArrayLike<number>): DeckStructure & { lamps: Float32Array; soffit: Float32Array; stats: DeckStats } {
   const P: number[] = [], N: number[] = [], C: number[] = [], I: number[] = [];
-  const stats: DeckStats = { edges: 0, railing: 0, kerbs: 0, piers: 0, abutments: 0, steep: 0, lamps: 0 };
+  const stats: DeckStats = { edges: 0, railing: 0, kerbs: 0, piers: 0, abutments: 0, steep: 0, lamps: 0, bays: 0, soffit: 0 };
   const quad = (a: number[], b: number[], c: number[], d: number[], col: [number, number, number]) => {
     const e1 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], e2 = [d[0] - a[0], d[1] - a[1], d[2] - a[2]];
     let nx = e1[1] * e2[2] - e1[2] * e2[1], ny = e1[2] * e2[0] - e1[0] * e2[2], nz = e1[0] * e2[1] - e1[1] * e2[0];
@@ -282,72 +315,92 @@ export function deckStructure(deck: PolySet, decks: Decks, top: DeckTop, clear: 
   const whole = outline(deck, side);
   const onDeck = areaTest(whole);
   const onSide = side && side.rings.length ? areaTest(paths(side)) : null;
-  // the outer edge, in pieces of at most 2 m
+  // The outer edge, ring by ring. Its outward side is the side most of its edges' probes find off the deck (a point
+  // 0.3 m out); the kerb's inner line and the railing's are the ring offset inward (0.45 and 0.15 m), mitred at the
+  // corners, so the kerb, the rails and the mesh run on unbroken where the ring turns. Pieces of at most 2 m.
   for (const ring of whole) {
     const pts: [number, number][] = ring.map((q) => [q.X / CM, q.Y / CM]);
-    for (let k = 0; k < pts.length; k++) {
-      const [ax, az] = pts[k], [bx, bz] = pts[(k + 1) % pts.length];
-      const L = Math.hypot(bx - ax, bz - az);
+    const n = pts.length;
+    if (n < 3) continue;
+    let vote = 0;
+    for (let k = 0; k < n; k++) {
+      const [ax, az] = pts[k], [bx, bz] = pts[(k + 1) % n], L = Math.hypot(bx - ax, bz - az);
       if (L < 0.05) continue;
-      const ux = (bx - ax) / L, uz = (bz - az) / L;
-      // (outward: the side a point 0.3 m off the middle of the edge is off the deck)
-      const mx = (ax + bx) / 2, mz = (az + bz) / 2;
-      const out = onDeck(mx - uz * 0.3, mz + ux * 0.3) ? -1 : 1;
-      const nx = -uz * out, nz = ux * out;
-      const n = Math.max(1, Math.ceil(L / 2));
-      stats.edges++;
-      for (let q = 0; q < n; q++) {
-        const x0 = ax + ((bx - ax) * q) / n, z0 = az + ((bz - az) * q) / n, x1 = ax + ((bx - ax) * (q + 1)) / n, z1 = az + ((bz - az) * (q + 1)) / n;
-        const y0 = H(x0 - nx * 0.3, z0 - nz * 0.3), y1 = H(x1 - nx * 0.3, z1 - nz * 0.3);
-        if (y0 < 0.3 && y1 < 0.3) continue; // (where the deck comes down to the street: no edge)
-        // the fascia: DECK_DEPTH deep, or to the ground where the deck is an embankment
-        const b0 = y0 < EMBANKMENT ? 0 : y0 - DECK_DEPTH, b1 = y1 < EMBANKMENT ? 0 : y1 - DECK_DEPTH;
-        quad([x0, b0, z0], [x1, b1, z1], [x1, y1, z1], [x0, y0, z0], CONCRETE);
-        if (y0 < 0.6 && y1 < 0.6) continue;
-        // the kerb along the edge, 0.45 m in and 0.15 m up, with its face
-        const ix0 = x0 - nx * 0.45, iz0 = z0 - nz * 0.45, ix1 = x1 - nx * 0.45, iz1 = z1 - nz * 0.45;
-        quad([x0, y0 + 0.15, z0], [x1, y1 + 0.15, z1], [ix1, y1 + 0.15, iz1], [ix0, y0 + 0.15, iz0], KERB);
-        quad([ix0, y0, iz0], [ix1, y1, iz1], [ix1, y1 + 0.15, iz1], [ix0, y0 + 0.15, iz0], KERB);
-        quad([x0, y0, z0], [x1, y1, z1], [x1, y1 + 0.15, z1], [x0, y0 + 0.15, z0], CONCRETE);
-        // the railing, 0.15 m in from the edge: rails at 1.1 m and 0.2 m, wavy bars between, a mesh behind to 1.45 m
-        const rx0 = x0 - nx * 0.15, rz0 = z0 - nz * 0.15, rx1 = x1 - nx * 0.15, rz1 = z1 - nz * 0.15;
-        const g0 = y0 + 0.15, g1 = y1 + 0.15;
-        // (thin parts as strips, drawn from both sides: a face and, for the top rail, its top)
-        rail(rx0, rz0, rx1, rz1, g0 + 1.05, g1 + 1.05, 0.07, nx, nz, 0.08, STEEL);
-        rail(rx0, rz0, rx1, rz1, g0 + 0.18, g1 + 0.18, 0.06, nx, nz, 0, STEEL);
-        const seg = Math.hypot(rx1 - rx0, rz1 - rz0);
-        for (let d = 0.075; d < seg; d += 0.15) {
-          const t = d / seg, bx2 = rx0 + (rx1 - rx0) * t, bz2 = rz0 + (rz1 - rz0) * t, gy = g0 + (g1 - g0) * t;
-          // (a bar: a thin strip along the edge, one quad, narrow at its foot and wide at its head and the next the other
-          // way round: the pressed wave of the Bussa's bars, seen from the road)
-          const flip = Math.round(d / 0.15) % 2, w0 = flip ? 0.024 : 0.012, w1 = flip ? 0.012 : 0.024;
-          quad([bx2 - ux * w0, gy + 0.24, bz2 - uz * w0], [bx2 + ux * w0, gy + 0.24, bz2 + uz * w0], [bx2 + ux * w1, gy + 1.05, bz2 + uz * w1], [bx2 - ux * w1, gy + 1.05, bz2 - uz * w1], STEEL);
-        }
-        // the mesh on its frame, 0.08 m behind the bars, to 1.45 m: its wires as thin strips, so it is seen through as
-        // the street view's is (a solid panel read as a wall from the street below)
-        for (const y of [0.55, 0.85, 1.15]) rail(rx0 + nx * 0.08, rz0 + nz * 0.08, rx1 + nx * 0.08, rz1 + nz * 0.08, g0 + y, g1 + y, 0.012, nx, nz, 0, MESH);
-        rail(rx0 + nx * 0.08, rz0 + nz * 0.08, rx1 + nx * 0.08, rz1 + nz * 0.08, g0 + 1.42, g1 + 1.42, 0.06, nx, nz, 0.05, STEEL);
-        stats.railing += seg;
-      }
+      vote += onDeck((ax + bx) / 2 - ((bz - az) / L) * 0.3, (az + bz) / 2 + ((bx - ax) / L) * 0.3) ? -1 : 1;
     }
-  }
-  // posts every 2.4 m along the railing (their own walk, so they do not crowd at short edges)
-  for (const ring of whole) {
-    const pts: [number, number][] = ring.map((q) => [q.X / CM, q.Y / CM]);
-    let carry = 0;
-    for (let k = 0; k < pts.length; k++) {
-      const [ax, az] = pts[k], [bx, bz] = pts[(k + 1) % pts.length];
+    const sgn = vote >= 0 ? 1 : -1;
+    // each edge's outward normal; each corner's inward offset at d, mitred (held at 2.5 times d at a sharp corner)
+    const nrm = pts.map((p, k) => { const [bx, bz] = pts[(k + 1) % n], L = Math.hypot(bx - p[0], bz - p[1]) || 1; return [(-(bz - p[1]) / L) * sgn, ((bx - p[0]) / L) * sgn]; });
+    const inset = (d: number) => pts.map((p, k) => {
+      const n0 = nrm[(k - 1 + n) % n], n1 = nrm[k], mx = n0[0] + n1[0], mz = n0[1] + n1[1], ml = Math.hypot(mx, mz);
+      if (ml < 0.2) return [p[0] - n1[0] * d, p[1] - n1[1] * d];
+      const ux = mx / ml, uz = mz / ml, len = Math.min(d * 2.5, d / Math.max(0.4, ux * n1[0] + uz * n1[1]));
+      return [p[0] - ux * len, p[1] - uz * len];
+    });
+    const K = inset(0.45), R = inset(0.15), M = inset(0.04);
+    let walked = 0, nextPost = 0, nextBar = 0.06, nextWire = 0;
+    for (let k = 0; k < n; k++) {
+      const j = (k + 1) % n, [ax, az] = pts[k], [bx, bz] = pts[j];
       const L = Math.hypot(bx - ax, bz - az);
       if (L < 0.05) continue;
-      const ux = (bx - ax) / L, uz = (bz - az) / L, mx = (ax + bx) / 2, mz = (az + bz) / 2;
-      const out = onDeck(mx - uz * 0.3, mz + ux * 0.3) ? -1 : 1, nx = -uz * out, nz = ux * out;
-      let d = carry;
-      for (; d < L; d += 2.4) {
-        const x = ax + ux * d - nx * 0.1, z = az + uz * d - nz * 0.1, y = H(x - nx * 0.2, z - nz * 0.2);
-        if (y < 0.6) continue;
-        box(x - ux * 0.04, z - uz * 0.04, x + ux * 0.04, z + uz * 0.04, y + 0.15, y + 1.5, y + 0.15, y + 1.5, 0.04, STEEL);
+      const [nx, nz] = nrm[k];
+      const pieces = Math.max(1, Math.ceil(L / 2));
+      stats.edges++;
+      for (let q = 0; q < pieces; q++) {
+        const t0 = q / pieces, t1 = (q + 1) / pieces;
+        const lp = (A: number[][], t: number) => [A[k][0] + (A[j][0] - A[k][0]) * t, A[k][1] + (A[j][1] - A[k][1]) * t];
+        const [x0, z0] = lp(pts as unknown as number[][], t0), [x1, z1] = lp(pts as unknown as number[][], t1);
+        const y0 = H(x0 - nx * 0.3, z0 - nz * 0.3), y1 = H(x1 - nx * 0.3, z1 - nz * 0.3);
+        const seg = Math.hypot(x1 - x0, z1 - z0);
+        if (y0 < 0.3 && y1 < 0.3) { walked += seg; continue; } // (where the deck comes down to the street: no edge)
+        // the fascia: DECK_DEPTH deep, or to the ground where the deck is an embankment, up to the kerb's top
+        const b0 = y0 < EMBANKMENT ? 0 : y0 - DECK_DEPTH, b1 = y1 < EMBANKMENT ? 0 : y1 - DECK_DEPTH;
+        quad([x0, b0, z0], [x1, b1, z1], [x1, y1 + 0.15, z1], [x0, y0 + 0.15, z0], CONCRETE);
+        if (y0 < 0.6 && y1 < 0.6) { walked += seg; continue; }
+        // (after a stretch with no railing, the bars, posts and wires start afresh where it starts again)
+        if (nextBar < walked) nextBar = walked + 0.06;
+        if (nextPost < walked) nextPost = walked;
+        if (nextWire < walked) nextWire = walked;
+        // the low concrete kerb: its top from the edge to its inner line, and its inner face
+        const [kx0, kz0] = lp(K, t0), [kx1, kz1] = lp(K, t1);
+        quad([x0, y0 + 0.15, z0], [x1, y1 + 0.15, z1], [kx1, y1 + 0.15, kz1], [kx0, y0 + 0.15, kz0], KERB);
+        quad([kx0, y0, kz0], [kx1, y1, kz1], [kx1, y1 + 0.15, kz1], [kx0, y0 + 0.15, kz0], KERB);
+        // the railing on the kerb, 0.15 m in: a top rail with its top, a bottom rail
+        const [rx0, rz0] = lp(R, t0), [rx1, rz1] = lp(R, t1);
+        const g0 = y0 + 0.15, g1 = y1 + 0.15, rl = Math.hypot(rx1 - rx0, rz1 - rz0) || 1, ux = (rx1 - rx0) / rl, uz = (rz1 - rz0) / rl;
+        rail(rx0, rz0, rx1, rz1, g0 + 1.02, g1 + 1.02, 0.08, nx, nz, 0.07, STEEL);
+        rail(rx0, rz0, rx1, rz1, g0 + 0.16, g1 + 0.16, 0.06, nx, nz, 0, STEEL);
+        const at = (d: number) => { const t = Math.max(0, Math.min(1, d / rl)); return [rx0 + (rx1 - rx0) * t, rz0 + (rz1 - rz0) * t, g0 + (g1 - g0) * t]; };
+        // the vertical bars every 0.12 m along the whole railing, each pressed in a wave (three strips, swung along it)
+        for (; nextBar < walked + seg; nextBar += 0.12) {
+          const [bx2, bz2, gy] = at(nextBar - walked), W = 0.009, S = [0, 0.024, -0.024, 0], Y = [0.22, 0.49, 0.76, 1.02];
+          for (let w = 0; w < 3; w++) {
+            const sa = S[w], sb = S[w + 1];
+            quad([bx2 + ux * (sa - W), gy + Y[w], bz2 + uz * (sa - W)], [bx2 + ux * (sa + W), gy + Y[w], bz2 + uz * (sa + W)], [bx2 + ux * (sb + W), gy + Y[w + 1], bz2 + uz * (sb + W)], [bx2 + ux * (sb - W), gy + Y[w + 1], bz2 + uz * (sb - W)], STEEL);
+          }
+        }
+        // steel posts every 2.4 m (taller where the mesh screen stands behind)
+        const high = Math.min(y0, y1) >= 4.5;
+        for (; nextPost < walked + seg; nextPost += 2.4) {
+          const [px, pz, gy] = at(nextPost - walked);
+          box(px - ux * 0.04, pz - uz * 0.04, px + ux * 0.04, pz + uz * 0.04, gy, gy + 1.12, gy, gy + 1.12, 0.04, STEEL);
+          if (high) { const [mx, mz] = [px + nx * 0.11, pz + nz * 0.11]; box(mx - ux * 0.03, mz - uz * 0.03, mx + ux * 0.03, mz + uz * 0.03, gy, gy + 2.05, gy, gy + 2.05, 0.03, STEEL); }
+        }
+        // over the tracks and the street (the deck 4.5 m up and more), a mesh screen behind the bars on the outer side,
+        // to 2 m: its frame, its wires both ways every 0.2 m
+        if (high) {
+          const [mx0, mz0] = lp(M, t0), [mx1, mz1] = lp(M, t1);
+          rail(mx0, mz0, mx1, mz1, g0 + 1.98, g1 + 1.98, 0.06, nx, nz, 0.05, STEEL);
+          for (let h = 0.3; h < 1.95; h += 0.2) rail(mx0, mz0, mx1, mz1, g0 + h, g1 + h, 0.012, nx, nz, 0, MESH);
+          const ml = Math.hypot(mx1 - mx0, mz1 - mz0) || 1;
+          for (; nextWire < walked + seg; nextWire += 0.2) {
+            const t = Math.max(0, Math.min(1, (nextWire - walked) / ml)), wx = mx0 + (mx1 - mx0) * t, wz = mz0 + (mz1 - mz0) * t, gy = g0 + (g1 - g0) * t;
+            quad([wx - ux * 0.006, gy + 0.3, wz - uz * 0.006], [wx + ux * 0.006, gy + 0.3, wz + uz * 0.006], [wx + ux * 0.006, gy + 1.98, wz + uz * 0.006], [wx - ux * 0.006, gy + 1.98, wz - uz * 0.006], MESH);
+          }
+        } else nextWire = walked + seg;
+        stats.railing += seg;
+        walked += seg;
       }
-      carry = d - L;
     }
   }
   // the kerb where the carriageway meets the pavement or car park beside it
@@ -426,6 +479,62 @@ export function deckStructure(deck: PolySet, decks: Decks, top: DeckTop, clear: 
       carry = d - L;
     }
   }
-  stats.railing = Math.round(stats.railing); stats.kerbs = Math.round(stats.kerbs); stats.lamps = lamps.length / 4;
-  return { position: Float32Array.from(P), normal: Float32Array.from(N), color: Uint8Array.from(C), index: Uint32Array.from(I), lamps: Float32Array.from(lamps), stats };
+  // the car park's bays: their two long lines, 5 m by 0.1 m, on the deck (x, z in dm, the bay's axis in milliradians)
+  if (bays) for (let i = 0; i + 3 < bays.length; i += 4) {
+    const x = bays[i] / 10, z = bays[i + 1] / 10, h = bays[i + 2] / 1000, ux = Math.cos(h), uz = Math.sin(h), y = H(x, z) + 0.015;
+    for (const sd of [-1.25, 1.25]) {
+      const cx = x - uz * sd, cz = z + ux * sd, ox = -uz * 0.05, oz = ux * 0.05;
+      quad([cx - ux * 2.5 - ox, y, cz - uz * 2.5 - oz], [cx + ux * 2.5 - ox, y, cz + uz * 2.5 - oz], [cx + ux * 2.5 + ox, y, cz + uz * 2.5 + oz], [cx - ux * 2.5 + ox, y, cz - uz * 2.5 + oz], BAY);
+    }
+    stats.bays++;
+  }
+  // the carriageway's yellow edge lines, 0.12 m wide, 0.3 m in from each edge, where the deck stands off the street
+  for (const [ax, az, bx, bz, ha, hb, half] of decks.segments()) {
+    const L = Math.hypot(bx - ax, bz - az);
+    if (L < 0.5 || (ha < 0.3 && hb < 0.3)) continue;
+    const ux = (bx - ax) / L, uz = (bz - az) / L, nx = -uz, nz = ux;
+    for (const sd of [-1, 1]) {
+      const o = (half - 0.3) * sd, x0 = ax + nx * o, z0 = az + nz * o, x1 = bx + nx * o, z1 = bz + nz * o;
+      const y0 = Math.max(0, ha) + 0.016, y1 = Math.max(0, hb) + 0.016;
+      quad([x0 - nx * 0.06, y0, z0 - nz * 0.06], [x1 - nx * 0.06, y1, z1 - nz * 0.06], [x1 + nx * 0.06, y1, z1 + nz * 0.06], [x0 + nx * 0.06, y0, z0 + nz * 0.06], YELLOW);
+    }
+  }
+  // a zebra across the carriageway (x, z in dm, its heading in milliradians, the half width in dm): 0.5 m bars every
+  // metre, 3 m long
+  if (zebras) for (let i = 0; i + 3 < zebras.length; i += 4) {
+    const x = zebras[i] / 10, z = zebras[i + 1] / 10, h = zebras[i + 2] / 1000, half = zebras[i + 3] / 10 - 0.4;
+    const ux = Math.cos(h), uz = Math.sin(h), nx = -uz, nz = ux, y = H(x, z) + 0.017;
+    for (let o = -half + 0.25; o <= half - 0.25; o += 1) {
+      const cx = x + nx * o, cz = z + nz * o;
+      quad([cx - ux * 1.5 - nx * 0.25, y, cz - uz * 1.5 - nz * 0.25], [cx + ux * 1.5 - nx * 0.25, y, cz + uz * 1.5 - nz * 0.25], [cx + ux * 1.5 + nx * 0.25, y, cz + uz * 1.5 + nz * 0.25], [cx - ux * 1.5 + nx * 0.25, y, cz - uz * 1.5 + nz * 0.25], BAY);
+    }
+  }
+  // the lights under the deck and along its edges, where it stands 4.5 m up or more: on a 10 m grid over the whole slab
+  // and every 8 m along its outer edge, 2 m in, so the street under it, its underside, its fascia and its railing are
+  // lit at night from the lamps' light field like every other surface (x, z)
+  const soffit: number[] = [];
+  {
+    let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
+    for (const ring of whole) for (const q of ring) { x0 = Math.min(x0, q.X / CM); x1 = Math.max(x1, q.X / CM); z0 = Math.min(z0, q.Y / CM); z1 = Math.max(z1, q.Y / CM); }
+    for (let x = Math.floor(x0 / 10) * 10 + 5; x < x1; x += 10) for (let z = Math.floor(z0 / 10) * 10 + 5; z < z1; z += 10) if (onDeck(x, z) && H(x, z) >= 4.5) soffit.push(x, z);
+    for (const ring of whole) {
+      const pts: [number, number][] = ring.map((q) => [q.X / CM, q.Y / CM]);
+      let carry = 4;
+      for (let k = 0; k < pts.length; k++) {
+        const [ax, az] = pts[k], [bx, bz] = pts[(k + 1) % pts.length], L = Math.hypot(bx - ax, bz - az);
+        if (L < 0.05) continue;
+        const ux = (bx - ax) / L, uz = (bz - az) / L;
+        let d = carry;
+        for (; d < L; d += 8) {
+          for (const sd of [1, -1]) {
+            const x = ax + ux * d - uz * 2 * sd, z = az + uz * d + ux * 2 * sd;
+            if (onDeck(x, z) && H(x, z) >= 4.5) { soffit.push(x, z); break; }
+          }
+        }
+        carry = d - L;
+      }
+    }
+  }
+  stats.railing = Math.round(stats.railing); stats.kerbs = Math.round(stats.kerbs); stats.lamps = lamps.length / 4; stats.soffit = soffit.length / 2;
+  return { position: Float32Array.from(P), normal: Float32Array.from(N), color: Uint8Array.from(C), index: Uint32Array.from(I), lamps: Float32Array.from(lamps), soffit: Float32Array.from(soffit), stats };
 }

@@ -54,7 +54,7 @@ export const ARM = 1.9;
  * sides, on the pavement behind the measured kerb; never inside a junction mouth, never next to a signal.
  * `houses` (src/city/placement.ts): a post whose swan neck would reach into a wall at its height is not planted.
  */
-export function streetLamps(st: Streets, uNight: { value: number }, raster: Raster, degree: Uint16Array, poles: [number, number][], kit?: StreetKitBatches, hung: number[] = [], houses?: Footprints, deckLamps?: ArrayLike<number>) {
+export function streetLamps(st: Streets, uNight: { value: number }, raster: Raster, degree: Uint16Array, poles: [number, number][], kit?: StreetKitBatches, hung: number[] = [], houses?: Footprints, deckLamps?: ArrayLike<number>, soffit: ArrayLike<number> = []) {
   const spots: number[] = [];
   const heads: number[] = [];
   /** per post: the height it stands at (a deck's) */
@@ -135,9 +135,9 @@ export function streetLamps(st: Streets, uNight: { value: number }, raster: Rast
     spots.push(x, z); ys.push(y); heads.push(hd);
     addPt(x, z, 12);
   }
-  const n = spots.length / 2, nh = hung.length / 2;
+  const n = spots.length / 2, nh = hung.length / 2, ns = soffit.length / 2;
   const geo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
-  const pools = new THREE.InstancedMesh(geo, glowMaterial(0xffb066, uNight, 'pool'), n + nh);
+  const pools = new THREE.InstancedMesh(geo, glowMaterial(0xffb066, uNight, 'pool'), n + nh + ns);
   const posts = new THREE.InstancedMesh(getModel('lamp') ?? lampPost(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.3 }), n);
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1);
   /** where each lamp's light falls from: x, z */
@@ -159,6 +159,11 @@ export function streetLamps(st: Streets, uNight: { value: number }, raster: Rast
     const s = 17 + ((i * 7919) % 5);
     pools.setMatrixAt(n + i, m.makeScale(s, 1, s).setPosition(hung[i * 2], 0.06, hung[i * 2 + 1]));
     lights.push(hung[i * 2], hung[i * 2 + 1]);
+  }
+  // the lights fixed under the decks (src/city/decks.ts): their light on the street below, the underside and the fascia
+  for (let i = 0; i < ns; i++) {
+    pools.setMatrixAt(n + nh + i, m.makeScale(14, 1, 14).setPosition(soffit[i * 2], 0.06, soffit[i * 2 + 1]));
+    lights.push(soffit[i * 2], soffit[i * 2 + 1]);
   }
   // (the redesign's desktop tier: the lamps' light is laid by the air pass from one picture of the whole map, on
   // stone, cars and house fronts alike, and the pools are not drawn)

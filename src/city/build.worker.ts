@@ -71,6 +71,8 @@ export interface CityBuild {
   decks?: DeckStructure;
   /** lamp posts along the outer edge of a deck's slab (src/city/decks.ts): x, z, height, heading */
   deckLamps?: Float32Array;
+  /** lights under the decks, for the lamps' light field (src/city/decks.ts): x, z */
+  deckSoffit?: Float32Array;
   /** the decks' top, at their heights, for the street's material (as the ground's buffers: x, y, z; colour; surface) */
   deckTop?: { position: Float32Array; index: Uint32Array; color: Uint8Array; surf: Uint8Array };
   /** ?v=next only: every wall drawn from the ground up (ax, az, bx, bz, top in metres): what hides the city behind it */
@@ -105,6 +107,8 @@ const BRICK = [0xa65c42, 0x9b5440, 0xb0664a].map(hex);
 const FLAT_ROOFS = [0x8f8a82, 0x9b968d, 0x86827c, 0xa39d92].map(hex);
 const LANDMARK_WALL = hex(0xeee7da);
 
+/** a deck's car park and its cycle track (src/city/decks.ts): a lighter grey asphalt, a light strip */
+const CAR_PARK = hex(0x75736e), CYCLE_TRACK = hex(0xb9b2a4);
 const G = {
   ground: hex(0xbdb4a4),
   plaza: hex(0xd9cdb6),
@@ -868,7 +872,7 @@ function buildGround(f: CityFile) {
   void degree;
   // the decks' top (each vertex at the deck's height): not in the ground, which is paint laid in order without depth,
   // but handed over on its own and drawn with the street's material over everything under it
-  if (f.asphalt.deck?.rings.length) deck = deckTop(f.asphalt.deck, new Decks(f.graph), f.asphalt.deckSide);
+  if (f.asphalt.deck?.rings.length) deck = deckTop(f.asphalt.deck, new Decks(f.graph), f.asphalt.deckSide, 4, f.asphalt.deckWalk, f.asphalt.deckCycle);
   const xz = P.out();
   const xyz = new Float32Array((xz.length / 2) * 3);
   for (let k = 0, j = 0; k < xz.length; k += 2, j += 3) { xyz[j] = xz[k]; xyz[j + 2] = xz[k + 1]; }
@@ -1120,16 +1124,19 @@ self.onmessage = async (e: MessageEvent<{ url?: string; next?: boolean; detail?:
             }
             return true;
           };
-          const { stats: ds, lamps: deckLamps, ...decks } = deckStructure(f.asphalt.deck, new Decks(f.graph), deck, clear, f.asphalt.deckSide);
+          const { stats: ds, lamps: deckLamps, soffit, ...decks } = deckStructure(f.asphalt.deck, new Decks(f.graph), deck, clear, f.asphalt.deckSide, f.asphalt.deckBays, f.asphalt.deckZebras);
           build.deckLamps = deckLamps;
-          transfer.push(deckLamps.buffer);
-          // (the carriageway in the street's asphalt, the pavement and car park beside it in the pavement's stone)
+          build.deckSoffit = soffit;
+          transfer.push(deckLamps.buffer, soffit.buffer);
+          // (the carriageway in the street's dark asphalt, the car park in a lighter grey, the footways in the pavement's
+          // stone, the cycle track a light strip beside the carriageway, as in the aerial reference)
           const n = deck.position.length / 3, color = new Uint8Array(n * 3), surf = new Uint8Array(n);
-          for (let k = 0; k < n; k++) { color.set(deck.side[k] ? G.sidewalk : G.asphalt, k * 3); surf[k] = deck.side[k] ? 3 : 1; }
+          const COL = [G.asphalt, CAR_PARK, G.sidewalk, CYCLE_TRACK], SURFS = [1, 1, 3, 0];
+          for (let k = 0; k < n; k++) { color.set(COL[deck.kind[k]], k * 3); surf[k] = SURFS[deck.kind[k]]; }
           build.decks = decks;
           build.deckTop = { position: deck.position, index: deck.index, color, surf };
           stats.deckTris = decks.index.length / 3 + deck.index.length / 3;
-          Object.assign(stats, { deckEdges: ds.edges, deckRailing: ds.railing, deckKerbs: ds.kerbs, deckPiers: ds.piers, deckAbutments: ds.abutments, deckSteep: ds.steep, deckSlabLamps: ds.lamps });
+          Object.assign(stats, { deckEdges: ds.edges, deckRailing: ds.railing, deckKerbs: ds.kerbs, deckPiers: ds.piers, deckAbutments: ds.abutments, deckSteep: ds.steep, deckSlabLamps: ds.lamps, deckBays: ds.bays, deckSoffitLights: ds.soffit });
           transfer.push(decks.position.buffer, decks.normal.buffer, decks.color.buffer, decks.index.buffer, deck.position.buffer, deck.index.buffer, color.buffer, surf.buffer);
         }
         transfer.push(ground.position.buffer, ground.color.buffer, ground.index.buffer, ground.surf.buffer, skirt.position.buffer, skirt.alpha.buffer, skirt.index.buffer);

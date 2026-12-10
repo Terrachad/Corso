@@ -3,6 +3,8 @@ import { uploadInstances } from './instanceUpload';
 import { mergeGeometries, toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { dressHero } from './carLamps';
+import { NEXT } from '../flags';
+import { mergeHero } from './models/heroAtlas';
 
 /**
  * Procedural cars. Each body is lofted from cross-sections along +x (forward), y up, z to the side:
@@ -518,8 +520,14 @@ export async function loadHeroModel(url: string) {
   });
   // lit headlamps and tail lamps, and windows of dark tinted glass that show the cabin (carLamps.ts)
   dressHero(heroModel);
+  // (?v=next&hero=atlas) its opaque parts on one material per node (models/heroAtlas.ts): about 9 draws for 35
+  if (HERO_ATLAS) heroPaint = mergeHero(heroModel);
   return true;
 }
+
+/** (?v=next&hero=atlas) the hero's opaque parts merged onto one material */
+export const HERO_ATLAS = NEXT && new URLSearchParams(location.search).get('hero') === 'atlas';
+let heroPaint: ReturnType<typeof mergeHero> = null;
 
 function modelledHero(color: number) {
   const root = heroModel!.clone(true);
@@ -534,6 +542,7 @@ function modelledHero(color: number) {
       m.receiveShadow = true;
       const mats = Array.isArray(m.material) ? m.material : [m.material];
       for (const mat of mats as THREE.MeshStandardMaterial[]) {
+        if (mat.userData.heroAtlas) continue;
         mat.envMapIntensity = 1.2;
         if (/paint/i.test(mat.name)) { paint = mat; mat.userData.base = mat.color.clone(); }
       }
@@ -546,7 +555,7 @@ function modelledHero(color: number) {
   });
   root.userData.wheels = wheels;
   root.userData.wheelR = 0.345;
-  root.userData.paint = paint;
+  root.userData.paint = paint ?? heroPaint;
   void color;
   return root as unknown as THREE.Mesh;
 }

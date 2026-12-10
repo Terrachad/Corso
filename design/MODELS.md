@@ -532,3 +532,199 @@ better furniture will still render with one roughness and no light. That loader 
 3. **Borderline ages:** the Corolla (2014), Up! (2011) and Giulietta (2010) against the "no old cars" rule.
 4. **The Iveco Daily**: tell the author and download 249 MB, or take the Ducato.
 5. **Read Sketchfab's licence page once** for the "Free Standard" tram.
+
+---
+
+## 10. Build record (2026-12-10): cars on one atlas, the hero on one material, tree rows
+
+Sections 1 to 9 are the audit of 2026-12-08 and stand as written. This section is what was built after it, on
+branch `models`. Everything is behind `?v=next` and behind its own switch; without a switch the app loads the
+classic files and draws them as before. Nothing here has been seen in the app yet unless a line says so.
+
+### 10.1 Traffic and parked cars: one atlas a car (`?v=next&cars=atlas`)
+
+**Why.** Pass 8 counted the cars at A at about 160 of the scene's 517 draw calls (parked 90, traffic 35, hero 35).
+A model was 15 to 21 materials and four wheel sets, so a near car was 20 to 30 draws.
+
+**What a car is now** (`tools/blender/car_atlas.py`, from the same sources as before, `models/*.glb`):
+
+| Level | Draws | What is in it |
+|---|---|---|
+| near | 2 | one mesh: panels, lamps, cabin, underbody and the four wheels; one see-through mesh: windows and lamp lenses |
+| mid | 1 | body on fewer triangles, glass closed and opaque, four lighter wheels |
+| far | 1 | under 2,500 triangles, its own 256 px textures baked from the near copy; also the shadow stand-in |
+
+- **Wheels** are part of the body's mesh and roll and steer in the vertex shader (a per-vertex axle point and
+  front/rear flag, a per-car roll and steer angle). One wheel is unwrapped and baked; the other three are the
+  same mesh at their axles.
+- **The cabin** (lining seen from inside only, seats, dashboard, wheel on the left) is built in Blender from the
+  glass's shape, as `carLamps.ts` built it at load, and baked into the atlas. The car is drawn single-sided so
+  the lining's near wall is not there.
+- **Textures per car:** colour 1024 (and a 2048 copy behind `cars=atlas2k`); occlusion, roughness and metalness 1024; a mask at 512 (red: paint, green:
+  lamp). The far copy has the same three at 256.
+- **The finish is set by what a part is**, read from its material's name, not by the source file (the Punto's
+  materials were all roughness 1, the Fiat's paint roughness 0):
+  - paint: the car's own colour where the mask says so, roughness 0.42 under a clear coat (0.06), flakes in the
+    base layer within about 3 m of the lens;
+  - chrome and mirrors: metal, roughness 0.08; rims metal 0.9, roughness 0.3; tyres 0.86; plastics 0.62;
+  - glass: dark tint with a real reflection, see-through at the near level;
+  - lamps: housings glow with the night through the mask (heads warm, 0.18 by day; tails red), clear lenses
+    over them; parked cars keep theirs dark.
+- **Occlusion is baked** (48 samples, the other three wheels and the ground in place), so sills, arches and
+  panel gaps darken in ambient light.
+- A flat paint is baked white so the tint is the colour (a "white" Prius was 0.3 grey-green at the near level
+  before: its paint factor multiplied the tint). The Fiat's painted livery keeps its stripes and its mirror caps:
+  paint is where its picture is light and unsaturated.
+
+**In the app** (`src/render/models/atlasCar.ts`, `modelFleet.ts`, `parkedCars.ts`): each car file is loaded once
+and shared by the traffic and the parked fleet (the classic path loads and decodes each twice). `ModelFleet`'s
+interface is unchanged, so `main.ts` is not edited. Parked cars use near to 20 m, mid to 45 m, far beyond;
+traffic keeps `main.ts`'s 24 and 42 m. The one-mesh flat-colour copy is not used for atlas cars: the far copy
+is one draw already and has its windows, lamps and grille in its texture.
+
+**Counts.**
+
+| | Fiat 500 | Punto | Prius |
+|---|---|---|---|
+| triangles near / mid / far, atlas | 39,324 / 8,669 / 2,400 | 28,583 / 8,845 / 2,399 | 19,352 / 7,735 / 2,393 |
+| triangles near / mid / far, classic | 36,301 / 19,710 / 12,291 | 33,101 / 24,211 / 15,559 | 19,068 / 12,913 / 11,259 |
+| draws near / mid / far, atlas | 2 / 1 / 1 | 2 / 1 / 1 | 2 / 1 / 1 |
+| draws near, classic (materials + 4 wheel sets + cabin) | about 30 | about 25 | about 33 |
+| download, atlas (GLB + six textures) | 2.6 MB | 2.3 MB | 2.1 MB |
+| download, classic | 4.8 MB | 4.8 MB | 3.4 MB |
+
+- Draw calls for cars, by construction: at most 4 per model per fleet in a frame (near 2, mid 1, far 1), so 24
+  for three models in two fleets, plus 3 shadow stand-ins, against about 125 counted at A. Not yet counted in
+  the app.
+- Texture memory, computed (RGBA8 with mip chain), at the 2048 colour atlas: 22.4 + 5.6 + 1.4 MB a car, 1.0 MB
+  for the far set: about 30 MB a car, 91 MB for three (the default is now 1024: 13.6 MB a car, 40 MB; see 10.6). The classic files come to roughly 55 MB (estimated from their image sizes, each
+  loaded twice). **This is up by about 36 MB.** The 2048 colour atlas is the cost: at 1024 the Fiat's stripe
+  lettering was mush at 6 m (`review/ca-fiat_500-front.png` is the 2048 bake). `--base 1024` brings the total
+  to 40 MB; block-compressed textures would bring 91 MB to about 23 MB and are the better cut.
+- Bake time: 25 to 31 s a car on the CPU.
+
+**Renders** (Cycles, CPU, 32 to 48 samples, a 22 degree warm sun; `tools/blender/car_atlas_render.py`), all
+looked at: `review/ca-punto-lods.png`, `ca-fiat_500-lods.png` (near, mid, far side by side, red),
+`ca-punto-front.png`, `ca-fiat_500-front.png`, `ca-prius-front.png`, `ca-prius-rear.png` (near, 6 m, white),
+`ca-fiat_500-faces.png` (back faces in magenta: none on a body from outside; the far Fiat shows a slit at a door
+edge). `ca-punto-faces.png` and `ca-prius-faces.png` were rendered and not opened. Cycles shows the atlas, the
+shapes and the lacquer; it does not show the app's glass, flakes, lamps at night or the wheels rolling.
+
+**Still wrong or not verified.**
+- Nothing above has run in the app: the loader, the shader patches (tint by mask, clear coat by mask, lamps,
+  flakes, the wheels' roll), the shadow stand-in and the counts are all unverified. `tsc` passes.
+- The far copy is lumpy seen closer than about 30 m (it is used from 42 and 45 m). The Fiat's far copy has a
+  slit at a door edge.
+- Door panels on the Punto and the Prius show uneven highlights: the source meshes are coarse there, and
+  welding the vertices for the unwrap dropped their split normals.
+- No car has a number plate. The Prius source's plate texture reads "SAN ANDREAS"; no plate part is on the
+  body, so it is not seen. Italian plates are to be added in the bake.
+- The Prius has clear tail-lamp lenses over a grey housing: no red by day. No taxi roof sign.
+- The atlas is about half empty in places (many small charts); a tighter unwrap would sharpen everything.
+- Night, the other looks and the lite tier were not looked at. The lite tier and the classic app do not use
+  the atlas cars.
+- The models themselves are unchanged: section 9's open questions on their origin and age stand.
+
+### 10.2 The hero on one material (`?v=next&hero=atlas`)
+
+The Outlaw is 26 materials and 35 draws. `src/render/models/heroAtlas.ts` merges, at load, every opaque part of
+a node (the body, each wheel set) into one mesh on one material. Nothing is baked or resampled:
+- the materials' textures are set side by side at their own size in three sheets (colour, metal-roughness,
+  normal), each inside a 16 px border of its own repeat;
+- what differed between materials is carried per vertex: colour, roughness and metalness factors, clear coat,
+  how strongly it mirrors, lamp;
+- the paint settings `main.ts` gives the separate materials under the redesign (clear coat on the paint, chrome
+  that mirrors) are written into those per-vertex values, and the crash tint is a uniform, so `main.ts` needs no
+  edit;
+- windows and lenses stay as they are; a part whose texture repeats over more than three squares (the bumpers)
+  keeps its own material.
+
+Expected: about 9 draws for 35 (body 1, bumpers 1, four see-through materials, three wheel sets). Texture
+memory: three sheets of 2176 px, about 76 MB with mips against about 39 MB for the 28 separate maps.
+**Not verified at all:** it has not been loaded. "No visible change" needs a pixel comparison of the same held
+moment with and without the switch; until that is done the switch stays off.
+
+**Mirrored decals.** The race number and decals read mirrored on the car's far side (`review/w1-k2.jpg`): the
+model maps both sides onto one picture. A fix needs a second, un-mirrored copy of those decals and new UVs on
+one side, which changes the model; left as it is, by the owner's rule on the hero.
+
+### 10.3 Tree rows
+
+- A row tree fitted into a tight spot (scale down to 0.63) keeps at least 0.95 of its height: it gets narrower,
+  not shorter, so its lowest leaves on the road side stay over 5.5 m (`avenueTrees.ts`). Not seen in the app.
+- `LAMP_CLEAR` was re-read against the grown trees, measured from `trees-near.glb` (the furthest wood from the
+  stem per metre of height, six row variants): 0.9 m at 4 m, 1.4 m at 5 m, 2.3 m at 6 m, 5.9 m at 7 m, 5.8 to
+  9.3 m from 8 m up. At 5.0 m a lamp's shaft is clear of every limb up to 7 m; its head (8.6 m up) is in the
+  crown's outer wood. Clearing the head would take 8.5 m and two trees in five. The value stays 5.0; the cure
+  is lamps hung over the roadway on planted streets (the furniture milestone).
+- `treeFeet(trees)` lists each row tree's foot (x, z, trunk and flare radius) for the world's tree pits.
+- Not started: the crown as a vase over the road, the far crowns' white speckle, bark pale high up, dithered
+  cross-fades between levels and into the impostor.
+
+### 10.4 Not started
+
+Street furniture (the whole of milestone 2). Two notes for it from the world lead: with `?world=drops` the
+pavement ramps down to 4 cm at each zebra end over 1.45 m, so furniture and trees must take their height from
+the pavement surface or stay out of the ramps (zebra ends are exported from `src/city/roadMarks.ts`).
+
+### 10.6 In the app (2026-12-10, one sitting, 1891 x 884, `sera`, the pane hidden)
+
+Loads: `?v=next&still` (classic), `&cars=atlas2k`, `&cars=atlas&hero=atlas` (four times, a new tab each). All came
+up; no shader or WebGL error in the console (only 403s for the fonts, which the worktree's junctioned
+`node_modules` causes on the review server).
+
+**Counted with `__milano.census()`, held frames:**
+
+| | classic | atlas |
+|---|---|---|
+| parked cars at A: draw calls / triangles | 133 / 438k | 11 / 284k |
+| parked cars at K (9 m from the hero, from the road side) | 113 / 418k | 8 to 9 / 290k to 348k |
+| hero car | 35 / 74k | 9 / 74k (`hero=atlas`) |
+
+Traffic was 2 to 3 calls in every load (few cars about, and the classic ones in their one-mesh copy), so it is
+not compared. The whole frame's calls were not read (`renderer.info` reads zero between frames); the bench has
+them.
+
+**Frames, looked at:** `review/m1-a-atlas2k.jpg` (A: the parked rows read as real cars, glass dark with the cabin
+faint behind it), `m1-k-atlas2k.jpg` (K: a white Prius, a dark Punto and a red Fiat at 10 to 15 m, in shade),
+an earlier K from the pavement side (cars across the street at 25 to 40 m in their mid and far copies read as
+cars; overwritten by the later K), `m1-cars-k-compare.png` (classic / atlas 1024 / atlas 2048, enlarged twice),
+`m1-hero-k-compare.png` (classic / merged / difference x8). Taken, seen only as crops in those sheets:
+`m1-a-classic.jpg`, `m1-k-classic.jpg`, `m1-a-atlas-hero.jpg`, `m1-k-atlas-hero.jpg`. `m1-t-atlas2k.jpg` and
+`m1-hero-a-compare.png` were not opened.
+
+**What the frames said, and what was changed after them (the changes are not yet seen in the app):**
+- 1024 against 2048 colour at 12 to 15 m: the Fiat's stripe lettering is a little crisper at 2048 and nothing
+  else differs. **1024 is the default** (`cars=atlas`, about 40 MB for three cars against about 55 MB classic);
+  2048 is `cars=atlas2k` (about 91 MB).
+- The dark Punto looked dirty: blotches and pale lines at door edges. The weld for the unwrap had dropped the
+  sources' normals: they are taken back from an unwelded copy now, the occlusion is baked with 128 samples and
+  applied at 0.55. `review/ca-punto-front.png` (Cycles, dark paint) is after that.
+- The Fiat's headlamps read as switched on by day (0.18 of a white housing): 0.04 now.
+- The Fiat's plate read "ASSETTO CORSA" (the source's own picture; section 2's licence note stands). Its white
+  field is repainted in the bake as an Italian plate with an invented number, the same on every Fiat
+  (`review/ca-fiat_500-rear.png` is before the plate was given more atlas area: its letters were a smear).
+- Far copy: across the street at 25 to 40 m nothing lumpy was seen; parked cars switch to it at 45 m, traffic at
+  42 m (`main.ts`). Not watched in motion.
+- The cars the classic and the atlas loads park in a given bay differ (the model is picked by the order the
+  files arrive in), so the sheets compare neighbours, not the same car.
+
+**The hero, merged.** Three faults were found against the classic frame and fixed: the sheets were put together
+on a 2D canvas (which blends maps that carry alpha), the paint was given a clear coat the file's standard
+materials never take, and each part's reflections were scaled by an `envMapIntensity` the renderer does not use
+with the scene's environment. After the three, the flank at K matches to the eye; the lower body and wheels
+still differ by a mean of 10 of 255 over the crop, with the rims a shade paler. Part of that is the two loads'
+different neighbours in the reflections; the rims are not explained (the sheets were filtered at anisotropy 4
+against the maps' 1; set to 1 since, not re-checked). **Not proven unchanged: the switch stays off.** The proof
+needs both heroes in one load at one held moment, which the switch as built cannot give (it is read at load).
+
+**Not done in the app:** a drive (wheels rolling, level changes in motion), night (lamps), the lite tier, the
+other looks, the row trees' height clamp, timing of any kind.
+
+### 10.5 How to run
+
+- Bake: `blender -b --factory-startup --python tools/blender/car_atlas.py -- [fiat_500|punto|prius] [--base 1024]`.
+  Headless, CPU only, Idle priority, 8 GB of commit headroom first.
+- Judge: `blender -b --factory-startup --python tools/blender/car_atlas_render.py -- <name> review/<file>.png
+  --view lods|front|rear|side|top [--tint r,g,b] [--faces]`.
+- `src/render/models/` sits under a `models/` rule in `.gitignore`: new files there need `git add -f`.

@@ -7,8 +7,18 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { mergeByMaterial, type Piece } from './mergeParts';
 import { cabinFor, glassProfile, partOf, trafficMaterial } from './carLamps';
 import { CULL } from './cull';
+import { NEXT } from '../flags';
+import { carGlassAtlas, carPaint, loadAtlasCar, sharedGeometry, type AtlasCar } from './models/atlasCar';
 
-interface Part { mesh: THREE.InstancedMesh; local: THREE.Matrix4; paint: boolean }
+/** (?v=next&cars=atlas, or atlas2k for the 2048 colour atlas) cars on one atlas each (tools/blender/car_atlas.py): a draw a level, two at the near one.
+ *  A model whose atlas build is not on disk loads as before. */
+export const CAR_ATLAS = NEXT && /^atlas(2k)?$/.test(new URLSearchParams(location.search).get('cars') ?? '');
+
+interface Part {
+  mesh: THREE.InstancedMesh; local: THREE.Matrix4; paint: boolean;
+  /** (atlas cars) per car: the wheels' roll and the front wheels' steer, turned in the vertex shader */
+  roll?: THREE.InstancedBufferAttribute;
+}
 interface Model {
   near: Part[];
   wheels: { parts: Part[]; pivot: THREE.Vector3; front: boolean; radius: number }[];
@@ -16,6 +26,8 @@ interface Model {
   far: Part[];
   /** the far copy as one mesh in flat colours: one draw for every such car of the model, whatever it is made of */
   flat: Part[];
+  /** (atlas cars) the wheels' radius: they are part of the body's mesh and roll in its shader */
+  radius?: number;
   /** drawn into the shadow map only, for every car of the model whatever copy it wears (see `castWith`) */
   caster: THREE.InstancedMesh | null;
 }
@@ -71,6 +83,10 @@ export class ModelFleet {
 
   /** Loads one car model (a GLB from modern_cars.py) as a type. */
   async load(type: string, url: string) {
+    if (CAR_ATLAS) {
+      const car = await loadAtlasCar(url);
+      if (car) { this.adopt(type, car); return true; }
+    }
     const gltf = await new GLTFLoader().loadAsync(url);
     gltf.scene.updateMatrixWorld(true);
     const model: Model = { near: [], wheels: [], mid: [], far: [], flat: [], caster: null };
@@ -151,6 +167,43 @@ export class ModelFleet {
     return true;
   }
 
+  /** A car from its atlas build: near (body with wheels, then glass), mid and far are a draw each. */
+  private adopt(type: string, car: AtlasCar) {
+    const model: Model = { near: [], wheels: [], mid: [], far: [], flat: [], caster: null, radius: car.wheelRadius };
+    const identity = new THREE.Matrix4();
+    const make = (src: THREE.BufferGeometry, mat: THREE.Material, list: Part[], paint: boolean, roll: boolean) => {
+      const geometry = sharedGeometry(src);
+      const im = new THREE.InstancedMesh(geometry, mat, this.capacity);
+      im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      im.castShadow = this.shadows && !this.casters && paint; im.receiveShadow = this.shadows && paint; im.frustumCulled = false; im.count = 0;
+      if (paint) im.setColorAt(0, this.c.set(0xffffff));
+      const part: Part = { mesh: im, local: identity, paint };
+      if (roll) {
+        part.roll = new THREE.InstancedBufferAttribute(new Float32Array(this.capacity * 2), 2);
+        part.roll.setUsage(THREE.DynamicDrawUsage);
+        geometry.setAttribute('carRoll', part.roll);
+      }
+      list.push(part);
+      this.mesh.add(im);
+    };
+    // (parked cars never roll and keep their lamps dark: `lamps` is false for them)
+    const rolls = this.lamps;
+    const paint = carPaint(car.tex, { roll: rolls, lamps: this.lamps, coat: true });
+    make(car.near, paint, model.near, true, rolls);
+    if (car.glass) make(car.glass, carGlassAtlas(), model.near, false, false);
+    make(car.mid, paint, model.mid, true, rolls);
+    make(car.far, carPaint(car.farTex, { roll: false, lamps: this.lamps, coat: false }), model.far, true, false);
+    if (this.casters && this.shadows) {
+      const cm = new THREE.InstancedMesh(car.far, CASTER, this.capacity);
+      cm.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      cm.castShadow = true; cm.frustumCulled = false; cm.count = 0;
+      model.caster = cm;
+      this.casters.add(cm);
+    }
+    this.models.set(type, model);
+    this.types.push(type);
+  }
+
   get ready() { return this.models.size > 0; }
 
   begin(camera?: THREE.Vector3) {
@@ -191,7 +244,10 @@ export class ModelFleet {
     const d = Math.hypot(x - this.cam.x, this.cam.y, z - this.cam.z);
     const list = CULL.proof ? model.near : d > this.flatFrom && model.flat.length ? model.flat : d > this.farFrom && model.far.length ? model.far : d > this.nearFrom && model.mid.length ? model.mid : model.near;
     const i = list[0]?.mesh.count ?? 0;
-    for (const p of list) { this.put(p, i, this.m, this.c); p.mesh.count = i + 1; }
+    for (const p of list) {
+      this.put(p, i, this.m, this.c); p.mesh.count = i + 1;
+      if (p.roll) { p.roll.array[i * 2] = -distance / (model.radius ?? 0.3); p.roll.array[i * 2 + 1] = -steer; }
+    }
     if (list === model.far || list === model.flat) return; // the far copies carry their own wheels; near and mid cars roll theirs
     for (const w of model.wheels) {
       this.e.set(0, w.front ? -steer : 0, -distance / w.radius);
@@ -207,6 +263,7 @@ export class ModelFleet {
     for (const m of this.models.values()) {
       for (const list of [m.near, m.mid, m.far, m.flat, ...m.wheels.map((w) => w.parts)]) for (const p of list) {
         uploadInstances(p.mesh);
+        if (p.roll && p.mesh.count > 0) { p.roll.clearUpdateRanges(); p.roll.addUpdateRange(0, p.mesh.count * 2); p.roll.needsUpdate = true; }
       }
       if (m.caster) uploadInstances(m.caster, m.caster.count, false);
     }

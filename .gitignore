@@ -6,7 +6,7 @@ review/
 _scrapped-v1/
 
 # Large binary assets (models and textures), kept out of history
-models/
+/models/
 public/models/
 public/textures/
 

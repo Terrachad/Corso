@@ -32,9 +32,13 @@ const HABITS = ['viale0', 'viale1', 'viale2'];
 /** how far balconies, awnings and cornices stand out from a wall (m) */
 const PROJECTION = 1.15;
 const GAP = 10.5;
-/** a lamp or a tram pole nearer than this to a stem would stand among its limbs. The grown plane forks at 3 m and
- *  its limbs stand 3 to 4 m out at a lamp's height; beyond that a lamp's head hangs in the leaves at the crown's
- *  edge, as Milan's do. (The card crowns were kept 7.2 m off: it cost the rows two trees in five.) */
+/** a lamp or a tram pole nearer than this to a stem would stand among its limbs. Measured on the grown planes
+ *  (trees-near.glb, the six row variants, the furthest wood from the stem per metre of height): 0.9 m at 4 m, 1.4 m
+ *  at 5 m, 2.3 m at 6 m, 5.9 m at 7 m, then 5.8 to 9.3 m from 8 m up; they fork at 3.9 to 4.6 m. So at 5 m a pole's
+ *  shaft is clear of every limb up to 7 m, and its head (8.6 m up, 1.9 m out) hangs in the crown's outer wood and
+ *  leaves, as Milan's do under planes. Clearing the head as well would take 8.5 m and two trees in five (the card
+ *  crowns were kept 7.2 m off and cost that); the cure for the head is a lamp hung over the roadway on planted
+ *  streets, not a wider gap. */
 const LAMP_CLEAR = 5.0;
 /** radius of a stem's flared foot at scale 1 (cardTrees: trunk 0.4 m x 1.6), with a little air */
 const FOOT = 0.68;
@@ -216,6 +220,18 @@ export function avenueTrees(inp: AvenueInputs) {
   return { trees, stats };
 }
 
+/** where a row tree's stem meets the pavement: for tree pits and grates (x, z in metres; radii at the ground) */
+export interface TreeFoot { x: number; z: number; /** the stem itself */ trunk: number; /** its flared foot, with a little air */ foot: number }
+
+/**
+ * The row trees' feet, read-only, from the list `avenueTrees()` returns. `foot` is the flared foot's radius at
+ * scale 1 (the same value the planting was given; the grown planes' is 0.63 to 0.68 m) and `trunk` the stem's
+ * (0.33 to 0.35 m): both shrink with a tree fitted into a tight spot.
+ */
+export function treeFeet(trees: readonly AvenueTree[], foot = FOOT, trunk = 0.35): TreeFoot[] {
+  return trees.map((t) => ({ x: t.x, z: t.z, trunk: trunk * t.scale, foot: foot * t.scale }));
+}
+
 type Cards = { make: (species: string, variant: number, lod: number) => THREE.BufferGeometry; material: THREE.Material; depth: THREE.Material };
 
 /** The rows, instanced per habit, variant and level of detail; re-partitioned around the view like the Forest. */
@@ -248,7 +264,9 @@ export class AvenueRows {
       const mats = new Float32Array(list.length * 16), pos = new Float32Array(list.length * 2);
       list.forEach((t, j) => {
         q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, t.rot);
-        sc.set(t.scale, t.scale * (0.94 + ((t.seed * 7.1) % 1) * 0.12), t.scale * (0.92 + ((t.seed * 3.3) % 1) * 0.16));
+        // (a tree fitted into a tight spot is narrower, not shorter: under 0.95 of its height the lowest leaves on
+        // the road side, grown at 5.8 m, would hang under 5.5 m, in the way of a tram's wire and a lorry's roof)
+        sc.set(t.scale, Math.max(0.95, t.scale * (0.94 + ((t.seed * 7.1) % 1) * 0.12)), t.scale * (0.92 + ((t.seed * 3.3) % 1) * 0.16));
         m4.compose(p.set(t.x, 0.15, t.z), q, sc).toArray(mats, j * 16);
         pos[j * 2] = t.x; pos[j * 2 + 1] = t.z;
       });

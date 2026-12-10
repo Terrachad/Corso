@@ -2,7 +2,7 @@
 // cars and the network see them and can hit them; this draws the ones near the camera. The model is the
 // modern Fiat 500 (tools/blender/modern_cars.py, "Fiat Abarth 500" by Luquita, CC-BY), each in its own colour.
 import * as THREE from 'three';
-import { ModelFleet } from './modelFleet';
+import { CAR_ATLAS, ModelFleet } from './modelFleet';
 import type { ParkedSpot } from '../sim/parking';
 import { CULL, type View } from './cull';
 
@@ -46,6 +46,8 @@ export class ParkedCars {
     // (with lighter copies sooner: they never roll, so the far copy with its wheels built in stands in from 24 m,
     // a draw per material instead of a body and four wheel sets, and the one-mesh copy from 40 m)
     if (this.fleet.shadows && CULL.lod) { this.fleet.nearFrom = 24; this.fleet.farFrom = 24; this.fleet.flatFrom = 40; }
+    // (atlas cars: every level is one draw, so the mid copy is used again and the small far copy waits for 45 m)
+    if (this.fleet.shadows && CULL.lod && CAR_ATLAS) { this.fleet.nearFrom = 20; this.fleet.farFrom = 45; }
   }
 
   /** The parked cars to draw: the simulation's layout (src/sim/parking.ts), so what is drawn is what cars meet. */

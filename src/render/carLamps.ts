@@ -41,9 +41,16 @@ const HEAD_GLOW: [number, number] = [0.18, 2.6];
 const TAIL_GLOW: [number, number] = [0.0, 1.7];
 const lamps: { mat: THREE.MeshStandardMaterial; day: number; night: number }[] = [];
 
+const nightListeners: ((n: number) => void)[] = [];
+let night = 0;
+/** Calls `fn` with the time of day (0 day, 1 night) now and whenever it changes: for lamps that are not a material of their own. */
+export function onCarNight(fn: (n: number) => void) { nightListeners.push(fn); fn(night); }
+
 /** Sets every car lamp for the time of day (0 day, 1 night). */
 export function setCarNight(n: number) {
+  night = n;
   for (const l of lamps) l.mat.emissiveIntensity = l.day + (l.night - l.day) * n;
+  for (const fn of nightListeners) fn(n);
 }
 
 /** Window glass for the far copies of the traffic models (no cabin is drawn there, so it stays opaque). */

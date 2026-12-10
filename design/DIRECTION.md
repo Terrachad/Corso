@@ -1487,6 +1487,80 @@ drop along the kerb's arc; (3) sky: cloud drift as a second layer drawn in the d
 horizon matched to the air; (4) bounds: a far ring in one or two draws, skyline and Alps in the dome, the white
 bank replaced; (5) air; (6) lights and night.
 
+### 9.4o The look, third sitting (2026-12-10): the house fronts and roofs on the packed array
+
+Behind `?v=next&lw=walls` (in `?lw=all`). The older wall path is kept as it was for comparison; the new one is
+its own shader text, `src/render/look/wallsGlsl.ts`, chosen in `facadeMaterial.ts`. No vertex was touched and no
+rule of `facadeRules.ts` changed: every opening is where the worker's sills and balconies expect it.
+
+**First, the two checks left open by 9.4m.** One fresh load each of `?v=next` and of
+`?v=next&lw=hot,setts,tarmac,paving,decals`, the car placed at A, S, H and M so every ground material was drawn:
+every program linked (`diagnostics.runnable` read for all 89 and 88 programs), no shader error in the console.
+Nothing to fix. The only warning is the dev server's "Multiple instances of Three.js" when the array loader comes in.
+
+**Built.**
+- Render by house: one of the five photographed renders of the building array per house (chosen, placed and
+  aged from the house's own colour and table row), bound to its palette colour; the two photographs of ruined
+  plaster lend a fifth to a third of their contrast and relief only (at full strength a front read as camouflage).
+- Dirt by mask (`grime.ktx2`): runs under the cornice and each string course, runs and a wash under sills, drips
+  under balcony slabs, damp standing at the foot, soot under the eaves, blotches a storey wide; a ground floor is
+  a shade darker than the storeys above. How much of each is the house's age. Dirt is a warm grey, never black.
+- The base: courses 46 cm high whose joint is a channel 4 cm wide and 4 cm deep, with a floor and sides found
+  along the view ray and the sun let in only where its ray clears the lip; arrises that take light from above
+  in open shade. A house has blocks breaking joint or plain bands (bugnato liscio).
+- Surrounds stand 3 cm proud and shutter leaves 4 cm (the mask is taken twice along the view ray: face and
+  footprint) and both throw a line of shadow; window frames have a face and a return to the glass.
+- Louvres: slats 52 mm apart with the dark under each moving with the eye; a middle rail; each leaf faded its
+  own amount. They give way to a flat tone before the slats fall under three pixels.
+- Glass: the mirror it was, each pane leaning its own way by a hair; behind some, lace, drapes or a blind part
+  way down, which take the sun as cloth and glow at night with the room's lamp.
+- Closed shops from the two photographed roller shutters, painted grey, green, blue-grey or cream; street doors
+  from the photographed wood with sunk panels.
+- Shops: the back wall is shelving (uprights, boards 40 cm apart) stocked with things of one trade, each its own
+  height, in that trade's two colours, shaded by the board above; round ceiling lamps. No texture: it replaces
+  the cells of random colour.
+- Roofs: coppi from the array at their true size in two makes (the old one is laid at 1.4 m a repeat: its
+  picture holds about seven tiles across, not the 4 m its source states), each roof its own clay, relaid
+  patches, soot and lichen in drifts and toward the eave; the tiles' relief fades with distance.
+- Relief pieces (sills, slabs, courses) take their grain from the array too, so with `walls` on the last two
+  JPEG sets are not fetched: the page's own list of requests held only the seven look files and the trees' pictures.
+
+**Frames** (1891 x 884). Before is `?lw=hot,setts,tarmac,paving,decals`, after is `?lw=all`, each from one fresh
+load. Sheets, before | after, each frame at half its size, opened: `review/w1-sheet-atk.jpg` (A, T, close beside the car),
+`w1-sheet-shz.jpg` (S, H, Z), `w1-sheet-mdk2.jpg` (M, D from 140 m, a sunlit front at S). Single frames `w0-*`
+and `w1-*` for a, t, s, h, m, z, d, k, k2, k3. Opened at full size in an earlier take of this sitting: `w1-k`,
+`w1-k2`, `w1-k3`, `w1-t`, and crops at twice their size of the base, the upper windows and the shops; of the
+last take only the sheets and the roofs of `w1-m` and `w1-d` were opened.
+
+**Cost, counted, none timed.**
+- Draw calls: none added.
+- Samplers: a wall had 9, now 6 (the table, two arrays, the mask, the shadow map, the environment), read from
+  the linked program; the fullest program in the scene has 7.
+- Fetches a fragment, counted in the source. Plaster: 5 before, 5 now (render 2, blotch 1, foot 1, runs 1), one
+  more under a sill. A street door or a closed shop: 2 more. A roof: 4 before, 2 now. Relief pieces: 2 before, 1 now.
+  The shader does more arithmetic than before on every wall fragment (the channel, the proud masks, the cloth).
+- Texture memory, computed: the building pair (30.7 MB as BC7) and the mask (1.4 MB) were already loaded with
+  any ground switch and are now read; six 1K JPEG maps with their mips (about 5.6 MB each) are no longer created.
+- Download: nothing new; the two JPEG sets are no longer fetched.
+- The frame timer's own figure at each still moved between 13 and 125 ms within one load, and another GPU job
+  ran on the PC: nothing can be said from it. The coordinator times `?lw=all` against the same without `walls`.
+
+**Still wrong, or not known.**
+- Nothing was watched in motion: the louvres, the base's joints, the shelves and the roofs' tiles each fade by
+  pixel size, and none of those fades was seen moving. From 140 m a few roofs of the old make show a diagonal weave.
+- The glass was not tested as a perfect mirror to see what the probe holds; at H the big shop panes toward the
+  sun are still a pale sheet (the probe's bright air), with the room faint behind.
+- The cream fronts in shade still carry blotches that read a little heavy; the mask's sideways seam was not
+  looked for close up.
+- Shops are drawn, not baked rooms: no lettering on the glass, no people, one layout. Fascia names read at 10 m.
+- Shutters are open or closed as before; no leaf ajar. Windows have one order; arched heads, quoins and attic
+  storeys (9.5 step 3) are not started.
+- Night was not looked at with `walls`. `fog`, `afternoon`, `blue` neither.
+- The roofs stay a strong orange under `vespro`: that is the sun and the curve, as with the setts in 9.4m.
+- Seen and not mine: from the far side the hero car's numbers read mirrored (`w1-k2`); the route line went from
+  red to near white at T between the two loads (main moved in between).
+- Not started: the lawn and parks, decals from the driving camera, a drive as a contact sheet.
+
 ### 9.5 Revised plan
 
 | # | Step | Files | Accept on |

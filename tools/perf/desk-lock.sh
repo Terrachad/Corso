@@ -4,25 +4,36 @@
 # sitting. A lock whose file has not been touched for 30 minutes counts as abandoned (the other project's rule), so
 # while it is held a keeper touches it every 5 minutes.
 #
-#   bash tools/perf/desk-lock.sh acquire <who>   waits in line (never gives up), then holds the lock
+# Corso's own sittings queue first come, first served: each waiter holds a ticket in .desk-queue (oldest goes
+# first) and touches it while it waits; a ticket untouched for 2 minutes belongs to a waiter that is gone.
+#
+#   bash tools/perf/desk-lock.sh acquire <who>   waits its turn (never gives up), then holds the lock
 #   bash tools/perf/desk-lock.sh release <who>   gives it back (only if <who> holds it)
-#   bash tools/perf/desk-lock.sh status
+#   bash tools/perf/desk-lock.sh status          who holds it and who waits
 LOCK=/d/v.o-wt/next-level-20261114/candidates/fv/vo1/proto/rigs/DESKTOP-BROWSER.lock
+QDIR=/d/v.o-wt/portfolio-projects/milano-drive/.desk-queue
 cmd="$1"; who="corso-$2"
+mkdir -p "$QDIR"
 stale() { [ -e "$LOCK" ] && [ $(( $(date +%s) - $(stat -c %Y "$LOCK") )) -ge 1800 ]; }
+sweep() { local now; now=$(date +%s); for t in "$QDIR"/*; do [ -e "$t" ] || continue; [ $(( now - $(stat -c %Y "$t") )) -ge 120 ] && rm -f "$t"; done; }
+first() { ls -1 "$QDIR" 2>/dev/null | sort | head -1; }
 case "$cmd" in
   acquire)
     [ -n "$2" ] || { echo "usage: acquire <who>"; exit 2; }
     if grep -q "^$who " "$LOCK" 2>/dev/null; then echo "already held by $who"; exit 0; fi
+    ticket=$(ls -1 "$QDIR" 2>/dev/null | grep -- "-$who\$" | head -1)
+    [ -n "$ticket" ] || { ticket="$(date +%s%N)-$who"; : > "$QDIR/$ticket"; }
     waited=0
     while :; do
-      if [ ! -e "$LOCK" ] || stale; then
+      touch "$QDIR/$ticket"; sweep; touch "$QDIR/$ticket"
+      if [ "$(first)" = "$ticket" ] && { [ ! -e "$LOCK" ] || stale; }; then
         rm -f "$LOCK" 2>/dev/null
         ( set -C; echo "$who $(date -u +%FT%TZ)" > "$LOCK" ) 2>/dev/null && grep -q "^$who " "$LOCK" && break
       fi
-      [ $((waited % 300)) -eq 0 ] && echo "waiting for the desktop browser lock: $(cat "$LOCK" 2>/dev/null)"
+      [ $((waited % 300)) -eq 0 ] && echo "waiting: lock $(cat "$LOCK" 2>/dev/null || echo free); queue: $(ls -1 "$QDIR" | sort | sed 's/^[0-9]*-//' | tr '\n' ' ')"
       sleep 15; waited=$((waited + 15))
     done
+    rm -f "$QDIR/$ticket"
     # the keeper: touch every 5 minutes while the lock is still ours
     ( while grep -q "^$who " "$LOCK" 2>/dev/null; do touch "$LOCK"; sleep 300; done ) >/dev/null 2>&1 &
     disown 2>/dev/null
@@ -32,7 +43,9 @@ case "$cmd" in
     if grep -q "^$who " "$LOCK" 2>/dev/null; then rm -f "$LOCK"; echo "released by $who"; else echo "not held by $who: $(cat "$LOCK" 2>/dev/null || echo free)"; fi
     ;;
   status)
+    sweep
     if [ -e "$LOCK" ]; then echo "held: $(cat "$LOCK"), touched $(( $(date +%s) - $(stat -c %Y "$LOCK") )) s ago"; else echo free; fi
+    echo "queue: $(ls -1 "$QDIR" | sort | sed 's/^[0-9]*-//' | tr '\n' ' ')"
     ;;
   *) echo "usage: desk-lock.sh acquire|release <who> | status"; exit 2 ;;
 esac

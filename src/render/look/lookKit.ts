@@ -4,7 +4,7 @@ import { trackPending } from '../textures';
 
 /**
  * The look work's switches and its shared textures (?v=next only).
- *   ?lw=values,hot,setts,tarmac,paving,stone,park,decals,grime   any of them, or ?lw=all; ?lw=none turns all off
+ *   ?lw=values,hot,setts,tarmac,paving,stone,park,decals,walls   any of them, or ?lw=all; ?lw=none turns all off
  *   `hot` is the grade that follows `values` (the low warm light kept, the crush gone) and wins over it when
  *   both are asked for, as in ?lw=all; ?lw=hotb is its second take (hue held, warmth by balance), only by name
  *   (?look= is taken: it names a lighting look)
@@ -15,9 +15,9 @@ const asked = new Set((new URLSearchParams(location.search).get('lw') ?? '').spl
 const on = (k: string) => NEXT && !asked.has('none') && (asked.has('all') || asked.has(k));
 const on2 = (k: string) => NEXT && !asked.has('none') && asked.has(k);
 export const LOOK = {
-  values: on('values'), hot: on('hot') || on2('hotb'), hotb: on2('hotb'), setts: on('setts'), tarmac: on('tarmac'), paving: on('paving'), stone: on('stone'), park: on('park'), decals: on('decals'), grime: on('grime'),
+  values: on('values'), hot: on('hot') || on2('hotb'), hotb: on2('hotb'), setts: on('setts'), tarmac: on('tarmac'), paving: on('paving'), stone: on('stone'), park: on('park'), decals: on('decals'), walls: on('walls'),
 };
-export const LOOK_ARRAYS = LOOK.setts || LOOK.tarmac || LOOK.paving || LOOK.stone || LOOK.park || LOOK.decals || LOOK.grime;
+export const LOOK_ARRAYS = LOOK.setts || LOOK.tarmac || LOOK.paving || LOOK.stone || LOOK.park || LOOK.decals || LOOK.walls;
 
 function stand(r: number, g: number, b: number, a: number, srgb: boolean) {
   const t = new THREE.DataArrayTexture(new Uint8Array([r, g, b, a]), 1, 1, 1);

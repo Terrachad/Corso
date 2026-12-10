@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { TABLE, bayTable } from '../city/facadeRules';
 import type { PhotoSet } from './textures';
+import { LOOK, LOOK_TEX } from './look/lookKit';
+import { WALLS_PARS, WALLS_COLOR } from './look/wallsGlsl';
 
 type Uniforms = { uNight: { value: number }; uTime: { value: number }; uFocus: { value: THREE.Vector3 }; uCut: { value: number } };
 
@@ -94,8 +96,11 @@ export function facadeMaterial(u: Uniforms, inp: FacadeInputs) {
     s.uniforms.uCut = u.uCut;
     s.uniforms.uSunDir = inp.sunDir;
     s.uniforms.uBays = { value: bayTexture() };
-    s.uniforms.uPlaster = inp.plaster.diff; s.uniforms.uPlasterN = inp.plaster.nor; s.uniforms.uPlasterA = inp.plaster.arm;
-    s.uniforms.uRoof = inp.roof.diff; s.uniforms.uRoofN = inp.roof.nor; s.uniforms.uRoofA = inp.roof.arm;
+    if (LOOK.walls) { s.uniforms.uBuildC = LOOK_TEX.buildingC; s.uniforms.uBuildN = LOOK_TEX.buildingN; s.uniforms.uGrime = LOOK_TEX.grime; }
+    else {
+      s.uniforms.uPlaster = inp.plaster.diff; s.uniforms.uPlasterN = inp.plaster.nor; s.uniforms.uPlasterA = inp.plaster.arm;
+      s.uniforms.uRoof = inp.roof.diff; s.uniforms.uRoofN = inp.roof.nor; s.uniforms.uRoofA = inp.roof.arm;
+    }
     s.vertexShader = s.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec4 facade;\nattribute vec4 fac2;\nvarying vec4 vFacade;\nvarying vec4 vFac2;\nvarying vec3 vWorld;\nvarying vec3 vNw;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFacade = facade;\nvFac2 = fac2;\nvWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvNw = normal;');
@@ -103,8 +108,7 @@ export function facadeMaterial(u: Uniforms, inp: FacadeInputs) {
       .replace('#include <common>', `#include <common>
         ${SHARED_PARS}
         uniform sampler2D uBays;
-        uniform sampler2D uPlaster; uniform sampler2D uPlasterN; uniform sampler2D uPlasterA;
-        uniform sampler2D uRoof; uniform sampler2D uRoofN; uniform sampler2D uRoofA;
+        ${LOOK.walls ? WALLS_PARS : 'uniform sampler2D uPlaster; uniform sampler2D uPlasterN; uniform sampler2D uPlasterA; uniform sampler2D uRoof; uniform sampler2D uRoofN; uniform sampler2D uRoofA;'}
         varying vec4 vFacade;
         varying vec4 vFac2;
         varying vec3 vWorld;
@@ -118,7 +122,7 @@ export function facadeMaterial(u: Uniforms, inp: FacadeInputs) {
           return mix(0.82, 0.62 + 0.5 * f, keep);
         }`)
       .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>\n${CUTAWAY}`)
-      .replace('#include <color_fragment>', /* glsl */ `#include <color_fragment>
+      .replace('#include <color_fragment>', LOOK.walls ? WALLS_COLOR : /* glsl */ `#include <color_fragment>
         diffuseColor.rgb = pow(diffuseColor.rgb, vec3(2.2)); // sRGB palette -> linear
         float kind = floor(vFacade.w + 0.5);
         vec3 Nw = normalize(vNw);
@@ -502,7 +506,7 @@ export function facadeMaterial(u: Uniforms, inp: FacadeInputs) {
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n metalnessFactor = gMetal;')
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += gEmit;');
   };
-  m.customProgramCacheKey = () => 'facade-next-v1';
+  m.customProgramCacheKey = () => 'facade-next-v1' + (LOOK.walls ? '-walls' : '');
   return m;
 }
 
@@ -518,7 +522,7 @@ export function detailMaterial(u: Uniforms, inp: FacadeInputs) {
     s.uniforms.uFocus = u.uFocus;
     s.uniforms.uCut = u.uCut;
     s.uniforms.uSunDir = inp.sunDir;
-    s.uniforms.uPlaster = inp.plaster.diff;
+    if (LOOK.walls) s.uniforms.uBuildC = LOOK_TEX.buildingC; else s.uniforms.uPlaster = inp.plaster.diff;
     s.uniforms.uSigns = inp.signs;
     s.vertexShader = s.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec4 matl;\nattribute vec2 duv;\nvarying vec4 vMatl;\nvarying vec2 vDuv;\nvarying vec3 vWorld;\nvarying vec3 vNw;')
@@ -526,7 +530,7 @@ export function detailMaterial(u: Uniforms, inp: FacadeInputs) {
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', `#include <common>
         ${SHARED_PARS}
-        uniform sampler2D uPlaster;
+        ${LOOK.walls ? 'uniform sampler2DArray uBuildC;' : 'uniform sampler2D uPlaster;'}
         uniform sampler2D uSigns;
         varying vec4 vMatl;
         varying vec2 vDuv;
@@ -542,8 +546,9 @@ export function detailMaterial(u: Uniforms, inp: FacadeInputs) {
           // stone and render: grain from the plaster set, on the two axes the surface spans
           vec3 an = abs(Nw);
           vec2 puv = an.y > 0.7 ? vWorld.xz : an.x > an.z ? vWorld.zy : vWorld.xy;
-          float pMean = dot(textureLod(uPlaster, vec2(0.5), 10.0).rgb, vec3(0.3, 0.59, 0.11)) + 1e-3;
-          float grain = clamp(dot(texture2D(uPlaster, puv / 2.3).rgb, vec3(0.3, 0.59, 0.11)) / pMean, 0.55, 1.5);
+          ${LOOK.walls ? `// (the look work) grain from the stained render of the packed array
+          float grain = clamp(dot(texture(uBuildC, vec3(puv / 3.0, 4.0)).rgb, vec3(0.2126, 0.7152, 0.0722)) / 0.52, 0.88, 1.08);` : `float pMean = dot(textureLod(uPlaster, vec2(0.5), 10.0).rgb, vec3(0.3, 0.59, 0.11)) + 1e-3;
+          float grain = clamp(dot(texture2D(uPlaster, puv / 2.3).rgb, vec3(0.3, 0.59, 0.11)) / pMean, 0.55, 1.5);`}
           diffuseColor.rgb *= mix(1.0, grain, 0.8) * (0.9 + 0.2 * rnoise(puv * 0.4));
           // undersides sit in their own shade
           diffuseColor.rgb *= 0.72 + 0.28 * smoothstep(-0.9, -0.2, Nw.y);
@@ -570,7 +575,7 @@ export function detailMaterial(u: Uniforms, inp: FacadeInputs) {
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n metalnessFactor = gMetal;')
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += gEmit;');
   };
-  m.customProgramCacheKey = () => 'facade-detail-v1';
+  m.customProgramCacheKey = () => 'facade-detail-v1' + (LOOK.walls ? '-walls' : '');
   return m;
 }
 

@@ -373,3 +373,18 @@ DIRECTION.md 9.4m. What it changes in this plan:
   array has 12 layers now), and the old street JPEG sets are no longer fetched with the ground switches on.
   Next: the walls (#4: grime masks and render by house, which also retires the last two JPEG sets), then
   decals from the driving camera and a drive watched as a contact sheet.
+
+## 8. Phase B, third sitting (2026-12-10)
+
+What was built and seen is DIRECTION.md 9.4o. What it changes in this plan:
+
+- #4, #6 and #8 are done behind `?lw=walls` (render by house, dirt by mask, the base cut in, roofs in two makes),
+  and #7 in part: glass with cloth behind it, and shops as drawn shelving in place of a baked room atlas. The
+  atlas is still the better answer for a shop seen from the pavement; it is not baked.
+- The wall path is its own shader text (`src/render/look/wallsGlsl.ts`); the older one stays until the switch
+  becomes the default, then goes with the two JPEG sets.
+- `roof_09`'s stated 4 m is wrong for its picture (about seven tiles across): it is laid at 1.4 m.
+- Next, in order: the walls in motion (the fades of louvres, joints, shelves and tiles) and at night; the glass
+  against a perfect mirror at H; then the lawn and parks (variation, blades or shells near the camera, path
+  edges, the gravel paths, not yet seen in any frame); then decals from the driving camera and a drive as a
+  contact sheet, with the covers' lettering judged.

@@ -26,17 +26,24 @@ const jobs = JSON.parse(readFileSync(jobsFile, 'utf8'));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 
-// ---- guards
-const ps = (cmd) => spawnSync('powershell', ['-NoProfile', '-Command', cmd], { encoding: 'utf8' }).stdout.trim();
-const head = Number(ps("$c=(Get-Counter '\\Memory\\Committed Bytes','\\Memory\\Commit Limit').CounterSamples; [math]::Round(($c[1].CookedValue-$c[0].CookedValue)/1GB,1)"));
-const bf6 = ps("(Get-Process bf6 -ErrorAction SilentlyContinue | Measure-Object).Count");
-log(`commit headroom ${head} GB, bf6 processes ${bf6}`);
-if (!(head >= 6)) { console.error(`REFUSED: commit headroom ${head} GB < 6`); process.exit(3); }
-if (bf6 !== '0') { console.error('REFUSED: bf6.exe is running'); process.exit(3); }
-
 // ---- the desktop's browser lock, shared with the other project on this PC (tools/perf/desk-lock.sh): wait in line
+const release = () => spawnSync('bash', ['tools/perf/desk-lock.sh', 'release', 'bench'], { cwd: ROOT, stdio: 'inherit' });
 log('taking the desktop browser lock');
 spawnSync('bash', ['tools/perf/desk-lock.sh', 'acquire', 'bench'], { cwd: ROOT, stdio: 'inherit' });
+
+// ---- guards, with the lock held (no other browser of ours loads meanwhile): commit headroom may wait up to 30 min
+const ps = (cmd) => spawnSync('powershell', ['-NoProfile', '-Command', cmd], { encoding: 'utf8' }).stdout.trim();
+const headroom = () => Number(ps("$c=(Get-Counter '\\Memory\\Committed Bytes','\\Memory\\Commit Limit').CounterSamples; [math]::Round(($c[1].CookedValue-$c[0].CookedValue)/1GB,1)"));
+let head = headroom();
+for (let i = 0; i < 90 && !(head >= 6); i++) {
+  if (i % 6 === 0) log(`commit headroom ${head} GB, waiting for 6`);
+  await sleep(20000);
+  head = headroom();
+}
+const bf6 = ps('(Get-Process bf6 -ErrorAction SilentlyContinue | Measure-Object).Count');
+log(`commit headroom ${head} GB, bf6 processes ${bf6}`);
+if (!(head >= 6)) { console.error(`REFUSED: commit headroom ${head} GB < 6 after 30 minutes`); release(); process.exit(3); }
+if (bf6 !== '0') { console.error('REFUSED: bf6.exe is running'); release(); process.exit(3); }
 
 // ---- the review server
 const up = async () => { try { const r = await fetch(`http://localhost:${SITE}/`); return r.ok; } catch { return false; } };

@@ -28,6 +28,8 @@ export interface NextKit {
 }
 
 export function facadeInputs(kit: NextKit): FacadeInputs {
+  // (with the walls on the packed array the two older sets are not read where anything is drawn)
+  if (LOOK.walls) return { plaster: flatSet(), roof: flatSet(), sunDir: kit.sunDir, signs: signAtlas() };
   return { plaster: photoSet('yellow_plaster_02', kit.renderer), roof: photoSet('clay_roof_tiles_02', kit.renderer), sunDir: kit.sunDir, signs: signAtlas() };
 }
 export const nextFacade = (kit: NextKit, inp: FacadeInputs) => facadeMaterial(kit.u, inp);

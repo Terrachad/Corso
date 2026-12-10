@@ -399,9 +399,8 @@ function buildBuildings(f: CityFile): { chunks: BuildingChunk[]; tris: number; p
       }
       continue;
     }
-    // (a station hall whose height OSM does not give is drawn flat-roofed, as Porta Garibaldi's is in aerial photographs;
-    // with tiles it read as a house. One with its levels keeps its roof)
-    const wantPitch = !tall && !isPart && !(kind === 2 && B.kind[bi] & 8) && h >= 6 && style !== 2 && !(sacred && h > 30) && thickness > 2.2 && rand(bi + 41) < 0.92;
+    // (flag 64: the map says the roof is flat, tools/build-map.mjs)
+    const wantPitch = !tall && !isPart && !(B.kind[bi] & 64) && h >= 6 && style !== 2 && !(sacred && h > 30) && thickness > 2.2 && rand(bi + 41) < 0.92;
     const overhang = corniceH > 0 ? 0.38 : 0;
     const eaves = rings.map((rr, ri) => offsetRing(rr, signs[ri], overhang));
     let roofDone = false;
@@ -470,8 +469,9 @@ function buildBuildings(f: CityFile): { chunks: BuildingChunk[]; tris: number; p
         for (let k = 0; k < eaves[ri].x.length; k++) flat.push(eaves[ri].x[k], eaves[ri].z[k]);
       }
       const tri = earcut(flat, holesIdx, 2);
-      // historic fabric keeps terracotta even where a pitch can't be built; modern blocks get gravel or metal
-      const mat = sacred ? 23 : tall || style === 2 || isPart ? (rand(bi + 19) < 0.7 ? 22 : 23) : 21;
+      // historic fabric keeps terracotta even where a pitch can't be built; modern blocks, and a roof the map gives as
+      // flat (kind flag 64), get gravel or metal
+      const mat = sacred ? 23 : tall || style === 2 || isPart || B.kind[bi] & 64 ? (rand(bi + 19) < 0.7 ? 22 : 23) : 21;
       const base = A.p.n / 3;
       const roofTint = mat === 21 ? tileCol : FLAT_ROOFS[Math.floor(rand(bi + 9) * FLAT_ROOFS.length)];
       for (let k = 0; k < flat.length / 2; k++) v(flat[k * 2], h, flat[k * 2 + 1], 0, 1, 0, roofTint, flat[k * 2], flat[k * 2 + 1], seed, mat);

@@ -381,9 +381,9 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK): {
       continue;
     }
     const styleOld = P.sacred || P.kind === 4 ? 30 : P.tall ? 3 : rand(bi + 77) < 0.16 ? 2 : 0;
-    // (a station hall whose height OSM does not give is drawn flat-roofed, as Porta Garibaldi's is in aerial photographs;
-    // with tiles it read as a house. One with its levels keeps its roof)
-    const wantPitch = !P.tall && !P.isPart && !(P.kind === 2 && P.flags & 8) && h >= 6 && styleOld !== 2 && !(P.sacred && h > 30) && thickness > 2.2 && rand(bi + 41) < 0.92;
+    // (flag 64: the map says the roof is flat: OSM's roof:shape, or a large block of offices, shops or transport, or a
+    // station hall of unknown height, tools/build-map.mjs; Porta Garibaldi's read as houses with tiles)
+    const wantPitch = !P.tall && !P.isPart && !(P.flags & 64) && h >= 6 && styleOld !== 2 && !(P.sacred && h > 30) && thickness > 2.2 && rand(bi + 41) < 0.92;
     const overhang = corniceH > 0 ? EAVE : 0;
     const eaves = rings.map((rr, ri) => offsetRing(rr, signs[ri], overhang));
     let depth = 0;
@@ -441,7 +441,8 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK): {
         for (let k = 0; k < eaves[ri].x.length; k++) flat.push(eaves[ri].x[k], eaves[ri].z[k]);
       }
       const tri = earcut(flat, holesIdx, 2);
-      const mat = P.sacred ? 23 : P.tall || style === 2 || P.isPart ? (rand(bi + 19) < 0.7 ? 22 : 23) : 21;
+      // (a roof the map gives as flat, flag 64, in gravel or metal like a modern block's, not terracotta)
+      const mat = P.sacred ? 23 : P.tall || style === 2 || P.isPart || P.flags & 64 ? (rand(bi + 19) < 0.7 ? 22 : 23) : 21;
       const base = A.p.n / 3;
       const roofTint = mat === 21 ? tileCol : FLAT_ROOFS[Math.floor(rand(bi + 9) * FLAT_ROOFS.length)];
       for (let k = 0; k < flat.length / 2; k++) v(flat[k * 2], h, flat[k * 2 + 1], 0, 1, 0, roofTint, flat[k * 2], flat[k * 2 + 1], seed, mat);

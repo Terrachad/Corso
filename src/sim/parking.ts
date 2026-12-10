@@ -69,8 +69,11 @@ export function parkingSpots(st: Streets, sf: Surface, tram: ArrayLike<number>[]
   const cross = new Map<number, number[]>();
   for (let k = 0; k < crossings.length; k += 2) add(cross, crossings[k], crossings[k + 1]);
   for (let v = 0; v < st.count; v++) if (deg[v] >= 3) add(cross, st.x[v], st.y[v]);
+  // (the draws of each street piece from its own seed, its two nodes': a change at one street leaves the parked cars of
+  // every other street where they were; one sequence for the whole city moved them all)
   let seed = 1;
   const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  const seedFor = (a: number, b: number) => { seed = ((Math.imul(a + 1, 0x9e3779b1) ^ Math.imul(b + 7, 0x85ebca6b)) >>> 0) % 2147483646 + 1; rnd(); rnd(); };
   // the real lane lines near each street piece: routes along the street through it (two nodes on either side,
   // through bends), each way it is driven, built exactly as cars' routes are (bends, width changes and corner
   // arcs move lanes away from the simple offset rule; a parked car there stood in the lane)
@@ -133,6 +136,7 @@ export function parkingSpots(st: Streets, sf: Surface, tram: ArrayLike<number>[]
   for (let i = 0; i < st.segA.length; i++) {
     const a = st.segA[i], b = st.segB[i], r = st.segRoad[i];
     if (st.roadTunnel[r]) continue; // nobody parks in a tunnel
+    seedFor(a, b);
     // (on a deck the kerb is the deck's own, and the car stands at its height)
     const deck = !!st.roadDeck?.[r], on = deck ? ON_DECK : ON_STREET;
     const ax = st.x[a], az = st.y[a], bx = st.x[b], bz = st.y[b];
@@ -165,14 +169,16 @@ export function parkingSpots(st: Streets, sf: Surface, tram: ArrayLike<number>[]
         // the whole car on asphalt, its ends and its four corners (0.3 m in: a corner over the kerb or into a house's
         // wall was a parked car standing half on the pavement), away from tracks, crossings and junction boxes
         if (!sf.isRoadOn(x + ux * 1.9, z + uz * 1.9, on) || !sf.isRoadOn(x - ux * 1.9, z - uz * 1.9, on)) continue;
+        if (near(x, z, grid, 4.5) || near(x, z, cross, 14)) continue;
+        if (rnd() < 0.3) continue; // gaps, as on a real street
+        // (the car as it will stand, its slight angle to the kerb drawn first, its four corners 0.3 m in on the road)
+        const skew = (rnd() - 0.5) * 0.04, cu = Math.cos(Math.atan2(uz, ux) + skew), su = Math.sin(Math.atan2(uz, ux) + skew);
         let corners = true;
         for (const [L, W] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
-          const qx = x + ux * (PARKED_L / 2 - 0.3) * L - uz * (PARKED_W / 2 - 0.3) * W, qz = z + uz * (PARKED_L / 2 - 0.3) * L + ux * (PARKED_W / 2 - 0.3) * W;
+          const qx = x + cu * (PARKED_L / 2 - 0.3) * L - su * (PARKED_W / 2 - 0.3) * W, qz = z + su * (PARKED_L / 2 - 0.3) * L + cu * (PARKED_W / 2 - 0.3) * W;
           if (!sf.isRoadOn(qx, qz, on)) { corners = false; break; }
         }
         if (!corners) continue;
-        if (near(x, z, grid, 4.5) || near(x, z, cross, 14)) continue;
-        if (rnd() < 0.3) continue; // gaps, as on a real street
         if (inOtherStreet(x, z, i)) continue;
         // no lane may pass within a car's width of it (both half widths and a margin)
         lanes ??= lanePoints(a, b);
@@ -186,7 +192,7 @@ export function parkingSpots(st: Streets, sf: Surface, tram: ArrayLike<number>[]
         if (!clear) continue;
         // facing the traffic on its side of the road
         const flip = two ? side < 0 : twinDir < 0; // a carriageway's cars all face its one direction
-        const h = Math.atan2(uz, ux) + (flip ? Math.PI : 0) + (rnd() - 0.5) * 0.04;
+        const h = Math.atan2(uz, ux) + (flip ? Math.PI : 0) + skew;
         const spot: ParkedSpot = { x, z, h, c: paint[Math.floor(rnd() * paint.length)], t: rnd() };
         if (deck) { spot.y = st.z[a] + ((st.z[b] - st.z[a]) * t) / len; spot.lvl = 3; }
         spots.push(spot);

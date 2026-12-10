@@ -69,12 +69,13 @@ export const LOOK_GLSL = /* glsl */ `
     return mix(palette * l, palette * color / max(mean, vec3(1e-3)), keep);
   }
   // a decal: p in metres from the decal's centre, already turned to its axes; size in metres. Returns colour
-  // and coverage; n.rg the normal's x,y, n.b roughness, n.a metal. Nothing is read outside the decal's square.
+  // times coverage in rgb and coverage in a (lay it as under * (1.0 - a) + rgb); n.rg the normal's x,y,
+  // n.b roughness, n.a metal. Nothing is read outside the decal's square.
   vec4 lookDecal(sampler2DArray texC, sampler2DArray texN, vec2 p, float size, float layer, out vec4 n) {
     vec2 uv = p / size + 0.5;
+    vec2 dx = dFdx(p) / size, dy = dFdy(p) / size;
     n = vec4(0.5, 0.5, 1.0, 0.0);
     if (uv.x <= 0.0 || uv.y <= 0.0 || uv.x >= 1.0 || uv.y >= 1.0) return vec4(0.0);
-    vec2 dx = dFdx(p) / size, dy = dFdy(p) / size;
     n = textureGrad(texN, vec3(uv, layer), dx, dy);
     return textureGrad(texC, vec3(uv, layer), dx, dy);
   }

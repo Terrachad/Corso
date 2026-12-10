@@ -38,6 +38,8 @@ export class FrameStats {
   ms = 0;
   /** smoothed per segment */
   readonly avg: Record<string, number> = {};
+  /** a measurement is recording: callers add their main-thread parts and counters only while it is */
+  detail = false;
   /** the last frames published, oldest first */
   readonly frames: FrameRecord[] = [];
   keep = 1200;
@@ -54,6 +56,9 @@ export class FrameStats {
   private open(): Open {
     return { id: this.nextId++, left: 0, rec: { gpu: {}, calls: {}, tris: {}, total: 0, dt: 0, cpu: {} }, dead: false };
   }
+
+  /** the record of the frame being drawn (a caller may add to it after the frame has closed) */
+  get open_() { return this.frame.rec; }
 
   /** the segment now running ('' between frames) */
   get current() { return this.name; }

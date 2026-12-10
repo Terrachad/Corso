@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { uploadColours } from './instanceUpload';
 import type { InstanceCuller } from './instanceCuller';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Streets } from '../sim/streets';
@@ -151,6 +152,6 @@ export class StreetFurniture {
       const c = lit ? this.colours.on[m.slot] : this.colours.off[m.slot];
       if (this.culler) this.culler.setColor(this.lamps, i, c); else this.lamps.setColorAt(i, c);
     }
-    if (this.lamps.instanceColor) this.lamps.instanceColor.needsUpdate = true;
+    uploadColours(this.lamps);
   }
 }

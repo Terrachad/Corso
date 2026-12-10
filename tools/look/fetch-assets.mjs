@@ -71,7 +71,7 @@ for (const a of list.ambientcg) {
   fs.mkdirSync(dir, { recursive: true });
   const kept = [];
   for (const f of unzip(zip)) {
-    // images only: previews, material definitions and scene files in the archive are not kept
+    // images only: material definitions and scene files in the archive are not kept (its small preview picture is)
     if (!/\.(jpg|png)$/i.test(f.name) || /(^|[_/])(PREVIEW|NormalDX)/i.test(f.name) || f.name.includes('/')) continue;
     fs.writeFileSync(path.join(dir, path.basename(f.name)), f.data);
     kept.push(path.basename(f.name));

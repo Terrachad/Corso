@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { uploadInstances, copy16 } from './instanceUpload';
 import { kerbDistance, offRoad, type Raster } from '../city/streetRules';
 import { crownExtent } from './cardTrees';
 import type { PlaneTrees } from './planeTrees';
@@ -388,19 +389,19 @@ export class AvenueRows {
       for (let j = 0; j < pos.length / 2; j++) {
         const dx = pos[j * 2] - x, dz = pos[j * 2 + 1] - z, d2 = dx * dx + dz * dz;
         if (d2 > f2) continue;
-        const m16 = mats.subarray(j * 16, j * 16 + 16);
+        const mi = j * 16;
         if (view) {
           const px = pos[j * 2], pz = pos[j * 2 + 1];
           const seen = view.sees(px, pz, R, T);
           if (ck && d2 + lift < s2[2] && (seen || view.shadowSeen(px, pz, R, T))) {
             const lod = d2 + lift < s2[0] ? 0 : d2 + lift < s2[1] ? 1 : 2;
-            for (const im of ck[lod]) (im.instanceMatrix.array as Float32Array).set(m16, sc[lod] * 16);
+            for (const im of ck[lod]) copy16(im.instanceMatrix.array as Float32Array, sc[lod] * 16, mats, mi);
             sc[lod]++; st.casting++;
           }
           if (!seen) {
             // (round the car the reflection probe still sees it: the lightest copy stands in)
             if (!pk || d2 > 45 * 45) continue;
-            for (const im of pk[2]) (im.instanceMatrix.array as Float32Array).set(m16, pc[2] * 16);
+            for (const im of pk[2]) copy16(im.instanceMatrix.array as Float32Array, pc[2] * 16, mats, mi);
             pc[2]++;
             continue;
           }
@@ -408,23 +409,23 @@ export class AvenueRows {
         const dd = byEye ? (pos[j * 2] - ex) ** 2 + (pos[j * 2 + 1] - ez) ** 2 + ey2 : d2 + lift;
         if (pk && dd < p2[2]) {
           const lod = dd < p2[0] ? 0 : dd < p2[1] ? 1 : 2;
-          for (const im of pk[lod]) (im.instanceMatrix.array as Float32Array).set(m16, pc[lod] * 16);
+          for (const im of pk[lod]) copy16(im.instanceMatrix.array as Float32Array, pc[lod] * 16, mats, mi);
           pc[lod]++;
           if (lod === 0) st.near++; else if (lod === 1) st.mid++; else st.far++;
           continue;
         }
         st.cards++;
         // (beyond the grown tree: the same tree baked on a card, so its outline does not change)
-        if (fk) { (fk.instanceMatrix.array as Float32Array).set(m16, fc * 16); fc++; continue; }
+        if (fk) { copy16(fk.instanceMatrix.array as Float32Array, fc * 16, mats, mi); fc++; continue; }
         const lod = pk ? 2 : d2 < n2 ? 0 : d2 < m2 ? 1 : 2;
-        arrs[lod].set(m16, counts[lod] * 16);
+        copy16(arrs[lod], counts[lod] * 16, mats, mi);
         counts[lod]++;
       }
-      this.meshes[k].forEach((m, lod) => { m.count = counts[lod]; m.instanceMatrix.needsUpdate = true; });
-      if (this.plane) this.plane[k].forEach((parts, lod) => { for (const im of parts) { im.count = plane ? pc[lod] : 0; im.instanceMatrix.needsUpdate = true; } });
+      this.meshes[k].forEach((m, lod) => { m.count = counts[lod]; uploadInstances(m, m.count, false); });
+      if (this.plane) this.plane[k].forEach((parts, lod) => { for (const im of parts) { im.count = plane ? pc[lod] : 0; uploadInstances(im, im.count, false); } });
       const fm = this.far?.[k];
-      if (fm) { fm.count = fc; fm.instanceMatrix.needsUpdate = true; }
-      if (this.casters) this.casters[k].forEach((parts, lod) => { for (const im of parts) { im.count = ck ? sc[lod] : 0; im.instanceMatrix.needsUpdate = true; } });
+      if (fm) { fm.count = fc; uploadInstances(fm, fc, false); }
+      if (this.casters) this.casters[k].forEach((parts, lod) => { for (const im of parts) { im.count = ck ? sc[lod] : 0; uploadInstances(im, im.count, false); } });
     }
   }
 }

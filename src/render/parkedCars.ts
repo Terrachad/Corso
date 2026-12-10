@@ -30,6 +30,9 @@ export class ParkedCars {
    * 'far' copy (its wheels built in: one draw per material instead of a body and four wheel sets) and cast no
    * shadow. Measured on a Redmi Note 9S: 169 draw calls a frame down to a few dozen. Call before load().
    */
+  /** (?v=next) one shadow stand-in a model (ModelFleet.castWith); call before load() */
+  castWith(shadowOnly: THREE.Object3D[]) { this.fleet.castWith(shadowOnly); }
+
   setLite() { this.fleet.shadows = false; this.fleet.nearFrom = 0; this.fleet.farFrom = 0; }
 
   /** Loads the car models parked cars are drawn with (any mix of modern_cars.py GLBs). */
@@ -53,8 +56,10 @@ export class ParkedCars {
   /** Shows the parked cars nearest to the focus (re-picked twice a second). */
   update(time: number, fx: number, fz: number, eye?: THREE.Vector3) {
     const view = this.view;
+    // (after a sort of the view the cars wait their turn: this runs before the frame's view is taken, so the age it
+    // reads is the last frame's, and 2 here is the third frame after the sort; trees and props have the two before)
     // (in a proof the cars are picked afresh every frame, so two pictures of one moment hold the same cars)
-    if (!this.fleet.ready || (!CULL.proof && time - this.last < 0.5 && (!view || view.version === this.lastV))) return;
+    if (!this.fleet.ready || (!CULL.proof && time - this.last < 0.5 && (!view || view.version === this.lastV || !view.due(2, this.lastV)))) return;
     this.last = time; this.lastV = view ? view.version : -1;
     const near: { s: Spot; d: number }[] = [];
     for (const s of this.spots) {

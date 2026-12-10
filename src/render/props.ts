@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { uploadInstances, copy16 } from './instanceUpload';
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { PlaneTrees, TreeVariant } from './planeTrees';
 import { CULL, type View } from './cull';
@@ -327,7 +328,7 @@ export class Forest {
     const key = near + (cityView ? 0.5 : 0) + far * 1e-6 + (this.grown ? Math.round(cameraDistance / 10) * 1e-9 : 0);
     // (the grown trees switch detail within tens of metres: re-partition more often)
     const view = cityView ? null : this.view;
-    if (Math.hypot(x - this.lastX, z - this.lastZ) < (this.grown && !cityView ? 6 : 25) && key === this.lastR && (!view || view.version === this.lastV)) return;
+    if (Math.hypot(x - this.lastX, z - this.lastZ) < (this.grown && !cityView ? 6 : 25) && key === this.lastR && (!view || view.version === this.lastV || !view.due(1, this.lastV))) return;
     this.lastX = x; this.lastZ = z; this.lastR = key; this.lastV = view ? view.version : -1;
     const n2 = near * near, m2 = mid * mid, f2 = far * far;
     const g2 = this.grownR.map((r) => r * r);
@@ -347,18 +348,18 @@ export class Forest {
         // (the parks' and streets' single trees: the grown near and mid models only; the cards beyond)
         if (gk && gm && (CULL.proof || d2 + lift < g2[1])) {
           const lod = CULL.proof || d2 + lift < g2[0] ? 0 : 1;
-          for (const im of gk[lod]) (im.instanceMatrix.array as Float32Array).set(gm.subarray(j * 16, j * 16 + 16), gc[lod] * 16);
+          for (const im of gk[lod]) copy16(im.instanceMatrix.array as Float32Array, gc[lod] * 16, gm, j * 16);
           gc[lod]++;
           continue;
         }
         // (beyond the grown trees, the cards' mid and far copies only)
         const lod = CULL.proof ? 1 : d2 < n2 && !gk ? 0 : d2 < m2 ? 1 : 2;
-        arrs[lod].set(mats.subarray(j * 16, j * 16 + 16), counts[lod] * 16);
+        copy16(arrs[lod], counts[lod] * 16, mats, j * 16);
         counts[lod]++;
       }
-      this.meshes[k].forEach((m, lod) => { m.count = counts[lod]; m.instanceMatrix.needsUpdate = true; });
+      this.meshes[k].forEach((m, lod) => { m.count = counts[lod]; uploadInstances(m, m.count, false); });
       const all = this.grown?.[k];
-      if (all) all.forEach((parts, lod) => { for (const im of parts) { im.count = gk ? gc[lod] : 0; im.instanceMatrix.needsUpdate = true; } });
+      if (all) all.forEach((parts, lod) => { for (const im of parts) { im.count = gk ? gc[lod] : 0; uploadInstances(im, im.count, false); } });
     }
   }
 }

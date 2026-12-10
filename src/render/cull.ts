@@ -41,8 +41,11 @@ export const CULL = {
 };
 
 const BINS = 1024, STEPS = 10;
-/** how far the camera may move before the horizon is taken again (m); every test allows for it */
-const MOVE = 1.5;
+/** how far the camera may move while an answer is in use (m); every test allows for it */
+const MOVE = 2;
+/** the travel after which the horizon and the view are taken again (m). The difference to MOVE is what the
+ *  sorters that follow a take a few frames later (trees, props, parked cars: one a frame) may still travel */
+const TAKE = 1.05;
 const TWO_PI = Math.PI * 2;
 
 /**
@@ -74,6 +77,8 @@ export class Horizon {
   constructor(private walls: Float32Array) {
     const n = walls.length / 5;
     for (let i = 0; i < n; i++) {
+      // (a wall no longer than twice the allowance is narrowed to nothing from anywhere: never entered)
+      if (Math.hypot(walls[i * 5 + 2] - walls[i * 5], walls[i * 5 + 3] - walls[i * 5 + 1]) <= MOVE * 2) continue;
       const k = this.key((walls[i * 5] + walls[i * 5 + 2]) / 2, (walls[i * 5 + 1] + walls[i * 5 + 3]) / 2);
       let l = this.grid.get(k);
       if (!l) this.grid.set(k, (l = []));
@@ -95,7 +100,7 @@ export class Horizon {
     if (!CULL.occlusion || !(Math.abs(cam.x) < 1e6 && Math.abs(cam.z) < 1e6 && Math.abs(cam.y) < 1e6)) { if (this.on) { this.on = false; this.version++; } return; }
     // (the cutaway's corridor follows the car: taken again when it appears, goes, or has moved 3 m)
     const cutMoved = cut ? !this.cutOn || Math.abs(cut.x - this.cutX) + Math.abs(cut.z - this.cutZ) > 3 : this.cutOn;
-    if (this.on && !force && !cutMoved && Math.abs(cam.x - this.cx) + Math.abs(cam.z - this.cz) < MOVE * 0.7 && Math.abs(cam.y - this.cy) < 0.4) return;
+    if (this.on && !force && !cutMoved && Math.abs(cam.x - this.cx) + Math.abs(cam.z - this.cz) < TAKE && Math.abs(cam.y - this.cy) < 0.4) return;
     this.cutOn = !!cut; if (cut) { this.cutX = cut.x; this.cutZ = cut.z; }
     const t0 = performance.now();
     this.on = true; this.version++;
@@ -245,14 +250,18 @@ export class View {
     this.horizon.update(camera.position, cut, force);
     camera.getWorldDirection(this.dir);
     const turned = this.dir.dot(this.lastDir) < 0.9986; // 3 degrees
-    const moved = camera.position.distanceToSquared(this.lastPos) > MOVE * MOVE * 0.5;
+    this.travel2 = camera.position.distanceToSquared(this.lastPos);
+    const moved = this.travel2 > TAKE * TAKE;
+    this.age++;
     if (force || turned || moved || this.horizon.version !== this.lastH || this.frustumOn !== CULL.frustum) {
       this.lastH = this.horizon.version;
       this.lastDir.copy(this.dir); this.lastPos.copy(camera.position);
       this.frustumOn = CULL.frustum;
-      // the frustum opened by 5 degrees a side, moved back by what the camera may travel
+      this.age = 0; this.travel2 = 0;
+      // the frustum opened by 7 degrees a side (3 turn it again; the rest is for the sorters that follow), moved
+      // back by what the camera may travel
       const w = this.wide;
-      w.fov = Math.min(170, camera.fov + 10); w.aspect = camera.aspect; w.near = 0.1; w.far = camera.far;
+      w.fov = Math.min(170, camera.fov + 14); w.aspect = camera.aspect; w.near = 0.1; w.far = camera.far;
       w.updateProjectionMatrix();
       w.position.copy(camera.position).addScaledVector(this.dir, -MOVE * 2); w.quaternion.copy(camera.quaternion);
       w.updateMatrixWorld(true);
@@ -262,6 +271,18 @@ export class View {
       this.sort();
     }
   }
+
+  /** frames drawn since the view was last sorted */
+  age = 1000;
+  /**
+   * May a sorter of copies (trees, props, parked cars) take the view's new answers this frame? The view is sorted
+   * in one frame and its followers one a frame after it, by `slot`, so their work and their buffers never land in
+   * the same frame; one that has already missed a whole sort, or half a metre of travel, goes at once.
+   */
+  due(slot: number, lastVersion: number) { return this.age >= slot || this.version - lastVersion > 1 || this.travel2 > 0.25; }
+  /** how far the camera has travelled since the view was sorted, squared (m2): a follower's turn in frames is cut
+   *  short at half a metre, so its lag never uses up the allowance at speed or at a low frame rate */
+  private travel2 = 0;
 
   /** inside the (widened) frustum: a ball of radius r about (x, y, z) */
   inView(x: number, y: number, z: number, r: number) {
@@ -305,6 +326,8 @@ export class View {
     let seen = 0, casting = 0;
     const H = this.horizon;
     for (const e of this.entries) {
+      // (what the stream does not hold is not asked about: `test` answers for it when it is handed over)
+      if (!e.held) continue;
       // (three.js tests each mesh against the true frustum itself: only the horizon is asked here)
       e.seen = H.box(e.x0, e.z0, e.x1, e.z1, e.top);
       if (e.casts) {
@@ -319,6 +342,17 @@ export class View {
     }
     this.stats.seen = seen; this.stats.casting = casting;
     this.show(false);
+  }
+
+  /** one entry, now (a cell just handed over by its stream) */
+  test(e: Entry) {
+    const H = this.horizon;
+    e.seen = H.box(e.x0, e.z0, e.x1, e.z1, e.top);
+    if (e.casts) {
+      const dx = this.sx * e.top, dz = this.sz * e.top;
+      const x0 = Math.min(e.x0, e.x0 + dx), x1 = Math.max(e.x1, e.x1 + dx), z0 = Math.min(e.z0, e.z0 + dz), z1 = Math.max(e.z1, e.z1 + dz);
+      e.cast = !CULL.casters || (this.inView((x0 + x1) / 2, e.top / 2, (z0 + z1) / 2, Math.hypot(x1 - x0, z1 - z0, e.top) / 2) && H.box(x0, z0, x1, z1, e.top));
+    }
   }
 
   /** called round the shadow pass: true swaps in the casters, false the seen */

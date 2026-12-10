@@ -1,6 +1,7 @@
 // Draws the trams (src/sim/trams.ts): each of the five modules of public/models/tram.glb (tools/blender/tram.py)
 // is placed on its own pose along the track, so the tram bends through curves.
 import * as THREE from 'three';
+import { uploadInstances } from './instanceUpload';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { Trams } from '../sim/trams';
 import type { View } from './cull';
@@ -61,6 +62,6 @@ export class TramView {
       });
       n++;
     }
-    for (const parts of this.modules) for (const part of parts) { part.mesh.count = n; part.mesh.instanceMatrix.needsUpdate = true; }
+    for (const parts of this.modules) for (const part of parts) { part.mesh.count = n; uploadInstances(part.mesh, n, false); }
   }
 }

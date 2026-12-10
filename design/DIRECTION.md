@@ -1051,8 +1051,8 @@ This pass takes the performance faults in order, one milestone at a time. Everyt
   then `dt -3.88, camera 1.13e+144, 1.07e+144, -6.2e+143`, and nothing after.
 - *Why only sometimes.* It needs a frame to be delivered between the end of the start and the warm-up (a 30 ms
   timer). A hidden pane delivers none, which is why most loads there came up; a window on screen, or a tab just
-  fronted, often does. In this sitting a fronted tab met the condition in six loads of nine.
-- *The fix* (`629d758`). The loop's step is never negative (`main.ts`); the camera rig takes a step that is not
+  fronted, often does. In this sitting a fronted tab met the condition in five loads of nine on the fixed build, and in three of four before the fix.
+- *The fix* (`e31d540`). The loop's step is never negative (`main.ts`); the camera rig takes a step that is not
   positive as none (`cameraRig.ts`); the horizon takes a camera that is nowhere (beyond 1,000 km, or not a
   number) as "hide nothing" and returns (`cull.ts`), so no input can make that walk endless again.
 - *Load marks* (`src/loadMarks.ts`). Every stage of the start is marked as it is reached: each worker stage,
@@ -1078,6 +1078,121 @@ This pass takes the performance faults in order, one milestone at a time. Everyt
   was hidden throughout. The earlier hang "after a reload in a hidden pane" was not replayed, since reloads are
   not allowed here; the same fault explains it (a frame queued across the reload) but that is inference. Load
   time itself was not worked on: 10 to 19 s here, of which the worker is 5 to 11 s and the start 5 s.
+
+**2. The drive's long frames: what they are, what was spread. Not yet measured on screen.**
+
+- *How it was read.* The frame's main-thread time is now cut by part in every record (`frameStats.ts`, `main.ts`:
+  simulation, cars, the view's take, park trees, rows, relief, cell stream, probe, props, draw, read-outs), with
+  what changed since the frame before (programs compiled, geometries and textures taken up, sorts, horizon
+  takes, cells handed over). `__milano.bench` returns the longest frames with that breakdown (`worst`) and the
+  median / 95th / 99th / largest of each part (`spread`), stepped or live. Read on a stepped drive from A (20 s,
+  189 m, the pane hidden, 1891 x 884): these are main-thread milliseconds for diagnosis, not frame rates.
+- *What the long frames were* (before any change, a quiet machine): the whole frame 10.6 / 17.3 / 20.5 / 25.8 ms
+  (median / 95th / 99th / worst), of which draw 9.0 / 13.0 / 15.2 / 19.6.
+  - About once a metre the view was taken again (2 to 3 ms: the horizon and 1,745 entries), and in the same frame
+    the park trees (1.3 ms), the props (1.1 ms) and the parked cars were sorted, and every one of their instance
+    buffers was sent to the card whole: buffers sized for every tree, chimney and lamp in the city, megabytes a
+    sort. Those frames drew in 13 to 19 ms against 9.
+  - The car fleets flagged every instance buffer of every part of every model every frame: about 250 buffers
+    sent whole, cars in them or not.
+  - A face of the reflection probe: 3 to 6 ms, sometimes on a sort frame.
+  - The read-outs (speed, street, the network drawing): 1.0 to 1.5 ms when they run.
+  - The simulation's steps: median 0.8, 95th 1.8, 99th 5.5, worst 9.6 ms (a second run on a busy machine: 99th
+    6.3, worst 13.9). A step is a thirtieth of a second, so at most one falls in a frame at 60 frames a second and
+    one in every five or six at 165. `src/sim` is not this pass's to edit: handed to the coordinator.
+  - Not a cause: no shader program and no texture was first met during the drive (the warm-up frame at load
+    covers them); eight geometries were (cells and relief handed over, one a time).
+  - Garbage: the heap figure the browser gives is too coarse to cut by part (a first read-out that tried was
+    removed); it fell 84 times in 1,200 frames, about two collections a second.
+- *Built.*
+  - **Only the copies in use are sent** (`instanceUpload.ts`): every sorter (park trees, rows, props, parked
+    cars, traffic, trams, headlight pools, signal lamps) sends the first `count` copies of a buffer, and nothing
+    for none. The copies are written without a typed-array view per copy (thousands of small objects a sort).
+  - **One piece of work a frame.** The view is taken in one frame; the park trees follow in the next, the props
+    in the one after, the parked cars in the third (`View.due`). A probe face, a cell's upload and the read-outs
+    wait for a frame more than three after a take (the stream hands over one cell a frame, not two). So that a
+    follower three frames late still draws everything in sight, the allowance every test carries went from 1.5
+    to 2 m with the take still at 1.05 m of travel, and the frustum the copies are tested against opens by 7
+    degrees a side in place of 5 (it is sorted again at 3).
+    The waiting is bounded: a follower goes at once when the camera has travelled half a metre since the take
+    (so its lag cannot use up the allowance at speed or at a low frame rate), and the work that waits for a quiet
+    frame waits eight frames at most. From 400 m up (the opening descent, the city view) none of it applies: the
+    whole city is coming in, two cells a frame as before.
+  - **Nothing built in the frame loop for the marks or the read-out.** The load marks' notes are composed in the
+    first frame only; the per-part times and counters are taken only while a measurement records.
+  - **The view asks less.** Walls no longer than twice the allowance are never entered (they were narrowed to
+    nothing from anywhere); cells the stream does not hold are not tested until it hands them over.
+  - **Car shadows from one mesh a model.** With the culling on, every car's shadow is cast by a stand-in drawn
+    into the shadow map only (the far copy merged, wheels and all: one draw a model), and the visible copies
+    cast nothing. Shadow pass at M: 70 calls (87 in 9.4j's table).
+- *Untouched:* the worker and every ground file, so the ground hashes of 9.4j stand (not re-read). The range
+  uploads and the frame read-out also run under `?cull=0`, so an on/off comparison's baseline moves with them.
+- *Proof that the spreading hides nothing:* `__milano.abDrive` from A, 20 s, a sample every 20 frames, each frame
+  as drawn against the same moment with culling off: 49 of 60 identical, 11 differ by 1 to 30 pixels of 1.67
+  million; before this pass it was 74 of 90 and 1 to 44 pixels. The same class of small difference, still not
+  explained, no corner in it yet (item 3).
+- *Frames looked at:* `review/k1-a.jpg`, `k1-t.jpg` (cars close, their shadows from the stand-ins: nothing
+  missing, no stripes on the bodies; both are mostly in tree shade, so a car in open sun at close range was not
+  judged), `k1-classic-check.jpg` (the classic look, without the flag: trees, props and cars all there).
+- *After the last commit (`135a453`), one load:* the opening as the app plays it (no view placed): the descent
+  ran to the chase view, the stream went from 56 cells held to 67 with 9 freed on the way, the read-outs ran, no
+  error marks; `review/k2-descent.jpg` is the frame at its end (looked at: the street whole, a white and a grey
+  parked car in open sun with clean bodies and their shadows under them). No frame from the middle of the
+  descent was saved. On a stepped drive from A the instance buffers sent came to 14 KB a frame in 74 calls
+  (counted by wrapping `bufferSubData` in the page); the same count was not taken before the change, where by
+  construction each sort sent every buffer whole. Draw calls on that stretch: about 610 a frame against 780.
+  The simulation in that run: 0.9 / 2.4 / 10.0 / 14.7 ms (median / 95th / 99th / worst), machine not quiet.
+- *Not verified, plainly.* Whether any of this moved the drive on screen. After the changes every stepped run
+  was on a machine busy with other work (draw read 10 to 15 ms at the median against 9 before), so there is no
+  clean after-number at all, not even a main-thread one; in those runs the longest frames no longer carried a
+  sort, its followers and a probe face together. The target (95th percentile at or under 16.7 ms, under 2% of
+  frames over 20 ms) is the coordinator's live run to read.
+- *What the live run will most likely still show.* The drive's median is bound by draw calls, not by hitches:
+  about 860 a frame on this stretch (scene 517, shadow 181 before the stand-ins), 9 ms of main thread at rest.
+  On a 165 Hz display a frame that misses 12.1 ms lands on 18.2, so the target needs the whole frame under 12 ms
+  nineteen times in twenty. By kind at A: parked cars 90 calls, traffic 35, the hero 35, trams 28, the ground's
+  layers 187 (street 29, pavements 75, kerbs and gutters 57, road strips 26), house fronts and relief 26, trees
+  47. The next cuts by those counts: the ground's seven layers a cell merged where their order allows; one atlas
+  a car (two draws a level, in Blender); the hero's 35 materials merged.
+
+**The live run on `8ac8efd` (coordinator, 2026-12-10).** `tools/perf/live-bench.mjs` with
+`tools/perf/jobs-drive.json`: one visible Chrome window, 1891 x 884, 165 Hz, the machine at 22 to 28% CPU from
+other work (`review/live-k2.json`). Frame interval in ms, median / 95th / 99th / worst, and frames over 20 ms of
+1,200:
+
+| | median / 95th / 99th / worst | over 20 ms | fps at the median |
+|---|---|---|---|
+| drive from A, first | 10.4 / 14.8 / 17.9 / 20.6 | 2 | 96 |
+| drive from A, second | 9.8 / 14.8 / 18.4 / 29.6 | 4 | 102 |
+| drive from M | 6.5 / 9.6 / 13.1 / 15.7 | 0 | 154 |
+| A held | 7.6 / 10.0 / 11.3 / 13.2 | 0 | 132 |
+| M held, H held | 6.1 / 7.3 and 7.2 / 8.2 and 11.8 / 9.3 and 13.5 | 0 | 164 |
+
+- Against the first on-screen run (§9.4j): the drive from A went from 15.3 / 28.0 / 40.6 / 65.6 with 292 frames
+  over 20 ms to the rows above. The hitches are gone as a class; the brief's target (95th at or under 16.7 ms,
+  under 2% over 20 ms) is met.
+- Not met: a frame that holds two vblanks on this display (12.1 ms) nineteen times in twenty. On the drive from A
+  the 95th is 14.8. The longest frames are of two kinds: the simulation's step (8 to 13 ms in the worst frames,
+  its spread 1.3 to 1.5 at the 95th, 2.4 to 5.5 at the 99th) and draw (11.5 at the 95th, 15.9 worst, at 700 to
+  870 calls). The probe face adds 3 to 5 ms when it runs.
+- Main thread at the median on the drive: draw 8.2, frame 9.4; GPU 6.8. The drive is bound by the main thread.
+
+**Hand-off (the sitting stopped after item 2 because its context was long), in order:**
+1. The coordinator's live run of the drive on `135a453` or later, on a quiet machine; the bench result carries
+   `worst` and `spread`, so if the target is missed the frames say where. If it is missed by the median (draw
+   calls), the cuts are in item 2's last paragraph, the ground's layers first; if by single frames, read `worst`:
+   the simulation's steps (99th percentile 5.5 to 10 ms, worst 9.6 to 14.7) are the coordinator's.
+2. Item 3, culling in motion: `__milano.abDrive` through a sharp corner and a junction turn (it needs a start
+   and a route with both; `?at=` and `world.goTo`, or a new named view). The staggered sorters and the 2 m
+   allowance are what it now tests. The 1 to 44 pixel differences on the straight are still not explained.
+3. Item 4, fades (dithered cross-fade between tree levels and into the impostor; relief, props and the flat car
+   copy by distance), judged on a contact sheet of a drive. Not started.
+4. Item 5, the trees' faults (far-crown speckle, bark pale high up, row scale under 0.95, `LAMP_CLEAR`). Not started.
+5. Load time: the worker is 5 to 11 s and the start another 5 s in one task (`review/load-marks.log` has every
+   stage of every load). Splitting the start across frames would also end the long first task.
+6. Then, as briefed: the marking layer on the lanes as driven, bus lanes (bits 512, 1024) and 30 km/h streets
+   (bits 16 to 23), relief impostors, cars in Blender (the counts in item 2 point there: 160 of the scene's 517
+   calls at A are cars).
 
 ### 9.5 Revised plan
 

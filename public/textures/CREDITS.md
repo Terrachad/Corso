@@ -13,7 +13,7 @@ This file is written by `tools/look/write-credits.mjs`.
 | Downloaded 2026-12-10 to `models/textures-src/` (not shipped) | 74 | 279.58 |
 | of which Poly Haven | 57 (18 sets) | 108.22 |
 | of which ambientCG | 17 (17 sets) | 171.36 |
-| Built from them in `public/textures/look/` (shipped) | 8 | 46.41 |
+| Built from them in `public/textures/look/` (shipped) | 8 | 46.39 |
 
 ## Downloaded 2026-12-10
 
@@ -142,7 +142,7 @@ Made by `tools/look/build-textures.mjs` from the sets above; `look.json` names t
 |---|---|
 | building_c.ktx2 | 10.34 |
 | building_n.ktx2 | 10.35 |
-| decal_c.ktx2 | 1.51 |
+| decal_c.ktx2 | 1.49 |
 | decal_n.ktx2 | 1.65 |
 | grime.ktx2 | 1.04 |
 | ground_c.ktx2 | 10.83 |

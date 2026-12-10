@@ -193,9 +193,13 @@ function boot(build: CityBuild, brainFile: any) {
   // modern textured cars (tools/blender/modern_cars.py): moving traffic and parked cars; until they load,
   // the earlier Blender cars stand in
   const CAR_MODELS: Record<string, string> = Object.fromEntries(['fiat_500', 'punto', 'prius'].map((n) => [n, new URL(`models/cars/${n}.glb`, document.baseURI).href]));
+  // (?v=next, culling on: every car's shadow from one mesh a model, drawn into the shadow map alone)
+  const carCasters = !!view && CULL.casters && CULL.lod;
+  if (carCasters) parked.castWith(view!.shadowOnly);
   if (stage.lite) parked.setLite();
   parked.load(CAR_MODELS).catch((e) => console.warn('parked cars not loaded', e));
   const modelTraffic = new ModelFleet(160, true);
+  if (carCasters) modelTraffic.castWith(view!.shadowOnly);
   if (nextCity && CULL.lod) { modelTraffic.nearFrom = 24; modelTraffic.farFrom = 42; modelTraffic.flatFrom = 60; }
   Promise.all(Object.entries(CAR_MODELS).map(([t, u]) => modelTraffic.load(t, u))).then(() => stage.scene.add(modelTraffic.mesh)).catch((e) => console.warn('traffic models not loaded', e));
   // a Milan mix: Fiats everywhere, white Prius taxis
@@ -917,6 +921,13 @@ function boot(build: CityBuild, brainFile: any) {
     setTimeout(() => ui.loader.remove(), 1400);
   }, reduceMotion ? 0 : 450);
 
+  /** the first frame drawn is marked stage by stage (src/loadMarks.ts); after it nothing here builds a mark */
+  let starting = true;
+  /** this frame sorts nothing (see present), and how many frames the waiting work has waited */
+  let calm = true, calmWait = 0;
+  let lapAt = 0;
+  /** main-thread time since the last call, under `name` (while a measurement records) */
+  const lap = (name: string) => { const n = performance.now(); stage.stats!.cpu(name, n - lapAt); lapAt = n; };
   /** Everything a frame does once the cars and the camera are placed: focus, cutaway, light, overlays, draw. */
   const present = (pose: { x: number; z: number }, dt: number) => {
     stage.focus.copy(rig.target);
@@ -929,7 +940,7 @@ function boot(build: CityBuild, brainFile: any) {
     halo.update(pose.x, pose.z, rig.distance);
     beacon.tick();
     furniture.update();
-    markOnce('present: overlays placed', `dt ${dt}, camera ${stage.camera.position.toArray().join(', ')}, distance ${rig.distance}`);
+    if (starting) mark('present: overlays placed', `dt ${dt}, camera ${stage.camera.position.toArray().join(', ')}, distance ${rig.distance}`);
     if (view) {
       if (!sunSeen.equals(stage.sunUniform.value)) view.setSun(sunSeen.copy(stage.sunUniform.value));
       stage.camera.updateMatrixWorld();
@@ -937,22 +948,35 @@ function boot(build: CityBuild, brainFile: any) {
       view.update(stage.camera, stage.uniforms.uCut.value ? stage.uniforms.uFocus.value : null);
       stage.stats?.cpu('view', performance.now() - tc);
     }
-    markOnce('present: view taken');
+    if (starting) mark('present: view taken');
     const tp = performance.now();
+    const st = stage.stats?.detail ? stage.stats : null;
+    lapAt = tp;
+    // (a frame that sorts nothing: a cell's upload, a probe face and the read-outs wait for one, eight frames at
+    // most, and only in the street view: from higher up the whole city is coming in and nothing is sorted by copy)
+    calm = !view || rig.distance >= 400 || view.age > 3 || ++calmWait > 8;
+    if (calm) calmWait = 0;
     city.forest.update(rig.target.x, rig.target.z, rig.distance);
-    markOnce('present: park trees sorted');
+    if (starting) mark('present: park trees sorted');
+    if (st) lap('parkTrees');
     avenue?.update(rig.target.x, rig.target.z, rig.distance, stage.camera.position);
-    markOnce('present: tree rows sorted');
+    if (starting) mark('present: tree rows sorted');
+    if (st) lap('rows');
     city.detail?.update(rig.target.x, rig.target.z, rig.distance, stage.camera.position);
-    markOnce('present: relief asked for');
+    if (starting) mark('present: relief asked for');
+    if (st) lap('relief');
     if (city.stream) {
-      city.stream.update(rig.target.x, rig.target.z, rig.distance);
+      // (a cell's buffers go to the graphics card in a frame that sorts nothing)
+      city.stream.perFrame = rig.distance >= 400 ? 2 : 1;
+      city.stream.update(rig.target.x, rig.target.z, rig.distance, !calm);
       // (measured from the camera: it stands behind the view's centre, so the edge is that much nearer to it)
       stage.setStreamEdge(Math.max(600, city.stream.reachFor(rig.distance) - Math.hypot(stage.camera.position.x - rig.target.x, stage.camera.position.z - rig.target.z)));
     }
+    if (st) lap('stream');
     if (contact) { contact.position.set(hero.position.x, 0.014, hero.position.z); contact.rotation.y = hero.rotation.y; contact.visible = rig.distance < 400; }
     // (?v=next) reflections: the street around the car, re-rendered every 12 m of travel
-    if (nextCity && rig.distance < 400 && (probe.force || stage.probeBusy || Math.hypot(hero.position.x - probe.x, hero.position.z - probe.z) > 12)) {
+    // (a face a frame, and never in a frame that sorts the view or one of its followers)
+    if (nextCity && rig.distance < 400 && (probe.force || calm) && (probe.force || stage.probeBusy || Math.hypot(hero.position.x - probe.x, hero.position.z - probe.z) > 12)) {
       if (probe.force || !stage.probeBusy) { probe.x = hero.position.x; probe.z = hero.position.z; }
       // (the car and the interface's own marks are not part of the street)
       // (it looks all round the car: every cell held is in it, in sight of the camera or not)
@@ -960,14 +984,25 @@ function boot(build: CityBuild, brainFile: any) {
       stage.updateProbe(probe.x, 1.6, probe.z, [hero, halo.mesh, routeLine.mesh, rays.lines, beacon.group, ...(contact ? [contact] : []), ...(CULL.probe ? probeSkips : [])], probe.force);
       view?.show(false);
       probe.force = false;
+      if (st) lap('probe');
     }
-    markOnce('present: cells and probe');
+    if (starting) mark('present: cells and probe');
     culler.update(rig.target.x, rig.target.z, rig.distance);
-    markOnce('present: props sorted', `camera ${stage.camera.position.toArray().map((v) => Math.round(v)).join(',')} distance ${Math.round(rig.distance)}`);
+    if (starting) mark('present: props sorted', `camera ${stage.camera.position.toArray().map((v) => Math.round(v)).join(',')} distance ${Math.round(rig.distance)}`);
     stage.stats?.cpu('sort', performance.now() - tp);
+    if (st) {
+      lap('props');
+      // what the graphics card holds and what was taken again this frame: a frame that runs long says why
+      const info = stage.renderer.info;
+      st.cpu('n.programs', info.programs?.length ?? 0); st.cpu('n.geometries', info.memory.geometries); st.cpu('n.textures', info.memory.textures);
+      if (view) { st.cpu('n.view', view.version); st.cpu('n.horizon', view.horizon.version); }
+      if (city.stream) st.cpu('n.cells', city.stream.stats.held);
+      const mem = (performance as any).memory;
+      if (mem) st.cpu('n.heapMB', mem.usedJSHeapSize / 1048576);
+    }
     if (planeTrees) { const sc = stage.sun.shadow.camera; planeTrees.uniforms.uShadowSpan.value = sc.far - sc.near; }
     stage.render(dt);
-    markOnce('present: drawn');
+    if (starting) { mark('present: drawn'); starting = false; }
     view?.drawn();
     placeLabels();
   };
@@ -975,7 +1010,8 @@ function boot(build: CityBuild, brainFile: any) {
   /** a measurement is stepping the frames itself */
   let stepping = false;
   const frame = (now: number) => {
-    markOnce('frame: first', `frame time ${now.toFixed(0)}, clock ${performance.now().toFixed(0)}, last ${last.toFixed(0)}`);
+    const tf = performance.now();
+    if (starting) markOnce('frame: first', `frame time ${now.toFixed(0)}, clock ${performance.now().toFixed(0)}, last ${last.toFixed(0)}`);
     if (stepping) { last = now; requestAnimationFrame(frame); return; }
     // (never negative: a frame's time is when the browser began it, which can lie seconds before the clock read at
     // the end of a long start or on coming back to the tab; a negative step sent the camera's easing to 1e144 m and
@@ -1004,8 +1040,11 @@ function boot(build: CityBuild, brainFile: any) {
         }
       }
       perf.simMs += (performance.now() - t0 - perf.simMs) * 0.05;
+      stage.stats?.cpu('sim', performance.now() - t0);
     }
+    const tcars = performance.now();
     const pose = drawCars(paused ? 1 : acc / STEP);
+    stage.stats?.cpu('cars', performance.now() - tcars);
     if (world.mode === 'evolve' && world.evoTrip && currentRoute !== world.evoTrip) {
       currentRoute = world.evoTrip;
       routeLine.set(currentRoute);
@@ -1016,13 +1055,19 @@ function boot(build: CityBuild, brainFile: any) {
     rig.update(dt, pose.x, pose.z, pose.h);
     night += (nightGoal - night) * Math.min(1, dt * (reduceMotion ? 20 : 1.8));
     if (Math.abs(night - nightGoal) < 0.002) night = nightGoal;
-    markOnce('frame: first simulated', `${perf.simMs.toFixed(0)} ms`);
+    if (starting) markOnce('frame: first simulated', `${perf.simMs.toFixed(0)} ms`);
+    const rec = stage.stats?.open_, wasStarting = starting;
     present(pose, dt);
-    markOnce('frame: first drawn');
+    if (rec) rec.cpu.frame = performance.now() - tf;
+    if (wasStarting) mark('frame: first drawn');
 
     hudClock += dt; netClock += dt;
-    if (hudClock > 0.08) { hudClock = 0; updateHud(); }
-    if (netClock > 1 / 24) { netClock = 0; net.draw(world.focus.brain); }
+    // (after the frame is drawn: counted in the next frame's record)
+    const thud = performance.now();
+    // (the read-outs wait for a frame that sorts nothing, and take one each)
+    if (hudClock > 0.08 && calm) { hudClock = 0; updateHud(); }
+    else if (netClock > 1 / 24 && calm) { netClock = 0; net.draw(world.focus.brain); }
+    stage.stats?.cpu('hud', performance.now() - thud);
     requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame);
@@ -1100,6 +1145,38 @@ function boot(build: CityBuild, brainFile: any) {
     return h;
   };
   /**
+   * Diagnosis: the recorded frames that ran longest (by `key`: 'dt', the interval on screen, or 'frame', the main
+   * thread's time), each with where its main-thread time went and what changed on the graphics card since the
+   * frame before (programs compiled, geometries and textures taken up, the view sorted, the horizon taken, cells
+   * handed over, the heap falling: a collection).
+   */
+  const worstFrames = (key: 'dt' | 'frame' = 'dt', n = 14) => {
+    const F = stage.stats?.frames ?? [];
+    const val = (f: (typeof F)[number]) => (key === 'dt' ? f.dt : f.cpu.frame ?? 0);
+    return F.map((f, i) => ({ f, i })).sort((a, b) => val(b.f) - val(a.f)).slice(0, n).map(({ f, i }) => {
+      const p = F[i - 1]?.cpu ?? f.cpu, c = f.cpu;
+      const parts = Object.keys(c).filter((k) => !k.startsWith('n.') && k !== 'frame' && k !== 'sort' && c[k] >= 0.4).sort((a, b) => c[b] - c[a]).map((k) => `${k} ${c[k].toFixed(1)}`).join(', ');
+      const d = (k: string) => Math.round((c[k] ?? 0) - (p[k] ?? 0));
+      const news = [['programs', 'n.programs'], ['geometries', 'n.geometries'], ['textures', 'n.textures'], ['sorts', 'n.view'], ['horizon', 'n.horizon'], ['cells', 'n.cells'], ['heapMB', 'n.heapMB']].map(([l, k]) => [l, d(k)] as const).filter(([, v]) => v !== 0).map(([l, v]) => `${l} ${v > 0 ? '+' : ''}${v}`).join(', ');
+      const calls = Object.values(f.calls).reduce((a, b) => a + b, 0);
+      return `#${i} dt ${f.dt.toFixed(1)} cpu ${(c.frame ?? 0).toFixed(1)} gpu ${f.total.toFixed(1)}${f.gpu.probe ? ` (+probe ${f.gpu.probe.toFixed(1)})` : ''} calls ${calls} | ${parts} | ${news}`;
+    });
+  };
+  /** median, 95th, 99th percentile and largest of each main-thread part, of the frame's whole and of its interval */
+  const spreadOf = () => {
+    const F = stage.stats?.frames ?? [];
+    const out: Record<string, string> = {};
+    if (!F.length) return out;
+    const q = (a: number[], p: number) => a[Math.min(a.length - 1, Math.floor(a.length * p))];
+    const row = (a: number[]) => { a.sort((x, y) => x - y); return [0.5, 0.95, 0.99, 1].map((p) => q(a, p).toFixed(1)).join(' / '); };
+    const keys = new Set<string>();
+    for (const f of F) for (const k in f.cpu) if (!k.startsWith('n.')) keys.add(k);
+    for (const k of keys) out[k] = row(F.map((f) => f.cpu[k] ?? 0));
+    out.gpu = row(F.map((f) => f.total));
+    out.dt = row(F.map((f) => f.dt));
+    return out;
+  };
+  /**
    * Measurement helper: the full desktop tier held (as for a still), `settle` seconds of frames let go by, then
    * `seconds` of frames recorded: GPU time per pass (timer queries), draw calls and triangles per pass, frame
    * intervals. `view`: a named view, held still; `drive`: the network drives on from there.
@@ -1107,14 +1184,16 @@ function boot(build: CityBuild, brainFile: any) {
    * uncapped), so it measures the same in a pane that is hidden; `live` leaves them to the page's own loop
    * instead, for real frame intervals, and records nothing unless the pane is on screen.
    */
-  const bench = async (opts: { seconds?: number; settle?: number; view?: string; drive?: boolean; live?: boolean } = {}) => {
+  const bench = async (opts: { seconds?: number; settle?: number; view?: string; drive?: boolean; live?: boolean; hud?: boolean } = {}) => {
     const st = stage.stats;
     if (!st) return { error: 'no frame statistics on this tier' };
     const s = stage as any;
     s.adapt = () => {}; s.dpr = 1; s.setQuality(4); stage.resize();
     await photoSetsReady();
     if (opts.view) { place(opts.view); pickLook(); probe.force = true; }
-    paused = !opts.drive;
+    st.detail = true;
+    // (with neither a view nor a drive asked for, the app is measured as it stands: the opening descent, say)
+    if (opts.view || opts.drive !== undefined) paused = !opts.drive;
     const wait = (sec: number) => new Promise((r) => setTimeout(r, sec * 1000));
     let from = { x: world.hero.x, y: world.hero.y, crashes: world.stats.crashes };
     const run = async (sec: number) => {
@@ -1124,10 +1203,16 @@ function boot(build: CityBuild, brainFile: any) {
       for (let f = 0; f < sec * 60; f++) {
         const t0 = performance.now();
         if (!paused) { a += 1 / 60; while (a >= STEP) { world.step(STEP); a -= STEP; } }
+        const t1 = performance.now();
         const pose = drawCars(paused ? 1 : a / STEP);
+        const t2 = performance.now();
         rig.update(1 / 60, pose.x, pose.z, pose.h);
+        stage.stats?.cpu('sim', t1 - t0); stage.stats?.cpu('cars', t2 - t1);
+        // (the whole of the frame's main-thread time: entered before the frame is closed by its draw)
+        const whole = stage.stats ? ((rec) => () => { rec.cpu.frame = performance.now() - t0; })(stage.stats.open_) : null;
         present(pose, 1 / 60);
-        stage.stats?.cpu('frame', performance.now() - t0);
+        whole?.();
+        if (opts.hud) { const th = performance.now(); updateHud(); net.draw(world.focus.brain); stage.stats?.cpu('hud', performance.now() - th); }
         await new Promise((r) => setTimeout(r, 15));
       }
       stepping = false;
@@ -1140,7 +1225,9 @@ function boot(build: CityBuild, brainFile: any) {
     await run(opts.seconds ?? 10);
     await wait(0.3);
     const sum = st.summary();
+    st.detail = false;
     return {
+      worst: worstFrames(opts.live ? 'dt' : 'frame'), spread: spreadOf(),
       view: opts.view ?? null, drive: !!opts.drive, hidden: document.hidden, size: `${canvas.width}x${canvas.height}`, gpuName: stage.gpuName,
       look: stage.lookName, metres: Math.round(Math.hypot(world.hero.x - from.x, world.hero.y - from.y)), crashes: world.stats.crashes - from.crashes,
       ...sum, stream: city.stream ? { ...city.stream.stats } : null, reliefTris: city.detail?.tris ?? 0,
@@ -1358,5 +1445,5 @@ function boot(build: CityBuild, brainFile: any) {
     walk(stage.scene);
     return [...by].sort((a, b) => b[1].tris - a[1].tris).slice(0, 16).map(([k, v]) => `${k}: ${v.calls} calls, ${Math.round(v.tris / 1000)}k tris, casts ${Math.round(v.shadowTris / 1000)}k`);
   };
-  (window as any).__milano = { cull: CULL, view, world, stage, rig, city, build, perf, setMode, ui, advance, hold, capture, shot, place, bench, census, ab, abDrive, trial, avenueRows: avenue, hero, THREE_: THREE, VIEWS, ROAD, roadLayer, LOOKS, overhead, life, parked, modelTraffic, tramView, groundMap, furniture, lampPosts, culler, avenue, avenueStats };
+  (window as any).__milano = { cull: CULL, view, world, stage, rig, city, build, perf, setMode, ui, advance, hold, capture, shot, place, bench, census, ab, abDrive, trial, worstFrames, spreadOf, avenueRows: avenue, hero, THREE_: THREE, VIEWS, ROAD, roadLayer, LOOKS, overhead, life, parked, modelTraffic, tramView, groundMap, furniture, lampPosts, culler, avenue, avenueStats };
 }

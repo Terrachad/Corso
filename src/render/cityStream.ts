@@ -19,14 +19,14 @@ export class CityStream {
   /** how far from the view's centre a street view holds the city (m) */
   reach = 1500;
   /** new cells handed to the graphics card per frame at most */
-  perFrame = 2;
+  perFrame = 1;
   private cells: { mesh: THREE.Mesh; x: number; z: number; r: number; on: boolean; up: boolean; e: Entry | null }[] = [];
   private queue: number[] = [];
   private lastX = Infinity; private lastZ = Infinity; private lastReach = -1; private lastDist = 0;
   stats = { cells: 0, shown: 0, held: 0, freed: 0 };
 
   /** `view`: what is in sight; a cell held here is then drawn only if the view sees it */
-  constructor(meshes: THREE.Mesh[], view?: View) {
+  constructor(meshes: THREE.Mesh[], private view?: View) {
     for (const mesh of meshes) {
       const s = mesh.geometry.boundingSphere ?? (mesh.geometry.computeBoundingSphere(), mesh.geometry.boundingSphere!);
       let e: Entry | null = null;
@@ -52,7 +52,8 @@ export class CityStream {
     return cameraDistance < 300 ? this.reach : this.reach + (cameraDistance - 300) * 9;
   }
 
-  update(x: number, z: number, cameraDistance: number) {
+  /** `quiet`: nothing new is handed to the graphics card this frame (another piece of work has it) */
+  update(x: number, z: number, cameraDistance: number, quiet = false) {
     const reach = this.reachFor(cameraDistance);
     this.lastDist = cameraDistance;
     if (Math.hypot(x - this.lastX, z - this.lastZ) > 25 || Math.abs(reach - this.lastReach) > 40) {
@@ -70,12 +71,13 @@ export class CityStream {
       for (const [, i] of want) this.queue.push(i);
     }
     for (let n = 0; n < this.perFrame && this.queue.length; n++) {
+      if (quiet && !this.cells[this.queue[0]].up) break;
       const c = this.cells[this.queue.shift()!];
       // (a cell already on the card costs nothing to show: it does not count against the frame)
       // (a new one is drawn for two frames whether or not it is in sight, so its buffers are on the card before it is)
       if (c.up) n--; else { c.up = true; this.stats.held++; if (c.e) c.e.fresh = 2; }
       c.on = true; this.stats.shown++;
-      if (c.e) { c.e.held = true; c.mesh.visible = c.e.seen || c.e.fresh > 0; } else c.mesh.visible = true;
+      if (c.e) { c.e.held = true; this.view?.test(c.e); c.mesh.visible = c.e.seen || c.e.fresh > 0; } else c.mesh.visible = true;
     }
   }
 

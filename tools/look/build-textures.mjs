@@ -1,6 +1,7 @@
 // Packs the photographed material sets into the textures the look work reads (public/textures/look/):
 //
-//   <name>_c.ktx2  array, sRGB    rgb = colour, a = height (0 low .. 1 high)
+//   <name>_c.ktx2  array, sRGB    rgb = colour, a = height (0 low .. 1 high); decals: rgb = colour times
+//                                 coverage (premultiplied), a = coverage
 //   <name>_n.ktx2  array, linear  r,g = normal x,y (OpenGL, z rebuilt in the shader), b = roughness,
 //                                 a = occlusion (materials) or metalness (decals)
 //   grime.ktx2     2D, linear     r,g = rain streaks running down (two hands), b = damp rising from the foot
@@ -145,12 +146,10 @@ function half(a, n, ch) {
   }
   return o;
 }
-function pngC(C, n, file, premultiplied) {
+function pngC(C, n, file) {
   const b = Buffer.alloc(n * n * 4);
   for (let i = 0; i < n * n; i++) {
-    // (a decal's colour is averaged weighted by its coverage, so its edge never takes the colour of what was cut away)
-    const k = premultiplied ? 1 / Math.max(C[i * 4 + 3], 1e-3) : 1;
-    b[i * 4] = q(toSrgb(Math.min(C[i * 4] * k, 1))); b[i * 4 + 1] = q(toSrgb(Math.min(C[i * 4 + 1] * k, 1))); b[i * 4 + 2] = q(toSrgb(Math.min(C[i * 4 + 2] * k, 1))); b[i * 4 + 3] = q(C[i * 4 + 3]);
+    b[i * 4] = q(toSrgb(C[i * 4])); b[i * 4 + 1] = q(toSrgb(C[i * 4 + 1])); b[i * 4 + 2] = q(toSrgb(C[i * 4 + 2])); b[i * 4 + 3] = q(C[i * 4 + 3]);
   }
   return sharp(b, { raw: { width: n, height: n, channels: 4 } }).png({ compressionLevel: 3 }).toFile(file);
 }
@@ -183,11 +182,13 @@ async function array(name, list, n, decal = false) {
   const mips = [];   // [layer][level]
   for (let li = 0; li < list.length; li++) {
     let { C, N, mean, rough } = await layer(list[li], n, decal);
+    // (a decal's colour is stored times its coverage, in linear light: filtered and averaged that way its edge
+    // never takes the colour of what was cut away, and the shader lays it as  under * (1 - a) + rgb)
     if (decal) for (let i = 0; i < n * n; i++) { const a = C[i * 4 + 3]; C[i * 4] *= a; C[i * 4 + 1] *= a; C[i * 4 + 2] *= a; }
     const chain = [];
     for (let l = 0, s = n; l < levels; l++, s >>= 1) {
       const fc = path.join(TMP, `${name}_c_${l}_${li}.png`), fn = path.join(TMP, `${name}_n_${l}_${li}.png`);
-      await pngC(C, s, fc, decal); await pngN(N, s, fn);
+      await pngC(C, s, fc); await pngN(N, s, fn);
       chain.push([fc, fn]);
       if (s > 1) { C = half(C, s, 4); N = half(N, s, 5); }
     }
@@ -209,7 +210,7 @@ async function grime(n) {
     for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
       const sx = x * w / n, x0 = Math.floor(sx), t = x0 < band ? x0 / band : 1;
       const smooth = t * t * (3 - 2 * t);
-      o[y * n + x] = a[y * n + x0] * smooth + a[y * n + x0 + w] * (1 - smooth);
+      o[y * n + x] = t < 1 ? a[y * n + x0] * smooth + a[y * n + x0 + w] * (1 - smooth) : a[y * n + x0];
     }
     return o;
   };

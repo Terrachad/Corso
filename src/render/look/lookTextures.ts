@@ -5,7 +5,7 @@ import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
  * The packed material textures of the look work (public/textures/look, built by tools/look/build-textures.mjs).
  * NOT YET WIRED IN and never run: written while another sitting held the browser. To be proven in the app.
  *
- *   <name>_c  array, sRGB    rgb colour, a height (materials) or coverage (decals; colour is not premultiplied)
+ *   <name>_c  array, sRGB    rgb colour, a height (materials); decals: rgb colour times coverage, a coverage
  *   <name>_n  array, linear  r,g normal x,y (OpenGL; z rebuilt), b roughness, a occlusion (materials) or metal (decals)
  *   grime     2D, linear     r,g streaks running down, b damp rising from the foot, a blotches
  *
@@ -48,7 +48,7 @@ export function layerIndex(a: LookArray, name: string) {
   return l.index;
 }
 
-/** Per layer: 1 / metres (xy unused, z), mean luminance (w): what a shader needs to lay and to normalise a layer. */
+/** Per layer: its mean colour (linear, xyz) and repeats per metre (w): what a shader needs to lay and to normalise a layer. */
 export function layerTable(a: LookArray) {
   return a.layers.map((l) => new THREE.Vector4(l.mean[0], l.mean[1], l.mean[2], 1 / l.metres));
 }

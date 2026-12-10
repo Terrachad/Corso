@@ -2,6 +2,7 @@
 // wheels on their axles, a light 'far' copy). Same interface as Fleet in vehicles.ts. Each car type keeps its
 // own materials; only the body paint takes each car's colour.
 import * as THREE from 'three';
+import { uploadInstances } from './instanceUpload';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { mergeByMaterial, type Piece } from './mergeParts';
 import { cabinFor, glassProfile, partOf, trafficMaterial } from './carLamps';
@@ -15,6 +16,8 @@ interface Model {
   far: Part[];
   /** the far copy as one mesh in flat colours: one draw for every such car of the model, whatever it is made of */
   flat: Part[];
+  /** drawn into the shadow map only, for every car of the model whatever copy it wears (see `castWith`) */
+  caster: THREE.InstancedMesh | null;
 }
 
 // Glass, lenses and lamps are read by name in carLamps.ts: windows become dark tinted glass with a real
@@ -22,6 +25,9 @@ interface Model {
 
 /** paint materials by model: the body colour every car of that model takes from its tint */
 const PAINT = /livrea|pintura|color\.0|paint|body/i;
+
+/** the stand-ins' material: only its depth is ever drawn */
+const CASTER = new THREE.MeshBasicMaterial({ colorWrite: false });
 
 export class ModelFleet {
   readonly mesh = new THREE.Group();
@@ -45,6 +51,21 @@ export class ModelFleet {
   private c = new THREE.Color();
   private tmp = new THREE.Matrix4();
 
+  /** the cars' stand-ins in the shadow map (shown by the view round the shadow pass only) */
+  private casters: THREE.Group | null = null;
+  /**
+   * (?v=next) Every car's shadow is cast by one mesh a model (the far copy merged, wheels and all) in place of a
+   * draw per material and wheel set: a shadow has no materials. The visible copies then cast nothing. Call before
+   * load(); `shadowOnly` is the view's list of groups drawn into the shadow map alone.
+   */
+  castWith(shadowOnly: THREE.Object3D[]) {
+    this.casters = new THREE.Group();
+    this.casters.name = 'car-shadow-casters';
+    this.casters.visible = false;
+    shadowOnly.push(this.casters);
+    this.mesh.add(this.casters);
+  }
+
   /** `lamps`: false for parked cars, whose head and tail lamps stay dark at night */
   constructor(private capacity: number, public shadows: boolean, private lamps = true) {}
 
@@ -52,12 +73,12 @@ export class ModelFleet {
   async load(type: string, url: string) {
     const gltf = await new GLTFLoader().loadAsync(url);
     gltf.scene.updateMatrixWorld(true);
-    const model: Model = { near: [], wheels: [], mid: [], far: [], flat: [] };
+    const model: Model = { near: [], wheels: [], mid: [], far: [], flat: [], caster: null };
     const flatPieces: { geometry: THREE.BufferGeometry; material: THREE.MeshStandardMaterial; matrix: THREE.Matrix4 }[] = [];
     const make = (geometry: THREE.BufferGeometry, mat: THREE.MeshStandardMaterial, local: THREE.Matrix4, list: Part[], cast: boolean) => {
       const im = new THREE.InstancedMesh(geometry, mat, this.capacity);
       im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-      im.castShadow = cast && this.shadows; im.receiveShadow = this.shadows; im.frustumCulled = false; im.count = 0;
+      im.castShadow = cast && this.shadows && !this.casters; im.receiveShadow = this.shadows; im.frustumCulled = false; im.count = 0;
       const paint = PAINT.test(mat.name);
       if (paint) im.setColorAt(0, this.c.set(0xffffff));
       list.push({ mesh: im, local, paint });
@@ -113,10 +134,17 @@ export class ModelFleet {
     if (CULL.lod && flatPieces.length) {
       const im = new THREE.InstancedMesh(flatCar(flatPieces), flatMaterial(), this.capacity);
       im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-      im.castShadow = this.shadows; im.receiveShadow = this.shadows; im.frustumCulled = false; im.count = 0;
+      im.castShadow = this.shadows && !this.casters; im.receiveShadow = this.shadows; im.frustumCulled = false; im.count = 0;
       im.setColorAt(0, this.c.set(0xffffff));
       model.flat.push({ mesh: im, local: new THREE.Matrix4(), paint: true });
       this.mesh.add(im);
+      if (this.casters && this.shadows) {
+        const cm = new THREE.InstancedMesh(im.geometry, CASTER, this.capacity);
+        cm.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+        cm.castShadow = true; cm.frustumCulled = false; cm.count = 0;
+        model.caster = cm;
+        this.casters.add(cm);
+      }
     }
     this.models.set(type, model);
     this.types.push(type);
@@ -133,6 +161,7 @@ export class ModelFleet {
       for (const p of m.far) p.mesh.count = 0;
       for (const p of m.flat) p.mesh.count = 0;
       for (const w of m.wheels) for (const p of w.parts) p.mesh.count = 0;
+      if (m.caster) m.caster.count = 0;
     }
   }
 
@@ -158,6 +187,7 @@ export class ModelFleet {
     if (typeof color === 'number') this.c.setHex(color); else this.c.copy(color);
     this.q.setFromAxisAngle(this.up, -heading);
     this.m.compose(this.p.set(x, 0, z), this.q, this.one);
+    if (model.caster) model.caster.setMatrixAt(model.caster.count++, this.m);
     const d = Math.hypot(x - this.cam.x, this.cam.y, z - this.cam.z);
     const list = CULL.proof ? model.near : d > this.flatFrom && model.flat.length ? model.flat : d > this.farFrom && model.far.length ? model.far : d > this.nearFrom && model.mid.length ? model.mid : model.near;
     const i = list[0]?.mesh.count ?? 0;
@@ -176,9 +206,9 @@ export class ModelFleet {
   end() {
     for (const m of this.models.values()) {
       for (const list of [m.near, m.mid, m.far, m.flat, ...m.wheels.map((w) => w.parts)]) for (const p of list) {
-        p.mesh.instanceMatrix.needsUpdate = true;
-        if (p.mesh.instanceColor) p.mesh.instanceColor.needsUpdate = true;
+        uploadInstances(p.mesh);
       }
+      if (m.caster) uploadInstances(m.caster, m.caster.count, false);
     }
   }
 }

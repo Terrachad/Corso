@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { uploadInstances } from './instanceUpload';
 import type { Streets } from '../sim/streets';
 import { lampPost } from './props';
 import { getModel } from './vehicles';
@@ -138,5 +139,5 @@ export class Headlights {
     this.mesh.setMatrixAt(this.mesh.count++, this.m.compose(this.p, this.q, this.s));
   }
 
-  end() { this.mesh.instanceMatrix.needsUpdate = true; }
+  end() { uploadInstances(this.mesh, this.mesh.count, false); }
 }

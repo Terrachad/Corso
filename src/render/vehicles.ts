@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { uploadInstances } from './instanceUpload';
 import { mergeGeometries, toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { dressHero } from './carLamps';
@@ -469,10 +470,9 @@ export class Fleet {
 
   end() {
     for (const pair of this.meshes.values()) for (const im of pair) {
-      im.instanceMatrix.needsUpdate = true;
-      if (im.instanceColor) im.instanceColor.needsUpdate = true;
+      uploadInstances(im);
     }
-    if (this.wheels) for (const w of this.wheels) w.instanceMatrix.needsUpdate = true;
+    if (this.wheels) for (const w of this.wheels) uploadInstances(w, w.count, false);
   }
 
   /** Body type for a car's tint: mostly hatchbacks and saloons, some vans, the white taxis. */

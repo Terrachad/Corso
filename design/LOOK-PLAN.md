@@ -18,27 +18,37 @@ other `p6*`, `r1-*` and `p7-*` frames. Display values below are 8-bit sRGB read 
 
 ### 1.1 The five things that make it look fake, worst first
 
-1. **The values are wrong before any surface is.** In `c1-a` the same tarmac reads 31,30,26 in the trees' shade
-   and 158,137,112 in the sun: about 1.3% against 27% in linear terms, twenty to one. On a real street under a
-   low sun and an open sky that step is four to six to one. In `c1-t` the roadway is 18,18,16 and 60% of the
-   frame sits under a fifth of the range; the black parked car has no shape. Everything is also warm: the frame
-   mean of `c1-a` is 66,59,42, the sky in `c1-s` is 176,184,181 (grey-green, not blue), a zebra's white is
-   139,127,107, a pavement 75,62,42 (khaki). Shade is never cool, so the sun never reads as warm.
-   Mechanism, read from the source: the ambient is a hemisphere light (`stage.ts:25`, `looks.ts` `sera`: sky
-   `b2c6e4` at 1.05, ground `80786c`) against a sun of 7.2, patched by a 1.8 times lift on the roadway
-   (`ROAD.uSkyFill`) and a 2.2 times lift of the environment (`stage.ts:48`); AgX already holds a contrast
-   curve and the grade adds 1.27 on top with its knee at 0.16 (`looks.ts`); the binder albedo is 0.076
-   (`ROAD.uRoadA`), which is new wet-look tarmac, where a worn street is 0.10 to 0.14; the sun colour
-   (`ffd9ae`), the ground bounce colour and a positive warmth all push the same way.
-   A real Milan street in winter sun: shade is blue-grey and readable, tarmac in shade is a mid-dark grey with
-   visible patches, the sunlit side is cream, not orange.
+1. **The values are wrong before any surface is.** All figures are display values read from the saved frames
+   (each rectangle was cropped and looked at), not scene light. The roadway has two states and neither is
+   tarmac. Away from the sun it is near black whether lit or not: 32,30,26 in the sun at Z and 14,13,10 in the
+   car's shadow beside it; 31,30,26 under the trees at A; 18,18,16 at T, where 60% of the frame sits under a
+   fifth of the range and the black parked car has no shape. That is 0.6 to 1.5% of the display's linear
+   range for a surface that should sit near 10 to 15% in sun. Toward the sun it flips to a warm tan sheet
+   (122,101,73 at H, 163,142,118 far down A) with the car's shadow at 14,13,11 on it: thirty to one. Where
+   the step can be read on one surface it is not the fault: 3.3:1 on the tarmac at Z, 5.4:1 on the setts at S.
+   The level and the glare are. Everything is also warm: the frame mean of `c1-a` is 66,59,42, the sky in
+   `c1-s` is 176,184,181 (grey-green, not blue), a zebra's white is 139,127,107, a pavement 75,62,42 (khaki),
+   sunlit setts 128,80,24 (orange). Shade is never cool, so the sun never reads as warm.
+   Mechanism: candidates read from the source, their shares not established (that needs the app). The
+   binder albedo is 0.076 (`ROAD.uRoadA`) and the two photographed tarmac sets are darker still and brown.
+   AgX already holds a contrast curve and the grade adds 1.27 on top with a knee at 0.16 (`looks.ts`), which
+   presses whatever is dark toward black. The ambient is a hemisphere light (`stage.ts:25`; `sera`: sky
+   `b2c6e4` at 1.05, ground `80786c`) against a sun of 7.2, about 3.0 on level ground, patched by a 1.8 times
+   lift on the roadway (`ROAD.uSkyFill`) and a 2.2 times lift of the environment (`stage.ts:48`); by those
+   constants the lights alone do not explain the blackness, so the tone chain and the albedo are the first
+   suspects. The tan sheet toward the sun is the mirror term plus the haze glow on a dark surface. The warm
+   cast has three sources pushing one way: the sun colour (`ffd9ae`), the ground bounce colour, the grade.
+   A real Milan street in winter sun: tarmac is a mid-dark grey in sun and a readable blue-grey in shade,
+   with patches visible in both; toward the sun it brightens and keeps its texture; the sunlit side of the
+   street is cream, not orange.
 2. **The ground has no material at the distance the camera sees it.** From the follow camera the nearest
    ground is about 8 m away, where a pixel covers some 7 mm, and most of the frame is 15 to 60 m away. The
    tarmac's detail is finer than that, so what is left is view-aligned streaking (`c1-a`, `c1-t`, `c1-h`: the
    known anisotropic smear of grain under a pixel) on a single tone. Nothing sits at the scale that reads at
    20 m: patches a metre across, trench scars, darker wheel paths, pale drying edges, stains. Setts at S
-   (`c1-s`) are orange (128,80,24 in sun) and their fans are several times too large: the set in use is a
-   country cobble 4 m across, laid at 3.3 m. Kerbs are a flat near-white band with a painted joint
+   (`c1-s`) are orange (128,80,24 in sun) and their fans read about a car wide: the set in use
+   (`patterned_cobblestone`, 2.5 m by its source) is laid at 3.3 m a repeat, a third too large, and its colour
+   is a yellow-brown country stone. Kerbs are a flat near-white band with a painted joint
    (`c1-a`, `c1-z`); the pavements are one blank khaki plane with nothing on them (`c1-z`, `r1-arrow`); the
    tram bed (`c1-h`) is clean bands with no stone edge to the rail.
    A real street: porphyry cubes of 6 to 10 cm in arcs about a metre wide, violet-red to grey-brown, dark
@@ -76,12 +86,12 @@ other `p6*`, `r1-*` and `p7-*` frames. Display values below are 8-bit sRGB read 
 | **Facades: windows** | Grey panes; no depth from the follow camera | The pane mirrors the sky only where its ray clears the roofs, else a dark grey (`:426`, `:429`); the probe's reflection is damped by `gEnv`; reveals are shallow | Dark glass with a bright, slightly wavy image of the far side; reveals 25 to 40 cm; curtains, blinds |
 | **Facades: shops** | Coloured blocks behind glass | The room is ray-boxed and its stock is hashed colour cells (`:385` to `:410`) | Deep lit rooms, shelves, counters, lamps, a person; glass with lettering and stickers |
 | **Tarmac** | Black slab with streaks; warm tan in sun | Albedo 0.076; detail only under a pixel; wear terms (`roadLayer.ts`) subtle and matt; anisotropic sampling of grain | Grey 0.10 to 0.14, patched, trenched, cracked and sealed, polished in the wheel paths, paler at the edges |
-| **Setts** | Orange, oversized fans | `cobblestone_large_01` at 3.3 m a repeat with photo colour kept at 72% and a warm sun | Porphyry cubes 6 to 10 cm, arcs about 1 m wide, violet-red-grey; granite cubes greyer |
+| **Setts** | Orange, fans a third too large | `patterned_cobblestone` (2.5 m) at 3.3 m a repeat, its yellow-brown colour kept at 72%, under a warm sun and grade | Porphyry cubes 6 to 10 cm, arcs about 1 m wide, violet-red-grey; granite cubes greyer |
 | **Pavements** | Blank khaki planes | One procedural tone (`yard()`), no layer at human scale, no objects | Poured asphalt with patches and gum, or granite slabs; tree pits, covers, drop kerbs |
 | **Kerbs** | White painted band | Flat albedo near 0.6, a drawn joint, no step face detail | Grey granite 25 to 30 cm wide, joints every 1 to 1.5 m, chipped arris, dirty gutter |
 | **Markings** | Worn evenly, some too clean (`c1-z` zebra) | One wear function for all paint | Worn in the wheel paths, bright at the edges, over-painted, yellow temporary lines |
 | **Tram track** | Clean stripes, mirror-bright rail | Rail as a painted metal band; no groove, no setts or concrete edge detail | Grooved rail (head about 56 mm, groove 36 mm), tar joint, setts or concrete band, rust in the groove |
-| **Sun and shade** | 20:1 on the ground; soft, blobby tree shadow | One 4096 map fitted to a wide area; ambient far too low against the sun | 4:1 to 6:1; crisp near, soft far; leaf shadow dappled |
+| **Sun and shade** | Ground near black in sun and shade alike, 30:1 toward the sun; soft, blobby tree shadow | Level and tone chain (1.1, item 1); one 4096 map fitted to a wide area | A step of about 4:1 to 6:1 at a readable level; crisp near, soft far; leaf shadow dappled |
 | **Ambient and sky** | Shade is warm and dead; sky grey-green | Hemisphere light, not the sky; one colour up, one down; warm grade | Blue skylight in shade, warm bounce from the sunlit side; sky blue at zenith, pale at the horizon |
 | **Reflections** | Glass and car paint dull | Probe damped, roughness high, few glossy surfaces | Glass, paint, rails, wet patches carry the bright side |
 | **Grade** | Crushed, low-key, olive | AgX plus contrast 1.27 plus knee; warmth | Open shadows, neutral greys, colour in the facades only |
@@ -195,7 +205,7 @@ texel; none of it measured.
 
 | # | Change | Technique | What it fixes (1.1) | Cost, estimated |
 |---|---|---|---|---|
-| 1 | **Values first**: the sky as the ambient, the sun to sky ratio of a real clear winter day, measured albedos, the grade re-tuned | Image-based ambient from the sky the app already computes and prefilters (`stage.ts:337`), in place of the hemisphere light and the two lifts; albedo chart: tarmac 0.10 to 0.14, porphyry 0.14 to 0.20, granite 0.30 to 0.40, ochre render 0.42 to 0.52, cream 0.55 to 0.65, worn paint 0.55; AgX kept, grade contrast down to about 1.08, warmth to 0, shade left cool; targets read off a frame: ground sun to shade 4:1 to 6:1, a grey card at 45 to 50% | 1 | No draw, no sampler, no texture. One light fewer per fragment. Files: `looks.ts`, the look-applying part of `stage.ts`, constants in `streetMaterial.ts` |
+| 1 | **Values first**: the sky as the ambient, the sun to sky ratio of a real clear winter day, measured albedos, the grade re-tuned | Image-based ambient from the sky the app already computes and prefilters (`stage.ts:337`), in place of the hemisphere light and the two lifts; working albedo targets (from general practice, no source cited here; to be checked against a chart): tarmac 0.10 to 0.14, porphyry 0.14 to 0.20, granite 0.30 to 0.40, ochre render 0.42 to 0.52, cream 0.55 to 0.65, worn paint 0.55; AgX kept, grade contrast down toward 1.08, warmth to 0, shade left cool; working targets read off a frame: sunlit tarmac at 10 to 15% of the display's linear range, ground sun to shade about 4:1 to 6:1, a grey card at 45 to 50% | 1 | No draw, no sampler, no texture. One light fewer per fragment. Files: `looks.ts`, the look-applying part of `stage.ts`, constants in `streetMaterial.ts` |
 | 2 | **The ground as real materials at the scale the camera sees** | Ten photographed layers in two texture arrays (colour + height, normal + roughness + occlusion), hex tiling so no repeat can be followed, height-blended borders between materials, a macro layer every 10 to 40 m (patches, sections, drying) from the cracked and fresh tarmac layers, colour still bound to the palette through each layer's stored mean | 2 | No draw. Samplers 9 down to 2. Fetches on tarmac: 9 now (two placements of three maps, two mean lookups, one weathering) to 8 (hex tiling 3 x 2, macro layer 1 x 2). Memory: 50 MB now (9 maps of 1024 squared as RGBA8) to 28 MB (2 arrays of 10 layers, BC7); file size on disk in section 4 |
 | 3 | **Decals in the road layer**: covers, grates, broken tarmac, and by rule oil, gum, leaf litter | The road layer already places covers and drains by hash along the street; each becomes a lookup into a 9-layer decal array (colour + coverage, normal + roughness + metal) inside the same blended ribbon | 2, 5 | No draw. 2 samplers on the road layer. 2 fetches only inside a decal's cell (a branch), 0 elsewhere. 6 MB |
 | 4 | **Wall grime by mask, plaster by house** | One mask texture (rain streaks, rising damp, blotches) mapped by storey and bay so runs start under sills and slabs and damp stands at the foot; eleven building layers in two arrays so each house draws its render, base stone, roller shutter and roof from its own layer; base and trim take real stone | 3 | No draw. Samplers on walls 6 down to 3. Fetches on plaster: 5 now to about 7 (hex 3 x 2 near, 1 x 2 far, + 1 mask). Memory: 33 MB now to 31 MB for arrays + 1.4 MB mask |
@@ -215,7 +225,7 @@ the main thread by three's own loader and the transcoder that ships in `node_mod
 and mip building off the main thread, which is where pass 8 is hunting hitches.
 
 A fixed HDRI is not used as the ambient: the director cuts between suns, and a photograph of one sky would not
-follow. The computed sky stays the source; published daylight figures calibrate it.
+follow. The computed sky stays the source, to be calibrated against published daylight figures (none is cited here yet).
 
 Trees are pass 8's (speckle, bark tone, level-of-detail fades). What the look needs from them is in 1.2.
 
@@ -249,8 +259,9 @@ a 2048 ground array (same script, one number).
 | `look.json` | layer names, repeat in metres, mean colour, mean roughness | | |
 
 Looked at after encoding (a layer and a mip of each array, transcoded back to pictures): setts and their
-normals, the cracked tarmac at mip 2, the slab normals at mip 3, the stained render, the roof normals at mip 4,
-a cover, a break, the grate's normal layer, the masks. They decode as packed. Not looked at: every other
+normals, the granite, the cracked tarmac at mip 2, the slab normals at mip 3, the stained render, the roof
+normals at mip 4, two covers, a break (colour, coverage and both laid over grey), the grate's normal layer, the
+masks at levels 0, 5, 6 and 9 (the damp reaches the last row at each). They decode as packed. Not looked at: every other
 layer and level; anything in the app.
 
 | # | Layer | Set | Repeat, m | Mean colour (linear) / roughness |
@@ -291,9 +302,12 @@ stated by the source.
 
 Known limits of what is built: 46 MB is a heavy download for a web page (the seven JPEG sets it replaces are
 59 MB on disk, of which the app fetches the 1K files only); the options, to be weighed on real frames, are a
-higher rate-distortion setting, ETC1S for the colour arrays, or fewer layers. Mip levels are box-filtered
-across the whole picture, so a decal's last few levels bleed toward its mean; the lookup clamps to the
-decal's square. Two covers carry foreign foundry lettering (credits file, Notes). The streak and damp masks
+higher rate-distortion setting, ETC1S for the colour arrays, or fewer layers. A decal's colour is stored times its coverage (looked at over grey after encoding: no dark fringe); its mip
+levels are box-filtered across the whole picture, so the last few fade toward nothing, and the lookup clamps
+to the decal's square. The five cover and grate decals are photographs with a relief derived by
+photogrammetry (ambientCG's own description): flat ground objects, not buildings or landmarks, but the
+owner's line against photo scans is his to draw, so they are flagged for a ruling; the four breaks are
+photographs with approximated maps. Two covers carry foreign foundry lettering (credits file, Notes). The streak and damp masks
 were made to repeat sideways by a cross-fade over 16% of their width; that seam was not looked at up close.
 The room atlas for #7 is not baked.
 
@@ -308,9 +322,12 @@ from `node_modules/three/examples/jsm/libs/basis/` served under `basis/`.
 
 ## 5. First steps once the browser is free
 
-1. **Values (#1), on A, T, S and Z before anything else.** A grey card and a white card in the scene by a debug
-   switch; the hemisphere light and the two lifts out, the sky's own environment as the ambient; albedos to the
-   chart; grade re-tuned until the ground's sun to shade step reads 4:1 to 6:1 and the card 45 to 50%. Judged
+1. **Values (#1), on A, T, S, Z and H before anything else.** A grey card and a white card in the scene by a
+   debug switch. First separate the causes, changing nothing else: the same frames with the grade at identity,
+   then with the tone curve off, then with the lights as they are on a card of known albedo, so the share of
+   the albedo, the lights and the tone chain in the black roadway is read, not assumed. Only then: the sky's
+   own environment as the ambient in place of the hemisphere light and the two lifts, albedos to the targets,
+   the grade re-tuned until sunlit tarmac sits at 10 to 15% and the card at 45 to 50%. Judged
    against `c1-a`, `c1-t`, `c1-s`, `c1-z` side by side. It changes every later judgement, so it goes first.
 2. **Load the arrays and move the roadway, setts, pavements and kerbs onto them (#2, #5)**, one surface at a
    time behind a switch (`?look=`), with the compile of `lookGlsl.ts` as the first proof and a frame-interval

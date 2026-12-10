@@ -3,6 +3,7 @@
 // the vertex shader every frame, twice (shadow map and main pass). Like the Forest, the visible set is rebuilt
 // only when the focus has moved a few metres, by copying the nearby matrices to the front of the buffer.
 import * as THREE from 'three';
+import { uploadInstances, copy16 } from './instanceUpload';
 import type { View } from './cull';
 
 interface Item {
@@ -62,7 +63,7 @@ export class InstanceCuller {
   update(x: number, z: number, cameraDistance: number, force = false) {
     const r = cameraDistance > 900 ? 0 : THREE.MathUtils.clamp(cameraDistance * 2 + 220, 320, 900) * this.scale;
     const view = r > 0 && !force ? this.view : null;
-    if (!force && Math.hypot(x - this.lastX, z - this.lastZ) < 20 && Math.abs(r - this.lastR) < 30 && (!view || view.version === this.lastV)) return;
+    if (!force && Math.hypot(x - this.lastX, z - this.lastZ) < 20 && Math.abs(r - this.lastR) < 30 && (!view || view.version === this.lastV || !view.due(2, this.lastV))) return;
     this.lastX = x; this.lastZ = z; this.lastR = r; this.lastV = view ? view.version : -1;
     this.drawn = 0;
     for (const it of this.items) {
@@ -74,14 +75,13 @@ export class InstanceCuller {
         const dx = it.pos[i * 2] - x, dz = it.pos[i * 2 + 1] - z;
         if (dx * dx + dz * dz > r2) { it.slot[i] = -1; continue; }
         if (view && !view.sees(it.pos[i * 2], it.pos[i * 2 + 1], it.r, it.tops[i]) && !(it.mesh.castShadow && view.shadowSeen(it.pos[i * 2], it.pos[i * 2 + 1], it.r, it.tops[i]))) { it.slot[i] = -1; continue; }
-        dst.set(it.mats.subarray(i * 16, i * 16 + 16), n * 16);
-        if (dcol) dcol.set(it.cols!.subarray(i * 3, i * 3 + 3), n * 3);
+        copy16(dst, n * 16, it.mats, i * 16);
+        if (dcol) { const c = it.cols!; dcol[n * 3] = c[i * 3]; dcol[n * 3 + 1] = c[i * 3 + 1]; dcol[n * 3 + 2] = c[i * 3 + 2]; }
         it.slot[i] = n++;
       }
       it.mesh.count = n;
       this.drawn += n;
-      it.mesh.instanceMatrix.needsUpdate = true;
-      if (dcol) it.mesh.instanceColor!.needsUpdate = true;
+      uploadInstances(it.mesh, n, !!dcol);
     }
   }
 }

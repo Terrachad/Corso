@@ -1561,6 +1561,75 @@ last take only the sheets and the roofs of `w1-m` and `w1-d` were opened.
   red to near white at T between the two loads (main moved in between).
 - Not started: the lawn and parks, decals from the driving camera, a drive as a contact sheet.
 
+### 9.4q The look, fourth sitting (2026-12-10): the walls in motion and in every look
+
+Behind `?v=next&lw=walls` as before (in `?lw=all`), except the railing bars, which are drawn the same with and
+without a switch. No rule of `facadeRules.ts` changed.
+
+**How motion was judged.** Two tools, both in `review/mk.js` (a review script the page imports; not part of the
+app). A strip: the car driven from a view in steps of 1/30 s, a crop of each frame at full size side by side,
+and the mean change between frames at 236 x 110 as a list, where a pop is a spike. A map: the same moment drawn
+again with the view shifted half a pixel across and half a pixel down; where the shifted picture is not the
+mean of two neighbours of the first, the picture does not survive the shift, and that is what crawls when the
+camera moves. Geometry edges and thin lines light up in it too, so it is read by eye, not as a score.
+
+**Opened at full size from the last sitting:** `w1-h`, `w1-z`. At H the shop panes were pale sheets and the far
+railings black slabs with holes; at Z the square's setts show their patches (ground, milestone 3).
+
+**What the maps and strips said** (`q0-al-a`, `q1-al-h`, both opened; S, M, D by their figures only). The wall
+surfaces are quiet at A and H: louvres, joints of the base, surrounds and reveals hold. What crawls on a front is
+the railings; besides them the trees' leaves, the setts of the tram bed and the tarmac's grain (not walls). Over
+90 frames from A the change between frames ran 8 to 12 with no spike.
+
+**Built.**
+- Glass (`wallsGlsl.ts`, `facadeMaterial.ts`). The mirror test first (`q1-mirp-h`: every pane a perfect mirror,
+  read as before): the panes at H showed bright blurred sky and sunlit road, because a pane 12 m from the car
+  read the probe as if it stood where the car does. Now the mirror ray is followed to the fronts across the
+  street (the street taken as twice as wide as the car is far from that wall, 9 to 44 m) or to the roadway, and
+  the probe is read toward that point from where it stood; above the roofs opposite, the ray's own direction.
+  The same test again (`q1-mir-h`, crops side by side in `q1-c-mir.jpg`): the pane shows the roadway, the tram
+  bed, the fronts opposite as a band, the sky above. The room behind fades as the pane is seen along itself.
+- Railings (`facadeMaterial.ts`, also without a switch). The bar's edge was a ramp one pixel wide added to its
+  width, so with distance its share of the pixel grew toward one: black slabs. Bars under a pixel can only be
+  dithered, and a dither crawls. Now a bar keeps a pixel and a half: with distance every second bar thins away
+  while the others widen, the iron's share (18 mm in 11 cm) held, and past sixteen times the first distance
+  only the two rails are left, each at least 1.3 pixels (`q1-c-rail.jpg`, `q2-c-rail.jpg`).
+- Fine patterns given an edge a pixel wide or a fade before three pixels: the dark under a louvre slat, the
+  roller blind's saw, cloth folds, the blind's slats behind glass, the shelves' goods and boards.
+- Roofs: the weave from 140 m was the tile rows beating against the pixels. The picture is read up to two and
+  a half levels coarser once a tile nears a pixel; tone and drifts stay (`q3-pair-dm.jpg`, `q3-c-roof.jpg`:
+  from M's height the rows of coppi still read and do not beat). A first try, fading the picture's contrast to
+  its mean, left the roofs pale and flat and was dropped.
+- Stains: a blotch of the same depth read twice as heavy on cream as on ochre. Its strength now falls to half
+  on the palest fronts, and on the rusticated base to two thirds of what it was (`q2-c-blot.jpg`).
+- Night: a shop's lamp is a third as bright and warmer (it was a white sheet: `q3n-sheet.jpg`, `w2n-c-shop.jpg`).
+
+**Frames** (1891 x 884). Before | after sheets, each frame at half size: `review/w2-sheet-hs.jpg` (H, S; opened),
+`w2-sheet-athz.jpg` and `w2-sheet-smd.jpg` (made, not opened). Singles `w2-*` for a, t, s, h, m, z, d from one fresh
+load of `?lw=all`; `w2n-a`, `w2n-h`, `w2n-s` at night in that load. The other looks, each from a fresh load with the
+look in the address: `q4-sheet-looks.jpg` (fog, afternoon, blue at A and H; opened). A strip from A:
+`w2-mo-a-wall.jpg` (opened). Opened at full size this sitting: `q0-a`, `q1-h`, `q2-s`, the crops named above.
+In every load (`sera`/`vespro`, `fog`, `afternoon`, `blue`, night, and `?v=next` with no switch) every program
+linked and the console held no error.
+
+**Cost, counted, none timed.** Draw calls: none added. Samplers: none added (a wall has 6). Fetches a fragment:
+none added; a far roof reads the same two at a coarser level. Texture memory and download: unchanged. More
+arithmetic on a pane (one reflect, two divides, a normalize) and on a railing (a log and an exp).
+
+**Still wrong, or not known.**
+- The street in the glass is the probe's: 256 pixels a face and taken within 12 m of the car, so it is soft, and
+  a pane far down the street shows what the car's place sees toward that point, not what stands opposite it.
+  The street's width is a guess from the car's distance to the wall. A probe of its own is the world lead's file.
+- Thin lines (rails, bars, wires, mullions far away) still step from pixel to pixel as the camera moves: the map
+  marks them. That needs temporal anti-aliasing (9.5 step 7), not a shader.
+- At S the car stood at its light, so the strip there shows nothing moving; S was judged by its map only.
+- `blue` is near black on the ground (`q4-sheet-looks.jpg`): it keeps the older grade; not compared without `walls`.
+- Night: shops are calmer but still a lit pane more than a room; upper rooms glow as before. No street lamp was
+  lit in the night frames (the world lead's).
+- A house in the two ruined renders still reads patchy close up (the terracotta front at S, `q2-s`).
+- The mask's sideways seam was not looked for close up.
+- Not started at this record: the lawn and parks, decals and ground in motion, the proposal of defaults.
+
 ### 9.5 Revised plan
 
 | # | Step | Files | Accept on |

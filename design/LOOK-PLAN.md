@@ -388,3 +388,15 @@ What was built and seen is DIRECTION.md 9.4o. What it changes in this plan:
   against a perfect mirror at H; then the lawn and parks (variation, blades or shells near the camera, path
   edges, the gravel paths, not yet seen in any frame); then decals from the driving camera and a drive as a
   contact sheet, with the covers' lettering judged.
+
+## 9. Phase B, fourth sitting (2026-12-10)
+
+What was built and seen is DIRECTION.md 9.4q. What it changes in this plan:
+
+- Motion is judged with `review/mk.js`: strips of consecutive frames and a half-pixel shift map. On the fronts
+  only the railings crawled; they now keep bars a pixel and a half wide. Thin lines everywhere still step: that
+  is temporal anti-aliasing's (9.5 step 7).
+- Glass follows the mirror ray to the street before reading the probe. A sharper or nearer probe is `stage.ts`.
+- Far roofs read the tile picture coarser; fading its contrast instead cost them their colour.
+- Next, in order: the lawn and parks; decals and the ground from the driving camera (the map already marks the
+  setts of the tram bed and the square's patches at Z); then which switches become the default, after the bench.

@@ -33,6 +33,7 @@ const SHARED_PARS = /* glsl */ `
   uniform vec3 uSunDir;
   float gSun = 1.0;      // the sun reaching this point past everything the shader itself draws (reveals, courses, sills)
   float gEnv = 1.0;      // how much of the sky reflection survives
+  vec3 gMirror = vec3(0.0); // world direction in which the probe is read for a mirror (glass); zero: the plain reflection
   vec3 gEmit = vec3(0.0);
   vec3 gTn = vec3(0.0, 0.0, 1.0);   // normal in the surface frame (along, up, out)
   float gRough = 0.9;
@@ -77,7 +78,7 @@ function hookLights(fragment: string) {
     .replace('#include <lights_fragment_begin>', THREE.ShaderChunk.lights_fragment_begin
       .replace('getDirectionalLightInfo( directionalLight, directLight );', 'getDirectionalLightInfo( directionalLight, directLight );\n\t\tdirectLight.color *= gSun;'))
     .replace('#include <lights_fragment_maps>', THREE.ShaderChunk.lights_fragment_maps
-      .replace('radiance += getIBLRadiance( geometryViewDir, geometryNormal, material.roughness );', 'radiance += getIBLRadiance( geometryViewDir, geometryNormal, material.roughness ) * gEnv;'));
+      .replace('radiance += getIBLRadiance( geometryViewDir, geometryNormal, material.roughness );', 'radiance += getIBLRadiance( geometryViewDir, dot( gMirror, gMirror ) > 0.5 ? normalize( geometryViewDir + normalize( ( viewMatrix * vec4( gMirror, 0.0 ) ).xyz ) ) : geometryNormal, material.roughness ) * gEnv;'));
 }
 
 /**
@@ -554,10 +555,20 @@ export function detailMaterial(u: Uniforms, inp: FacadeInputs) {
           diffuseColor.rgb *= 0.72 + 0.28 * smoothstep(-0.9, -0.2, Nw.y);
         } else if (dk < 2.5 && dk > 1.5) {
           // iron railing: uprights every 11 cm between a top and a bottom rail
+          // Bars thinner than a pixel can only be dithered, and a dither crawls as the railing moves. So a bar is
+          // kept at least a pixel and a half wide: with distance every second bar thins away while the others
+          // widen (the iron's share of the railing stays 18 mm in every 11 cm), and past eight times that only
+          // the two rails are left. The older edge grew with distance until a far railing was a black slab.
           float aa = max(fwidth(vDuv.x), 1e-4);
-          float bar = 1.0 - smoothstep(0.009, 0.009 + aa, abs(fract(vDuv.x / 0.11) - 0.5) * 0.11);
+          float lod = max(0.0, log2(aa * 1.5 / 0.018));
+          float lv = min(floor(lod), 3.0), lf = lod - lv;
+          float pit = 0.11 * exp2(lv);
+          float bi = floor(vDuv.x / pit + 0.5);
+          float bhw = 0.009 * exp2(lv) * (mod(bi, 2.0) > 0.5 ? 1.0 - min(lf, 1.0) : 1.0 + min(lf, 1.0));
+          float bar = clamp((bhw - abs(vDuv.x - bi * pit)) / aa + 0.5, 0.0, 1.0) * (1.0 - smoothstep(4.0, 4.6, lod));
           float aay = max(fwidth(vDuv.y), 1e-4);
-          float rail = max(smoothstep(0.955 - aay, 0.955, vDuv.y), 1.0 - smoothstep(0.05, 0.05 + aay, vDuv.y));
+          float rw = max(0.045, 1.3 * aay);
+          float rail = max(clamp((vDuv.y - (1.0 - rw)) / aay + 0.5, 0.0, 1.0), clamp((rw - vDuv.y) / aay + 0.5, 0.0, 1.0));
           float coverage = max(bar, rail);
           if (coverage < bayer4(gl_FragCoord.xy)) discard;
         } else if (dk > 2.5 && dk < 3.5) {

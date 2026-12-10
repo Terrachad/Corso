@@ -37,7 +37,8 @@ export const WALLS_PARS = /* glsl */ `
   float slats(float y, float sy, float aa, out float ny) {
     float keep = 1.0 - smoothstep(0.006, 0.018, aa);
     float f = fract((y + clamp(sy, -2.0, 2.0) * 0.012) / 0.052);
-    float gap = 1.0 - smoothstep(0.1, 0.3, f);
+    // (the dark under a slat ends at the next slat's edge: that edge is a pixel wide, not a step)
+    float gap = (1.0 - smoothstep(0.1, 0.3, f)) * clamp(f * 0.052 / max(aa, 1e-4), 0.0, 1.0);
     ny = 0.5 * keep;
     return mix(0.8, mix(1.05, 0.36, gap), keep);
   }
@@ -147,7 +148,9 @@ export const WALLS_COLOR = /* glsl */ `#include <color_fragment>
       wallCol = mix(wallCol, vec3(lumw(wallCol)) * vec3(1.03, 1.0, 0.95), age * 0.3);
       float mend = smoothstep(0.66, 0.7, rnoise(vec2(um * 0.33, vm * 0.27) + seedRow)) * step(0.4, age);
       wallCol = mix(wallCol, tint * mix(1.0, grain, 0.4) * 1.07, mend * 0.6);
-      wallCol = mix(wallCol, wallCol * 0.76 + dirt * 0.05, blot * (0.15 + 0.45 * age));
+      // (a stain of the same depth reads twice as heavy on a cream front as on an ochre one)
+      float pale = 1.0 - 0.5 * smoothstep(0.22, 0.55, lumw(tint));
+      wallCol = mix(wallCol, wallCol * 0.76 + dirt * 0.05, blot * (0.15 + 0.45 * age) * pale);
       vec3 trim = palazzo ? stone : tint * 1.08 * mix(1.0, grain, 0.6);
 
       // ---- the wall around the openings
@@ -163,7 +166,7 @@ export const WALLS_COLOR = /* glsl */ `#include <color_fragment>
           float xs = um + mod(row, 2.0) * 0.55;
           float block = hash12(vec2(row, floor(xs / 1.1) * (1.0 - bands)) + seedRow);
           vec3 face = mix(tint, stone, 0.62) * (0.8 + 0.22 * block) * mix(vec3(grain), rel, 0.3);
-          face = mix(face, face * 0.74 + dirt * 0.05, blot * (0.3 + 0.6 * age));
+          face = mix(face, face * 0.74 + dirt * 0.05, blot * (0.2 + 0.4 * age) * pale);
           float inJ = jointAt(pb, bands, jw, aa);
           // down the channel along the view ray: its floor if the ray gets there, else the side of a block
           float floorSeen = jointAt(pb + dxy * jd, bands, jw, aa);
@@ -339,9 +342,11 @@ export const WALLS_COLOR = /* glsl */ `#include <color_fragment>
             } else {
               // a roller blind, down
               float slat = fract(R.y / 0.055);
-              float keep = 1.0 - smoothstep(0.02, 0.06, aa);
-              openCol = mix(vec3(0.5, 0.52, 0.48), vec3(0.34, 0.4, 0.33), step(128.0, C.g)) * mix(0.9, 0.74 + 0.36 * slat, keep) * (0.9 + 0.2 * hash12(vec2(bay, s))) * ao;
-              openN = vec3(0.0, (slat - 0.5) * 0.9 * keep, 1.0);
+              float keep = 1.0 - smoothstep(0.009, 0.022, aa);
+              // (the saw's drop back to the next slat is a pixel wide)
+              float saw = slat * clamp((1.0 - slat) * 0.055 / max(aa, 1e-4), 0.0, 1.0);
+              openCol = mix(vec3(0.5, 0.52, 0.48), vec3(0.34, 0.4, 0.33), step(128.0, C.g)) * mix(0.92, 0.74 + 0.36 * saw, keep) * (0.9 + 0.2 * hash12(vec2(bay, s))) * ao;
+              openN = vec3(0.0, (saw - 0.5) * 0.9 * keep, 1.0);
               openRough = 0.6;
             }
           } else if (okind > 3.5 && okind < 4.5) {
@@ -395,19 +400,20 @@ export const WALLS_COLOR = /* glsl */ `#include <color_fragment>
               if (shop) {
                 // shelving along the back wall: uprights, boards 40 cm apart, and on each board the stock of one
                 // trade standing side by side, each thing its own height, in that trade's two colours
-                float keepS = 1.0 - smoothstep(0.03, 0.1, aa);
+                float keepS = 1.0 - smoothstep(0.018, 0.05, aa);
                 float bx = hp.x + rw, board = floor(hp.y / 0.4), fyb = hp.y - board * 0.4;
                 vec2 it = vec2(floor(bx / 0.11), board);
                 float inShelf = step(0.38, hp.y) * step(hp.y, 2.42);
                 float ih = 0.1 + 0.22 * hash12(it + C.rg);
-                float item = step(0.035, fyb) * step(fyb, 0.035 + ih) * step(0.14, fract(bx / 0.11)) * step(0.18, hash12(it + 9.0));
+                float fxb = fract(bx / 0.11) * 0.11;
+                float item = smoothstep(0.035 - aa, 0.035 + aa, fyb) * (1.0 - smoothstep(0.035 + ih - aa, 0.035 + ih + aa, fyb)) * smoothstep(0.015 - aa, 0.015 + aa, min(fxb, 0.11 - fxb) + 0.008) * step(0.18, hash12(it + 9.0));
                 vec3 tradeA = h1 < 0.33 ? vec3(0.3, 0.15, 0.06) : h1 < 0.66 ? vec3(0.5, 0.44, 0.33) : vec3(0.15, 0.23, 0.2);
                 vec3 tradeB = h1 < 0.33 ? vec3(0.1, 0.18, 0.09) : h1 < 0.66 ? vec3(0.42, 0.19, 0.13) : vec3(0.5, 0.47, 0.4);
                 vec3 goods = mix(tradeA, tradeB, smoothstep(0.35, 0.65, hash12(it + C.gb))) * (0.65 + 0.6 * hash12(it + 3.0));
                 vec3 unit = mix(mix(paint * 0.42, mix(tradeA, tradeB, 0.5) * 0.7, 0.55), mix(paint * 0.42, goods, item), keepS);
                 // (each board shades what stands under it; the boards and uprights are dark wood)
                 unit *= 1.0 - 0.4 * keepS * smoothstep(0.2, 0.4, fyb);
-                float wood = max(1.0 - step(0.035, fyb), 1.0 - step(0.03, abs(fract(bx / 0.92) - 0.5) * 0.92)) * keepS;
+                float wood = max(1.0 - smoothstep(0.035 - aa, 0.035 + aa, fyb), 1.0 - smoothstep(0.03 - aa, 0.03 + aa, abs(fract(bx / 0.92) - 0.5) * 0.92)) * keepS;
                 room = mix(paint * (0.6 + 0.3 * smoothstep(0.0, 3.2, hp.y)), mix(unit, vec3(0.13, 0.085, 0.05), wood), inShelf);
               } else room *= 0.8 + 0.2 * step(0.5, hash12(floor(hp.xy * vec2(0.9, 0.7)) + C.rg));     // a door, a picture, a cupboard
             } else if (tY < tX) {
@@ -425,17 +431,21 @@ export const WALLS_COLOR = /* glsl */ `#include <color_fragment>
             float lace = (!shop && C.g > 200.0) ? 1.0 : 0.0;
             float drape = (!shop && C.g > 90.0 && C.g <= 200.0) ? step(oh.x * (0.25 + 0.6 * h2), abs(g.x)) : 0.0;
             float blind = (!shop && C.g > 40.0 && C.g <= 90.0) ? step(oh.y * (0.9 - 1.3 * h2), g.y) : 0.0;
-            float fold = 0.78 + 0.22 * sin(g.x * mix(46.0, 90.0, lace) + 2.0 * sin(g.y * 3.0));
+            // (folds 7 to 14 cm apart and a blind's 5 cm slats: both give way to their mean before they fall under three pixels)
+            float foldK = 1.0 - smoothstep(mix(0.02, 0.01, lace), mix(0.05, 0.026, lace), aa);
+            float fold = 0.78 + 0.22 * foldK * sin(g.x * mix(46.0, 90.0, lace) + 2.0 * sin(g.y * 3.0));
             vec3 cloth = mix(vec3(0.74, 0.7, 0.62), vec3(0.86, 0.84, 0.8), lace) * fold;
-            cloth = mix(cloth, mix(vec3(0.7, 0.66, 0.56), vec3(0.42, 0.46, 0.4), step(0.5, h1)) * (0.9 + 0.1 * step(0.5, fract(g.y / 0.05))), blind);
+            cloth = mix(cloth, mix(vec3(0.7, 0.66, 0.56), vec3(0.42, 0.46, 0.4), step(0.5, h1)) * (0.95 + 0.05 * (1.0 - smoothstep(0.007, 0.018, aa)) * sign(fract(g.y / 0.05) - 0.5) * clamp(min(abs(fract(g.y / 0.05) - 0.5), 0.5 - abs(fract(g.y / 0.05) - 0.5)) * 0.05 / max(aa, 1e-4), 0.0, 1.0)), blind);
             float hung = clamp(max(max(lace * 0.8, drape), blind), 0.0, 1.0) * (1.0 - smoothstep(0.1, 0.4, aa) * 0.5);
             // by day a room is far darker than the street; a shop has its lights on; at night some rooms are lit
             float litRoom = step(0.55, hash12(vec2(bay, s) + seedRow * 1.7));
             float day = shop ? 0.42 : 0.12;
-            float lamp = shop ? 0.5 : litRoom * (0.9 + 0.8 * h2);
-            vec3 inside = room * fall * (day * (1.0 - uNight) + lamp * uNight * 1.6) * mix(vec3(1.0), vec3(1.0, 0.82, 0.6), shop ? 0.12 : uNight);
+            float lamp = shop ? 0.16 : litRoom * (0.9 + 0.8 * h2);   // (a shop lit at night keeps its shelves: brighter and the pane is a white sheet)
+            vec3 inside = room * fall * (day * (1.0 - uNight) + lamp * uNight * 1.6) * mix(vec3(1.0), vec3(1.0, 0.82, 0.6), shop ? mix(0.12, 0.6, uNight) : uNight);
             // (lit cloth glows from the room at night)
-            openEmit = (inside * (1.0 - hung) + cloth * hung * lamp * uNight * 0.9 * vec3(1.0, 0.82, 0.6)) * glass;
+            // (what the glass mirrors it does not let through: the room fades as the pane is seen more along itself)
+            float fres = pow(1.0 - clamp(-Vt.z, 0.0, 1.0), 5.0);
+            openEmit = (inside * (1.0 - hung) * (1.0 - 0.9 * fres) + cloth * hung * lamp * uNight * 0.9 * vec3(1.0, 0.82, 0.6)) * glass;
             // a pane is a mirror (with metalness 1 its colour is the mirror's strength, and it has no diffuse);
             // cloth behind it takes the sun as cloth does
             openCol = mix(frameCol * ao, mix(vec3(shop ? 0.13 : 0.2), cloth * ao, hung), glass);
@@ -446,6 +456,19 @@ export const WALLS_COLOR = /* glsl */ `#include <color_fragment>
             vec2 lean = (vec2(hash12(paneId), hash12(paneId + 5.0)) - 0.5) * 0.012 + 0.0015 * vec2(sin(R.y * 7.0 + paneId.x), cos(R.x * 6.0 + paneId.y));
             openN = normalize(vec3(lean * glass * (1.0 - hung) * (1.0 - smoothstep(0.05, 0.25, aa)), 1.0));
             openEnv = 1.0;
+            // the street in the glass. The probe was taken beside the car, not at this pane: the mirror ray is
+            // followed to the fronts across the street (the street is twice as wide as the car is far from this
+            // wall) or to the roadway, and the probe is read toward that point from where it stood. Above the
+            // roofs opposite it is the sky, which has no place
+            {
+              vec3 nG = normalize(Tw * openN.x + Bw * openN.y + Nw * openN.z);
+              vec3 Rw = reflect(Vw, nG);
+              float across = clamp(2.0 * dot(uFocus - vWorld, Nw), 9.0, 44.0);
+              float tH = min(across / max(dot(Rw, Nw), 0.02), Rw.y < -1e-3 ? vWorld.y / -Rw.y : 1e6);
+              vec3 hit = vWorld + Rw * tH;
+              vec3 seen = normalize(hit - vec3(uFocus.x, 1.6, uFocus.z));
+              gMirror = normalize(mix(seen, Rw, smoothstep(14.0, 24.0, hit.y)));
+            }
             // a grille over a ground-floor window
             if (okind > 4.5) {
               float keep = 1.0 - smoothstep(0.02, 0.07, aa);
@@ -497,9 +520,14 @@ export const WALLS_COLOR = /* glsl */ `#include <color_fragment>
       float rm = mix(2.5, 1.4, old);   // (the old tile's picture holds about seven tiles across, not the four metres its source states)
       vec2 tuv = ruv / rm + bseed * 3.0;
       float lay = 9.0 + old;
-      LookSample t = lookUnpack(texture(uBuildC, vec3(tuv, lay)), texture(uBuildN, vec3(tuv, lay)));
+      // (a tile is a fifth of a metre across: its rows beat against the pixels as a weave once two of them share
+      // one. Before that the picture is read two levels coarser, which keeps its tone and its drifts and lets
+      // the rows go)
+      float fwT = max(fwidth(ruv.x), fwidth(ruv.y));
+      float coarse = 2.5 * smoothstep(0.03, 0.075, fwT * 1.4 / rm);
+      LookSample t = lookUnpack(texture(uBuildC, vec3(tuv, lay), coarse), texture(uBuildN, vec3(tuv, lay), coarse));
       vec3 rel = clamp(t.color / mix(vec3(0.3108, 0.0864, 0.0269), vec3(0.2556, 0.1873, 0.1307), old), 0.35, 2.0);
-      float nearT = 1.0 - smoothstep(0.02, 0.09, max(fwidth(ruv.x), fwidth(ruv.y)));
+      float nearT = 1.0 - smoothstep(0.02, 0.09, fwT);
       vec3 clay = diffuseColor.rgb * (0.78 + 0.34 * fract(bseed * 11.7));
       clay = mix(clay, vec3(lumw(clay)) * vec3(1.12, 0.97, 0.84), 0.3 + 0.25 * old);        // sun-bleached, dusty
       clay *= mix(vec3(lumw(rel)), rel, 0.35) * mix(1.0, t.aux, 0.6);

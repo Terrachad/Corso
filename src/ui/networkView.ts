@@ -1,5 +1,6 @@
 import type { Brain } from '../sim/brain';
 import { INPUT_LABELS, OUTPUT_LABELS } from '../sim/brain';
+import { NEXT } from '../flags';
 
 const ACCENT = [255, 91, 20];
 const COOL = [150, 172, 194];
@@ -11,12 +12,15 @@ export class NetworkView {
   private w = 0;
   private h = 0;
   private dpr = 1;
+  private layout = '';
+  private last: [Brain, Float32Array | undefined] | null = null;
 
   constructor() {
     this.canvas.className = 'net-canvas';
     this.canvas.setAttribute('role', 'img');
-    this.canvas.setAttribute('aria-label', 'Live view of the driving network: 12 inputs, 14 hidden neurons, 2 outputs');
     this.ctx = this.canvas.getContext('2d')!;
+    // the app redraws a few times a second at most: a card that changes size is redrawn here, not stretched
+    new ResizeObserver(() => { if (this.last) this.draw(...this.last); }).observe(this.canvas);
   }
 
   private fit() {
@@ -29,14 +33,27 @@ export class NetworkView {
     }
   }
 
+  /** The layout is the live brain's: the label and every [data-layout] in the page read it from here. */
+  private name(L: readonly number[]) {
+    const layout = L.join(' · ');
+    if (layout === this.layout) return;
+    this.layout = layout;
+    this.canvas.setAttribute('aria-label', `Live view of the driving network: ${L[0]} inputs, ${L[1]} hidden neurons, ${L[L.length - 1]} outputs`);
+    document.querySelectorAll('[data-layout]').forEach((n) => { n.textContent = layout; });
+  }
+
   draw(brain: Brain, override?: Float32Array) {
+    this.last = [brain, override];
     this.fit();
+    this.name(brain.layout);
     const { ctx, w, h } = this;
     if (!w || !h) return;
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
     const L = brain.layout;
-    const labelW = 70, outW = 62;
+    // the small card has no room for the input names
+    const compact = w < 260;
+    const labelW = compact ? 8 : NEXT ? 104 : 70, outW = NEXT && !compact ? 74 : 62;
     const colX = [labelW, labelW + (w - labelW - outW) * 0.5, w - outW];
     const pos = L.map((n, l) => {
       const top = 10, bottom = h - 10;
@@ -67,7 +84,7 @@ export class NetworkView {
       }
     }
     // nodes
-    ctx.font = '500 10px "Schibsted Grotesk", Arial, sans-serif';
+    ctx.font = `500 ${NEXT ? 12 : 10}px "Schibsted Grotesk", Arial, sans-serif`;
     ctx.textBaseline = 'middle';
     for (let l = 0; l < L.length; l++) {
       for (let i = 0; i < L[l]; i++) {
@@ -84,7 +101,7 @@ export class NetworkView {
         ctx.strokeStyle = 'rgba(239,234,226,0.5)';
         ctx.lineWidth = 1;
         ctx.stroke();
-        if (l === 0) {
+        if (l === 0 && !compact) {
           ctx.textAlign = 'right';
           ctx.fillStyle = 'rgba(239,234,226,0.55)';
           ctx.fillText(INPUT_LABELS[i], x - 9, y);

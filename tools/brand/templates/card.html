@@ -1,0 +1,44 @@
+<!doctype html>
+<!-- The social card. ?size=og (1200 x 630, default) or square (1080 x 1080); ?frame=<path to a capture> sets it
+     on a frame of the app instead of paper. Rendered to public/brand by tools/brand/render.mjs. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<style>
+  @font-face { font-family: 'Schibsted Grotesk'; font-weight: 400; src: url('../../../node_modules/@fontsource/schibsted-grotesk/files/schibsted-grotesk-latin-400-normal.woff2') format('woff2'); }
+  @font-face { font-family: 'Schibsted Grotesk'; font-weight: 500; src: url('../../../node_modules/@fontsource/schibsted-grotesk/files/schibsted-grotesk-latin-500-normal.woff2') format('woff2'); }
+  :root { --ink: #1a1510; --ink-3: #6b6052; --paper: #efe8da; --signal: #ff5b14; --edge: 56px; }
+  html, body { margin: 0; height: 100%; }
+  body { position: relative; overflow: hidden; background: var(--paper) center / cover; color: var(--ink); font: 400 22px/1.35 'Schibsted Grotesk', Arial, sans-serif; }
+  body.film { --ink: #fbf4e6; --ink-3: rgba(251, 244, 230, 0.78); }
+  body.film::before { content: ''; position: absolute; inset: 0; background: linear-gradient(rgba(22, 15, 9, 0.2), rgba(22, 15, 9, 0) 30%, rgba(22, 15, 9, 0) 45%, rgba(22, 15, 9, 0.62)); }
+  .place { position: absolute; left: var(--edge); top: calc(var(--edge) - 8px); margin: 0; font-weight: 500; }
+  .place span { margin-left: 16px; font-weight: 400; color: var(--ink-3); }
+  .word { position: absolute; left: calc(var(--edge) - 10px); bottom: 172px; height: 250px; }
+  body.square .word { height: 300px; bottom: 236px; }
+  .word path { fill: var(--ink); }
+  /* the kerb line: under the word, round the corner on the mark's radius, up to the car */
+  .kerb { position: absolute; left: 0; right: var(--edge); top: calc(var(--edge) + 60px); bottom: 158px; border: solid var(--ink); border-width: 0 2px 2px 0; border-bottom-right-radius: 62px; }
+  .kerb::after { content: ''; position: absolute; right: -12px; top: -11px; width: 22px; height: 22px; border-radius: 50%; background: var(--signal); }
+  body.square .kerb { bottom: 222px; }
+  .pitch { position: absolute; left: var(--edge); bottom: calc(var(--edge) + 6px); margin: 0; max-width: 21em; font-size: 26px; }
+  body.square .pitch { bottom: calc(var(--edge) + 40px); font-size: 30px; }
+</style>
+</head>
+<body>
+<p class="place">Milano<span>45.4642° N, 9.1900° E</span></p>
+<svg class="word" id="word"></svg>
+<div class="kerb"></div>
+<p class="pitch">A small neural network learns to drive the real streets of Milan.</p>
+<script type="module">
+  const q = new URLSearchParams(location.search);
+  if (q.get('size') === 'square') document.body.classList.add('square');
+  if (q.get('frame')) { document.body.classList.add('film'); document.body.style.backgroundImage = `url(${q.get('frame')})`; }
+  const mark = await fetch('../../../public/brand/wordmark.svg').then((r) => r.text());
+  const src = new DOMParser().parseFromString(mark, 'image/svg+xml').documentElement;
+  const word = document.getElementById('word');
+  word.setAttribute('viewBox', src.getAttribute('viewBox'));
+  word.append(src.querySelector('path'));
+</script>
+</body>
+</html>

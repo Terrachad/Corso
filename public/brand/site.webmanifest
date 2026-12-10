@@ -1,0 +1,26 @@
+{
+  "name": "Corso · Milano",
+  "short_name": "Corso",
+  "description": "A small neural network learns to drive the real streets of Milan.",
+  "display": "standalone",
+  "background_color": "#efe8da",
+  "theme_color": "#efe8da",
+  "icons": [
+    {
+      "src": "app-icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "app-icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    },
+    {
+      "src": "app-icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

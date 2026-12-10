@@ -1,11 +1,16 @@
 // The Model card: what the network is, how it learned and how well it drives, in plain words and measured
 // numbers. Data: public/stats/model.json (tools/stats/model-card.ts) and public/stats/training.json
 // (tools/stats/training-history.ts, refreshed after every training run).
+import { NEXT } from '../flags';
+
 const ORANGE = '#e4510e'; // steering / the network (validated with the dataviz palette checker on --paper)
-const BLUE = '#2f6fa8';   // throttle / second series
+// throttle / second series: under ?v=next the porphyry of the city palette, so orange stays the only accent
+const BLUE = NEXT ? '#8f6f66' : '#2f6fa8';
+// section numbers belong to the classic sheet; the sections have no order
+const num = (n: string) => (NEXT ? '' : `<sup>${n}</sup>`);
 
 interface Model {
-  network: { layout: number[]; weights: number; inputs: string[] };
+  network: { layout: number[]; weights: number; inputs: string[]; population?: number | null };
   testTrips: { trained: Trips; untrained: Trips; note: string };
   city: { seeds: number; minutesEach: number; km: number; incidents: number; perKm: number; byCause: { cause: string; n: number }[]; repeatSpots: number };
   importance: { input: string; steer: number; throttle: number }[];
@@ -23,11 +28,11 @@ const fmt = (n: number, d = 0) => n.toLocaleString('en', { maximumFractionDigits
 
 export function createModelCard(host: HTMLElement) {
   const dlg = document.createElement('dialog');
-  dlg.className = 'about model-card';
+  dlg.className = NEXT ? 'c-sheet c-model' : 'about model-card';
   dlg.setAttribute('aria-labelledby', 'mc-title');
   dlg.innerHTML = `
-    <form method="dialog"><button class="close" aria-label="Close">Close</button></form>
-    <p class="about-kicker">Model card</p>
+    <form method="dialog"><button class="${NEXT ? 'c-close' : 'close'}">Close</button></form>
+    ${NEXT ? '' : '<p class="about-kicker">Model card</p>'}
     <h2 id="mc-title"><em>How well</em> it drives, in numbers</h2>
     <div class="mc-body"><p class="mc-loading">Loading the measurements…</p></div>
     <div class="mc-tip" role="status" aria-live="polite" hidden></div>`;
@@ -77,42 +82,42 @@ function render(m: Model, t: Training) {
   </div>
 
   <section class="mc-sec">
-    <h3><sup>01</sup>In plain words</h3>
+    <h3>${num('01')}In plain words</h3>
     <div class="mc-explain">
-      ${explain('It sees', 'Seven invisible rays measure how far the kerb is, like a bat’s sonar. It also knows where its route goes, how fast it is going, whether a light is red, and how far away the car ahead is. That’s 17 numbers, read 30 times a second.', svgSees())}
-      ${explain('It thinks', 'Those 17 numbers flow through 24 artificial neurons. Each one adds up its inputs with its own weights and passes the result on. Two numbers come out: how much to steer and how much to accelerate or brake. Nothing about driving is programmed in.', svgThinks())}
-      ${explain('It learns', `Nobody taught it. ${fmt(320)} random drivers each tried the same trips, and the best few became parents of the next generation, with small random changes. Repeat that ${fmt(t.totals.generations)} times and good driving appears. This is called neuro-evolution.`, svgLearns())}
+      ${explain('It sees', `Seven invisible rays measure how far the kerb is, like a bat’s sonar. It also knows where its route goes, how fast it is going, whether a light is red, and how far away the car ahead is. That’s ${ni} numbers, read 30 times a second.`, svgSees())}
+      ${explain('It thinks', `Those ${ni} numbers flow through ${nh} neurons. Each one adds up its inputs with its own weights and passes the result on. Two numbers come out: how much to steer and how much to accelerate or brake. Nothing about driving is programmed in.`, svgThinks())}
+      ${explain('It learns', `Nobody taught it. ${m.network.population ? `${fmt(m.network.population)} random drivers` : 'A population of random drivers'} each tried the same trips, and the best few became parents of the next generation, with small random changes. Repeat that ${fmt(t.totals.generations)} times and good driving appears. This is called neuro-evolution.`, svgLearns())}
       ${explain('It is tested fairly', `It is judged on ${tr.trips} trips it has never seen, with traffic on half of them and a tight corner on half. A network that only memorised its training routes would fail here. It finishes ${tr.arrived}; an untrained one finishes ${un.arrived}.`, svgTested(tr.arrived, un.arrived, tr.trips))}
     </div>
   </section>
 
   <section class="mc-sec">
-    <h3><sup>02</sup>Learning over time</h3>
+    <h3>${num('02')}Learning over time</h3>
     <p class="mc-lede">Test trips finished by the best network so far, across every training run. Each run started from the previous run's best network, after a change to what the car can sense or to how it is tested.</p>
     ${lineage(t)}
-    <p class="mc-foot">The test got harder at "Tight corners": half of the trips now include a bend tighter than 6 m, so the line restarts there on the new, harder scale. Hover a dot for that run’s story. The chart ends at 46; the live network now finishes 47 because a later sensor fix (exact kerb distances instead of half-metre steps) gained one trip without retraining.</p>
+    <p class="mc-foot">The test got harder at "Tight corners": half of the trips now include a bend tighter than 6 m, so the line restarts there on the new, harder scale. Hover a dot for that run’s story. Each run is plotted on the test as it stood when that run was made; the figure at the top is the network that ships, on the test as it stands today: ${tr.arrived} of ${tr.trips}.</p>
   </section>
 
   <section class="mc-sec mc-two">
     <div>
-      <h3><sup>03</sup>Test trips</h3>
+      <h3>${num('03')}Test trips</h3>
       ${tripBars(tr, un)}
     </div>
     <div>
-      <h3><sup>04</sup>In the city</h3>
+      <h3>${num('04')}In the city</h3>
       <p class="mc-lede">${m.city.seeds} drives of ${m.city.minutesEach} minutes across the city with traffic: ${fmt(m.city.km)} km. Every incident is logged and its cause is classified.</p>
       ${causeBars(m.city)}
     </div>
   </section>
 
   <section class="mc-sec">
-    <h3><sup>05</sup>What it pays attention to</h3>
+    <h3>${num('05')}What it pays attention to</h3>
     <p class="mc-lede">On ${fmt(m.style.samples)} real driving moments, each input was replaced by its average to see how much the decision changes. Longer bars mean the network relies on that input more.</p>
     ${importance(m.importance)}
   </section>
 
   <section class="mc-sec">
-    <h3><sup>06</sup>Honest limits</h3>
+    <h3>${num('06')}Honest limits</h3>
     <ul class="mc-limits">
       <li><b>It weaves.</b> It swerves sharply about ${fmt(m.style.swervesPerKm)} times per km of straight road, often towards a side-street opening. Training never rewarded smooth steering; a retrain that does is planned.</li>
       <li><b>It doesn't choose the route.</b> A classic A* planner picks the streets. The network only drives them.</li>

@@ -1,13 +1,19 @@
 // Markup for the interface. app (main.ts) owns behaviour; this file only builds DOM and returns refs.
-import { BRAND } from '../brand';
 import { NEXT } from '../flags';
+import { nextMarkup, wireNext } from './hudNext';
 
 export function buildHud(root: HTMLElement) {
-  // the wordmark: the current title, or the new name under ?v=next
-  const word = NEXT ? BRAND.name : 'Milano', tag = NEXT ? BRAND.place : 'Autopilot', full = NEXT ? BRAND.name : 'Milano Autopilot';
-  root.innerHTML = `
+  root.innerHTML = NEXT ? nextMarkup() : classicMarkup();
+  const refs: Record<string, HTMLElement> = {};
+  root.querySelectorAll<HTMLElement>('[data-ref]').forEach((n) => { refs[n.dataset.ref!] = n; });
+  if (NEXT) wireNext(refs);
+  return refs;
+}
+
+function classicMarkup() {
+  return `
   <div class="intro" data-ref="loader">
-    <div class="intro-word" aria-hidden="true"><span>${word}</span></div>
+    <div class="intro-word" aria-hidden="true"><span>Milano</span></div>
     <div class="intro-meta">
       <span data-ref="loadStage">Downloading the map</span>
       <span class="intro-pct"><b data-ref="loadPct">0</b>%</span>
@@ -21,8 +27,8 @@ export function buildHud(root: HTMLElement) {
   <div class="scrim scrim-right" aria-hidden="true"></div>
 
   <header class="top">
-    <a class="wordmark" href="#" data-ref="home" aria-label="${full}">
-      <em>${word}</em><span>${tag}</span>
+    <a class="wordmark" href="#" data-ref="home" aria-label="Milano Autopilot">
+      <em>Milano</em><span>Autopilot</span>
     </a>
     <nav class="modes" aria-label="Mode" data-ref="modes">
       <button data-mode="autopilot" aria-pressed="true"><sup>01</sup>Autopilot</button>
@@ -157,10 +163,6 @@ export function buildHud(root: HTMLElement) {
       <a href="https://sketchfab.com/3d-models/toyota-prius-2012-04eaf6b288cc466785365b7d985e3b29" target="_blank" rel="noopener">Toyota Prius 2012</a> by Doz3.
       Tram: <a href="https://sketchfab.com/3d-models/kaohsiung-circular-light-rail-caf-urbos-3-9f95a3e59ed3441a8a58e2b6f0486360" target="_blank" rel="noopener">CAF Urbos 3</a> by JoTrain (Sketchfab Free Standard licence), repainted.</p>
   </dialog>`;
-
-  const refs: Record<string, HTMLElement> = {};
-  root.querySelectorAll<HTMLElement>('[data-ref]').forEach((n) => { refs[n.dataset.ref!] = n; });
-  return refs;
 }
 
 export function fmtDistance(m: number) {

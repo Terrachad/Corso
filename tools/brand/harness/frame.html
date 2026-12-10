@@ -1,0 +1,15 @@
+<!doctype html>
+<!-- Headless Chrome will not open a window narrower than about 500 px: a phone-sized harness is shown in a frame
+     of the exact size instead, and the screenshot is cut to it (tools/brand/previews.mjs). -->
+<html>
+  <body style="margin:0;background:#888">
+    <iframe id="f" style="display:block;border:0"></iframe>
+    <script>
+      const q = new URLSearchParams(location.search);
+      const f = document.getElementById('f');
+      f.width = q.get('w');
+      f.height = q.get('h');
+      f.src = q.get('u');
+    </script>
+  </body>
+</html>

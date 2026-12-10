@@ -16,6 +16,7 @@ import { TramView } from './render/tramView';
 import { setupLikeApp, tramLines } from './sim/appSetup';
 import { createFacadeAtlas } from './render/facadeAtlas';
 import { CameraRig } from './render/cameraRig';
+import { kitBatches, loadStreetKit, streetKit } from './render/models/streetKit';
 import { Fleet, heroMesh, loadCarModels, loadHeroModel, poseWheels, WHEEL_R } from './render/vehicles';
 import { setCarNight } from './render/carLamps';
 import { loadTreeModels } from './render/props';
@@ -93,6 +94,8 @@ const brainPromise = awaited('brain', fetch(new URL(`brains/${previewBrain ?? 'm
 // Blender-modelled cars; the procedural ones stand in if the file can't be loaded
 const carsPromise = awaited('cars', loadCarModels(new URL('models/cars.glb', document.baseURI).href).catch(() => 0));
 const furniturePromise = awaited('furniture', loadCarModels(new URL('models/furniture.glb', document.baseURI).href).catch(() => 0));
+// (?v=next) Milan's street furniture on one atlas; without it (?kit=0, or its files missing) the older props stand in
+const kitPromise = params.get('v') === 'next' && params.get('kit') !== '0' ? awaited('street kit', loadStreetKit(new URL('models/', document.baseURI).href)) : null;
 const heroPromise = awaited('hero', loadHeroModel(new URL('models/hero.glb', document.baseURI).href).catch(() => false));
 const treesPromise = awaited('trees', loadTreeModels(new URL('models/trees.glb', document.baseURI).href).catch(() => 0));
 const worker = new BuildWorker();
@@ -122,7 +125,7 @@ worker.onmessage = async (e: MessageEvent<WorkerMsg>) => {
     if (!nextCity) worker.terminate();
     mark('worker done');
     setLoad('Starting the engine', 0.97);
-    const [brainFile] = await Promise.all([brainPromise, carsPromise, treesPromise, furniturePromise, heroPromise, planeManifestPromise]);
+    const [brainFile] = await Promise.all([brainPromise, carsPromise, treesPromise, furniturePromise, heroPromise, planeManifestPromise, kitPromise]);
     mark('assets in');
     boot(m.build, brainFile);
   }
@@ -244,9 +247,12 @@ function boot(build: CityBuild, brainFile: any) {
   const halo = new Halo(ACCENT);
   stage.scene.add(halo.mesh);
   const placeOn = groundMap.raster(world.surface);
-  const furniture = new StreetFurniture(world.streets, world.signals, placeOn, build.furniture.busStops ?? []);
+  const kit = nextCity && streetKit() ? kitBatches(streetKit()!, stage.uniforms.uNight) : undefined;
+  const furniture = new StreetFurniture(world.streets, world.signals, placeOn, build.furniture.busStops ?? [], kit);
   stage.scene.add(furniture.group);
-  const { pools: lamps, posts: lampPosts } = streetLamps(world.streets, stage.uniforms.uNight, placeOn, world.signals.degree, furniture.poles);
+  // (?v=next) the tram overhead: wires over every track, poles on the pavements beside them, lanterns on the spans
+  const overhead = nextCity ? tramOverhead(tramLines(build.trams), placeOn, furniture.poles, kit) : null;
+  const { pools: lamps, posts: lampPosts } = streetLamps(world.streets, stage.uniforms.uNight, placeOn, world.signals.degree, furniture.poles, kit, overhead?.lamps);
   stage.scene.add(lamps, lampPosts);
   // static instanced props are drawn only near the camera (three.js culls an InstancedMesh as one block)
   const culler = new InstanceCuller();
@@ -255,9 +261,7 @@ function boot(build: CityBuild, brainFile: any) {
   if (stage.phone) culler.scale = 0.6;
   furniture.cullWith(culler);
   culler.add(lampPosts); culler.add(lamps); culler.add(city.chimneys, 0.8);
-  // (?v=next) the tram overhead: wires over every track, poles on the pavements beside them
-  const overhead = nextCity ? tramOverhead(tramLines(build.trams), placeOn, furniture.poles) : null;
-  if (overhead) { stage.scene.add(overhead.group); culler.add(overhead.poles); }
+  if (overhead) { stage.scene.add(overhead.group); if (!kit) culler.add(overhead.poles); }
   // (?v=next) the tree rows of the viali and wide streets, fitted between kerb and house fronts
   mark('boot: tree rows');
   let planeTrees: PlaneTrees | null = null;
@@ -296,8 +300,10 @@ function boot(build: CityBuild, brainFile: any) {
   }
   // (?v=next) bollards and bins on the pavements
   mark('boot: street life');
-  const life = nextCity ? streetLife(world.streets, placeOn, trunks) : null;
+  const life = nextCity ? streetLife(world.streets, placeOn, trunks, kit, build.walls) : null;
   if (life) { stage.scene.add(life.group); for (const mesh of life.meshes) culler.add(mesh, 0.55); }
+  // (the kit's two draws: what stands tall, what stands at the kerb)
+  if (kit) { const tall = kit.tall.build('kit-tall'), kerb = kit.kerb.build('kit-kerb'); furniture.group.add(tall, kerb); culler.add(tall); culler.add(kerb, 0.55); }
   // (?v=next) the hero's contact shadow: a soft dark pool under the car, so it sits on the street in sun and in shade
   let contact: THREE.Mesh | null = null;
   if (nextCity) {

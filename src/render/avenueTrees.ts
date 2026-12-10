@@ -81,7 +81,7 @@ class Points {
 }
 
 /** Distance from a point to the nearest wall (up to `max`), and whether a point lies inside a footprint. */
-function wallIndex(W: Float32Array) {
+export function wallIndex(W: Float32Array) {
   const CELL = 16, grid = new Map<number, number[]>();
   const key = (i: number, j: number) => (i + 4096) * 8192 + (j + 4096);
   for (let s = 0; s < W.length; s += 4) {
@@ -294,6 +294,8 @@ export class AvenueRows {
   private casters: THREE.InstancedMesh[][][] | null = null;
   /** per bucket: the tree as one card with its eight baked sides, for the distance */
   private far: (THREE.InstancedMesh | null)[] | null = null;
+  /** the grown trees' hand-over bands (planeTrees.ts `fade`): near, mid, far, impostor */
+  private bands: { value: THREE.Vector4 }[] | null = null;
   readonly shadowGroup = new THREE.Group();
   private view: View | null = null;
   private lastV = -1;
@@ -310,13 +312,16 @@ export class AvenueRows {
   usePlaneTrees(pt: PlaneTrees) {
     const names = [['plane_free_a', 'plane_free_b'], ['plane_lean_a', 'plane_lean_b'], ['plane_over_a', 'plane_over_b']];
     this.planeR = pt.lodDistances;
+    // (levels hand over by a dithered cross-fade where they go by distance from the eye: `update` sets the bands)
+    this.bands = CULL.lod ? pt.fade.bands : null;
     this.plane = this.mats.map((mats, b) => {
       const n = Math.max(1, mats.length / 16);
       const v = pt.byName.get(names[Math.floor(b / 2)]?.[b % 2] ?? '') ?? pt.variants[0];
       const M = pt.materials[v.species];
       return [0, 1, 2].map((lod) => {
         const L = v.lods[lod], parts: THREE.InstancedMesh[] = [];
-        for (const [g, m, depth] of [[L?.wood, M.bark, M.barkDepth], [L?.leaf, M.leaf, M.leafDepth]] as const) {
+        const F = this.bands ? pt.fade.materials[v.species][lod] : M;
+        for (const [g, m, depth] of [[L?.wood, F.bark, M.barkDepth], [L?.leaf, F.leaf, M.leafDepth]] as const) {
           if (!g) continue;
           const im = new THREE.InstancedMesh(g, m, n);
           im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -335,7 +340,7 @@ export class AvenueRows {
       this.far = this.mats.map((mats, b) => {
         const v = pt.byName.get(names[Math.floor(b / 2)]?.[b % 2] ?? '') ?? pt.variants[0];
         if (!v.impostor) return null;
-        const im = new THREE.InstancedMesh(imp.geometry, imp.material(v), Math.max(1, mats.length / 16));
+        const im = new THREE.InstancedMesh(imp.geometry, (this.bands && pt.fade.impostor(v)) || imp.material(v), Math.max(1, mats.length / 16));
         im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
         im.frustumCulled = false; im.count = 0; im.receiveShadow = true;
         this.group.add(im);
@@ -393,6 +398,19 @@ export class AvenueRows {
     const byEye = !!(eye && view && CULL.lod);
     const p2 = CULL.proof ? [1e12, 1e12, 1e12] : (byEye ? [34, 100, this.planeR[2]] : this.planeR).map((r) => r * r);
     const ex = eye?.x ?? 0, ey2 = (eye?.y ?? 0) ** 2, ez = eye?.z ?? 0;
+    // hand-overs: within a few metres of a switch distance a tree is drawn at both levels, and each level's material keeps its
+    // share of the pixels (planeTrees.ts withFade). Only where detail goes by the eye's distance, as the shader's does.
+    const fading = byEye && !!this.bands && !CULL.proof && !!plane;
+    const TD = [34, 100, this.planeR[2]], WD = fading ? [3, 8, this.far ? 16 : 0] : [0, 0, 0];
+    // (the lists are redone every `step` metres of travel while the shader fades by the eye's own distance, so a tree
+    // is on both lists that much sooner than its hand-over begins and that much longer than it lasts)
+    const lo2 = [0, (TD[0] - WD[0] - step) ** 2, (TD[1] - WD[1] - step) ** 2, (TD[2] - WD[2] - step) ** 2];
+    const hi2 = fading ? [(TD[0] + WD[0] + step) ** 2, (TD[1] + WD[1] + step) ** 2, (TD[2] + WD[2] + step) ** 2] : p2;
+    if (this.bands) {
+      const B = this.bands;
+      if (fading) { B[0].value.set(-1e9, TD[0], 1, WD[0]); B[1].value.set(TD[0], TD[1], WD[0], WD[1]); B[2].value.set(TD[1], WD[2] ? TD[2] : 1e9, WD[1], WD[2] || 1); B[3].value.set(TD[2], 1e9, WD[2] || 1, 1); }
+      else for (const b of B) b.value.set(-1e9, 1e9, 1, 1);
+    }
     // (distances are taken from the view's centre: the camera stands this much further off)
     const lift = (cameraDistance * 0.85) ** 2;
     for (let k = 0; k < this.meshes.length; k++) {
@@ -425,12 +443,18 @@ export class AvenueRows {
           }
         }
         const dd = byEye ? (pos[j * 2] - ex) ** 2 + (pos[j * 2 + 1] - ez) ** 2 + ey2 : d2 + lift;
-        if (pk && dd < p2[2]) {
+        if (pk && dd < hi2[2]) {
           const lod = dd < p2[0] ? 0 : dd < p2[1] ? 1 : 2;
-          for (const im of pk[lod]) copy16(im.instanceMatrix.array as Float32Array, pc[lod] * 16, mats, mi);
-          pc[lod]++;
-          if (lod === 0) st.near++; else if (lod === 1) st.mid++; else st.far++;
-          continue;
+          if (!fading) {
+            for (const im of pk[lod]) copy16(im.instanceMatrix.array as Float32Array, pc[lod] * 16, mats, mi);
+            pc[lod]++;
+          } else for (let l = 0; l < 3; l++) if (dd >= lo2[l] && dd < hi2[l]) {
+            for (const im of pk[l]) copy16(im.instanceMatrix.array as Float32Array, pc[l] * 16, mats, mi);
+            pc[l]++;
+          }
+          if (dd < p2[2]) { if (lod === 0) st.near++; else if (lod === 1) st.mid++; else st.far++; }
+          // (in the last hand-over the card is drawn as well)
+          if (!fading || dd < lo2[3] || !fk) continue;
         }
         st.cards++;
         // (beyond the grown tree: the same tree baked on a card, so its outline does not change)

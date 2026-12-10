@@ -1,0 +1,155 @@
+// Milan's street furniture on one atlas (tools/blender/furniture.py --kit): tram poles, hung lamps, the lampione,
+// signals, signs, bollards, panettoni, bins, bike racks, the edicola, the shelter.
+//
+// Every part shares one material, and a `KitBatch` draws several parts with ONE instanced mesh: its geometry holds
+// all of its parts, each vertex tagged with its part's number, and each copy says which part it is (in the red of
+// its instance colour, which the distance culler already carries about). The vertex shader throws the other parts'
+// triangles out of the clip volume. So a street's poles, lamps, signals and kiosks are one draw call, its kerbside
+// posts, bins, racks and signs another, however many kinds there are.
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+
+export interface StreetKit {
+  parts: Map<string, THREE.BufferGeometry>;
+  base: THREE.Texture; fx: THREE.Texture; mask: THREE.Texture;
+}
+
+let loaded: StreetKit | null = null;
+/** the kit, once `loadStreetKit` has it (null before, or when its files are not there: the older props stand in) */
+export const streetKit = () => loaded;
+
+export async function loadStreetKit(dir: string, anisotropy = 4): Promise<StreetKit | null> {
+  try {
+    const tl = new THREE.TextureLoader();
+    const tex = async (name: string, srgb: boolean) => {
+      const t = await tl.loadAsync(`${dir}street-kit.${name}.webp`);
+      t.flipY = false; t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.anisotropy = anisotropy;
+      return t;
+    };
+    const [gltf, base, fx, mask] = await Promise.all([new GLTFLoader().loadAsync(`${dir}street-kit.glb`), tex('base', true), tex('fx', false), tex('mask', false)]);
+    gltf.scene.updateMatrixWorld(true);
+    const parts = new Map<string, THREE.BufferGeometry>();
+    gltf.scene.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh) return;
+      const src = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
+      src.applyMatrix4(m.matrixWorld);
+      const g = new THREE.BufferGeometry();
+      for (const a of ['position', 'normal', 'uv']) g.setAttribute(a, src.getAttribute(a));
+      parts.set(m.name, g);
+    });
+    loaded = { parts, base, fx, mask };
+  } catch (e) {
+    console.warn('street kit not loaded', e);
+    loaded = null;
+  }
+  return loaded;
+}
+
+const PICK_VERTEX = `
+  #ifdef KIT_PICK
+    if (abs(kitPart - instanceColor.r) > 0.5) gl_Position = vec4(0.0, 0.0, 2.0, 1.0);
+  #endif`;
+
+/** The kit's material. `pick`: for a KitBatch; `glass`: see-through where the mask says so (the shelter). */
+export function kitMaterial(kit: StreetKit, uNight: { value: number }, o: { pick?: boolean; glass?: boolean } = {}) {
+  const m = new THREE.MeshStandardMaterial({
+    map: kit.base, aoMap: kit.fx, roughnessMap: kit.fx, metalnessMap: kit.fx, roughness: 1, metalness: 1, aoMapIntensity: 0.6,
+    // (the street iron's own dark green read as black in the street's shade: lifted a third, the pictures with it)
+    color: new THREE.Color(1.35, 1.35, 1.3),
+    transparent: !!o.glass, alphaMap: o.glass ? kit.mask : null,
+  });
+  m.name = 'street-kit';
+  m.defines = { ...(m.defines ?? {}), ...(o.pick ? { KIT_PICK: '' } : {}) };
+  m.onBeforeCompile = (s) => {
+    s.uniforms.kitMask = { value: kit.mask };
+    s.uniforms.uNight = uNight;
+    s.vertexShader = s.vertexShader
+      .replace('#include <common>', '#include <common>\n#ifdef KIT_PICK\nattribute float kitPart;\n#endif')
+      // (the instance colour is the part's number, not a colour)
+      .replace('#include <color_vertex>', '#if defined( USE_COLOR ) || defined( USE_INSTANCING_COLOR )\n  vColor = vec3( 1.0 );\n#endif')
+      .replace('#include <project_vertex>', '#include <project_vertex>' + PICK_VERTEX);
+    s.fragmentShader = s.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform sampler2D kitMask;\nuniform float uNight;')
+      // lamp bowls: pale glass by day, lit at night
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance += diffuseColor.rgb * texture2D( kitMask, vMapUv ).r * mix( 0.12, 3.2, uNight );');
+  };
+  m.customProgramCacheKey = () => `street-kit-v1-${o.pick ? 'p' : ''}${o.glass ? 'g' : ''}`;
+  return m;
+}
+
+/** The shadow pass's material for a KitBatch: the same throwing-out of the other parts. */
+function kitDepth() {
+  const m = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
+  m.defines = { KIT_PICK: '' };
+  m.onBeforeCompile = (s) => {
+    s.vertexShader = s.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float kitPart;')
+      .replace('#include <project_vertex>', '#include <project_vertex>' + PICK_VERTEX);
+  };
+  m.customProgramCacheKey = () => 'street-kit-depth-v1';
+  return m;
+}
+
+/** Several parts of the kit as one instanced mesh: `add` copies while the street is laid out, then `build` once. */
+export class KitBatch {
+  private index = new Map<string, number>();
+  private geometry: THREE.BufferGeometry;
+  private mats: number[] = [];
+  private kinds: number[] = [];
+  mesh: THREE.InstancedMesh | null = null;
+  /** copies of each part, for the record */
+  readonly counts: Record<string, number> = {};
+
+  constructor(private kit: StreetKit, names: string[], private uNight: { value: number }) {
+    const gs: THREE.BufferGeometry[] = [];
+    names.forEach((name, k) => {
+      const src = kit.parts.get(name);
+      if (!src) return;
+      const g = src.clone();
+      g.setAttribute('kitPart', new THREE.BufferAttribute(new Float32Array(g.getAttribute('position').count).fill(k), 1));
+      gs.push(g);
+      this.index.set(name, k);
+      this.counts[name] = 0;
+    });
+    this.geometry = mergeGeometries(gs)!;
+    this.geometry.computeBoundingBox(); this.geometry.computeBoundingSphere();
+  }
+
+  has(name: string) { return this.index.has(name); }
+
+  add(name: string, matrix: THREE.Matrix4) {
+    const k = this.index.get(name);
+    if (k === undefined) return;
+    for (let i = 0; i < 16; i++) this.mats.push(matrix.elements[i]);
+    this.kinds.push(k);
+    this.counts[name]++;
+  }
+
+  build(name: string) {
+    const n = this.kinds.length;
+    const mesh = new THREE.InstancedMesh(this.geometry, kitMaterial(this.kit, this.uNight, { pick: true }), Math.max(1, n));
+    mesh.name = name;
+    (mesh.instanceMatrix.array as Float32Array).set(this.mats);
+    const col = new Float32Array(Math.max(1, n) * 3);
+    for (let i = 0; i < n; i++) col[i * 3] = this.kinds[i];
+    mesh.instanceColor = new THREE.InstancedBufferAttribute(col, 3);
+    mesh.count = n;
+    mesh.castShadow = true; mesh.receiveShadow = true;
+    mesh.customDepthMaterial = kitDepth();
+    this.mesh = mesh;
+    this.mats = []; this.kinds = [];
+    return mesh;
+  }
+}
+
+/** the two batches of a street: what stands tall, and what stands at the kerb */
+export interface StreetKitBatches { tall: KitBatch; kerb: KitBatch; kit: StreetKit; uNight: { value: number } }
+/** a kit part stands on the pavement (its root goes 12 cm into it) */
+export const KIT_Y = 0.15;
+export const TALL = ['tram_pole', 'hung_lamp', 'lampione', 'signal', 'edicola'];
+export const KERB = ['bollard', 'panettone', 'bin', 'rack', 'sign_stop', 'sign_precedenza', 'sign_sosta', 'sign_pedoni', 'sign_trenta', 'sign_dritto'];
+export function kitBatches(kit: StreetKit, uNight: { value: number }): StreetKitBatches {
+  return { tall: new KitBatch(kit, TALL, uNight), kerb: new KitBatch(kit, KERB, uNight), kit, uNight };
+}

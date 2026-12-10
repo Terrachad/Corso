@@ -59,6 +59,8 @@ export interface PlaneTrees {
   lodDistances: [number, number, number];
   uniforms: TreeUniforms;
   materials: Record<'plane' | 'lime', TreeMaterials>;
+  /** for the rows' cross-fades: the hand-over bands (near, mid, far, impostor) and a material set a level that reads its band */
+  fade: { bands: { value: THREE.Vector4 }[]; materials: Record<'plane' | 'lime', { bark: THREE.Material; leaf: THREE.Material }[]>; impostor(variant: TreeVariant): THREE.Material | null };
   impostor: { info: ImpostorInfo; geometry: THREE.BufferGeometry; material(variant: TreeVariant): THREE.Material } | null;
   dispose(): void;
 }
@@ -176,13 +178,19 @@ function barkMaterials(plane: THREE.Texture, planeN: THREE.Texture, rough: THREE
         diffuseColor.rgb = mix(diffuseColor.rgb, texture2D(uRough, vMapUv).rgb, barkFoot);
         // young wood is smoother and one colour; the inside of the crown is in shade
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.36, 0.35, 0.28), 0.55 * vTreeB.w);
-        diffuseColor.rgb *= 0.55 + 0.45 * vTreeB.z;`)
+        diffuseColor.rgb *= 0.55 + 0.45 * vTreeB.z;
+        // high in the crown the limbs stood out pale against the leaves: there the bark is younger and greener
+        // and sits in the leaves' own shade
+        {
+          float up = smoothstep(4.5, 11.0, vBarkP.y);
+          diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.66, 0.68, 0.56), up);
+        }`)
       .replace('#include <normal_fragment_maps>', `
         vec3 mapN = mix(texture2D(normalMap, vNormalMapUv).xyz, texture2D(uRoughN, vNormalMapUv).xyz, barkFoot) * 2.0 - 1.0;
         mapN.xy *= normalScale * (1.0 - 0.7 * vTreeB.w);
         normal = normalize(tbn * mapN);`);
   };
-  bark.customProgramCacheKey = () => 'tree-bark-v3-' + kind;
+  bark.customProgramCacheKey = () => 'tree-bark-v4-' + kind;
   const barkDepth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
   barkDepth.onBeforeCompile = (s) => {
     s.uniforms.uTime = u.uTime; s.uniforms.uWind = u.uWind;
@@ -206,7 +214,7 @@ function leafMaterials(map: THREE.Texture, aux: THREE.Texture, u: TreeUniforms) 
         #endif
         vLeafN = normalize(mat3(modelMatrix) * leafN);`);
     s.fragmentShader = s.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform vec3 uSunDir; uniform float uShadowSpan; varying vec4 vTreeL; varying vec3 vLeafN; float leafThrough;')
+      .replace('#include <common>', '#include <common>\nuniform vec3 uSunDir; uniform float uShadowSpan; varying vec4 vTreeL; varying vec3 vLeafN; float leafThrough; float leafFar;')
       .replace('#include <map_fragment>', `#include <map_fragment>
         // the atlas carries a few turned leaves: lit from behind they read as red dots, so they are held to a yellow-olive
         {
@@ -216,7 +224,16 @@ function leafMaterials(map: THREE.Texture, aux: THREE.Texture, u: TreeUniforms) 
         }
         // card by card a little yellower or deeper, and darker inside the crown
         diffuseColor.rgb *= mix(vec3(0.86, 0.94, 0.80), vec3(1.16, 1.06, 0.82), vTreeL.w) * (0.42 + 0.58 * vTreeL.z);
-        leafThrough = texture2D(normalMap, vNormalMapUv).a;`)
+        leafThrough = texture2D(normalMap, vNormalMapUv).a;
+        // far off a card is a few pixels: each painted leaf's own gloss, tilt and lit pane then land on single
+        // pixels and the sunlit side of a crown breaks into white speckle. From 60 to 150 m the card goes matt,
+        // keeps only the crown's rounded normal, and its pane takes the picture's mean
+        leafFar = smoothstep(60.0, 150.0, length(vViewPosition));
+        leafThrough = mix(leafThrough, 0.4, leafFar);`)
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+        roughnessFactor = mix(roughnessFactor, 0.96, leafFar);`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        normal = normalize(mix(normal, nonPerturbedNormal, leafFar));`)
       // the card is lit by the crown's rounded normal, the same on both faces, bent by each painted leaf
       .replace('#include <normal_fragment_begin>', `
         vec3 normal = normalize((viewMatrix * vec4(vLeafN, 0.0)).xyz);
@@ -259,7 +276,7 @@ function leafMaterials(map: THREE.Texture, aux: THREE.Texture, u: TreeUniforms) 
           totalEmissiveRadiance += diffuseColor.rgb * vec3(0.95, 1.0, 0.55) * sunNow * (0.55 * filtered + 0.06 * open);
         }`);
   };
-  leaf.customProgramCacheKey = () => 'tree-leaf-v4';
+  leaf.customProgramCacheKey = () => 'tree-leaf-v5';
   const leafDepth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map, alphaTest: 0.5 });
   leafDepth.onBeforeCompile = (s) => {
     s.uniforms.uTime = u.uTime; s.uniforms.uWind = u.uWind;
@@ -267,6 +284,40 @@ function leafMaterials(map: THREE.Texture, aux: THREE.Texture, u: TreeUniforms) 
   };
   leafDepth.customProgramCacheKey = () => 'tree-leaf-depth-v1';
   return { leaf, leafDepth };
+}
+
+/**
+ * A level of detail's share of a cross-fade (rows only). `band`: the distance from the eye at which this level
+ * comes in and the one at which it goes out, and half the width of each hand-over. Inside a hand-over both levels
+ * are drawn and each keeps its share of the pixels of one screen pattern: this one where the pattern is under its
+ * own weight, its neighbour the rest, so the two always add up to one whole tree and nothing pops.
+ * The distance is the tree's foot to the eye, as the rows' sorter takes it, so all of a tree fades as one.
+ */
+function withFade<T extends THREE.Material>(m: T, band: { value: THREE.Vector4 }): T {
+  const inner = m.onBeforeCompile, key = m.customProgramCacheKey;
+  m.onBeforeCompile = (s, r) => {
+    inner.call(m, s, r);
+    s.uniforms.uTreeFade = band;
+    s.vertexShader = s.vertexShader.replace('void main() {', `uniform vec4 uTreeFade; varying vec2 vTreeFade;
+      void main() {
+        #ifdef USE_INSTANCING
+          vec3 treeAt = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+        #else
+          vec3 treeAt = modelMatrix[3].xyz;
+        #endif
+        float treeD = length(vec3(treeAt.x - cameraPosition.x, cameraPosition.y, treeAt.z - cameraPosition.z));
+        // (far inside its coming-in distance a copy is whole: the stand-ins the reflection probe sees round the car)
+        vTreeFade = vec2(treeD < uTreeFade.x - 3.0 * uTreeFade.z ? 1.0 : smoothstep(uTreeFade.x - uTreeFade.z, uTreeFade.x + uTreeFade.z, treeD),
+          1.0 - smoothstep(uTreeFade.y - uTreeFade.w, uTreeFade.y + uTreeFade.w, treeD));`);
+    s.fragmentShader = s.fragmentShader.replace('void main() {', `varying vec2 vTreeFade;
+      void main() {
+        {
+          float tn = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+          if (tn >= vTreeFade.x || tn < 1.0 - vTreeFade.y) discard;
+        }`);
+  };
+  m.customProgramCacheKey = () => key.call(m) + '-fade';
+  return m;
 }
 
 /** an upright card turned to the camera about the stem, showing the nearest of eight baked sides (or the top from high above) */
@@ -353,8 +404,13 @@ export async function loadPlaneTrees(opts: LoadOptions = {}): Promise<PlaneTrees
   // times, so doubling keeps the seam closed)
   for (const t of [bp, bpn, br, brn]) t.repeat.set(2, 2);
   const materials = {} as Record<'plane' | 'lime', TreeMaterials>;
+  const OFF = () => ({ value: new THREE.Vector4(-1e9, 1e9, 1, 1) });
+  const bands = [OFF(), OFF(), OFF(), OFF()];
+  const fadeMaterials = {} as PlaneTrees['fade']['materials'];
   for (const kind of ['plane', 'lime'] as const) {
-    materials[kind] = { ...barkMaterials(bp, bpn, br, brn, kind, uniforms), ...leafMaterials(tex(man.leaves[kind][0], true, false), tex(man.leaves[kind][1], false, false), uniforms) };
+    const lm = tex(man.leaves[kind][0], true, false), la = tex(man.leaves[kind][1], false, false);
+    materials[kind] = { ...barkMaterials(bp, bpn, br, brn, kind, uniforms), ...leafMaterials(lm, la, uniforms) };
+    fadeMaterials[kind] = [0, 1, 2].map((lod) => ({ bark: withFade(barkMaterials(bp, bpn, br, brn, kind, uniforms).bark, bands[lod]), leaf: withFade(leafMaterials(lm, la, uniforms).leaf, bands[lod]) }));
   }
   const variants: TreeVariant[] = man.variants.map((v) => {
     const names = ['near', 'mid', 'far'];
@@ -365,6 +421,7 @@ export async function loadPlaneTrees(opts: LoadOptions = {}): Promise<PlaneTrees
     return { ...rest, lods, impostor: imp ? { frames: imp.frames } : null };
   });
   let impostor: PlaneTrees['impostor'] = null;
+  let fadeImpostor: (variant: TreeVariant) => THREE.Material | null = () => null;
   if (man.impostor) {
     const info = man.impostor;
     const a = tex(info.files[0], true, false), n = tex(info.files[1], false, false);
@@ -378,6 +435,12 @@ export async function loadPlaneTrees(opts: LoadOptions = {}): Promise<PlaneTrees
         return m;
       },
     };
+    const faded = new Map<string, THREE.Material>();
+    fadeImpostor = (variant) => {
+      let m = faded.get(variant.name);
+      if (!m) { m = withFade(impostorMaterial(a, n, info, variant.impostor?.frames ?? []), bands[3]); faded.set(variant.name, m); }
+      return m;
+    };
   }
   return {
     variants,
@@ -386,6 +449,7 @@ export async function loadPlaneTrees(opts: LoadOptions = {}): Promise<PlaneTrees
     lodDistances: man.lods.distances,
     uniforms,
     materials,
+    fade: { bands, materials: fadeMaterials, impostor: fadeImpostor },
     impostor,
     dispose() {
       for (const t of owned) t.dispose();

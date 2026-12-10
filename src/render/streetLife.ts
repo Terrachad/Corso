@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Streets } from '../sim/streets';
 import { kerbDistance, offRoad, type Raster } from '../city/streetRules';
+import { wallIndex } from './avenueTrees';
+import { KIT_Y, type StreetKitBatches } from './models/streetKit';
 
 /**
  * Small things that stand on Milan's pavements (?v=next), by rule from the street graph:
@@ -10,8 +12,17 @@ import { kerbDistance, offRoad, type Raster } from '../city/streetRules';
  * Each spot is found by measuring the kerb from the street's centre line and is kept only if a disc around it
  * is clear of everything that reads as roadway or track. Nothing here is known to the simulation, so nothing
  * may stand where a car drives: `stats.onRoad` re-counts the finished set and must be 0.
+ *
+ * With the street kit (src/render/models/streetKit.ts) the rule is Milan's own, and everything is one draw:
+ *  - at each end of a street that meets a junction, a concrete panettone at the corner and cast-iron posts for
+ *    the next 12 m (6 m on a side street): they keep cars off the corner and the crossing, not off every kerb;
+ *  - the green litter bin about every 48 m, as before;
+ *  - a no-parking sign 17 m into a main street, a 30 sign at the start of a 30 km/h street;
+ *  - five bike hoops in a row where the pavement is 3.6 m wide or more, about one street in four;
+ *  - an edicola by a junction of main streets where the pavement is 5.6 m wide or more, 350 m apart at least.
+ * Every part of the kit goes 12 cm into the pavement, so on a ramp down to a crossing nothing floats.
  */
-export function streetLife(st: Streets, raster: Raster, trunks: number[] = []) {
+export function streetLife(st: Streets, raster: Raster, trunks: number[] = [], kit?: StreetKitBatches, wallList?: Float32Array) {
   const bollards: number[] = [], bins: number[] = [];
   // tree stems (x, z): a bollard or a bin gives way to them
   const stems = new Map<number, number[]>();
@@ -25,6 +36,8 @@ export function streetLife(st: Streets, raster: Raster, trunks: number[] = []) {
     }
     return false;
   };
+  const useKit = !!kit && kit.kerb.has('bollard');
+  if (useKit) return kitLife(st, raster, kit!, atStem, wallList);
   for (let i = 0; i < st.segA.length; i++) {
     const road = st.segRoad[i];
     if (st.roadClass[road] > 4 || st.roadTunnel[road]) continue;
@@ -74,4 +87,92 @@ export function streetLife(st: Streets, raster: Raster, trunks: number[] = []) {
   const group = new THREE.Group();
   group.add(bm, nm);
   return { group, meshes: [bm, nm], stats: { bollards: bm.count, bins: nm.count, onRoad } };
+}
+
+/** Kiosks wait for a test of what they stand on: the rule found room and no wall, and put one on a park's lawn
+ *  (review/n5-kit-sheet.jpg). The model is in the kit. */
+const EDICOLE = false;
+
+/** The kit's rule (see streetLife). */
+function kitLife(st: Streets, raster: Raster, kit: StreetKitBatches, atStem: (x: number, y: number, r: number) => boolean, wallList?: Float32Array) {
+  const walls = wallList ? wallIndex(wallList) : null;
+  const degree = new Uint8Array(st.count);
+  for (let i = 0; i < st.segA.length; i++) { if (degree[st.segA[i]] < 250) degree[st.segA[i]]++; if (degree[st.segB[i]] < 250) degree[st.segB[i]]++; }
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1), up = new THREE.Vector3(0, 1, 0);
+  const stats = { bollards: 0, panettoni: 0, bins: 0, racks: 0, edicole: 0, signs: 0, onRoad: 0 };
+  const kiosks: number[] = [];
+  const put = (part: string, x: number, y: number, turn: number) => {
+    kit.kerb.add(part, m4.compose(p.set(x, KIT_Y, y), q.setFromAxisAngle(up, turn), one));
+    if (raster.isRoad(x, y)) stats.onRoad++;
+  };
+  for (let i = 0; i < st.segA.length; i++) {
+    const road = st.segRoad[i], cls = st.roadClass[road];
+    if (cls > 4 || st.roadTunnel[road]) continue;
+    const a = st.segA[i], b = st.segB[i];
+    const ax = st.x[a], ay = st.y[a], dx = st.x[b] - ax, dy = st.y[b] - ay;
+    const len = Math.hypot(dx, dy);
+    if (len < 14) continue;
+    const ux = dx / len, uy = dy / len;
+    const ends: [boolean, number, number][] = [[degree[a] >= 3, 0, 1], [degree[b] >= 3, len, -1]];
+    for (const side of [1, -1]) {
+      const nx = -uy * side, ny = ux * side;
+      // a spot `back` metres behind the kerb at t along the street, on this side (null: no kerb found)
+      const at = (t: number, back: number): [number, number] | null => {
+        const cx = ax + ux * t, cy = ay + uy * t;
+        const kerb = kerbDistance(raster, cx, cy, nx, ny, 16);
+        return kerb >= 16 ? null : [cx + nx * (kerb + back), cy + ny * (kerb + back)];
+      };
+      // room behind the kerb: the pavement is clear of roadway out to `depth`, and no house front stands in it
+      const room = (t: number, depth: number, r: number) => {
+        const c = at(t, depth / 2);
+        return !!c && offRoad(raster, c[0], c[1], r) && (!walls || (walls.dist(c[0], c[1], depth) >= depth / 2 + 0.6 && !walls.inside(c[0], c[1]))) ? c : null;
+      };
+      for (const [junction, from, dir] of ends) {
+        if (!junction) continue;
+        const dome = at(from + dir * 6.5, 0.5);
+        if (dome && len > 24 && !atStem(dome[0], dome[1], 1.2) && offRoad(raster, dome[0], dome[1], 0.42)) { put('panettone', dome[0], dome[1], (i * 2.4) % 6.28); stats.panettoni++; }
+        for (let k = 0, n = cls <= 3 ? 4 : 2; k < n && 9.5 + k * 3 < len / 2; k++) {
+          const t = from + dir * (9.5 + k * 3);
+          const s = at(t, 0.45), w = at(t, 1.5);
+          if (s && w && !atStem(s[0], s[1], 1.1) && offRoad(raster, s[0], s[1], 0.3) && offRoad(raster, w[0], w[1], 0.2)) { put('bollard', s[0], s[1], 0); stats.bollards++; }
+        }
+      }
+      // signs face the traffic that passes them: on this side it runs along +u (side 1) or -u
+      const face = -Math.atan2(uy * side, ux * side);
+      const starts = side > 0 ? ends[0] : ends[1];
+      if (starts[0] && len > 40) {
+        const limit = st.roadLimit[road];
+        const part = limit > 0 && limit <= 30.5 / 3.6 ? 'sign_trenta' : cls <= 3 && (i + (side > 0 ? 0 : 1)) % 3 === 0 ? 'sign_sosta' : '';
+        const s = part ? at(starts[1] + starts[2] * 17, 0.5) : null;
+        if (s && !atStem(s[0], s[1], 1.2) && offRoad(raster, s[0], s[1], 0.3)) { put(part, s[0], s[1], face); stats.signs++; }
+      }
+      for (let t = 7; t < len - 7; t += 6) {
+        if ((Math.floor(t / 6) + i) % 8 !== (side > 0 ? 2 : 6)) continue;
+        const s = at(t + 3, 0.95);
+        if (s && !atStem(s[0], s[1], 1.5) && offRoad(raster, s[0], s[1], 0.45)) { put('bin', s[0], s[1], -Math.atan2(ny, nx)); stats.bins++; }
+      }
+      // bike hoops along the kerb, mid-street
+      if (walls && len > 44 && (i * 7 + (side > 0 ? 0 : 3)) % 8 === 0) {
+        const c = room(len / 2, 3.6, 1.5);
+        const s = c ? at(len / 2, 1.25) : null;
+        if (s && !atStem(s[0], s[1], 2.6) && offRoad(raster, s[0], s[1], 1.1)) { put('rack', s[0], s[1], -Math.atan2(uy, ux)); stats.racks++; }
+      }
+      // an edicola by a junction of main streets, its counter to the walkers (away from the kerb)
+      if (EDICOLE && walls && cls <= 2 && len > 40) for (const [junction, from, dir] of ends) {
+        if (!junction) continue;
+        const t = from + dir * 21;
+        const c = room(t, 5.6, 2.2);
+        const s = c ? at(t, 2.1) : null;
+        if (!s || atStem(s[0], s[1], 3.4) || !offRoad(raster, s[0], s[1], 2.0)) continue;
+        let far = true;
+        for (let k = 0; k < kiosks.length && far; k += 2) if (Math.hypot(kiosks[k] - s[0], kiosks[k + 1] - s[1]) < 350) far = false;
+        if (!far) continue;
+        kiosks.push(s[0], s[1]);
+        kit.tall.add('edicola', m4.compose(p.set(s[0], KIT_Y, s[1]), q.setFromAxisAngle(up, Math.atan2(nx, ny)), one));
+        if (raster.isRoad(s[0], s[1])) stats.onRoad++;
+        stats.edicole++;
+      }
+    }
+  }
+  return { group: new THREE.Group(), meshes: [] as THREE.InstancedMesh[], stats };
 }

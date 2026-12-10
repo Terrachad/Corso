@@ -63,14 +63,15 @@ def paint(stem, coat):
     tint = nt.nodes.new('ShaderNodeMix'); tint.data_type = 'RGBA'; tint.blend_type = 'MULTIPLY'
     nt.links.new(sm.outputs[0], tint.inputs[0]); nt.links.new(base.outputs[0], tint.inputs[6]); tint.inputs[7].default_value = (*TINT, 1)
     # occlusion darkens the ambient only in the app; here it is laid lightly into the colour
-    ao = nt.nodes.new('ShaderNodeMix'); ao.data_type = 'RGBA'; ao.blend_type = 'MULTIPLY'; ao.inputs[0].default_value = 0.5
+    ao = nt.nodes.new('ShaderNodeMix'); ao.data_type = 'RGBA'; ao.blend_type = 'MULTIPLY'; ao.inputs[0].default_value = 0.35
     nt.links.new(tint.outputs[2], ao.inputs[6]); nt.links.new(sf.outputs[0], ao.inputs[7])
     nt.links.new(ao.outputs[2], b.inputs['Base Color'])
     nt.links.new(sf.outputs[1], b.inputs['Roughness']); nt.links.new(sf.outputs[2], b.inputs['Metallic'])
     if coat:
-        nt.links.new(sm.outputs[0], b.inputs['Coat Weight']); b.inputs['Coat Roughness'].default_value = 0.06
+        cw = nt.nodes.new('ShaderNodeMath'); cw.operation = 'MULTIPLY'; cw.inputs[1].default_value = 0.6
+        nt.links.new(sm.outputs[0], cw.inputs[0]); nt.links.new(cw.outputs[0], b.inputs['Coat Weight']); b.inputs['Coat Roughness'].default_value = 0.22
     nt.links.new(base.outputs[0], b.inputs['Emission Color'])
-    k = nt.nodes.new('ShaderNodeMath'); k.operation = 'MULTIPLY'; k.inputs[1].default_value = 0.18
+    k = nt.nodes.new('ShaderNodeMath'); k.operation = 'MULTIPLY'; k.inputs[1].default_value = 0.04
     nt.links.new(sm.outputs[1], k.inputs[0]); nt.links.new(k.outputs[0], b.inputs['Emission Strength'])
     if not FACES:
         # the app draws these cars single-sided: a face seen from behind is not there (the cabin's lining is seen
@@ -101,7 +102,7 @@ def load(level, x):
     bpy.ops.import_scene.gltf(filepath=os.path.join(CARS, NAME + ('.glb' if CLASSIC else '.atlas.glb')))
     objs = [o for o in bpy.data.objects if o not in before]
     stem = os.path.join(CARS, NAME)
-    near_m, far_m = (None, None) if CLASSIC else (paint(stem, True), paint(stem + '.far', False))
+    near_m, mid_m, far_m = (None, None, None) if CLASSIC else (paint(stem, True), paint(stem + '.mid', True), paint(stem + '.far', False))
     for o in objs:
         if o.type != 'MESH':
             continue
@@ -117,7 +118,7 @@ def load(level, x):
             if n.startswith('near_window'): o.data.materials.append(glass((0.0033, 0.0048, 0.006), 0.6))
             elif n.startswith('near_lens'): o.data.materials.append(glass((1, 1, 1), 0.2))
             elif n.startswith('near_red'): o.data.materials.append(glass((0.27, 0.006, 0.006), 0.6))
-            else: o.data.materials.append(far_m if level == 'far' else near_m)
+            else: o.data.materials.append(far_m if level == 'far' else mid_m if level == 'mid' else near_m)
         else:
             for m in o.data.materials:
                 b = m.node_tree.nodes.get('Principled BSDF') if m and m.use_nodes else None

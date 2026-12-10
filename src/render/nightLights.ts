@@ -4,6 +4,7 @@ import type { Streets } from '../sim/streets';
 import { lampPost } from './props';
 import { getModel } from './vehicles';
 import { kerbDistance, settle, type Raster } from '../city/streetRules';
+import { KIT_Y, type StreetKitBatches } from './models/streetKit';
 
 const glowMaterial = (color: number, uNight: { value: number }, shape: 'pool' | 'beam') =>
   new THREE.ShaderMaterial({
@@ -47,7 +48,7 @@ const glowMaterial = (color: number, uNight: { value: number }, shape: 'pool' | 
  * Milanese lamp posts and their night pools (rule 6): along the main streets every ~30 m, alternating
  * sides, on the pavement behind the measured kerb; never inside a junction mouth, never next to a signal.
  */
-export function streetLamps(st: Streets, uNight: { value: number }, raster: Raster, degree: Uint16Array, poles: [number, number][]) {
+export function streetLamps(st: Streets, uNight: { value: number }, raster: Raster, degree: Uint16Array, poles: [number, number][], kit?: StreetKitBatches, hung: number[] = []) {
   const spots: number[] = [];
   const heads: number[] = [];
   const spacing = 30;
@@ -58,6 +59,8 @@ export function streetLamps(st: Streets, uNight: { value: number }, raster: Rast
   const addPt = (x: number, y: number, r: number) => { const k = key(x, y); if (!grid.has(k)) grid.set(k, []); grid.get(k)!.push(x, y, r); };
   for (let v = 0; v < st.count; v++) if (degree[v] >= 3) addPt(st.x[v], st.y[v], 24);
   for (const [x, y] of poles) addPt(x, y, 6);
+  // (lanterns hung from the tram overhead light their street: no post within 26 m of one)
+  for (let i = 0; i < hung.length; i += 2) addPt(hung[i], hung[i + 1], 26);
   const blocked = (x: number, y: number) => {
     for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
       const c = grid.get(key(x + i * CELL, y + j * CELL));
@@ -89,9 +92,9 @@ export function streetLamps(st: Streets, uNight: { value: number }, raster: Rast
       addPt(spot[0], spot[1], 12);
     }
   }
-  const n = spots.length / 2;
+  const n = spots.length / 2, nh = hung.length / 2;
   const geo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
-  const pools = new THREE.InstancedMesh(geo, glowMaterial(0xffb066, uNight, 'pool'), n);
+  const pools = new THREE.InstancedMesh(geo, glowMaterial(0xffb066, uNight, 'pool'), n + nh);
   const posts = new THREE.InstancedMesh(getModel('lamp') ?? lampPost(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.3 }), n);
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1);
   for (let i = 0; i < n; i++) {
@@ -104,7 +107,14 @@ export function streetLamps(st: Streets, uNight: { value: number }, raster: Rast
     q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), -a);
     p.set(spots[i * 2], 0, spots[i * 2 + 1]);
     posts.setMatrixAt(i, m.compose(p, q, one));
+    kit?.tall.add('lampione', m.compose(p.setY(KIT_Y), q, one));
   }
+  for (let i = 0; i < nh; i++) {
+    const s = 17 + ((i * 7919) % 5);
+    pools.setMatrixAt(n + i, m.makeScale(s, 1, s).setPosition(hung[i * 2], 0.06, hung[i * 2 + 1]));
+  }
+  // (with the kit the posts are drawn from its batch; this mesh then only holds where they stand)
+  if (kit?.tall.has('lampione')) posts.visible = false;
   pools.renderOrder = -3;
   pools.frustumCulled = false;
   posts.castShadow = true;

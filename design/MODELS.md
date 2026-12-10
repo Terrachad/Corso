@@ -774,3 +774,196 @@ In order:
    vertex colours: both go first (section 8). Heights from the pavement surface, not 15 cm (10.4).
 6. **Trees:** the crown as a vase over the road (generator), the far crowns' speckle (the leaf cards' lit term on
    far copies), bark pale high up, dithered cross-fades between levels and into the impostor.
+
+---
+
+## 11. Build record (2026-12-10, second models sitting): the cars cleaned, the street kit, tree hand-overs
+
+Continues section 10 on branch `models`. Everything is behind `?v=next`. Frames are in `review/` (`n0` to `n5`);
+each one named here was looked at unless it says otherwise. Nothing here was timed.
+
+### 11.1 Atlas cars: what was wrong, and what the bake does now (`tools/blender/car_atlas.py`)
+
+The first classic against atlas pair of this sitting, same bays in both loads (`review/n1-ka-classic.jpg`,
+`n1-ka-atlas.jpg`, `n1-kb-classic.jpg`, `n1-kb-atlas.jpg`, the drive as sheets `n1-mo-classic.jpg`,
+`n1-mo-atlas.jpg`): the atlas cars were **not** as clean as classic. Two faults, both in the bake:
+
+- **Dents and blotches on every panel** (the white Punto's doors at 6 m, the dark Prius's wing). Not the coat and
+  not the occlusion: the normals. Blender holds a custom normal relative to the faces round its vertex, so every
+  cut by material, every weld for the unwrap and every join bent the normals along its border, and the copy taken
+  to restore them from had already been cut. The source's normals are now read once at import as plain numbers
+  (a corner attribute), carried through every step, and written back on the near copy at export. Parts made in
+  the bake (cabin, plates) keep their own. Before and after in Cycles, same view and dark paint:
+  `n0-punto-rear.png` against `n2-punto-rear.png`.
+- **Smeared flanks from 20 m** (`n1-kb-crop-atlas.jpg`: the white and the red Prius across the street). The mid
+  copy was the body simplified on the near copy's atlas, which is many small charts: collapsing edges dragged the
+  picture across chart borders. The mid copy now has its own unwrap and its own 512 px set (`<name>.mid.base`,
+  `.fx`, `.mask`), baked from the near copy as the far copy's is, and its normals are worked out afresh with
+  creases at 40 degrees (`n2-prius-lods.png`: near, mid, far side by side).
+
+Also in the bake:
+- **Italian plates** on the Punto and the Prius, front (360 x 110 mm) and rear (520 x 110 mm): a thin box found
+  by casting at the body on the centre line, stood 4 mm proud of the furthest point it covers and leant as the
+  body leans, so it cannot fight the bumper for depth. The face is drawn as flat shapes (white field, the two
+  blue bands, twelve stars and I, the ring and MI, black characters in Blender's built-in font) and read back
+  as a picture; invented numbers, one per model (`FK 284LM`, `GD 615RT`). The plates are in the near and mid
+  meshes and baked into the far copy's picture (`n2-punto-front.png`, `n2-punto-rear.png`). The Fiat keeps the
+  repainted plate of section 10.6.
+- **The Prius's tail lamps**: its clear lenses behind the rear axle are now red lenses (a red see-through part at
+  the near level, baked red for mid and far, lit at night through the mask).
+- The unwrap no longer corrects for the aspect of a material's picture (the plates' is 4.7 to 1 and came out a
+  strip 20 px wide).
+- `car_atlas.py` no longer runs on import, so `furniture.py` can use its bake helpers.
+
+In the app: `atlasCar.ts` loads the mid set (`midTex`), `modelFleet.ts` gives the mid copy its own material (the
+same program, so no new shader). A bay's model is picked by name, not by which file arrived first, so two loads
+park the same cars (`modelFleet.ts`).
+
+Cost against section 10's atlas cars: draws unchanged (near 2, mid 1, far 1 a model and fleet). Texture memory
++4.2 MB a car for the mid set (three 512 px maps with mips), 12.6 MB for three: about 53 MB in all against about
+55 MB classic. Download +0.28 MB a car. Triangles: near +20 (plates), mid about +300.
+
+### 11.2 The street kit (`tools/blender/furniture.py -- --kit`, `src/render/models/streetKit.ts`)
+
+Milan's street furniture on one atlas, drawn in three calls.
+
+**The parts** (modelled by rule in Blender from the same builders as the classic signal, lamp and shelter, which
+are in the kit too): `tram_pole` (7 m tapered steel pole: cast base, collar, clamp ring, finial), `hung_lamp`
+(the lantern on a span wire), `lampione`, `signal`, `shelter`, `bollard` (cast-iron post), `panettone` (the
+concrete dome), `bin` (the green litter bin with its hood), `rack` (five bike hoops), `edicola` (a kiosk with its
+covers and awning), and six Italian signs on galvanised poles: `sign_stop`, `sign_precedenza`, `sign_sosta`,
+`sign_pedoni`, `sign_trenta`, `sign_dritto` (faces drawn as flat shapes and read back as pictures, as the plates
+are). Renders: `review/n3-kit-tall.png`, `n3-kit-kerb.png`.
+
+**The bake.** Every part is unwrapped at one density (signs three times that), packed into one atlas, and baked
+on the CPU: occlusion (96 samples, each part standing alone on a floor), colour with blotches of grime and a
+darker foot, roughness and metalness by material, a glow mask for lamp bowls and an opacity for the shelter's
+glass. Files: `street-kit.glb`, `street-kit.base.webp` (1024), `.fx.webp` (512: occlusion, roughness, metalness),
+`.mask.webp` (256: glow, opacity).
+
+**One draw for many kinds** (`KitBatch`). An instanced mesh draws one geometry, so a kind of prop used to be a
+draw call. A batch's geometry holds all of its parts, each vertex tagged with its part's number; each copy says
+which part it is in the red of its instance colour (which the distance culler already carries); the vertex
+shader throws the other parts' triangles out of the clip volume, in the shadow pass too. Two batches: `kit-tall`
+(tram pole, hung lamp, lampione, signal, edicola) and `kit-kerb` (bollard, panettone, bin, rack, the six signs).
+The shelter is a third draw (its glass is see-through). The cost of the trick is vertex work: every copy runs
+all of its batch's vertices.
+
+**Rules** (all placement by rule, re-counted on the roadway: `stats.onRoad` must be 0):
+- every part goes 12 cm into the pavement and stands at 15 cm, so where `?world=drops` ramps the pavement down
+  to 4 cm nothing floats;
+- tram streets are lit from their own overhead: at every second pole a lantern hangs from the span wire, 0.42 of
+  the way to the track, no two within 24 m; lamp posts keep 26 m from a lantern (`tramWires.ts`,
+  `nightLights.ts`: the overhead is now laid out before the lamps, and the lanterns have their night pools);
+- cast-iron posts no longer line every kerb every 6 m (49,593 of them): a panettone at the corner and posts for
+  the next 12 m (6 m on a side street) at each end of a street that meets a junction (`streetLife.ts`);
+- the bin about every 48 m as before; a no-parking sign 17 m into one main street in three, a 30 sign at the
+  start of a 30 km/h street; stop and give-way signs where they were, now the kit's;
+- five bike hoops where the pavement is 3.6 m wide or more (walls from `build.walls`), about one street side in
+  eight; an edicola by a junction of main streets where the pavement is 5.6 m or more, 350 m apart at least.
+
+**In `main.ts`** (the lines are few and marked): the kit is loaded with the other models under `?v=next`
+(`?kit=0` keeps the older props, for comparison); two batches are handed to `StreetFurniture`, `tramOverhead`,
+`streetLamps` and `streetLife`; the overhead is laid out before the lamps; the two batches are built and given
+to the culler. `tramWires.ts`, `streetLife.ts` and `nightLights.ts` were not on this lead's list: the first two
+are this milestone's subject; in `nightLights.ts` only the lamps' placement and the posts' model changed.
+
+**Draw calls, by construction** (to be counted in the app): before, when all are in sight: signal poles 1,
+signal lamps 1, stop signs 2, give-way signs 2, shelters 1, lamp posts 1, pools 1, tram poles 1, wires 1,
+bollards 1, bins 1: 14. Now: signal lamps 1, shelters 1, pools 1, wires 1, `kit-tall` 1, `kit-kerb` 1: 6.
+Texture memory +7.4 MB (5.6 + 1.4 + 0.35 with mips). Download +0.4 MB.
+
+### 11.3 Trees (`planeTrees.ts`, `avenueTrees.ts`)
+
+- **Hand-overs.** Within a few metres of a switch distance (34 m, 100 m and the impostor's) a row tree is drawn
+  at both levels, and each level's material keeps its share of the pixels of one screen pattern, weighted by the
+  distance from the eye to the tree's foot: the two always add up to one whole tree. Each level has its own
+  material (the same program) reading its band; the sorter lists a tree at both levels one sort step sooner than
+  its hand-over begins. Only where detail goes by the eye's distance (`CULL.lod` with a view); shadows are cast
+  by the stand-ins as before and do not fade. Cost: no new draw; more near and mid copies in the lists (the near
+  list reaches 43 m, not 34).
+- **Far crowns' speckle**: from 60 to 150 m a leaf card goes matt, keeps only the crown's rounded normal and
+  takes the mean of its lit pane.
+- **Bark high up** is darker and greener from 4.5 to 11 m.
+- `LAMP_CLEAR` stays 5.0 (section 10.3); on tram streets the posts are gone (11.2).
+- Not started: the crown as a vase over the road (the generator), a fade for park trees (`Forest`).
+
+### 11.4 In the app (one sitting, three loads, 1891 x 884, `?v=next&lw=all&still`, `sera`)
+
+Loads: `&cars=atlas` (kit on), `&cars=atlas&kit=0` (the older props), `&cars=atlas` again after the kit's tones
+were lifted. In each every program linked (`__mk.broken()` empty) and the console held only the review server's
+403s for the fonts. The first load of the sitting (before the re-bake) was the classic and atlas pair of 11.1.
+
+**Cars: the frames the default was flipped on.** Same bays, same moment, classic above, atlas below:
+`review/n5-cars-k-pair.jpg` (the white Punto at 6 m, the far row at 25 to 40 m: the Punto's doors are clean, the
+mid copies across the street hold their flanks, white cars are white where classic's were mint) and
+`n5-cars-ka-pair.jpg` (the dark Prius at 9 m: smooth doors and wing, a red tail lamp, where classic is a black
+mirror with a streak at the roof line). The drive from A, twelve frames a second apart: `n5-mo.jpg` against
+`n1-mo-classic.jpg`. On these `CAR_ATLAS` is now the default under `?v=next`; `?cars=classic` draws the old
+files. What classic still does better: its rims read silver in shade, the atlas rims near black (metalness 0.9
+with nothing bright to mirror); its dark paint is glossier. Parked cars at A: 10 to 11 calls (classic: 133).
+
+**Not shown for the cars:** traffic close up after the re-bake (wheels steering on a turn), the plates and the
+Fiat's lamps at 3 m in the app (seen in Cycles only: `n2-*.png`), night on a moving car, the lite tier (which
+now takes the atlas cars' far copy too), `cars=atlas2k`.
+
+**The kit.** `n5-kit-sheet.jpg` (twelve close views: hung lamp, signal, edicola, lampione, panettone, bin, rack,
+signs, tram pole) against `n4-kit-sheet-old.jpg` (the same cameras, older props); `n5-h.jpg` against
+`n4-h-old.jpg`; night: `n5-night-pair.jpg` (a lantern lit over the tram street with its pool; the hero by parked
+cars). Counted in the app (`stats`): 3,355 tram poles, 777 lanterns, 6,603 cast-iron posts (48,919 before),
+2,257 panettoni, 6,101 bins, 119 racks, 21 edicole, 267 signs by the new rules; 0 on a roadway.
+`census()` at H: the older props 7 calls and 30k triangles, the kit 2 calls and 108k triangles (41k tall, 67k
+kerb); at A 2 calls and 160k. The triangles are the price of one draw for many kinds: say so to whoever times it.
+
+**What the kit frames say is still wrong:**
+- the iron reads near black in shade even after the lift (a material colour of 1.35 on the atlas); the bake's
+  iron wants to be lighter at the source and the lift removed;
+- an edicola stands on a park's edge (`n5-kit-sheet.jpg`, third cell): the rule asks for room and for no wall,
+  not for paving. It wants `surfAt` (paving only);
+- the stop, give-way and no-parking faces were not caught face on in the app (seen in `n3-kit-kerb.png`);
+- a tram pole stands hard against a house corner (`n4-tram1.jpg`): the older placement, not changed;
+- the bollard, the panettone and the dark parts were not judged close in open sun;
+- no levels of detail: a kit part far away is drawn whole, and every copy pays for its batch's other parts;
+- shelters were not looked at in the app; the lantern's span wire is the tram's (no wire of its own).
+
+**Trees.** With the hand-overs on, 90 frames at 1/30 s from A: the mean change between frames runs 5.4 to 9.8
+with no spike (the strip of crops was too large to save: the figures are the only evidence of the hand-over
+itself), and the drive sheet `n5-mo.jpg` shows whole trees in every frame. Not shown: a hand-over caught mid-way at full
+size, the impostor hand-over at 320 m, the far crowns' speckle and the bark from a far view (`c1-far.jpg`'s
+camera), any of it at night or in another look.
+
+### 11.5 Hand-off
+
+Branch `models`, worktree `corso-models`, review server `vite --config vite.models.config.ts` (port 5192, its own
+dependency cache; the file is local, not in the repository). Blender from Git Bash through PowerShell
+(`Start-Process ... -PassThru`, then `PriorityClass = 'Idle'`): `cmd //c start /LOW` hung.
+
+In order:
+1. **Kit, to finish:** lighter iron in the bake (then drop the material's 1.35), the edicola on paving only,
+   signs and shelters face on in the app, a far level for the two batches (or a shorter reach for the kerb one),
+   the kit in open sun and at night across a whole junction. Then the rest of the brief: Italian signal heads
+   on arms over wide junctions, the hung lamps on streets without trams (span wires need house-front anchors:
+   `build.walls` has no heights), ATM stop poles.
+2. **Cars:** brighter rims (metalness 0.55 in `finish_of`), a plate number per car (one per model now: two
+   Puntos side by side show the same plate), a taxi sign, block-compressed textures, the contact shadow.
+3. **Trees:** the crown as a vase over the road (`plane_trees.py`), the hand-over for park trees, the far views
+   named above. `treeFeet()` is untouched.
+4. **Trams** (28 calls at A in `census()`): untouched; the car atlas bake would take them to a few draws.
+5. **Hero:** as section 10.7 left it; `hero=atlas` stays off.
+
+### 11.6 The last load (the branch rebased on main, `?v=next&lw=all&still&world=drops`, then the app without `?v=next`)
+
+- Both loads came up; every program linked; the console held no error. Without `?v=next` the older props and
+  the classic cars are drawn as before (`review/n6-classic-app.jpg`, taken and not opened).
+- The hand-over bands read 34, 100 and 320 m with half-widths 3, 8 and 16 (not switched off), and at A 48 tree
+  copies were drawn for 39 trees: nine stood in two lists. `review/n6-fade.jpg` (opened): from inside a crown in
+  a hand-over the leaves show the screen pattern as a fine stipple and nothing shows through them. That stipple
+  is the price; a hand-over seen from the street at full size is still not on file.
+- **Three checks were tried and their crops missed** (the camera's target sits low in the frame, the crops took
+  the middle): the dark Punto and the Fiat close up in the app (`n6-cars-close.jpg` shows their roofs only), a
+  post at a zebra end with the dropped kerbs, and a kit part's shadow in open sun (`n6-kit-checks.jpg`: the
+  signal reads well close up, in shade). So: the dark Punto and the Fiat are judged clean in Cycles only
+  (`n2-punto-front.png`, `n2-punto-rear.png`, `n2-fiat_500-rear.png`); that the shadow pass throws out the other
+  parts of a batch rests on no frame showing a wrong shadow, not on one showing a right one; nothing floating
+  at a ramp rests on the 12 cm root, not on a frame.
+- The kiosks are held back (`EDICOLE` in `streetLife.ts`) until their rule tests what they stand on.

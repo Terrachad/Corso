@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { offRoad, type Raster } from '../city/streetRules';
+import { KIT_Y, type StreetKitBatches } from './models/streetKit';
 
 /**
  * Milan's tram overhead, by rule from the tracks the trams run on (?v=next):
@@ -8,14 +9,19 @@ import { offRoad, type Raster } from '../city/streetRules';
  *  - every 32 m along a track, a steel pole on each side where there is pavement within 13 m: the first spot,
  *    walking out from the track, where a pole's foot is clear of every surface that reads as roadway or track.
  *    Poles closer than 3 m to one already standing are shared;
- *  - a span wire from each pole's head to the contact wire.
+ *  - a span wire from each pole's head to the contact wire;
+ *  - (with the street kit) at every second pole a lantern hung from the span wire, over the lane between the pole
+ *    and the track: tram streets are lit from their own overhead, as Milan's are, and take no lamp posts.
  * Nothing stands on asphalt, setts or a tram bed: every pole is tested against the same raster the signals and
  * lamps use, and `stats.onRoad` re-counts the finished poles (it must be 0).
  */
-export function tramOverhead(lines: number[][], raster: Raster, taken: [number, number][]) {
+export function tramOverhead(lines: number[][], raster: Raster, taken: [number, number][], kit?: StreetKitBatches) {
   const WIRE = 5.5, HEAD = 7.0, STEP = 32;
   const seg: number[] = [];
   const poles: [number, number, number][] = []; // x, z, heading
+  /** hung lanterns: x, y of the wire they hang from, z */
+  const lamps: number[] = [];
+  let station = 0;
   const grid = new Map<number, [number, number][]>();
   const key = (x: number, z: number) => (Math.floor(x / 3) + 4096) * 8192 + (Math.floor(z / 3) + 4096);
   const near = (x: number, z: number) => {
@@ -38,6 +44,7 @@ export function tramOverhead(lines: number[][], raster: Raster, taken: [number, 
       const ux = (bx - ax) / len, uz = (bz - az) / len;
       for (let s = carry; s < len; s += STEP) {
         const px = ax + ux * s, pz = az + uz * s;
+        station++;
         for (const side of [1, -1]) {
           const nx = -uz * side, nz = ux * side;
           let spot: [number, number] | null = null;
@@ -52,6 +59,15 @@ export function tramOverhead(lines: number[][], raster: Raster, taken: [number, 
           // span wire: from the pole's head down to the contact wire, with a little sag
           const mx = (at[0] + px) / 2, mz = (at[1] + pz) / 2, my = (HEAD + WIRE) / 2 - 0.22;
           seg.push(at[0], HEAD - 0.25, at[1], mx, my, mz, mx, my, mz, px, WIRE + 0.05, pz);
+          // a lantern on this span, 0.42 of the way from the pole to the track, where the span is long enough to
+          // carry it clear of both; sides alternate from station to station, and no two hang within 24 m
+          const reach = Math.hypot(px - at[0], pz - at[1]);
+          if (kit && reach > 4.5 && side === (station % 2 ? 1 : -1)) {
+            const lx = at[0] + (px - at[0]) * 0.42, lz = at[1] + (pz - at[1]) * 0.42, ly = HEAD - 0.25 + (my - (HEAD - 0.25)) * 0.84;
+            let free = true;
+            for (let q = 0; q < lamps.length && free; q += 3) if (Math.hypot(lamps[q] - lx, lamps[q + 2] - lz) < 24) free = false;
+            if (free) lamps.push(lx, ly, lz);
+          }
         }
       }
       carry = (carry - len) % STEP;
@@ -85,10 +101,15 @@ export function tramOverhead(lines: number[][], raster: Raster, taken: [number, 
   let onRoad = 0;
   poles.forEach(([x, z], i) => {
     poleMesh.setMatrixAt(i, m4.compose(p.set(x, 0, z), q, s1));
+    kit?.tall.add('tram_pole', m4.compose(p.set(x, KIT_Y, z), q, s1));
     if (raster.isRoad(x, z)) onRoad++;
   });
   poleMesh.count = poles.length;
   poleMesh.castShadow = true;
+  // (with the kit the poles are drawn from its batch; this mesh then only holds where they stand)
+  if (kit?.tall.has('tram_pole')) poleMesh.visible = false;
   group.add(poleMesh);
-  return { group, poles: poleMesh, wires, stats: { poles: poles.length, wireSegments: seg.length / 6, onRoad } };
+  const hung: number[] = [];
+  if (kit?.tall.has('hung_lamp')) for (let i = 0; i < lamps.length; i += 3) { kit.tall.add('hung_lamp', m4.compose(p.set(lamps[i], lamps[i + 1], lamps[i + 2]), q, s1)); hung.push(lamps[i], lamps[i + 2]); }
+  return { group, poles: poleMesh, wires, lamps: hung, stats: { poles: poles.length, wireSegments: seg.length / 6, onRoad, lamps: hung.length / 2 } };
 }

@@ -10,9 +10,11 @@ import { CULL } from './cull';
 import { NEXT } from '../flags';
 import { carGlassAtlas, carPaint, loadAtlasCar, sharedGeometry, type AtlasCar } from './models/atlasCar';
 
-/** (?v=next&cars=atlas, or atlas2k for the 2048 colour atlas) cars on one atlas each (tools/blender/car_atlas.py): a draw a level, two at the near one.
+/** (?v=next) cars on one atlas each (tools/blender/car_atlas.py): a draw a level, two at the near one. The default
+ *  since the atlas cars read as clean as the classic ones close up and in motion (design/MODELS.md 11.4);
+ *  ?cars=classic draws the classic files to compare, ?cars=atlas2k takes the 2048 colour atlas.
  *  A model whose atlas build is not on disk loads as before. */
-export const CAR_ATLAS = NEXT && /^atlas(2k)?$/.test(new URLSearchParams(location.search).get('cars') ?? '');
+export const CAR_ATLAS = NEXT && new URLSearchParams(location.search).get('cars') !== 'classic';
 
 interface Part {
   mesh: THREE.InstancedMesh; local: THREE.Matrix4; paint: boolean;
@@ -163,7 +165,7 @@ export class ModelFleet {
       }
     }
     this.models.set(type, model);
-    this.types.push(type);
+    this.types.push(type); this.types.sort(); // (by name, not by which file arrived first: a bay holds the same model in every load)
     return true;
   }
 
@@ -191,7 +193,7 @@ export class ModelFleet {
     const paint = carPaint(car.tex, { roll: rolls, lamps: this.lamps, coat: true });
     make(car.near, paint, model.near, true, rolls);
     if (car.glass) make(car.glass, carGlassAtlas(), model.near, false, false);
-    make(car.mid, paint, model.mid, true, rolls);
+    make(car.mid, carPaint(car.midTex, { roll: rolls, lamps: this.lamps, coat: true }), model.mid, true, rolls);
     make(car.far, carPaint(car.farTex, { roll: false, lamps: this.lamps, coat: false }), model.far, true, false);
     if (this.casters && this.shadows) {
       const cm = new THREE.InstancedMesh(car.far, CASTER, this.capacity);
@@ -201,7 +203,7 @@ export class ModelFleet {
       this.casters.add(cm);
     }
     this.models.set(type, model);
-    this.types.push(type);
+    this.types.push(type); this.types.sort(); // (by name, not by which file arrived first: a bay holds the same model in every load)
   }
 
   get ready() { return this.models.size > 0; }

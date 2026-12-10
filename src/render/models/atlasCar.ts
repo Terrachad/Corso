@@ -1,6 +1,7 @@
 // A traffic or parked car on one atlas (tools/blender/car_atlas.py): the body, the cabin and the four wheels are
 // one mesh and one draw, the wheels rolled and steered in the vertex shader; the see-through glass is a second
-// draw at the near level only. The far copy is one small mesh with its own textures, baked from the near one.
+// draw at the near level only. The mid and the far copy are lighter meshes, each with its own textures baked from
+// the near one.
 //
 // Textures: base (colour), fx (R occlusion, G roughness, B metalness), mask (R paint, G lamp: 1 head, 0.65 tail).
 // Where the mask says paint, the car's own colour is laid under a clear coat; where it says lamp, the base colour
@@ -19,6 +20,8 @@ export interface AtlasCar {
   mid: THREE.BufferGeometry;
   far: THREE.BufferGeometry;
   tex: CarTextures;
+  /** the mid copy's own set: simplified on the near copy's charts its picture smeared across their borders */
+  midTex: CarTextures;
   farTex: CarTextures;
   wheelRadius: number;
 }
@@ -43,7 +46,7 @@ async function texture(stem: string, srgb: boolean) {
   return t;
 }
 async function textures(stem: string): Promise<CarTextures> {
-  const [base, fx, mask] = await Promise.all([texture(stem + (BIG && !stem.endsWith('.far') ? '.base2k' : '.base'), true), texture(stem + '.fx', false), texture(stem + '.mask', false)]);
+  const [base, fx, mask] = await Promise.all([texture(stem + (BIG && !/\.(mid|far)$/.test(stem) ? '.base2k' : '.base'), true), texture(stem + '.fx', false), texture(stem + '.mask', false)]);
   return { base, fx, mask };
 }
 
@@ -75,7 +78,7 @@ function plain(mesh: THREE.Mesh, wheel: THREE.Vector4 | null, tint: [THREE.Color
 }
 
 async function read(stem: string): Promise<AtlasCar | null> {
-  const [gltf, tex, farTex] = await Promise.all([new GLTFLoader().loadAsync(stem + '.atlas.glb'), textures(stem), textures(stem + '.far')]);
+  const [gltf, tex, midTex, farTex] = await Promise.all([new GLTFLoader().loadAsync(stem + '.atlas.glb'), textures(stem), textures(stem + '.mid'), textures(stem + '.far')]);
   gltf.scene.updateMatrixWorld(true);
   const near: THREE.BufferGeometry[] = [], mid: THREE.BufferGeometry[] = [], glass: THREE.BufferGeometry[] = [];
   let far: THREE.BufferGeometry | null = null, wheelRadius = 0.3;
@@ -98,7 +101,7 @@ async function read(stem: string): Promise<AtlasCar | null> {
   const done = (g: THREE.BufferGeometry) => { g.computeBoundingSphere(); return g; };
   return {
     near: done(mergeGeometries(near)!), mid: done(mergeGeometries(mid)!), far: done(far),
-    glass: glass.length ? done(mergeGeometries(glass)!) : null, tex, farTex, wheelRadius,
+    glass: glass.length ? done(mergeGeometries(glass)!) : null, tex, midTex, farTex, wheelRadius,
   };
 }
 

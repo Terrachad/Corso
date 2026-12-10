@@ -7,6 +7,7 @@ import { Light, type Signals } from '../sim/signals';
 import { busShelter } from './props';
 import { getModel } from './vehicles';
 import { kerbDistance, settle, type Mouth, type Raster } from '../city/streetRules';
+import { KIT_Y, kitMaterial, type StreetKitBatches } from './models/streetKit';
 
 const UP = new THREE.Vector3(0, 1, 0);
 
@@ -32,7 +33,9 @@ export class StreetFurniture {
     off: [new THREE.Color(0x102016), new THREE.Color(0x221a0c), new THREE.Color(0x200c0a)],
   };
 
-  constructor(st: Streets, private sig: Signals, raster: Raster, busStops: number[]) {
+  /** `kit`: (?v=next) the street kit: signals, signs and shelters are drawn from it */
+  constructor(st: Streets, private sig: Signals, raster: Raster, busStops: number[], kit?: StreetKitBatches) {
+    const kitSignal = !!kit?.tall.has('signal'), lift = kitSignal ? KIT_Y : 0;
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), s = new THREE.Vector3(1, 1, 1);
     // local +x of the models points along the direction of travel; heads face back toward it
     const orient = (dx: number, dy: number) => q.setFromAxisAngle(UP, -Math.atan2(dy, dx));
@@ -59,8 +62,9 @@ export class StreetFurniture {
       orient(h.mo.dx, h.mo.dy);
       p.set(h.x, 0, h.y);
       poles.setMatrixAt(i, m4.compose(p, q, s));
+      if (kitSignal) kit!.tall.add('signal', m4.compose(p.setY(KIT_Y), q, s));
       [3.78, 3.45, 3.12].forEach((yy, k) => {
-        const local = new THREE.Vector3(-0.2, yy, 0).applyQuaternion(q);
+        const local = new THREE.Vector3(-0.2, yy + lift, 0).applyQuaternion(q);
         p.set(h.x + local.x, local.y, h.y + local.z);
         this.lamps.setMatrixAt(i * 3 + k, m4.compose(p, q, s));
         this.lampMeta.push({ ctrl: h.ctrl, group: h.group, slot: 2 - k });
@@ -70,14 +74,15 @@ export class StreetFurniture {
     this.lamps.count = heads.length * 3;
     poles.castShadow = true;
     this.lamps.setColorAt(0, this.colours.off[0]);
-    this.group.add(poles, this.lamps);
-    this.instanced.push(poles, this.lamps);
+    if (kitSignal) { this.group.add(this.lamps); this.instanced.push(this.lamps); }
+    else { this.group.add(poles, this.lamps); this.instanced.push(poles, this.lamps); }
 
     // ---- stop and give-way signs on the approach they govern
-    const signs = (mouths: Mouth[], plate: THREE.BufferGeometry, color: number) => {
+    const signs = (mouths: Mouth[], plate: THREE.BufferGeometry, color: number, part: string) => {
       const spots: [number, number, Mouth][] = [];
       for (const mo of mouths) { const sp = poleSpot(raster, mo, 0.6); if (sp) { spots.push([sp[0], sp[1], mo]); this.poles.push(sp); } }
       if (!spots.length) return;
+      if (kit?.kerb.has(part)) { for (const [x, y, mo] of spots) { orient(mo.dx, mo.dy); kit.kerb.add(part, m4.compose(p.set(x, KIT_Y, y), q, s)); } return; }
       const g = mergeGeometries([
         new THREE.CylinderGeometry(0.05, 0.05, 2.6, 6).translate(0, 1.3, 0).toNonIndexed(),
         plate.toNonIndexed(),
@@ -90,8 +95,8 @@ export class StreetFurniture {
     };
     const octagon = new THREE.CylinderGeometry(0.42, 0.42, 0.04, 8).rotateZ(Math.PI / 2).rotateX(Math.PI / 8).translate(-0.06, 2.45, 0);
     const triangle = new THREE.CylinderGeometry(0.5, 0.5, 0.04, 3).rotateZ(Math.PI / 2).rotateX(Math.PI / 2).translate(-0.06, 2.4, 0);
-    signs([...sig.stopApproaches.values()], octagon, 0xc8231b);
-    signs(sig.giveWayApproaches, triangle, 0xf2efe6);
+    signs([...sig.stopApproaches.values()], octagon, 0xc8231b, 'sign_stop');
+    signs(sig.giveWayApproaches, triangle, 0xf2efe6, 'sign_precedenza');
 
     // ---- bus shelters: behind the measured kerb on the side the stop is mapped (rule 1)
     const shelters: THREE.Matrix4[] = [];
@@ -120,11 +125,14 @@ export class StreetFurniture {
       const spot = settle(raster, px + ox * (kerb + 1.4), pz + oz * (kerb + 1.4), 1.0, 1.5);
       if (!spot) continue;
       q.setFromAxisAngle(UP, Math.atan2(ox, oz));
-      p.set(spot[0], 0, spot[1]);
+      p.set(spot[0], kit?.kit.parts.has('shelter') ? KIT_Y : 0, spot[1]);
       shelters.push(new THREE.Matrix4().compose(p, q, s));
     }
     if (shelters.length) {
-      const mesh = new THREE.InstancedMesh(getModel('shelter') ?? busShelter(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.35, metalness: 0.2, transparent: true, opacity: 0.92 }), shelters.length);
+      const kitShelter = kit?.kit.parts.get('shelter');
+      const mesh = kitShelter
+        ? new THREE.InstancedMesh(kitShelter, kitMaterial(kit!.kit, kit!.uNight, { glass: true }), shelters.length)
+        : new THREE.InstancedMesh(getModel('shelter') ?? busShelter(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.35, metalness: 0.2, transparent: true, opacity: 0.92 }), shelters.length);
       shelters.forEach((mm, i) => mesh.setMatrixAt(i, mm));
       mesh.castShadow = true;
       this.group.add(mesh);

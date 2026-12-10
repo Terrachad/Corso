@@ -4,6 +4,7 @@
 #   public/models/cars/<name>.base.webp        colour (sRGB), 1024 (and .base2k.webp at 2048); fx 1024; mask 512
 #   public/models/cars/<name>.fx.webp          R ambient occlusion, G roughness, B metalness
 #   public/models/cars/<name>.mask.webp        R paint (takes the car's colour, lacquered), G lamp (1 head, 0.65 tail)
+#   public/models/cars/<name>.mid.{base,fx,mask}.webp   the mid copy's own set (512), baked from the near copy
 #   public/models/cars/<name>.far.{base,fx,mask}.webp   the far copy's own small set, baked from the near copy
 # The classic files (cars/<name>.glb) are not touched.
 #
@@ -12,7 +13,8 @@
 #   near_window    the windows (drawn see-through over the cabin)
 #   near_lens      clear lamp lenses; near_red: red lamp lenses
 #   wheel_FL/FR/RL/RR   one wheel mesh at four axles (the renderer rolls and steers them in the vertex shader)
-#   mid_body, mid_wheel_*   the same on fewer triangles, glass opaque
+#   mid_body, mid_wheel_*   the same on fewer triangles, glass opaque, on its own unwrap and textures (a body
+#                  simplified on the near copy's many small charts smears its picture across their borders)
 #   far            one mesh under 2,500 triangles with its own textures; also the shadow stand-in
 #
 # The finish is set here by what a part is (read from its material's name, as src/render/carLamps.ts does), not by
@@ -32,6 +34,7 @@ SIZE = opt('--size', 2048)          # the bake's side; the files are written at 
 OUT_BASE = opt('--base', 2048)
 OUT_FX = opt('--fx', 1024)
 OUT_MASK = opt('--mask', 512)
+MID_SIZE = opt('--mid', 512)
 FAR_SIZE = opt('--far', 256)
 AO_SAMPLES = opt('--ao', 128)
 ONLY = [a for a in ARGS if not a.startswith('--') and not a.isdigit()]
@@ -48,6 +51,14 @@ WHEEL_PARTS = {
     'punto': ('Pneu', 'Roda'),
     'prius': ('Wheel0021', 'Rims'),  # 'Wheel1Mtl' is the steering wheel
 }
+# number plates where the source has none: (front height, rear height) of the plate's centre over the road, and
+# the number (invented). Rear 520 x 110 mm, front 360 x 110 mm.
+PLATES = {
+    'punto': (0.40, 0.47, 'FK 284LM'),
+    'prius': (0.40, 0.78, 'GD 615RT'),
+}
+# sources whose rear lamps are clear lenses over a grey housing: the lenses behind the rear axle are baked red
+RED_REAR = ('prius',)
 MAX_TRIS = 36000      # near, body
 MID_TRIS = 7000       # mid, body
 FAR_TRIS = 2400       # far, whole car
@@ -57,7 +68,7 @@ SMALL = ('Loghi', 'logo', 'Logo', 'badge', 'Badge', 'Pinza', 'caliper', 'Caliper
 
 # ---- what a part is, by its material's name (kept in step with src/render/carLamps.ts) ---------------------------
 LENS = re.compile(r'vetro_fanali|light_?glass|lightglass|headlamp_glass|^light\d', re.I)
-RED_LENS = re.compile(r'vidros_vermelh', re.I)
+RED_LENS = re.compile(r'vidros_vermelh|rear_red', re.I)
 HEAD = re.compile(r'fari_?ant|headlight|head_light|headlamp_refl|farol', re.I)
 TAIL = re.compile(r'luci_?poster|brake|rearlight|spoilerlight|vermelho_?1$', re.I)
 WINDOW = re.compile(r'glass|vetro|vidro|window|windscreen|finestr|cristal', re.I)
@@ -399,6 +410,113 @@ def italian_plate(img, text='GA 527 ZN'):
     img.pixels.foreach_set(px.ravel())
     return True
 
+def plate_picture(text, w_mm, name):
+    """An Italian plate drawn as flat shapes and read back as a picture: white field, the blue bands (twelve stars
+    and I on the left, a ring and MI on the right), black characters in the built-in font. Returns an image whose
+    width is the plate's."""
+    W, H, band = w_mm / 1000.0, 0.110, 0.040
+    def rect(x0, y0, x1, y1, z):
+        bm = bmesh.new()
+        bm.faces.new([bm.verts.new(c) for c in ((x0, y0, z), (x1, y0, z), (x1, y1, z), (x0, y1, z))])
+        return bm
+    def disc(x, y, r, z, seg=10):
+        bm = bmesh.new()
+        bmesh.ops.create_circle(bm, cap_ends=True, segments=seg, radius=r)
+        bmesh.ops.translate(bm, vec=(x, y, z), verts=bm.verts)
+        return bm
+    def lettering(body, height, max_w, cx, cy, z, bold=0.0):
+        cu = bpy.data.curves.new('t', 'FONT'); cu.body = body; cu.offset = bold; cu.space_character = 1.06
+        o = bpy.data.objects.new('t', cu); bpy.context.scene.collection.objects.link(o)
+        bpy.context.view_layer.update()
+        me = bpy.data.meshes.new_from_object(o.evaluated_get(bpy.context.evaluated_depsgraph_get()))
+        bpy.data.objects.remove(o); bpy.data.curves.remove(cu)
+        bm = bmesh.new(); bm.from_mesh(me); bpy.data.meshes.remove(me)
+        xs = [v.co.x for v in bm.verts]; ys = [v.co.y for v in bm.verts]
+        k = height / (max(ys) - min(ys)); kx = min(k, max_w / (max(xs) - min(xs)))
+        for v in bm.verts:
+            v.co = (cx + (v.co.x - (min(xs) + max(xs)) / 2) * kx, cy + (v.co.y - (min(ys) + max(ys)) / 2) * k, z)
+        return bm
+    white, black, blue, yellow = (0.80, 0.80, 0.78), (0.015, 0.015, 0.015), (0.0, 0.06, 0.36), (0.85, 0.62, 0.02)
+    layers = [
+        ([rect(-W / 2, -H / 2, W / 2, H / 2, 0.0)], white),
+        ([rect(-W / 2, -H / 2, -W / 2 + band, H / 2, 0.001), rect(W / 2 - band, -H / 2, W / 2, H / 2, 0.001)], blue),
+        ([lettering(text, 0.072, W - 2 * band - 0.02, 0.0, 0.0, 0.002, bold=0.022)], black),
+        ([disc(-W / 2 + band / 2 + 0.011 * math.cos(a * math.pi / 6), 0.022 + 0.011 * math.sin(a * math.pi / 6), 0.0022, 0.002, 6) for a in range(12)]
+         + [disc(W / 2 - band / 2, 0.024, 0.013, 0.002, 20)], yellow),
+        ([disc(W / 2 - band / 2, 0.024, 0.0105, 0.003, 20)], blue),
+        ([lettering('I', 0.026, 0.02, -W / 2 + band / 2, -0.026, 0.002, bold=0.02), lettering('MI', 0.02, 0.03, W / 2 - band / 2, -0.026, 0.002, bold=0.02)],
+         (0.8, 0.8, 0.8)),
+    ]
+    px_w, px_h = int(w_mm * 4), 440
+    target = bpy.data.images.new(name + '_bake', px_w, px_h, alpha=False, float_buffer=True)
+    target.colorspace_settings.name = 'Non-Color'
+    highs = []
+    for i, (bms, col) in enumerate(layers):
+        m = bpy.data.materials.new(f'{name}_l{i}')
+        emit_tree(m, target, colour=col)
+        highs.append(mesh_from(bms, f'{name}_l{i}', m))
+    high = join(highs, name + '_high')
+    tm = bpy.data.materials.new(name + '_t')
+    emit_tree(tm, target, colour=(0, 0, 0))
+    low = mesh_from([rect(-W / 2, -H / 2, W / 2, H / 2, 0.0)], name + '_low', tm)
+    uv = low.data.uv_layers.new(name='UVMap')
+    for l, c in zip(low.data.loops, ((0, 0), (1, 0), (1, 1), (0, 1))):
+        uv.data[l.index].uv = c
+    run_bake(low, selected_to_active=high, margin=2)
+    a = pixels(target)
+    a = a.reshape(px_h // 2, 2, px_w // 2, 2, 3).mean(axis=(1, 3))
+    img = bpy.data.images.new(name, px_w // 2, px_h // 2, alpha=False, float_buffer=True)
+    img.colorspace_settings.name = 'Non-Color'
+    out = np.ones((px_h // 2, px_w // 2, 4), np.float32); out[:, :, :3] = a
+    img.pixels.foreach_set(out.ravel())
+    bpy.data.images.remove(target)
+    bpy.data.objects.remove(high); bpy.data.objects.remove(low)
+    return img
+
+def plate_part(body, img, w_mm, z0, rear, name):
+    """A plate on the car's centre line, front or rear: found by casting at the body, stood 4 mm proud of the
+    furthest point it covers and leant as the body leans there. A face and four sides (the plate on its holder)."""
+    from mathutils.bvhtree import BVHTree
+    W, H, depth = w_mm / 1000.0, 0.110, 0.014
+    s = -1.0 if rear else 1.0
+    bm = bmesh.new(); bm.from_mesh(body.data)
+    tree = BVHTree.FromBMesh(bm)
+    hits = {}
+    for iy, y in enumerate((-W * 0.45, 0.0, W * 0.45)):
+        for iz, z in enumerate((z0 - H / 2, z0, z0 + H / 2)):
+            loc = tree.ray_cast(mathutils.Vector((s * 6.0, y, z)), mathutils.Vector((-s, 0, 0)))[0]
+            if loc is not None:
+                hits[(iy, iz)] = s * loc.x          # as a distance forward (rear: backward) of the car's middle
+    bm.free()
+    if (1, 0) not in hits or (1, 2) not in hits:
+        return None
+    lean = max(-0.12, min(0.4, math.atan2(hits[(1, 0)] - hits[(1, 2)], H)))   # + : the top leans toward the car
+    t = math.tan(lean)
+    zs = (z0 - H / 2, z0, z0 + H / 2)
+    xc = max(x + (zs[iz] - z0) * t for (iy, iz), x in hits.items()) + 0.004
+    n = mathutils.Vector((s * math.cos(lean), 0, math.sin(lean)))
+    u = mathutils.Vector((0, s, 0))                      # the reader's right
+    v = mathutils.Vector((-s * math.sin(lean), 0, math.cos(lean)))
+    c = mathutils.Vector((s * xc, 0, z0))
+    pm = bmesh.new()
+    front = [pm.verts.new(c + u * (a * W / 2) + v * (b * H / 2)) for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+    back = [pm.verts.new(p.co - n * depth) for p in front]
+    uvl = pm.loops.layers.uv.new('UVMap')
+    f = pm.faces.new(front)
+    for l, q in zip(f.loops, ((0, 0), (1, 0), (1, 1), (0, 1))):
+        l[uvl].uv = q
+    for i in range(4):
+        j = (i + 1) % 4
+        side = pm.faces.new((front[j], front[i], back[i], back[j]))
+        for l in side.loops:
+            l[uvl].uv = (0.3, 0.04)                      # the white field
+    m = bpy.data.materials.new(name); m.use_nodes = True
+    tex = m.node_tree.nodes.new('ShaderNodeTexImage'); tex.image = img
+    m.node_tree.links.new(tex.outputs['Color'], principled(m).inputs['Base Color'])
+    o = mesh_from([pm], name, m)
+    print(f'  {name}: at {s * xc:.3f} m, {z0} m up, lean {math.degrees(lean):.0f} deg, hits {len(hits)}')
+    return o
+
 # ---- bake -----------------------------------------------------------------------------------------------------------
 def bake_image(name, size):
     img = bpy.data.images.new(name, size, size, alpha=False, float_buffer=True)
@@ -488,7 +606,15 @@ def build(name):
     setup_cycles()
     for o in [o for o in bpy.context.scene.objects if o.type == 'MESH']:
         M = o.matrix_world.copy(); o.parent = None
-        o.data = o.data.copy(); o.data.transform(M); o.matrix_world = mathutils.Matrix.Identity(4)
+        o.data = o.data.copy()
+        # the source's own normals, corner by corner, kept as plain numbers: Blender holds a custom normal relative
+        # to the faces round its vertex, so every cut, weld and join below would bend the ones along its border
+        # (dents round the lamps, the windows and wherever two finishes met)
+        me = o.data
+        n = np.empty(len(me.loops) * 3, np.float32); me.corner_normals.foreach_get('vector', n)
+        n = n.reshape(-1, 3) @ np.array(M.to_3x3().inverted().transposed()).T
+        me.attributes.new('srcn', 'FLOAT_VECTOR', 'CORNER').data.foreach_set('vector', n.astype(np.float32).ravel())
+        o.data.transform(M); o.matrix_world = mathutils.Matrix.Identity(4)
     for o in list(bpy.context.scene.objects):
         if o.type != 'MESH' or any(d in o.name or any(d in (m.name if m else '') for m in o.data.materials) for d in drop):
             bpy.data.objects.remove(o)
@@ -496,8 +622,14 @@ def build(name):
     lo, hi = bounds(meshes); ext = hi - lo
     s = length / max(ext.x, ext.y)
     T = mathutils.Matrix.Rotation(math.radians(turn if ext.y > ext.x else turn - 90), 4, 'Z') @ mathutils.Matrix.Scale(s, 4) @ mathutils.Matrix.Translation(-(lo + hi) / 2)
+    NT = np.array(T.to_3x3().inverted().transposed()).T
     for o in meshes:
         o.data.transform(T)
+        a = o.data.attributes['srcn']
+        n = np.empty(len(o.data.loops) * 3, np.float32); a.data.foreach_get('vector', n)
+        n = n.reshape(-1, 3) @ NT
+        n /= np.maximum(np.linalg.norm(n, axis=1), 1e-9)[:, None]
+        a.data.foreach_set('vector', n.astype(np.float32).ravel())
     tyres = [o for o in meshes if tyre in o.name or any(tyre in (m.name if m else '') for m in o.data.materials)] or meshes
     ground = bounds(tyres)[0].z
     for o in meshes:
@@ -552,6 +684,25 @@ def build(name):
             if len(o.data.polygons) >= 300:
                 decimate(o, r)
     body = join(body_src, 'body')
+    if name in RED_REAR:
+        # clear lenses behind the rear axle become red ones (a material of their own, named as a red lens)
+        me = body.data
+        for i, m in enumerate(list(me.materials)):
+            if m and LENS.search(m.name) and not UNLIT.search(m.name):
+                rear_faces = [p for p in me.polygons if p.material_index == i and p.center.x < -length * 0.3]
+                if rear_faces:
+                    r = m.copy(); r.name = 'rear_red_' + m.name
+                    me.materials.append(r)
+                    for p in rear_faces:
+                        p.material_index = len(me.materials) - 1
+    plates = []
+    if name in PLATES:
+        zf, zr, number = PLATES[name]
+        for which, z0, w_mm, rear in (('targa_front', zf, 360, False), ('targa_rear', zr, 520, True)):
+            pl = plate_part(body, plate_picture(number, w_mm, f'{name}_{which}'), w_mm, z0, rear, which)
+            if pl:
+                plates.append(pl)
+    plate = join(plates, 'plates') if plates else None
     parts = {m.name: part_of(m) for m in body.data.materials if m}
     # a small red or chrome part on the car's centre line is a badge, not a lamp
     badge = set()
@@ -574,7 +725,7 @@ def build(name):
 
     # ---- the atlas: every baked part unwrapped on its own at one density, scaled by how much it shows, packed once
     fin = {}
-    atlas_parts = [(body, False), (wheel, True)] + [(c, False) for c in cab] + ([(window, False)] if window else []) + ([(red, False)] if red else [])
+    atlas_parts = [(body, False), (wheel, True)] + [(c, False) for c in cab] + ([(window, False)] if window else []) + ([(red, False)] if red else []) + ([(plate, False)] if plate else [])
     for o, is_wheel in atlas_parts:
         for m in o.data.materials:
             if m and m.name not in fin:
@@ -590,7 +741,7 @@ def build(name):
             if piece and len(piece.data.polygons):
                 by_density.setdefault(d, []).append((piece, o))
     # (pieces split off for the unwrap are joined back to their owners afterwards; the owner is found by a face tag)
-    tagged, pristine = [], []
+    tagged = []
     for d, pairs in by_density.items():
         for piece, owner in pairs:
             me = piece.data
@@ -598,7 +749,6 @@ def build(name):
             oid = [o for o, _ in atlas_parts].index(owner)
             tag.data.foreach_set('value', [oid] * len(me.polygons))
             me.uv_layers.new(name='atlas'); me.uv_layers.active = me.uv_layers['atlas']; me.uv_layers['atlas'].active_render = True
-            pristine.append(copy_of(piece, 'pristine'))
             # (the sources come with every triangle on its own vertices: welded, so that a chart is a connected sheet
             # and the pack moves it whole, not triangle by triangle)
             bmw = bmesh.new(); bmw.from_mesh(me)
@@ -607,7 +757,7 @@ def build(name):
             select([piece])
             bpy.ops.object.mode_set(mode='EDIT')
             bpy.ops.mesh.select_all(action='SELECT')
-            bpy.ops.uv.smart_project(angle_limit=math.radians(72), island_margin=0.0, area_weight=0.0, correct_aspect=True, scale_to_bounds=False)
+            bpy.ops.uv.smart_project(angle_limit=math.radians(72), island_margin=0.0, area_weight=0.0, correct_aspect=False, scale_to_bounds=False)
             bpy.ops.object.mode_set(mode='OBJECT')
             # one density everywhere, times the part's share
             uvs = np.empty(len(me.loops) * 2, np.float32); me.uv_layers['atlas'].data.foreach_get('uv', uvs); uvs = uvs.reshape(-1, 2)
@@ -626,14 +776,6 @@ def build(name):
     bpy.context.scene.tool_settings.use_uv_select_sync = True
     bpy.ops.uv.pack_islands(rotate=True, margin=0.004, scale=True, shape_method='CONCAVE')
     bpy.ops.object.mode_set(mode='OBJECT')
-    # the weld dropped the sources' own normals (creases at door gaps, smooth panels): taken back from the
-    # unwelded copy, corner by corner
-    ref = join(pristine, 'normals_ref')
-    dt = whole.modifiers.new('normals', 'DATA_TRANSFER')
-    dt.object = ref; dt.use_loop_data = True; dt.data_types_loops = {'CUSTOM_NORMAL'}; dt.loop_mapping = 'POLYINTERP_NEAREST'
-    with bpy.context.temp_override(object=whole, active_object=whole):
-        bpy.ops.object.modifier_apply(modifier='normals')
-    bpy.data.objects.remove(ref)
     print(f'  {name}: atlas of {tris(whole)} tris unwrapped and packed, {time.time() - t0:.0f} s')
 
     # ---- the passes. The three other wheels stand in their places for the occlusion pass only.
@@ -663,7 +805,7 @@ def build(name):
     sc.cycles.samples = 1
     for m in whole.data.materials:
         f = originals[m.name]
-        if PLATE.search(m.name) and f['img'] is not None:
+        if PLATE.search(m.name) and f['img'] is not None and not m.name.startswith('targa'):
             print(f'  {name}: plate {m.name} repainted:', italian_plate(f['img']))
         white = f['white'] and f['img'] is None
         emit_tree(m, img_base, colour=(1, 1, 1) if white else f['factor'], image=f['img'], factor=(1, 1, 1) if f['white'] else f['factor'], cut=f['cut'])
@@ -719,7 +861,7 @@ def build(name):
         p.data.attributes.remove(p.data.attributes['owner'])
     body_only = pieces['body']
     wheel = pieces['wheel']; wheel.name = 'wheel'
-    win = pieces.get('near_window'); redp = pieces.get('near_red')
+    win = pieces.get('near_window'); redp = pieces.get('near_red'); platep = pieces.get('plates')
     glass_mat = bpy.data.materials.new('car_glass'); glass_mat.use_nodes = True
     if lens:
         lens.data.materials.clear(); lens.data.materials.append(glass_mat)
@@ -750,14 +892,13 @@ def build(name):
     decimate(mid, r)
     for e in extra:
         decimate(e, 0.5)
-    mid = join([mid] + extra, 'mid_body')
+    # (the plates are not simplified: a dozen triangles, and their corners must stay where they are)
+    mid = join([mid] + extra + ([copy_of(platep, 'xp')] if platep else []), 'mid_body')
     mw = bpy.data.objects.new('mw', near_wheels[0].data.copy()); bpy.context.scene.collection.objects.link(mw)
     decimate(mw, 0.16)
-    mid_wheels = wheels(mw, 'mid_wheel')
-    bpy.data.objects.remove(mw)
 
     # ---- far: one mesh, its own unwrap, baked from the near copy
-    high_parts = [copy_of(body_only, 'h0')] + [copy_of(o, 'h') for o in (win, redp) if o]
+    high_parts = [copy_of(body_only, 'h0')] + [copy_of(o, 'h') for o in (win, redp, platep) if o]
     for w in near_wheels:
         c = copy_of(w, 'hw'); c.data.transform(w.matrix_basis); c.matrix_basis = mathutils.Matrix.Identity(4)
         high_parts.append(c)
@@ -805,6 +946,50 @@ def build(name):
     hm = bpy.data.materials.new('high'); hm.use_nodes = True
     high.data.materials.clear(); high.data.materials.append(hm)
     high.data.polygons.foreach_set('material_index', [0] * len(high.data.polygons))
+
+    # ---- mid: its own unwrap and its own small set, baked from the near copy (one wheel stands for the four)
+    mw.data.transform(mathutils.Matrix.Translation(pivots['FL']))
+    for o, tag_v in ((mid, 0), (mw, 1)):
+        tag = o.data.attributes.new('mpart', 'INT', 'FACE')
+        tag.data.foreach_set('value', [tag_v] * len(o.data.polygons))
+    mid = join([mid, mw], 'mid_bake')
+    mm = bpy.data.materials.new('car_atlas_mid'); mm.use_nodes = True; mm.use_backface_culling = True
+    mid.data.materials.clear(); mid.data.materials.append(mm)
+    mid.data.polygons.foreach_set('material_index', [0] * len(mid.data.polygons))
+    while mid.data.uv_layers:
+        mid.data.uv_layers.remove(mid.data.uv_layers[0])
+    mid.data.uv_layers.new(name='atlas')
+    select([mid])
+    # (simplifying leaves the corners' own normals askew: they are worked out again, creased where panels meet)
+    bpy.ops.mesh.customdata_custom_splitnormals_clear()
+    bpy.ops.object.shade_smooth_by_angle(angle=math.radians(40))
+    bpy.ops.object.mode_set(mode='EDIT')
+    bpy.ops.mesh.select_all(action='SELECT')
+    bpy.ops.uv.smart_project(angle_limit=math.radians(70), island_margin=0.006, area_weight=0.0, correct_aspect=False, scale_to_bounds=False)
+    bpy.ops.object.mode_set(mode='OBJECT')
+    mid_out = {}
+    for nm in ('base', 'fx', 'mask'):
+        target = bake_image('mid_' + nm, MID_SIZE * 2)
+        emit_tree(hm, target, image=keep[nm], src_uv='atlas')
+        emit_tree(mm, target, colour=(0, 0, 0))
+        run_bake(mid, selected_to_active=high, margin=8)
+        mid_out[nm] = pixels(target)
+    sizes['mid.base'] = save_texture(os.path.join(OUT_DIR, name + '.mid.base'), resized(mid_out['base'], MID_SIZE), True)
+    sizes['mid.fx'] = save_texture(os.path.join(OUT_DIR, name + '.mid.fx'), resized(mid_out['fx'], MID_SIZE), False)
+    sizes['mid.mask'] = save_texture(os.path.join(OUT_DIR, name + '.mid.mask'), resized(mid_out['mask'], MID_SIZE), False)
+    mw = copy_of(mid, 'mw')
+    for o, keep_v in ((mid, 0), (mw, 1)):
+        bm = bmesh.new(); bm.from_mesh(o.data)
+        lay = bm.faces.layers.int['mpart']
+        bmesh.ops.delete(bm, geom=[f for f in bm.faces if f[lay] != keep_v], context='FACES')
+        bm.to_mesh(o.data); bm.free()
+        o.data.attributes.remove(o.data.attributes['mpart'])
+    mid.name = 'mid_body'
+    mw.data.transform(mathutils.Matrix.Translation(-pivots['FL']))
+    mid_wheels = wheels(mw, 'mid_wheel')
+    bpy.data.objects.remove(mw)
+    print(f'  {name}: mid set baked, {time.time() - t0:.0f} s')
+
     far = join([shell] + far_wheels, 'far')
     for p in far.data.polygons:
         p.use_smooth = True
@@ -814,7 +999,7 @@ def build(name):
     select([far])
     bpy.ops.object.mode_set(mode='EDIT')
     bpy.ops.mesh.select_all(action='SELECT')
-    bpy.ops.uv.smart_project(angle_limit=math.radians(70), island_margin=0.012, area_weight=0.0, correct_aspect=True, scale_to_bounds=False)
+    bpy.ops.uv.smart_project(angle_limit=math.radians(70), island_margin=0.012, area_weight=0.0, correct_aspect=False, scale_to_bounds=False)
     bpy.ops.object.mode_set(mode='OBJECT')
     far_out = {}
     for nm in ('base', 'fx', 'mask'):
@@ -830,14 +1015,14 @@ def build(name):
     print(f'  {name}: far set baked, {time.time() - t0:.0f} s')
 
     # ---- export: geometry and names only
-    near_body = join([body_only] + [pieces[n] for n in names if n.startswith('cabin')], 'near_body')
+    near_body = join([body_only] + [pieces[n] for n in names if n.startswith('cabin') or n == 'plates'], 'near_body')
     for o in (win, redp):
         if o:
             o.data.materials.clear(); o.data.materials.append(glass_mat)
     if win: win.name = 'near_window'
     if redp: redp.name = 'near_red'
     if lens: lens.name = 'near_lens'
-    for m in (one, fm, glass_mat):
+    for m in (one, mm, fm, glass_mat):
         m.node_tree.nodes.clear()
         out = m.node_tree.nodes.new('ShaderNodeOutputMaterial'); b = m.node_tree.nodes.new('ShaderNodeBsdfPrincipled')
         m.node_tree.links.new(b.outputs[0], out.inputs[0])
@@ -849,6 +1034,20 @@ def build(name):
         for l in list(o.data.uv_layers):
             if l.name == 'UVMap' and len(o.data.uv_layers) > 1:
                 o.data.uv_layers.remove(l)
+    # the near copy wears the source's normals again (parts made here keep their own)
+    for me in {o.data for o in [near_body] + near_wheels + [o for o in (win, redp, lens) if o]}:
+        a = me.attributes.get('srcn')
+        if a:
+            n = np.empty(len(me.loops) * 3, np.float32); a.data.foreach_get('vector', n); n = n.reshape(-1, 3)
+            own = np.empty(len(me.loops) * 3, np.float32); me.corner_normals.foreach_get('vector', own); own = own.reshape(-1, 3)
+            ln = np.linalg.norm(n, axis=1); made = ln < 0.5
+            n[~made] /= ln[~made, None]; n[made] = own[made]
+            me.attributes.remove(a)
+            me.normals_split_custom_set([tuple(float(c) for c in v) for v in n])
+    for o in keepers:
+        a = o.data.attributes.get('srcn')
+        if a:
+            o.data.attributes.remove(a)
     out = os.path.join(OUT_DIR, name + '.atlas.glb')
     bpy.ops.export_scene.gltf(filepath=out, export_format='GLB', export_yup=True, export_image_format='NONE', export_apply=True,
                               export_animations=False, export_skins=False, export_morph=False)
@@ -859,7 +1058,8 @@ def build(name):
                   mid=tris(mid) + 4 * tris(mid_wheels[0]), far=tris(far))
     print(f'CAR {name}: triangles {counts}; bytes {sizes}; {time.time() - t0:.0f} s')
 
-for car in CARS:
-    if ONLY and car not in ONLY:
-        continue
-    build(car)
+if __name__ == '__main__':
+    for car in CARS:
+        if ONLY and car not in ONLY:
+            continue
+        build(car)

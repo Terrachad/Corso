@@ -812,8 +812,76 @@ if (process.env.WIDTHS !== '0') {
     r[1] = Math.round(w * 10);
     widthLog.measured++;
   });
+  // A street that leaves a deck's foot beside it (Via Maurizio Quadrio beside the Cavalcavia Bussa's west ramp: OSM
+  // draws the two from one node, 1 to 6 m apart, and the facades measured across the street stood beyond the ramp, so
+  // its 10 m roadway ran under the ramp's embankment): where the deck beside it has risen off the street (its mouth,
+  // DECK_MOUTH), the street's centre line is moved to the middle of the room left between the deck's edge and the
+  // facades on its other side, and its width becomes that room
+  const sib = { moved: 0, narrowed: [] };
+  const usesN = new Map();
+  roads.forEach((r) => { for (const id of r[4]) usesN.set(id, (usesN.get(id) ?? 0) + 1); });
+  const nearestOn = (x, y, ids) => {
+    let best = Infinity, px = 0, py = 0, h = 0;
+    for (let k = 0; k + 1 < ids.length; k++) {
+      const ax = gNodes[ids[k] * 2], ay = gNodes[ids[k] * 2 + 1], ux = gNodes[ids[k + 1] * 2] - ax, uy = gNodes[ids[k + 1] * 2 + 1] - ay;
+      const t = Math.max(0, Math.min(1, ((x - ax) * ux + (y - ay) * uy) / (ux * ux + uy * uy || 1)));
+      const d = Math.hypot(ax + ux * t - x, ay + uy * t - y);
+      if (d < best) { best = d; px = ax + ux * t; py = ay + uy * t; h = (lift.get(ids[k]) ?? 0) + ((lift.get(ids[k + 1]) ?? 0) - (lift.get(ids[k]) ?? 0)) * t; }
+    }
+    return { d: best, px, py, h };
+  };
+  roads.forEach((D, di) => {
+    if (!(D[2] & 2048)) return;
+    const hwD = Math.max(D[1], 44) / 2 + 4; // dm: its half width and the margin its foot is cut with (HOUSE_MARGIN)
+    for (const v of [D[4][0], D[4][D[4].length - 1]]) {
+      if ((lift.get(v) ?? 0) > 0.6) continue;
+      roads.forEach((S, si) => {
+        if (si === di || S[2] & (2048 | 32)) return;
+        const at = S[4].indexOf(v);
+        if (at !== 0 && at !== S[4].length - 1) return;
+        const seq = at === 0 ? S[4] : [...S[4]].reverse();
+        const hwS = Math.max(S[1], 44) / 2, moves = [];
+        let along = 0, room = Infinity;
+        // (first the deck's own first nodes, within 15 m of the foot, eased up to 1.5 m off the street where the two
+        // overlap, so the street has room at the fork itself)
+        const dseq = D[4][0] === v ? D[4] : [...D[4]].reverse();
+        let dalong = 0;
+        for (let k = 1; k + 1 < dseq.length; k++) {
+          const u = dseq[k], x = gNodes[u * 2], y = gNodes[u * 2 + 1];
+          dalong += Math.hypot(x - gNodes[dseq[k - 1] * 2], y - gNodes[dseq[k - 1] * 2 + 1]);
+          if (dalong > 150) break;
+          if ((usesN.get(u) ?? 0) > 1) continue;
+          const { d, px, py } = nearestOn(x, y, S[4]);
+          const need = Math.min(15, hwD + hwS - d);
+          if (need <= 0 || d < 1) continue;
+          gNodes[u * 2] = Math.round(x + ((x - px) / d) * need); gNodes[u * 2 + 1] = Math.round(y + ((y - py) / d) * need); sib.moved++;
+        }
+        for (let k = 1; k + 1 < seq.length; k++) {
+          const u = seq[k], x = gNodes[u * 2], y = gNodes[u * 2 + 1];
+          along += Math.hypot(x - gNodes[seq[k - 1] * 2], y - gNodes[seq[k - 1] * 2 + 1]);
+          if (along > 600) break;
+          if ((usesN.get(u) ?? 0) > 1) continue;
+          const { d, px, py, h } = nearestOn(x, y, D[4]);
+          // (from where the deck has begun to rise: its cut starts at DECK_MOUTH a few metres on, and the street's
+          // roadway reaches along to it)
+          if (h < 0.25 || d - hwS >= hwD) continue;
+          const ax = (x - px) / (d || 1), ay = (y - py) / (d || 1);
+          // (the room: from the deck's edge to the facades on the other side, or the street's own edge where none
+          // stands within 12 m; the move at most 3 m)
+          const wall = rayHit(x, y, ax, ay, 120), far = d + (wall < Infinity ? wall : Math.max(hwS, hwD + hwS - d));
+          if (far - hwD < 30) continue;
+          const nd = Math.min(d + 30, (hwD + far) / 2);
+          moves.push([u, x + ax * (nd - d), y + ay * (nd - d)]);
+          room = Math.min(room, far - hwD);
+        }
+        for (const [u, nx, ny] of moves) { gNodes[u * 2] = Math.round(nx); gNodes[u * 2 + 1] = Math.round(ny); sib.moved++; }
+        if (moves.length && room < S[1]) { sib.narrowed.push(`${names[S[3]] ?? '-'} (way ${roadWay[si]}): ${(S[1] / 10).toFixed(1)} m to ${(room / 10).toFixed(1)} m`); S[1] = Math.round(room); }
+      });
+    }
+  });
+  widthLog.besideDeck = sib;
 }
-console.log('street widths:', widthLog);
+console.log('street widths:', JSON.stringify(widthLog));
 
 const buffered = [];
 const bufferedTunnel = [];

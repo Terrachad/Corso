@@ -2,6 +2,7 @@
 // streets, every bend replaced by a circular arc a car can follow, resampled every 2 m.
 import type { Streets } from './streets';
 import { hyp } from './fmath';
+import { bodyOnRoad } from './vehicle';
 
 const STEP = 2;
 
@@ -22,6 +23,8 @@ export const COMFORT_MAX = (globalThis as any).process?.env?.LANE_COMFORT === '0
 const COMFORT_TURN = 2.2, COMFORT_TURN_MAX = (globalThis as any).process?.env?.TURN_COMFORT === '0' ? 0 : 0.8;
 /** A/B switch: TRAM_LANE_MOVE=0 keeps every car lane where the street's width puts it (see Streets.markTramLanes) */
 const TRAM_LANE_MOVE = (globalThis as any).process?.env?.TRAM_LANE_MOVE !== '0';
+/** the keep-on-road rule tests the whole body as the crash test does (bodyOnRoad); ROUTE_BODY=0: a band across the line only */
+const ROUTE_BODY = (globalThis as any).process?.env?.ROUTE_BODY !== '0';
 
 export class Route {
   readonly x: Float64Array;
@@ -42,6 +45,12 @@ export class Route {
   readonly vlim: Float32Array;
   /** per sample: 1 on a two-way road one lane wide, taken in turn */
   readonly oneLane: Uint8Array;
+  /**
+   * where along the line (m, at most one every 2 m) a car following it exactly would have part of its body off the
+   * road (`bodyAt`): a crash in training. Plans with any are not taken (src/sim/trips.ts, World.plan), as plans with a
+   * bend tighter than a car can follow are not; the map checker lists where (tools/world/check-map.ts)
+   */
+  readonly offRoadAt: number[] = [];
   /** distances along the route where it enters a ring from a street that isn't one (merges) */
   readonly merges: number[] = [];
   /** half the width of the ring street at each merge: the give-way line is that far before the merge node */
@@ -180,7 +189,9 @@ export class Route {
       const Rfit = Tmax / tanH;
       const Rcap = phi < 0.5 ? 60 : right ? 6.5 : 10;
       let arc: number[] | null = null;
-      for (let R = Math.min(Rfit, Rcap); R >= 2.5 && !arc; R *= 0.8) {
+      // (first the arcs along which the car's whole body stays on the road, as the crash test has it; where none
+      // does, the widest along which a band across the line does, as before)
+      for (const body of ROUTE_BODY && ROAD ? [true, false] : [false]) for (let R = Math.min(Rfit, Rcap); R >= 2.5 && !arc; R *= 0.8) {
         const T = R * tanH;
         const sx = kx[k] - dix * T, sy = ky[k] - diy * T;
         const cx = sx + -diy * R * side, cy = sy + dix * R * side;
@@ -195,6 +206,7 @@ export class Route {
           if (ROAD) {
             const rx = Math.cos(a), ry = Math.sin(a); // radial = across the path
             if (!ROAD.isRoad(px, py) || !ROAD.isRoad(px + rx * 1.0, py + ry * 1.0) || !ROAD.isRoad(px - rx * 1.0, py - ry * 1.0)) ok = false;
+            else if (body && !bodyOnRoad(ROAD, px, py, -ry * side, rx * side)) ok = false;
           }
           out.push(px, py);
         }
@@ -224,8 +236,16 @@ export class Route {
     //    nearest place where it fits, then the nudges are smoothed so the line stays fluid
     if (ROAD) {
       const shift = new Float64Array(m);
+      // (a band 1.1 m either side of the line, and the car's body along it, 2 m ahead and behind: on a bend or by a
+      // house's corner the band fitted while the body's corners stood over the kerb, a crash for a car on its line)
+      // (the body at the sample and half a metre and a metre either way along the line: samples are 2 m apart, and a
+      // house's corner between two of them met the body's corner as it passed)
+      const bodyAround = (x: number, y: number, tx: number, ty: number) => {
+        for (const d of [0, -1, -0.5, 0.5, 1]) if (!bodyOnRoad(ROAD!, x + tx * d, y + ty * d, tx, ty)) return false;
+        return true;
+      };
       const fits = (x: number, y: number, nx: number, ny: number) =>
-        ROAD!.isRoad(x, y) && ROAD!.isRoad(x + nx * 1.1, y + ny * 1.1) && ROAD!.isRoad(x - nx * 1.1, y - ny * 1.1);
+        ROAD!.isRoad(x, y) && ROAD!.isRoad(x + nx * 1.1, y + ny * 1.1) && ROAD!.isRoad(x - nx * 1.1, y - ny * 1.1) && (!ROUTE_BODY || bodyAround(x, y, ny, -nx));
       // per sample: the side a tight turn bends to (1 right, -1 left, 0 none: under 12 m radius over 8 m of line)
       const turnSide = new Int8Array(m);
       for (let q = 2; q + 2 < m; q++) {
@@ -283,12 +303,52 @@ export class Route {
         const a = Math.max(0, q - 1), b = Math.min(m - 1, q + 1);
         let tx = X0[b] - X0[a], ty = Y0[b] - Y0[a];
         const l = hyp(tx, ty) || 1; tx /= l; ty /= l;
-        this.x[q] = X0[q] - ty * sm[q]; this.y[q] = Y0[q] + tx * sm[q];
+        // (the spread nudge, unless it takes the body off the road where the sample's own nudge kept it on)
+        let d = sm[q];
+        if (ROUTE_BODY && d !== shift[q] && !bodyAround(X0[q] - ty * d, Y0[q] + tx * d, tx, ty) && bodyAround(X0[q] - ty * shift[q], Y0[q] + tx * shift[q], tx, ty)) d = shift[q];
+        this.x[q] = X0[q] - ty * d; this.y[q] = Y0[q] + tx * d;
+      }
+    }
+    // 6) the line as driven: the crash test (bodyOnRoad) every half metre along each piece between samples. Where it
+    //    fails, the piece's two samples are eased sideways together, 15 cm at a time, to the side where the body fits
+    //    better, at most a metre in all, and the line is walked again (a house's corner at a side street's mouth stood
+    //    between two samples that both passed, and the body's corner met it in passing)
+    if (ROAD && ROUTE_BODY && m > 1) {
+      const eased = new Float64Array(m);
+      const misses = (q: number, ox: number, oy: number) => {
+        const ax = this.x[q] + ox, ay = this.y[q] + oy, bx = this.x[q + 1] + ox, by = this.y[q + 1] + oy;
+        const L = hyp(bx - ax, by - ay);
+        if (L < 1e-6) return 0;
+        const hx = (bx - ax) / L, hy = (by - ay) / L;
+        let n = 0;
+        for (let t = 0; t <= L + 1e-6; t += 0.5) if (!bodyOnRoad(ROAD!, ax + hx * t, ay + hy * t, hx, hy)) n++;
+        return n;
+      };
+      for (let pass = 0; pass < 8; pass++) {
+        let moved = false;
+        for (let q = 0; q + 1 < m; q++) {
+          const bad = misses(q, 0, 0);
+          if (!bad) continue;
+          const L = hyp(this.x[q + 1] - this.x[q], this.y[q + 1] - this.y[q]) || 1;
+          const nx = -(this.y[q + 1] - this.y[q]) / L, ny = (this.x[q + 1] - this.x[q]) / L;
+          const r = misses(q, nx * 0.15, ny * 0.15), l = misses(q, -nx * 0.15, -ny * 0.15);
+          if (Math.min(r, l) >= bad) continue;
+          const d = r <= l ? 0.15 : -0.15;
+          if (Math.abs(eased[q] + d) > 1 || Math.abs(eased[q + 1] + d) > 1) continue;
+          for (const i of [q, q + 1]) { this.x[i] += nx * d; this.y[i] += ny * d; eased[i] += d; }
+          moved = true;
+        }
+        if (!moved) break;
       }
     }
     this.s = new Float64Array(m);
     for (let i = 1; i < m; i++) this.s[i] = this.s[i - 1] + hyp(this.x[i] - this.x[i - 1], this.y[i] - this.y[i - 1]);
     this.length = this.s[m - 1] ?? 0;
+    if (ROAD) for (let d = 0; d <= this.length; d += 0.5) {
+      if (this.bodyAt(d)) continue;
+      const last = this.offRoadAt[this.offRoadAt.length - 1];
+      if (last === undefined || d - last >= 2) this.offRoadAt.push(d);
+    }
     // tightest bend: circle through samples two apart (≈4 m chords), so resampling noise doesn't count
     let minR = Infinity;
     for (let q = 2; q + 2 < m; q++) {
@@ -334,6 +394,32 @@ export class Route {
   }
 
   get size() { return this.x.length; }
+
+  private bodyHint = 0;
+
+  /**
+   * Does a car on the line at arc length s, facing along it (to the point half a metre on), stand wholly on the road?
+   * The one pose walk for the route's own `offRoadAt` and the map checker.
+   */
+  bodyAt(s: number) {
+    if (!ROAD) return true;
+    const p = BP, q = BQ;
+    // (from the sample the last call found: a walk along the line is then linear, not quadratic)
+    const i = (this.bodyHint = this.at(s, p, this.bodyHint));
+    if (s + 0.5 <= this.length) this.at(s + 0.5, q, i);
+    else { this.at(s - 0.5, q, i); q.x = 2 * p.x - q.x; q.y = 2 * p.y - q.y; }
+    const l = hyp(q.x - p.x, q.y - p.y) || 1;
+    return bodyOnRoad(ROAD, p.x, p.y, (q.x - p.x) / l, (q.y - p.y) / l);
+  }
+
+  /** Does a car placed at arc length s, as Agent.start places it (facing the line 3 m on), stand wholly on the road? */
+  fitsAt(s: number) {
+    if (!ROAD) return true;
+    const p = { x: 0, y: 0 }, q = { x: 0, y: 0 };
+    this.at(s, p); this.at(s + 3, q);
+    const h = Math.atan2(q.y - p.y, q.x - p.x);
+    return bodyOnRoad(ROAD, p.x, p.y, Math.cos(h), Math.sin(h));
+  }
 
   /** sample index at distance s along the route (binary search) */
   sampleAt(s: number) {
@@ -399,6 +485,8 @@ export class Route {
     return best;
   }
 }
+
+const BP = { x: 0, y: 0 }, BQ = { x: 0, y: 0 };
 
 /** Douglas-Peucker: indices of the vertices needed to keep the line within `tol` metres. */
 function simplify(x: number[], y: number[], tol: number): number[] {

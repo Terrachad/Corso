@@ -2,6 +2,18 @@
 
 export const CAR = { length: 4.3, width: 1.85, wheelbase: 2.6, vmax: 13.9 /* 50 km/h */ } as const;
 
+/** the points of the body that must stand on the road (its four corners and the middle of its nose), a little in */
+const BODY: [number, number][] = [[1, 1], [1, -1], [-1, 1], [-1, -1], [1, 0]];
+const BODY_HL = CAR.length / 2 - 0.15, BODY_HW = CAR.width / 2 - 0.1;
+/**
+ * Is a car at (x, y), heading along the unit (hx, hy), wholly on the road? The one test for the crash the network is
+ * scored on (Agent.onRoad), for the lane lines (Route) and for the map checker (tools/world/check-map.ts).
+ */
+export function bodyOnRoad(road: { isRoad(x: number, y: number): boolean }, x: number, y: number, hx: number, hy: number) {
+  for (const [l, w] of BODY) if (!road.isRoad(x + hx * BODY_HL * l - hy * BODY_HW * w, y + hy * BODY_HL * l + hx * BODY_HW * w)) return false;
+  return true;
+}
+
 export class Vehicle {
   x = 0; y = 0; h = 0; v = 0;
   /** pose before the last step, for render interpolation */

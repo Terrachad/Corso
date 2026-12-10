@@ -8,6 +8,7 @@ import { Surface } from '../sim/surface';
 import { Signals } from '../sim/signals';
 import { tramLines as tramLinesOf } from '../sim/appSetup';
 import { kerbDistance, settle, offRoad, neighbours, type Mouth } from './streetRules';
+import { Footprints, withFootprints, fitTree, type BuildingLayer, FOREST_CROWNS, forestKind, forestTurn, forestStretch, TREE_FOOT } from './placement';
 import { replacedBuildings } from './landmarkSites';
 import { buildBuildingsNext, buildDetail, type DetailMesh } from './buildingsNext';
 import { buildPavement, pavementSwitches, type Pavement } from './pavement';
@@ -42,6 +43,8 @@ export interface SkirtBuffers {
 }
 export interface CityBuild {
   meta: Pick<CityFile, 'attribution' | 'extracted' | 'bounds' | 'names' | 'landmarks'>;
+  /** the houses' footprints and heights (decimetres), for the placement rules on the page (src/city/placement.ts) */
+  houses: BuildingLayer;
   graph: CityFile['graph'];
   asphalt: CityFile['asphalt'];
   furniture: CityFile['furniture'];
@@ -69,7 +72,7 @@ export interface CityBuild {
   tiles?: Record<string, Tiles>;
 }
 /** the parts of a build that come straight from the city file: the simulation's world is built from them */
-export type CityMap = Pick<CityBuild, 'meta' | 'graph' | 'asphalt' | 'furniture' | 'trams'>;
+export type CityMap = Pick<CityBuild, 'meta' | 'graph' | 'asphalt' | 'furniture' | 'trams' | 'houses'>;
 export type WorkerMsg =
   | { type: 'progress'; stage: string; value: number }
   /** how long a part of the build took, for the load marks (src/loadMarks.ts) */
@@ -911,21 +914,36 @@ function buildSkirts(f: CityFile): SkirtBuffers {
 }
 
 // ---------------- trees: mapped trees + scatter inside parks ----------------
-function buildTrees(f: CityFile): { trees: Float32Array; street: number } {
+// Every tree obeys the placement rules (src/city/placement.ts): its foot off the roadway, the footpaths and the
+// houses; its crown, as the Forest draws it (its kind, turn and stretch follow from the tint, as in props.ts), clear
+// of every wall standing at its height: nudged away from the wall, then grown smaller, or not planted.
+function buildTrees(f: CityFile): { trees: Float32Array; street: number; stats: Record<string, number> } {
   const road = new Surface({ coords: f.asphalt.coords, rings: f.asphalt.rings });
   const paths = f.footways ? new Surface(f.footways) : null;
-  // trunks keep off both the roads and the footpaths
-  const blocked = { isRoad: (x: number, y: number) => road.isRoad(x, y) || (paths ? paths.isRoad(x, y) : false) };
+  const houses = new Footprints(f.buildings);
+  // trunks keep off the roads, the footpaths and the houses
+  const blocked = withFootprints({ isRoad: (x: number, y: number) => road.isRoad(x, y) || (paths ? paths.isRoad(x, y) : false) }, houses);
   const out = new F32();
+  // (counted apart: the mapped street trees, and the scatter in the parks)
+  const stats = { treesMoved: 0, treesShrunk: 0, treesDropped: 0, mappedTrees: 0, mappedDropped: 0, parkDropped: 0 };
+  const drop = (inPark: boolean) => { stats.treesDropped++; if (inPark) stats.parkDropped++; else stats.mappedDropped++; };
+  const fit = (x: number, z: number, scale: number, tint: number, inPark: boolean, footOk: (x: number, z: number, s: number) => boolean) => {
+    const got = fitTree(houses, FOREST_CROWNS[forestKind(inPark, tint)], x, z, scale, forestTurn(tint), forestStretch(tint), footOk);
+    if (!got) { drop(inPark); return false; }
+    if (got.moved > 0) stats.treesMoved++;
+    if (got.shrunk) stats.treesShrunk++;
+    out.p4(got.x, got.z, got.scale, tint);
+    return true;
+  };
   const T = f.trees;
   let street = 0;
   for (let i = 0; i < T.length; i += 2) {
     const r = rand(i * 17 + 5);
-    // trunks never stand on asphalt: nudge mapped trees onto the pavement or drop them
+    // trunks never stand on asphalt or in a house: nudge mapped trees onto the pavement or drop them
+    stats.mappedTrees++;
     const spot = settle(blocked, T[i] / 10, T[i + 1] / 10, 0.8, 2.5);
-    if (!spot) continue;
-    out.p4(spot[0], spot[1], 0.75 + r * 0.6, rand(i * 3 + 1));
-    street++;
+    if (!spot) { drop(false); continue; }
+    if (fit(spot[0], spot[1], 0.75 + r * 0.6, rand(i * 3 + 1), false, (x, z) => offRoad(blocked, x, z, 0.8))) street++;
   }
   const A = f.areas;
   let idx = 0;
@@ -940,6 +958,16 @@ function buildTrees(f: CityFile): { trees: Float32Array; street: number } {
       const x = C[(st + k) * 2] / 10, z = C[(st + k) * 2 + 1] / 10;
       if (x < minX) minX = x; if (x > maxX) maxX = x; if (z < minZ) minZ = z; if (z > maxZ) maxZ = z;
     }
+    const inArea = (px: number, pz: number) => {
+      let c = false;
+      for (let k = 0, j = ol - 1; k < ol; j = k++) {
+        const xi = C[(st + k) * 2] / 10, zi = C[(st + k) * 2 + 1] / 10, xj = C[(st + j) * 2] / 10, zj = C[(st + j) * 2 + 1] / 10;
+        if ((zi > pz) !== (zj > pz) && px < ((xj - xi) * (pz - zi)) / (zj - zi) + xi) c = !c;
+      }
+      return c;
+    };
+    // park trees keep off the roads, the footpaths and the houses, and stay in their park
+    const footOk = (px: number, pz: number, scale: number) => inArea(px, pz) && offRoad(road, px, pz, 2.5) && (!paths || offRoad(paths, px, pz, 1.4)) && houses.clear(px, pz, TREE_FOOT * scale);
     const spacing = kind === 5 ? 9 : 13;
     for (let x = minX; x < maxX; x += spacing) {
       for (let z = minZ; z < maxZ; z += spacing) {
@@ -947,17 +975,15 @@ function buildTrees(f: CityFile): { trees: Float32Array; street: number } {
         if (s < 0.32) continue;
         const px = x + (rand(Math.floor(x * 31 + z)) - 0.5) * spacing * 0.9;
         const pz = z + (rand(Math.floor(z * 37 + x)) - 0.5) * spacing * 0.9;
-        let c = false;
-        for (let k = 0, j = ol - 1; k < ol; j = k++) {
-          const xi = C[(st + k) * 2] / 10, zi = C[(st + k) * 2 + 1] / 10, xj = C[(st + j) * 2] / 10, zj = C[(st + j) * 2 + 1] / 10;
-          if ((zi > pz) !== (zj > pz) && px < ((xj - xi) * (pz - zi)) / (zj - zi) + xi) c = !c;
-        }
-        // park trees keep off the roads and the footpaths
-        if (c && offRoad(road, px, pz, 2.5) && (!paths || offRoad(paths, px, pz, 1.4))) out.p4(px, pz, 0.8 + s * 0.7, rand(Math.floor(px * 3 + pz)));
+        const scale = 0.8 + s * 0.7;
+        if (!inArea(px, pz) || !offRoad(road, px, pz, 2.5) || (paths && !offRoad(paths, px, pz, 1.4))) continue;
+        // (a tree of the scatter whose foot falls in a house is not planted: the scatter has no place to keep)
+        if (!houses.clear(px, pz, TREE_FOOT * scale)) { drop(true); continue; }
+        fit(px, pz, scale, rand(Math.floor(px * 3 + pz)), true, footOk);
       }
     }
   }
-  return { trees: out.out(), street };
+  return { trees: out.out(), street, stats };
 }
 
 /** Footprint edges of the buildings (outer rings and courtyards), for clearance tests on the main thread. */
@@ -1004,7 +1030,11 @@ self.onmessage = async (e: MessageEvent<{ url?: string; next?: boolean; detail?:
     const f: CityFile = await res.json();
     part('map fetched and parsed');
     // (the page takes these from this message and adds them to the build: they are not sent twice)
-    if (does('buildings')) post({ type: 'map', map: { meta: { attribution: f.attribution, extracted: f.extracted, bounds: f.bounds, names: f.names, landmarks: f.landmarks }, graph: f.graph, asphalt: f.asphalt, furniture: f.furniture, trams: f.trams } });
+    if (does('buildings')) {
+      const B = f.buildings;
+      const houses = { coords: Int32Array.from(B.coords), rings: Int32Array.from(B.rings), height: Int32Array.from(B.height), minHeight: Int32Array.from(B.minHeight), kind: Int32Array.from(B.kind) };
+      post({ type: 'map', map: { meta: { attribution: f.attribution, extracted: f.extracted, bounds: f.bounds, names: f.names, landmarks: f.landmarks }, graph: f.graph, asphalt: f.asphalt, furniture: f.furniture, trams: f.trams, houses } }, [houses.coords.buffer, houses.rings.buffer, houses.height.buffer, houses.minHeight.buffer, houses.kind.buffer]);
+    }
     const build: Partial<CityBuild> = {};
     const transfer: Transferable[] = [];
     const stats: Record<string, number> = {};
@@ -1024,7 +1054,7 @@ self.onmessage = async (e: MessageEvent<{ url?: string; next?: boolean; detail?:
       const { chunks, tris, pitched } = built;
       part('buildings');
       if (only) post({ type: 'progress', stage: 'Planting trees', value: 0.88 });
-      const { trees, street: streetTrees } = buildTrees(f);
+      const { trees, street: streetTrees, stats: treeStats } = buildTrees(f);
       const chimneys = nextChimneys ? nextChimneys.out() : CHIM.out();
       part('trees');
       const tp: number[] = [];
@@ -1039,7 +1069,7 @@ self.onmessage = async (e: MessageEvent<{ url?: string; next?: boolean; detail?:
         buildings: chunks, trees, streetTrees, chimneys, tramPts: Float32Array.from(tp),
         walls: next ? wallSegments(f) : undefined,
       } satisfies Partial<CityBuild>);
-      Object.assign(stats, { buildings: f.buildings.height.length, pitchedRoofs: pitched, buildingTris: tris, chunks: chunks.length, trees: trees.length / 4 });
+      Object.assign(stats, { buildings: f.buildings.height.length, pitchedRoofs: pitched, buildingTris: tris, chunks: chunks.length, trees: trees.length / 4, ...treeStats });
       transfer.push(trees.buffer, chimneys.buffer);
       for (const c of chunks) { transfer.push(c.position.buffer, c.normal.buffer, c.color.buffer, c.facade.buffer, c.index.buffer); if (c.fac2) transfer.push(c.fac2.buffer); }
       if (build.occluders) transfer.push(build.occluders.buffer);

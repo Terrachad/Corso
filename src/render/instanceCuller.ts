@@ -48,6 +48,12 @@ export class InstanceCuller {
     this.lastR = -1; // refresh on the next update
   }
 
+  /** every instance of a mesh it took over, as built (matrices, colours), read-only; null for a mesh it does not hold */
+  all(mesh: THREE.InstancedMesh): { mats: Float32Array; cols: Float32Array | null } | null {
+    const it = this.items.find((t) => t.mesh === mesh);
+    return it ? { mats: it.mats, cols: it.cols } : null;
+  }
+
   /** Colour of instance i (its index when added), whether or not it is drawn right now. */
   setColor(mesh: THREE.InstancedMesh, i: number, c: THREE.Color) {
     const it = this.items.find((t) => t.mesh === mesh);

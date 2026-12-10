@@ -14,7 +14,12 @@
 //  6. Lamps: on the pavement behind the measured kerb, kept clear of junction mouths and signals.
 import type { Streets } from '../sim/streets';
 
-export interface Raster { isRoad(x: number, y: number): boolean }
+/**
+ * The ground a placer measures against. `isRoad`: the roadway (the kerb is where it ends). `occupied`, where the
+ * placement raster carries the houses (src/city/placement.ts withFootprints): a ground-standing building there, so
+ * no foot stands in one.
+ */
+export interface Raster { isRoad(x: number, y: number): boolean; occupied?(x: number, y: number): boolean }
 
 /** Distance from (x,y) along unit (dx,dy) to the first off-road point (the kerb), up to max. */
 export function kerbDistance(r: Raster, x: number, y: number, dx: number, dy: number, max = 30) {
@@ -22,12 +27,13 @@ export function kerbDistance(r: Raster, x: number, y: number, dx: number, dy: nu
   return max;
 }
 
-/** True when a disc of radius rad at (x,y) does not touch the road. */
+/** True when a disc of radius rad at (x,y) touches neither the road nor (where the raster knows them) a house. */
 export function offRoad(r: Raster, x: number, y: number, rad: number) {
-  if (r.isRoad(x, y)) return false;
+  const occ = r.occupied;
+  if (r.isRoad(x, y) || (occ && occ(x, y))) return false;
   for (let k = 0; k < 8; k++) {
-    const a = (k / 8) * Math.PI * 2;
-    if (r.isRoad(x + Math.cos(a) * rad, y + Math.sin(a) * rad)) return false;
+    const a = (k / 8) * Math.PI * 2, px = x + Math.cos(a) * rad, py = y + Math.sin(a) * rad;
+    if (r.isRoad(px, py) || (occ && occ(px, py))) return false;
   }
   return true;
 }

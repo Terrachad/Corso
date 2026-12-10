@@ -3,6 +3,7 @@ import { uploadInstances, copy16 } from './instanceUpload';
 import { kerbDistance, offRoad, type Raster } from '../city/streetRules';
 import { crownExtent } from './cardTrees';
 import type { PlaneTrees } from './planeTrees';
+import { crownClash, type Crown, type Footprints } from '../city/placement';
 import { CULL, type View } from './cull';
 
 /**
@@ -59,8 +60,10 @@ export interface AvenueInputs {
   /** x, z of street lamps: their heads stand at crown height, so no tree within reach of one */
   lamps: number[];
   /** the crowns the rows will be drawn with, per habit, at scale 1 (default: the card trees'); a tree may be
-   *  shrunk by up to a fifth to fit its room */
-  extents?: { back: number; front: number }[];
+   *  shrunk by up to a fifth to fit its room. `side` and `bottom` (the lowest leaves) for the walls' test */
+  extents?: { back: number; front: number; side?: number; bottom?: number }[];
+  /** the houses (src/city/placement.ts): the whole crown clear of every wall standing at its height */
+  footprints?: Footprints;
   /** radius of the stem's flared foot at scale 1 (default: the card trees') */
   foot?: number;
 }
@@ -134,10 +137,17 @@ export function avenueTrees(inp: AvenueInputs) {
   const lamps = new Points(8);
   for (let i = 0; i < inp.lamps.length; i += 2) lamps.add(inp.lamps[i], inp.lamps[i + 1]);
   for (let i = 0; i < inp.mapped.length; i += 2) mapped.add(inp.mapped[i], inp.mapped[i + 1]);
-  const ext = inp.extents ?? HABITS.map(crownExtent);
+  const ext: { back: number; front: number; side?: number; bottom?: number }[] = inp.extents ?? HABITS.map(crownExtent);
   const foot = inp.foot ?? FOOT;
+  // each habit's crown as an ellipse round its centre (it grows toward the roadway, the habit's +x), from its lowest leaves up
+  const fp = inp.footprints;
+  const crowns: Crown[][] = ext.map((e, h) => {
+    const card = crownExtent(HABITS[h]);
+    // (AvenueRows stretches a tree's width across up to 1.08 times its scale)
+    return [{ c: (e.front - e.back) / 2, r: (e.front + e.back) / 2, rz: (e.side ?? card.side) * 1.08, base: e.bottom ?? card.bottom, top: 60 }];
+  });
   const trees: AvenueTree[] = [];
-  const stats = { streets: 0, trees: 0, habits: [0, 0, 0], onRoad: 0, narrowPavement: 0, noRoom: 0, taken: 0, junction: 0, indoors: 0, lamp: 0 };
+  const stats = { streets: 0, trees: 0, habits: [0, 0, 0], onRoad: 0, narrowPavement: 0, noRoom: 0, taken: 0, junction: 0, indoors: 0, lamp: 0, walls: 0 };
   const hash = (a: number, b: number) => { const s = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return s - Math.floor(s); };
 
   for (let i = 0; i < R.length; ) {
@@ -198,14 +208,23 @@ export function avenueTrees(inp: AvenueInputs) {
           // the opposite side: the crown may not reach the house fronts across a narrow viale
           const across = kr + kl + off;
           let habit = -1, fit = scale;
-          for (let h = 0; h < HABITS.length; h++) {
-            const s = Math.min(scale, room / ext[h].back, (across + 1) / ext[h].front);
-            if (s >= scale * 0.8) { habit = h; fit = s; break; }
+          const rot = Math.atan2(ny, -nx);
+          for (let h = 0; h < HABITS.length && habit < 0; h++) {
+            let s = Math.min(scale, room / ext[h].back, (across + 1) / ext[h].front);
+            if (s < scale * 0.8) continue;
+            // (the whole crown, sides and front too, clear of the walls standing at its height: AvenueRows draws it
+            // `s` wide and at least 0.95 tall)
+            if (fp) {
+              const crown = crowns[h];
+              while (s >= scale * 0.8 && crownClash(fp, crown, x, z, s, rot, Math.max(0.95, s * 0.94) / s) > 0) s *= 0.96;
+              if (s < scale * 0.8) { stats.walls++; continue; }
+            }
+            habit = h; fit = s;
           }
           if (habit < 0) { stats.noRoom++; continue; }
           own.add(x, z);
           // the habit's +x is the side it grows toward: the roadway
-          trees.push({ x, z, rot: Math.atan2(ny, -nx), scale: fit, habit, seed });
+          trees.push({ x, z, rot, scale: fit, habit, seed });
           stats.habits[habit]++;
           planted++;
         }
@@ -217,7 +236,7 @@ export function avenueTrees(inp: AvenueInputs) {
   stats.trees = trees.length;
   // (recounted with the same disc the stem's foot fills)
   for (const t of trees) if (!offRoad(raster, t.x, t.z, foot * t.scale)) stats.onRoad++;
-  return { trees, stats };
+  return { trees, stats, crowns };
 }
 
 /** where a row tree's stem meets the pavement: for tree pits and grates (x, z in metres; radii at the ground) */
@@ -285,6 +304,9 @@ export class AvenueRows {
       }));
     });
   }
+
+  /** every row tree as drawn, per bucket (habit x variant): its instance matrices, read-only (the placement audit) */
+  get instanceSets(): readonly { habit: number; variant: number; mats: Float32Array }[] { return this.mats.map((mats, b) => ({ habit: Math.floor(b / 2), variant: b % 2, mats })); }
 
   // the grown plane trees (planeTrees.ts), once loaded: per bucket, per level of detail, wood and leaves
   private plane: THREE.InstancedMesh[][][] | null = null;

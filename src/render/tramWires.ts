@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { offRoad, type Raster } from '../city/streetRules';
 import { KIT_Y, type StreetKitBatches } from './models/streetKit';
+import type { Footprints } from '../city/placement';
 
 /**
  * Milan's tram overhead, by rule from the tracks the trams run on (?v=next):
@@ -14,14 +15,19 @@ import { KIT_Y, type StreetKitBatches } from './models/streetKit';
  *    and the track: tram streets are lit from their own overhead, as Milan's are, and take no lamp posts.
  * Nothing stands on asphalt, setts or a tram bed: every pole is tested against the same raster the signals and
  * lamps use, and `stats.onRoad` re-counts the finished poles (it must be 0).
+ * With the houses (src/city/placement.ts): the walk out from the track stops at the first house in its way. Where
+ * that house stands taller than the pole's head, the span is anchored on its facade, as Milan's are on many
+ * streets, and no pole is planted; a lower house leaves that side without a span. A span that would cross a wall
+ * at its height is not hung, and its pole is not planted: a pole and its span go together.
  */
-export function tramOverhead(lines: number[][], raster: Raster, taken: [number, number][], kit?: StreetKitBatches) {
+export function tramOverhead(lines: number[][], raster: Raster, taken: [number, number][], kit?: StreetKitBatches, houses?: Footprints) {
   const WIRE = 5.5, HEAD = 7.0, STEP = 32;
   const seg: number[] = [];
   const poles: [number, number, number][] = []; // x, z, heading
   /** hung lanterns: x, y of the wire they hang from, z */
   const lamps: number[] = [];
   let station = 0;
+  const stats = { wallAnchors: 0, noSpan: 0 };
   const grid = new Map<number, [number, number][]>();
   const key = (x: number, z: number) => (Math.floor(x / 3) + 4096) * 8192 + (Math.floor(z / 3) + 4096);
   const near = (x: number, z: number) => {
@@ -47,13 +53,37 @@ export function tramOverhead(lines: number[][], raster: Raster, taken: [number, 
         station++;
         for (const side of [1, -1]) {
           const nx = -uz * side, nz = ux * side;
+          // (with the houses: the first wall the span would meet at its heights, raised storeys over the pavement
+          // included, and the first house standing on the ground; the pole stands in the open before both)
+          let wallAt = 14, groundAt = 14;
+          if (houses) {
+            const t = houses.firstWall(px, pz, px + nx * 14, pz + nz * 14, WIRE, HEAD);
+            if (t >= 0) wallAt = t * 14;
+            for (let d = 0; d < wallAt; d += 0.2) if (houses.at(px + nx * d, pz + nz * d) >= 0) { groundAt = d; break; }
+          }
+          const stop = Math.min(wallAt, groundAt);
           let spot: [number, number] | null = null;
-          for (let d = 2.4; d <= 13; d += 0.4) {
+          for (let d = 2.4; d <= 13 && d + 0.55 < stop; d += 0.4) {
             const x = px + nx * d, z = pz + nz * d;
             if (offRoad(raster, x, z, 0.45)) { spot = [x + nx * 0.25, z + nz * 0.25]; break; }
           }
+          // (and its shaft clear of anything overhead, up to its head)
+          if (spot && houses && !houses.clear(spot[0], spot[1], 0.3, 0, HEAD + 0.2)) spot = null;
+          if (!spot && houses && stop < 13.5) {
+            // no room for a pole before the house: the span is anchored on its facade if it stands at the span's height
+            const ax = px + nx * (stop - 0.05), az = pz + nz * (stop - 0.05);
+            const k = houses.at(px + nx * (stop + 0.1), pz + nz * (stop + 0.1), HEAD - 0.4, HEAD - 0.1);
+            if (k < 0 || stop < 2) { stats.noSpan++; continue; }
+            const mx = (ax + px) / 2, mz = (az + pz) / 2, my = (HEAD + WIRE) / 2 - 0.22;
+            seg.push(ax, HEAD - 0.25, az, mx, my, mz, mx, my, mz, px, WIRE + 0.05, pz);
+            stats.wallAnchors++;
+            continue;
+          }
           if (!spot || !offRoad(raster, spot[0], spot[1], 0.3)) continue;
           const shared = near(spot[0], spot[1]);
+          // (the span from the pole's head down to the contact wire: clear of every wall at its height)
+          const head = shared ?? spot;
+          if (houses && houses.firstWall(head[0], head[1], px, pz, WIRE, HEAD) >= 0) { stats.noSpan++; continue; }
           const at = shared ?? put(spot[0], spot[1]);
           if (!shared) poles.push([at[0], at[1], Math.atan2(nz, nx)]);
           // span wire: from the pole's head down to the contact wire, with a little sag
@@ -111,5 +141,5 @@ export function tramOverhead(lines: number[][], raster: Raster, taken: [number, 
   group.add(poleMesh);
   const hung: number[] = [];
   if (kit?.tall.has('hung_lamp')) for (let i = 0; i < lamps.length; i += 3) { kit.tall.add('hung_lamp', m4.compose(p.set(lamps[i], lamps[i + 1], lamps[i + 2]), q, s1)); hung.push(lamps[i], lamps[i + 2]); }
-  return { group, poles: poleMesh, wires, lamps: hung, stats: { poles: poles.length, wireSegments: seg.length / 6, onRoad, lamps: hung.length / 2 } };
+  return { group, poles: poleMesh, wires, lamps: hung, stats: { poles: poles.length, wireSegments: seg.length / 6, onRoad, lamps: hung.length / 2, ...stats } };
 }

@@ -1,6 +1,6 @@
 // A network-driven car: senses, thinks, acts, and keeps score along its route.
 import { Brain } from './brain';
-import { CAR, Vehicle } from './vehicle';
+import { CAR, Vehicle, bodyOnRoad } from './vehicle';
 import type { Route } from './route';
 import type { Surface } from './surface';
 import type { Obstacles } from './obstacles';
@@ -619,13 +619,7 @@ export class Agent {
 
   onRoad(surface: Surface) {
     const c = this.car;
-    const cx = Math.cos(c.h), cy = Math.sin(c.h);
-    const hl = CAR.length / 2 - 0.15, hw = CAR.width / 2 - 0.1;
-    for (const [l, w] of CORNERS) {
-      const px = c.x + cx * hl * l - cy * hw * w, py = c.y + cy * hl * l + cx * hw * w;
-      if (!surface.isRoad(px, py)) return false;
-    }
-    return true;
+    return bodyOnRoad(surface, c.x, c.y, Math.cos(c.h), Math.sin(c.h));
   }
 
   /** Score used for selection: distance covered, minus sloppy lanes, close calls, crashes and stalls, plus a finishing bonus. */
@@ -651,7 +645,6 @@ function follow(gap: number, lv: number) {
   const l = Math.max(0, lv), room = Math.max(0, gap - 2.5);
   return Math.min(room / 1.2, Math.sqrt(l * l + 2 * 3 * room));
 }
-const CORNERS: [number, number][] = [[1, 1], [1, -1], [-1, 1], [-1, -1], [1, 0]];
 
 /** Deceleration (scaled, 0..1.5) needed to slow from v to each coming bend's safe speed in time. */
 function bendNeed(r: Route, s: number, hint: number, v: number) {

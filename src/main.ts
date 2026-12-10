@@ -39,6 +39,8 @@ import { NEXT } from './flags';
 import { LOOKS } from './render/looks';
 import { tramOverhead } from './render/tramWires';
 import { avenueTrees, AvenueRows, treeFeet } from './render/avenueTrees';
+import { Footprints, placementRaster, type Crown } from './city/placement';
+import { auditPlacements } from './render/world/placementAudit';
 import { dressPits } from './render/world/treePits';
 import { loadPlaneTrees, type PlaneTrees } from './render/planeTrees';
 import { streetLife } from './render/streetLife';
@@ -152,7 +154,7 @@ if (warmer) {
 }
 // (?v=next) the avenue plane trees grown in Blender (public/models/trees-next): their manifest first, for the
 // crown sizes the rows are fitted to; the meshes follow and take over from the card trees near the camera
-type PlaneManifest = { variants: { name: string; habit: number; footRadius: number; extent: { back: number; front: number } }[] };
+type PlaneManifest = { variants: { name: string; habit: number; footRadius: number; extent: { back: number; front: number; side: number; bottomMin: number } }[] };
 let planeManifest: PlaneManifest | null = null;
 const planeManifestPromise = nextCity
   ? awaited('plane tree manifest', fetch(new URL('models/trees-next/trees.json', document.baseURI).href).then((r) => r.json() as Promise<PlaneManifest>).then((j) => { planeManifest = j; }).catch(() => {}))
@@ -358,7 +360,10 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
   stage.scene.add(beacon.group);
   const halo = new Halo(ACCENT);
   stage.scene.add(halo.mesh);
-  const placeOn = groundMap.raster(world.surface);
+  // (the placement rules, src/city/placement.ts: every foot off the roadway and out of the houses; crowns, arms and
+  // spans clear of the walls at their height)
+  const houses = new Footprints(build.houses);
+  const placeOn = placementRaster(groundMap.raster(world.surface), houses);
   const kit = nextCity && streetKit() ? kitBatches(streetKit()!, stage.uniforms.uNight) : undefined;
   await breathe();
   // (models: the house fronts, so a shelter never stands in a house)
@@ -366,9 +371,9 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
   stage.scene.add(furniture.group);
   await breathe();
   // (?v=next) the tram overhead: wires over every track, poles on the pavements beside them, lanterns on the spans
-  const overhead = nextCity ? tramOverhead(tramLines(build.trams), placeOn, furniture.poles, kit) : null;
+  const overhead = nextCity ? tramOverhead(tramLines(build.trams), placeOn, furniture.poles, kit, houses) : null;
   await breathe();
-  const { pools: lamps, posts: lampPosts } = streetLamps(world.streets, stage.uniforms.uNight, placeOn, world.signals.degree, furniture.poles, kit, overhead?.lamps);
+  const { pools: lamps, posts: lampPosts } = streetLamps(world.streets, stage.uniforms.uNight, placeOn, world.signals.degree, furniture.poles, kit, overhead?.lamps, houses);
   stage.scene.add(lamps, lampPosts);
   // static instanced props are drawn only near the camera (three.js culls an InstancedMesh as one block)
   const culler = new InstanceCuller();
@@ -382,7 +387,7 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
   await breathe();
   mark('boot: tree rows');
   let planeTrees: PlaneTrees | null = null;
-  let avenue: AvenueRows | null = null, avenueStats: ReturnType<typeof avenueTrees>['stats'] | null = null;
+  let avenue: AvenueRows | null = null, avenueStats: ReturnType<typeof avenueTrees>['stats'] | null = null, avenueCrowns: Crown[][] | undefined;
   const trunks: number[] = [];
   if (nextCity && city.cards && build.walls) {
     const xz = (mesh: THREE.InstancedMesh, out: number[]) => { const a = mesh.instanceMatrix.array; for (let i = 0; i < mesh.count; i++) out.push(a[i * 16 + 12], a[i * 16 + 14]); };
@@ -395,17 +400,17 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
     const pv = planeManifest?.variants.filter((v) => v.habit <= 2) ?? [];
     const extents = pv.length ? [0, 1, 2].map((h) => {
       const vs = pv.filter((v) => v.habit === h);
-      return { back: Math.max(...vs.map((v) => v.extent.back)), front: Math.max(...vs.map((v) => v.extent.front)) };
+      return { back: Math.max(...vs.map((v) => v.extent.back)), front: Math.max(...vs.map((v) => v.extent.front)), side: Math.max(...vs.map((v) => v.extent.side)), bottom: Math.min(...vs.map((v) => v.extent.bottomMin)) };
     }) : undefined;
     const rows = avenueTrees({
       roads: build.graph.roads, nodeX: world.streets.x, nodeY: world.streets.y, degree: world.signals.degree, names,
       raster: placeOn, surfAt: (x, z) => groundMap.surfAt(x, z), walls: build.walls, mapped, poles, lamps: tall, crossings: crossingPts,
-      extents, foot: pv.length ? Math.max(...pv.map((v) => v.footRadius)) : undefined,
+      extents, foot: pv.length ? Math.max(...pv.map((v) => v.footRadius)) : undefined, footprints: houses,
     });
     avenue = new AvenueRows(rows.trees, city.cards);
     dressPits(avenue.pits, treeFeet(rows.trees));
     if (view) avenue.useView(view);
-    avenueStats = rows.stats;
+    avenueStats = rows.stats; avenueCrowns = rows.crowns;
     stage.scene.add(avenue.group);
     if (extents) {
       const rowsRef = avenue;
@@ -1651,5 +1656,23 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
   const draws = () => drawCensus(stage.renderer, () => stage.stats?.current ?? '', () => { advance(0); });
   /** the flat layers' passes, for a comparison: `flat(true)` one pass, `flat(false)` three's two */
   const flat = (on: boolean) => singlePass(flatLayers, on);
-  (window as any).__milano = { draws, flat, flatLayers, cull: CULL, view, world, stage, rig, city, build, perf, setMode, ui, advance, hold, capture, shot, place, bench, census, ab, abDrive, trial, worstFrames, spreadOf, avenueRows: avenue, hero, THREE_: THREE, VIEWS, ROAD, roadLayer, LOOKS, overhead, life, parked, modelTraffic, tramView, groundMap, furniture, lampPosts, culler, avenue, avenueStats };
+  /** the placement rules' check of everything placed, as drawn (src/render/world/placementAudit.ts) */
+  const audit = () => {
+    const box = (m: THREE.InstancedMesh) => { const g = m.geometry; if (!g.boundingBox) g.computeBoundingBox(); const b = g.boundingBox!; return b.max.x - b.min.x; };
+    const plain = furniture.instanced.filter((m) => !(m.geometry instanceof THREE.SphereGeometry));
+    return auditPlacements({
+      // (the roadway as drawn: not the tunnels' surface, which trees and lamps may stand over)
+      houses, road: { isRoad: (x: number, y: number) => world.surface.isRoad(x, y) && !world.surface.isUnder(x, y) }, forest: city.forest, avenue, avenueCrowns,
+      all: (m) => culler.all(m),
+      kit: kit ? [kit.tall.mesh, kit.kerb.mesh] : [],
+      meshes: [
+        { part: 'lampione', mesh: lampPosts as THREE.InstancedMesh, foot: 0.25 },
+        { part: 'tram_pole', mesh: overhead?.poles, foot: 0.3 },
+        ...(life?.meshes ?? []).map((m, i) => ({ part: i ? 'bin' : 'bollard', mesh: m, foot: i ? 0.3 : 0.12 })),
+        ...plain.map((m) => (box(m) > 2.5 ? { part: 'shelter', mesh: m, foot: 0, box: [3.7, 1.6] as [number, number] } : { part: 'signal or sign', mesh: m, foot: 0.2 })),
+      ],
+      wires: overhead?.wires ?? null, parked: world.parked?.spots,
+    });
+  };
+  (window as any).__milano = { draws, flat, flatLayers, cull: CULL, view, world, stage, rig, city, build, perf, setMode, ui, advance, hold, capture, shot, place, bench, census, ab, abDrive, trial, worstFrames, spreadOf, audit, avenueRows: avenue, hero, THREE_: THREE, VIEWS, ROAD, roadLayer, LOOKS, overhead, life, parked, modelTraffic, tramView, groundMap, furniture, lampPosts, culler, avenue, avenueStats };
 }

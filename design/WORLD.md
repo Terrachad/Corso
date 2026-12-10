@@ -340,3 +340,192 @@ at F2, the north-east edge from 400 m and F3, both switches, same tab order.
 
 This sitting held no lock at its end, left no waiting `acquire` (its ticket and its orphaned waiter were removed)
 and started no server.
+
+## Eighth sitting (2026-12-10): the map checked whole; houses, trees, poles and lanes by rules
+
+Branch `world-fit` (from 1216187). The owner's words, with two frames: over Via Giuseppe Ferrari, "There is a road
+going through the curb directly … and building intesecting the street"; "find all issues like this so the training
+doesnt gets crashes when there isn't none. Do a programatic approach which check all map directly"; at a park, "There
+is also trees inside of buldings ecc, do a programatic approach to build it properly"; and then "Also check lamps and
+poles inside buildings". Frames are in `review/` (`wf-b-*` before, `wf-a-*` after, 1891 x 884, look `afternoon`, the
+live harness on port 5198), plans of spots as `wf-plan-*`, `wf-spot-*`.
+
+### The checker (`tools/world/check-map.ts`, about 15 s) and the page's audit (`__milano.audit()`)
+
+- `node node_modules/tsx/dist/cli.mjs tools/world/check-map.ts` (`MAP_FILE=` another city file, `OUT=` another name,
+  `BARE=1` the placement raster without the houses, `ROUTE_BODY=0` the old lane rule). Writes `review/map-check.json`
+  (counts, findings in spots merged within 15 m, each with its street) and `review/map-check.png` (the map at 2 m a
+  pixel, a dot per finding, a swatch per kind down the left edge in the order of the JSON's `legend`).
+  `tools/world/spot-map.ts <x> <z> [half] [out.png] [findings.json]` draws one spot: drawn asphalt, the tunnels' and
+  passages' surface, houses (ground-standing dark, raised blue, red where a house stands on the asphalt), centre
+  lines (two-way black, one-way blue, tunnel purple), nodes, trams, the checker's findings as rings.
+- **Lanes, exhaustively.** Every allowed turn a → v → b at every node (one-way streets, turn bans, no U-turns), built
+  as the lane line a car follows (`Route`, with one more node of the most straight-on street before and after, so a
+  bend shares its straights as on a trip), walked every 0.5 m from the middle of a → v to the middle of v → b with
+  the crash test itself (`bodyOnRoad`, the four corners and the nose, as `Agent.onRoad`). Also the car's whole body
+  in a house that stands on the ground (raised ones apart), on a parked car (the simulation's own two-circle test),
+  on asphalt drawn as lawn, square or footpath (markings and zebras are paint on the road, not counted). What no trip
+  drives is listed apart, not dropped: bends under 3.5 m (training's trips have none, the planner goes round them),
+  turns into a street with no way on but back, the last 9 m before a dead end, starts no trip can take, and the 25 m
+  along the map's edge.
+- **Houses:** ground-standing footprints on the drawn asphalt (1 m2 or more), centre lines run through them.
+- **What is placed:** the city's worker run headless (the single trees as the page gets them, after `main.ts`'s
+  filter), then the page's own placers in `main.ts`'s order (furniture, tram overhead, lamps, rows, street life) with
+  the street kit's two batches recording each part. Feet in houses, crowns, lamp necks and spans into walls at their
+  heights, anything on a lane's swept path, parked cars in houses.
+- **The crown sizes are the renderer's:** the cards' (`cardTrees.ts crownExtent`), the grown planes' and limes'
+  (`public/models/trees-next/trees.json`), the lighter tier's (`public/models/trees.glb`, the near models' reach). The
+  table in `src/city/placement.ts` is checked against all three on every run; the checker stops if it has drifted.
+- `__milano.audit()` (any tier, on demand, 152 ms): every drawn instance read back (the kit's batches and plain
+  meshes through the distance culler's full lists, the Forest's and the rows' matrices, the tram wires' pieces, the
+  parked cars) and tested by the same rules. Returns `{ total, placed, found, spots }`. In the app after the
+  changes (`review/wf-shots-after.json`) it placed exactly what the checker counts (930 signals, 3,133 tram poles,
+  2,809 lamp posts, 4,821 bins, 5,205 bollards, 1,924 panettoni, 11,418 trees, 2,295 row trees, 15,838 parked cars)
+  and found the residuals below; its first run also found 3 bus shelters with a corner over the kerb, which neither
+  the placer nor the checker tested: both do now (238 shelters, none over the kerb).
+
+### What was wrong, and where it is fixed
+
+1. **The owner's frame is the Cavalcavia Eugenio Bussa** (a bridge, layer 2) where it crosses the tram on Via
+   Giuseppe Ferrari, at about (-330, -1630), not (-600, -1740). In a flat city its deck runs at grade, straight
+   through Porta Garibaldi's station building (OSM 251066029) and on with its parked cars (`wf-b-ferrari.jpg`,
+   `wf-b-bridge.jpg`, plan `wf-plan-bussa-before.png`). **Fix (`tools/build-map.mjs`, new step "the roadway yields to
+   the houses"):** a ground-standing house under a bridge's deck gives way to the deck (2 houses, cut into 3 pieces;
+   the first piece keeps the house's place in the list, so every other house keeps the looks seeded by its index).
+   `wf-a-bridge.jpg`, `wf-plan-bussa-after.png`: the street runs between the two pieces and on.
+   **And the "road going through the curb":** the two pieces of Via Giuseppe Ferrari under the Cavalcavia are tagged
+   `covered=yes`, and the pipeline took any covered way for a tunnel: driven out of sight, its asphalt not drawn, the
+   pavement and its kerb drawn straight across the street beside the tram. 19 drivable ways were so (Via Giuseppe
+   Ferrari, Piazza Luigi di Savoia and Piazza Sigmund Freud under the stations' galleries, Via Messina, 9 service
+   ways). **Fix:** a street only covered is drawn (a flat city draws what covers it at grade); where it runs inside a
+   house that stands on the ground, the passage rule below hides that piece (4 of them).
+2. **The roadway ran into 1,569 houses** (1,343 spots, 277 of them over 100 m2: Viale Emilio Caldara 451 m2, Via
+   Fratelli Castiglioni 404 m2). The roadway is each street's centre line buffered by a measured or guessed width
+   (only 66 ways carry a width tag), and where the centre line is off the middle of the street or the width is
+   guessed wide, the buffer runs into the facades. Everything measured from the kerb followed it in: 597 parked cars,
+   538 lamp posts, 1,155 bins, 814 bollards, 336 panettoni, 220 tram poles, 83 signals. **Fix:** the houses standing
+   on the ground cut the roadway with 40 cm to spare (the car drives on a 0.5 m raster that reads a cell by its
+   centre). Where a street's centre line itself runs inside a house, that piece is a passage, driven out of sight like
+   a tunnel (7: Via Nicola Piccinni 35 m, Via Anselmo Ronchetti 16.5 m, Corso di Porta Nuova 15 m, Viale Monte Grappa,
+   Via Servio Tullio and two more). Platform canopies are open below and cut nothing. `HOUSES=0` builds the old map.
+   Drawn asphalt 2,846,831 m2 to 2,749,911 m2 (-3.4 %); the tunnels' and passages' surface 12,520 m2 to 12,973 m2.
+3. **Nothing placed knew the houses.** The placers measured the kerb and tested a disc against the roadway only;
+   trees were nudged off asphalt and footpaths only; the rows fitted the crown's back to the nearest wall of any
+   height and ignored its sides. **Fix: `src/city/placement.ts`, one module every placer calls.**
+   - A foot stands outside every ground-standing footprint (underside under 4.5 m). The test is folded into the
+     placement raster (`withFootprints`: `occupied` beside `isRoad`), so `offRoad` and `settle`
+     (`streetRules.ts`) keep every disc out of the roadway and the houses in one test, for signals, signs, shelters,
+     lamps, tram poles, bollards, bins, racks, kiosks and the worker's trees alike; kerbs are still measured on the
+     roadway alone. The houses come to the page in the worker's `map` message (typed arrays, transferred).
+   - A crown is an ellipse in the tree's own frame (its reach behind, in front and to the side, as drawn), from its
+     lowest leaves up; it must stay 40 cm clear of every wall of a building standing at those heights. A tree is
+     nudged away from the wall (up to 2.5 m, the foot still clear), then grown smaller down to 0.6, else not planted.
+     The Forest's kind, turn and stretch come from the same module (`forestKind`, `forestTurn`, `forestStretch`), so
+     the worker fits the crown the page draws. Rows: after the habit is picked by the room behind, the whole crown is
+     tested the same way, shrunk by up to a fifth, else the next habit, else no tree.
+   - Tram overhead: the walk out from the track stops at the first wall the span would meet at its heights (raised
+     storeys over the pavement included) and at the first house on the ground. A pole stands in the open before
+     both, its shaft clear of anything overhead; with no room for one, the span is anchored on the facade if the house
+     stands at the span's height (444 spans), else not hung (5). A pole and its span go together.
+   - Lamp posts: the shaft clear of anything overhead up to the lantern, the swan neck (1.9 m at 8.2 to 9.5 m) clear
+     of the walls at that height.
+4. **Lanes.** `Route` kept a band 1.1 m either side of the line on the road, while training scores a crash on the
+   body's four corners and nose, 2 m ahead and behind. On the old map 48 lane pieces where trips drive put a body
+   corner off the asphalt for a car on its line (a crash before it did anything wrong), and 286 ran a body through a
+   house (no crash, as houses are not colliders, but a car through a wall on screen). Cutting the houses out of the
+   roadway turned most of those 286 into lanes that fit and some into misfits. **Fixes (`src/sim/route.ts`,
+   `vehicle.ts`, `trips.ts`, `world.ts`):** one body test (`bodyOnRoad`) for the agent, the lanes and the checker; the
+   lane rule tests the body at each sample and half a metre and a metre either way; arcs are fitted so the body stays
+   on where one can be; a last pass walks the line every half metre and eases failing pieces sideways (15 cm steps,
+   at most 1 m); what still fails is recorded on the route (`offRoadAt`). **Trips refuse such routes and the planner
+   goes round them, as for bends under 3.5 m; a trip begins only where the car stands on the road.** So a training
+   trip never asks a car that follows its line to leave the roadway. `ROUTE_BODY=0` keeps the old lane rule but not
+   the old trips (the refusal stays on). The hero's planner takes a plan with a misfit only when no attempt is clean
+   (it does the same with tight bends): of the 306 landmark-to-landmark plans none came back with one (40 keep a
+   bend under 3.5 m, 39 at HEAD), 2 % longer on average (3.22 km against 3.16), 19.7 ms a plan against 10.4 at HEAD
+   (Route itself +40 %, 0.71 to 1.00 ms a km; the rest is planning again round refused turns). `tripTo` has no
+   caller.
+5. The pavement check (`tools/world/check-pavement.ts`) read the asphalt outline from the build, which since the map
+   message split no longer carries it: it failed at HEAD. Fixed first; its hashes are now the new ground's.
+
+### Counts, the same checker on both (before: HEAD's sources and map; after: `world-fit`)
+
+| finding | before (items / spots) | after |
+|---|---|---|
+| houses on the drawn asphalt | 1,569 / 1,343 | 0 |
+| centre lines through a ground-standing house | 4 / 4 | 7 / 7, now passages (driven out of sight) |
+| lane pieces off the asphalt where trips drive | 48 (35 in the trips' area, 23 spots) | 65 (63, 44 spots), all refused by trips and the planner |
+| lane pieces with the body through a house | 286 (270, 130 spots) | 24 (24, 19 spots), the same places as above |
+| parked cars in a house | 597 / 205 | 3 / 3 |
+| feet in a house: lamp posts, bins, bollards, panettoni, tram poles, signals, signs | 3,209 / 1,698 (538, 1,155, 814, 336, 220, 83, 63) | 1 (a panettone, Via Fieno) |
+| lamp necks into a wall | 420 | 0 |
+| tram spans through a wall | 181 | 0 (+ 2 contact-wire pieces, below) |
+| single trees: foot in a house / crown into a wall | 350 / 2,034 | 0 / 0 |
+| row trees: crown into a wall | 81 | 0 |
+
+What stands now (before, after): single trees 12,397, 11,418: of the 5,955 mapped street trees 5,287 were planted,
+now 4,929; the parks' scatter 7,267, now 6,643 (the worker moved 865 trees, shrank 426, did not plant 1,652
+candidates: 1,026 mapped, 626 in parks; 124 of all those for the lighter tier's wider planes); row trees 2,414, 2,300
+(166 found no room among the walls); tram poles 3,355, 3,133 (+444 facade anchors); lamp posts 3,205, 2,809; signals 1,004, 930; bins 6,101,
+4,821; bollards 6,603, 5,205; panettoni 2,257, 1,924; shelters 237, 238; parked cars 15,491, 15,838. Turns with a bend under 3.5 m (no
+trip takes them) 403, 450. Route construction 0.71 to 1.00 ms a km of route, warm (+40 %); 200 random trips 2.0 to 2.3 s,
+all found.
+
+### Seen (`review/wf-a-*` against `wf-b-*`)
+
+- `wf-a-ferrari.jpg` against `wf-b-ferrari.jpg` (the owner's view, shot after every fix): Via Giuseppe Ferrari is
+  drawn under the Cavalcavia from the tram to the station building, kerbed along its sides with cars parked on both,
+  where before the pavement and its kerb ran across it and the street was a paved square. The long roof still seems
+  to cross the Cavalcavia's street from this height: its gap is drawn higher up the frame than the street by the
+  roof's height (the cut facade shows in it); the plan and the low frames agree.
+- `wf-a-bridge.jpg`, `wf-a-bridge-low.jpg`: the Cavalcavia's street runs between the station building's two pieces
+  and on; before (`wf-b-bridge.jpg`) it ended in its wall with a parked car against it.
+- `wf-a-trees-sempione.jpg` (the curved one-storey pavilion in Parco Sempione, the owner's second frame): no stem on
+  its roof, no crown through it; one pine's crown, its lowest leaves above the 5 m roof, overhangs the eave, as the
+  rule allows.
+- `wf-a-colombo.jpg`: the tram pole that stood in the wall corner on Corso Cristoforo Colombo, and its span into the
+  wall, are gone.
+- `wf-a-spiga.jpg`: Via della Spiga, its facades as before (a first build spliced the bridge's extra piece into the
+  list of houses and every later house took another's looks; the pieces now keep their places), its lamps and bins
+  out of the walls. `wf-a-trees-arco.jpg`, `wf-a-ciovassino.jpg`, `wf-a-view-a.jpg` as checks of nothing else
+  moved; the page loaded in 14.8 s with no failure in its marks.
+
+- The other tiers load this code (the houses' message, their index on the page, the lighter tier's crowns):
+  `?v=next&lite=1` ready in 12.8 s, `wf-a-lite-sempione.jpg` and `wf-a-lite-bridge.jpg` (no tree on the pavilion,
+  the street between the station's pieces); its audit found 3 bus shelters with a corner in a house, as that tier
+  gives the furniture no wall list: the shelter's corners now ask the placement raster, which carries the houses on
+  every tier (under node, the same call: 266 shelters, none in a house). The plain app, ready in 10.7 s,
+  `wf-a-plain-*.jpg`: its audit finds only the 3 parked cars below.
+
+### Left, with the reason
+
+- **44 spots (63 lane pieces) where a turn is refused** because the body does not fit on the roadway as cut: junction
+  corners where a house corner now meets the turn (Via Luigi Settembrini, Via Francesco Viganò, Via Bagnera), side
+  streets' mouths, 4 passages narrower than a car (Passaggio Mario Achille Severgnini). Listed in
+  `review/map-check-after.json` (`lane.offAsphalt`). Trips and plans go round them; a street left with no fitting
+  turn is not driven that way. The cure at source, where it matters, is the street's width or centre line in the
+  pipeline, spot by spot.
+- 2 contact-wire pieces through the Porta Ticinese gate (the tram runs through its arches, mapped as a solid house).
+- 3 parked cars in a house (Via Filippo Sassetti, Via Sant'Eufemia, Corso di Porta Romana): `parking.ts` tests the
+  car's centre-line ends and its kerb side only; a house corner can still touch a far corner.
+- **1 spot where a lane runs into a parked car** (Viale Umbria, (1896, 1924), 2 lane pieces, before and after): a
+  collision for a car on its line, which `offRoadAt` does not see. `parking.ts` checks the lanes along the street,
+  not a turn's arc at its end; the spot should go.
+- 1 panettone foot touching a facade (Via Fieno): the disc test samples nine points.
+- 224 parked cars with a corner over the kerb by more than 5 cm (a kerb that is not parallel to the street there):
+  seen only, not a crash.
+- 17 low crowns (under 2 m) over a lane, Viale Francesco Crispi, Corso di Porta Vittoria: a car's roof is lower.
+- A house cut whole by a bridge would still shift the indices after it (none in this map).
+- **For training:** the drivable surface and the lane lines changed, and trips through the refused turns are no
+  longer drawn; the trip sets of a seed differ from before. The shipped brain has not been driven on this map.
+
+### Ground hashes (`check-pavement.ts`)
+
+Before: position d74760a1, index eaa162e0, surf a3712e06, color 2bc6fcb5, outline 9b68628c. After: position
+ac9b54f2, index 34325acb, surf 902ea5ec, color c5ca6917, outline 283304a2. Pavement, kerb and bed meshes sound.
+
+### Load, not timed
+
+One load each, not controlled (my own node jobs ran beside the two before): the worker's trees part 0.97 s and
+2.57 s before, 1.37 s after; the boot from the street furniture to the tree rows (where the houses' index is built
+on the page) 1.16 s and 0.99 s before, 1.28 s after. A timed pair on a quiet machine is owed.

@@ -10,16 +10,20 @@ const fnv = (b: ArrayBufferView) => {
   for (let i = 0; i < u.length; i++) { h ^= u[i]; h = Math.imul(h, 0x01000193); }
   return (h >>> 0).toString(16).padStart(8, '0');
 };
-const WANT = { position: 'd74760a1', index: 'eaa162e0', surf: 'a3712e06', color: '2bc6fcb5', outline: '9b68628c' };
+// (since 2026-12-10 the houses cut the roadway, tools/build-map.mjs: before, d74760a1 eaa162e0 a3712e06 2bc6fcb5 9b68628c)
+const WANT = { position: 'ac9b54f2', index: '34325acb', surf: '902ea5ec', color: 'c5ca6917', outline: '283304a2' };
 
 const g = globalThis as any;
 const t0 = performance.now();
+// (the map's own layers come first, in a message of their own: the asphalt outline is among them)
+let map: any = null;
 g.self = {
   postMessage(m: any) {
     if (m.type === 'error') { console.error('worker error', m); process.exit(1); }
+    if (m.type === 'map') { map = m.map; return; }
     if (m.type !== 'done' && !m.build && !m.ground) return;
     const b = m.build ?? m;
-    const got = { position: fnv(b.ground.position), index: fnv(b.ground.index), surf: fnv(b.ground.surf), color: fnv(b.ground.color), outline: fnv(Int32Array.from(b.asphalt.coords)) };
+    const got = { position: fnv(b.ground.position), index: fnv(b.ground.index), surf: fnv(b.ground.surf), color: fnv(b.ground.color), outline: fnv(Int32Array.from((b.asphalt ?? map.asphalt).coords)) };
     let bad = 0;
     for (const k of Object.keys(WANT) as (keyof typeof WANT)[]) { const ok = got[k] === WANT[k]; if (!ok) bad++; console.log(`${ok ? 'same   ' : 'CHANGED'} ground ${k} ${got[k]}`); }
     const pv = b.pavement;

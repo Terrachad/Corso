@@ -349,6 +349,11 @@ for (const w of ways.values()) {
   if (!t || !anyInBox(w.nodes)) continue;
   const tunnel = t.tunnel && t.tunnel !== 'no' || num(t.layer) < 0 || t.covered === 'yes';
   if (t.highway && DRIVE[t.highway] && t.area !== 'yes') {
+    // (a street only `covered` runs under something at street level: a bridge's deck, a station's gallery, an upper
+    // storey. In a flat city that is drawn at grade, so the street is drawn too: as a tunnel it was driven out of
+    // sight with the pavement and its kerb drawn across it, as Via Giuseppe Ferrari under the Cavalcavia Eugenio
+    // Bussa. Where it runs inside a house that stands on the ground, the passage rule hides that piece.)
+    const tunnel = t.tunnel && t.tunnel !== 'no' || num(t.layer) < 0;
     // tunnels are real roads (the underpasses, the ramp under Torre UniCredit): driven, but out of sight. TUNNELS=0
     // drops them as before 2026-11-28, when the ramps down into them were left as dead ends
     if (tunnel && process.env.TUNNELS === '0') continue;
@@ -651,9 +656,9 @@ const bufferedTunnel = [];
   for (const [w, paths] of byWidthT) bufferedTunnel.push(...offsetPaths(paths, (w / 2) * 100, false));
 }
 const KERB_RADIUS = 350; // cm: rounded inside corners at junctions, like real kerbs
-const asphaltPaths = offsetPaths(offsetPaths(unionPaths(buffered), KERB_RADIUS, true), -KERB_RADIUS, true);
+// (the roadway as the buffered streets give it; the houses cut it later, once they are final: see `layRoadway`)
+const roadwayPaths = offsetPaths(offsetPaths(unionPaths(buffered), KERB_RADIUS, true), -KERB_RADIUS, true);
 const SIDEWALK = 260; // cm of pavement along every street
-const sidewalkPaths = offsetPaths(asphaltPaths, SIDEWALK, true);
 // cut into 250 m tiles: small polygons triangulate fast and rasterise independently
 const tiled = (paths) => {
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
@@ -682,48 +687,53 @@ const tiled = (paths) => {
   }
   return out;
 };
-const asphalt = tiled(asphaltPaths);
-// tunnels: driven, never drawn. Their surface where it isn't the street above (the ramps and the tunnel itself), so
-// the simulation's road includes it and the renderer can tell a car underground
-const under = (() => {
-  if (!bufferedTunnel.length) return [];
-  const c = new Clipper.Clipper();
-  c.AddPaths(unionPaths(bufferedTunnel), Clipper.PolyType.ptSubject, true);
-  c.AddPaths(asphaltPaths, Clipper.PolyType.ptClip, true);
-  const out = new Clipper.Paths();
-  c.Execute(Clipper.ClipType.ctDifference, out, Clipper.PolyFillType.pftNonZero, Clipper.PolyFillType.pftNonZero);
-  return tiled(out);
-})();
-// stone streets: the same buffers, per surface kind, cut to the asphalt outline (rendering only: the car
-// drives on `asphalt`, which this does not touch). Square ends: a change of paving is a straight seam.
-const surfaces = [];
-for (const kind of [1, 2, 3]) {
-  const byW = new Map();
-  roads.forEach(([, w, f, , ids], i) => {
-    if (roadSurf[i] !== kind || f & 32) return;
-    const key = Math.round(Math.max(w / 10, 4.4) * 2) / 2;
-    if (!byW.has(key)) byW.set(key, []);
-    byW.get(key).push(ids.map((id) => ({ X: gNodes[id * 2] * CM, Y: gNodes[id * 2 + 1] * CM })));
-  });
-  if (!byW.size) continue;
-  const buf = [];
-  for (const [w, ps] of byW) {
-    const co = new Clipper.ClipperOffset(2, 20);
-    co.AddPaths(ps, Clipper.JoinType.jtRound, Clipper.EndType.etOpenButt);
-    const o = new Clipper.Paths(); co.Execute(o, (w / 2) * 100 + 40); buf.push(...o);
+// the drawn roadway and what follows from it: the asphalt (tiled), the tunnels' and passages' surface where it is not
+// the street's, the stone streets cut to the asphalt, the pavement band along it
+const layRoadway = (asphaltPaths, passagePaths) => {
+  const asphalt = tiled(asphaltPaths);
+  // tunnels: driven, never drawn. Their surface where it isn't the street above (the ramps and the tunnel itself), so
+  // the simulation's road includes it and the renderer can tell a car underground
+  const under = (() => {
+    if (!bufferedTunnel.length && !passagePaths.length) return [];
+    const c = new Clipper.Clipper();
+    c.AddPaths(unionPaths([...bufferedTunnel, ...passagePaths]), Clipper.PolyType.ptSubject, true);
+    c.AddPaths(asphaltPaths, Clipper.PolyType.ptClip, true);
+    const out = new Clipper.Paths();
+    c.Execute(Clipper.ClipType.ctDifference, out, Clipper.PolyFillType.pftNonZero, Clipper.PolyFillType.pftNonZero);
+    return tiled(out);
+  })();
+  // stone streets: the same buffers, per surface kind, cut to the asphalt outline (rendering only: the car
+  // drives on `asphalt`, which this does not touch). Square ends: a change of paving is a straight seam.
+  const surfaces = [];
+  for (const kind of [1, 2, 3]) {
+    const byW = new Map();
+    roads.forEach(([, w, f, , ids], i) => {
+      if (roadSurf[i] !== kind || f & 32) return;
+      const key = Math.round(Math.max(w / 10, 4.4) * 2) / 2;
+      if (!byW.has(key)) byW.set(key, []);
+      byW.get(key).push(ids.map((id) => ({ X: gNodes[id * 2] * CM, Y: gNodes[id * 2 + 1] * CM })));
+    });
+    if (!byW.size) continue;
+    const buf = [];
+    for (const [w, ps] of byW) {
+      const co = new Clipper.ClipperOffset(2, 20);
+      co.AddPaths(ps, Clipper.JoinType.jtRound, Clipper.EndType.etOpenButt);
+      const o = new Clipper.Paths(); co.Execute(o, (w / 2) * 100 + 40); buf.push(...o);
+    }
+    // close the seams (grow 6 m, shrink 6 m): stone areas get clean edges at junctions instead of cut-off corners
+    const closed = offsetPaths(offsetPaths(unionPaths(buf), 600, true), -600, true);
+    const c = new Clipper.Clipper();
+    c.AddPaths(closed, Clipper.PolyType.ptSubject, true);
+    c.AddPaths(asphaltPaths, Clipper.PolyType.ptClip, true);
+    const inter = new Clipper.Paths();
+    c.Execute(Clipper.ClipType.ctIntersection, inter, Clipper.PolyFillType.pftNonZero, Clipper.PolyFillType.pftNonZero);
+    // a stone patch smaller than ~a stretch of street is an OSM fragment, not a stone street: leave it asphalt
+    const big = inter.filter((r) => Math.abs(Clipper.Clipper.Area(r)) > 260 * 1e4 || Clipper.Clipper.Area(r) < 0);
+    for (const p of tiled(big)) surfaces.push({ kind, ...p });
   }
-  // close the seams (grow 6 m, shrink 6 m): stone areas get clean edges at junctions instead of cut-off corners
-  const closed = offsetPaths(offsetPaths(unionPaths(buf), 600, true), -600, true);
-  const c = new Clipper.Clipper();
-  c.AddPaths(closed, Clipper.PolyType.ptSubject, true);
-  c.AddPaths(asphaltPaths, Clipper.PolyType.ptClip, true);
-  const inter = new Clipper.Paths();
-  c.Execute(Clipper.ClipType.ctIntersection, inter, Clipper.PolyFillType.pftNonZero, Clipper.PolyFillType.pftNonZero);
-  // a stone patch smaller than ~a stretch of street is an OSM fragment, not a stone street: leave it asphalt
-  const big = inter.filter((r) => Math.abs(Clipper.Clipper.Area(r)) > 260 * 1e4 || Clipper.Clipper.Area(r) < 0);
-  for (const p of tiled(big)) surfaces.push({ kind, ...p });
-}
-const sidewalk = tiled(sidewalkPaths);
+  const sidewalk = tiled(offsetPaths(asphaltPaths, SIDEWALK, true));
+  return { asphalt, under, surfaces, sidewalk };
+};
 // footways, pedestrian streets, park paths: one clean network the same way (no per-segment joins)
 const footPaths = (() => {
   const byW = new Map();
@@ -849,6 +859,107 @@ const furniture = { signals: [], stops: [], giveWays: [], crossings: [], busStop
   for (let k = buildings.length - 1; k >= 0; k--) if (drop.has(items[k])) buildings.splice(k, 1);
   console.log('coincident buildings removed', drop.size, 'partial overlaps trimmed', trimmed);
 }
+
+// ---------- the roadway yields to the houses, the houses to the bridges ----------
+// OSM draws the buildings precisely; the roadway is each street's centre line buffered by a width that is measured
+// or guessed, and on 1,574 houses it ran into their walls: parked cars, lamps, bins and kerbs stood inside them, and
+// lanes clipped their corners. So the houses that stand on the ground cut the roadway, with HOUSE_MARGIN to spare
+// (the car drives on a 0.5 m raster that reads a cell by its centre). Two exceptions:
+//  - a bridge: in a flat city its deck runs at grade, so the house under it is cut instead (the Cavalcavia Eugenio
+//    Bussa ran into Porta Garibaldi's station building, the owner's frame of 2026-12-10);
+//  - a passage: where a street's centre line itself runs inside a house, that piece of street is driven out of sight,
+//    like a tunnel (a gateway into a courtyard, a street under a building).
+// HOUSES=0: as before.
+const GROUND_CLEAR = 4.5; // m: a building whose underside is lower stands on the ground (src/city/placement.ts)
+const HOUSE_MARGIN = 40, BRIDGE_MARGIN = 50; // cm
+const houseLog = { bridgeCut: 0, bridgePieces: 0, passages: 0, asphaltBefore: 0, asphaltAfter: 0 };
+let asphaltPaths = roadwayPaths, passagePaths = [];
+if (process.env.HOUSES !== '0') {
+  const toP = (r) => r.map(([x, y]) => ({ X: x * CM, Y: y * CM }));
+  const fromP = (p) => p.map((q) => [Math.round(q.X / CM), Math.round(q.Y / CM)]);
+  const ground = (b) => b.mh < GROUND_CLEAR && !b.canopy;
+  const boxP = (ps) => { let a = Infinity, b = Infinity, c = -Infinity, d = -Infinity; for (const p of ps) for (const q of p) { if (q.X < a) a = q.X; if (q.X > c) c = q.X; if (q.Y < b) b = q.Y; if (q.Y > d) d = q.Y; } return [a, b, c, d]; };
+  const meet = (p, q) => !(p[2] < q[0] || q[2] < p[0] || p[3] < q[1] || q[3] < p[1]);
+  const areaP = (ps) => ps.reduce((t, r) => t + Clipper.Clipper.Area(r), 0) / 1e4;
+  // (outer rings counter-clockwise to Clipper, courtyards clockwise, as offsets and fills expect)
+  const rings = (b) => [toP(b.outer), ...b.holes.map(toP)].map((r, i) => (Clipper.Clipper.Orientation(r) === (i === 0) ? r : r.slice().reverse()));
+  const polysOf = (tree) => {
+    const out = [];
+    const walk = (node) => { for (const ch of node.Childs()) if (!ch.IsHole()) { out.push({ outer: fromP(ch.Contour()), holes: ch.Childs().map((h) => fromP(h.Contour())) }); for (const h of ch.Childs()) walk(h); } };
+    walk(tree);
+    return out.map((p) => ({ outer: clean(p.outer), holes: p.holes.map(clean).filter(Boolean) })).filter((p) => p.outer);
+  };
+  // 1) the houses under a bridge's deck give way to it
+  const deck = [];
+  for (const [, w, f, , ids] of roads) if (f & 4 && !(f & 32)) deck.push(...offsetPaths([ids.map((id) => ({ X: gNodes[id * 2] * CM, Y: gNodes[id * 2 + 1] * CM }))], (Math.max(w / 10, 4.4) / 2) * 100 + BRIDGE_MARGIN, false));
+  const decks = unionPaths(deck), deckBox = decks.map((d) => boxP([d]));
+  // (a house cut in two keeps its place in the list, so every other house keeps its own and the looks seeded by it;
+  // the further pieces go at the end)
+  const extra = [];
+  for (let i = buildings.length - 1; i >= 0; i--) {
+    const b = buildings[i];
+    if (!ground(b)) continue;
+    const rs = rings(b), bb = boxP(rs);
+    const hit = decks.filter((_, j) => meet(bb, deckBox[j]));
+    if (!hit.length) continue;
+    const c = new Clipper.Clipper();
+    c.AddPaths(rs, Clipper.PolyType.ptSubject, true);
+    c.AddPaths(hit, Clipper.PolyType.ptClip, true);
+    const tree = new Clipper.PolyTree();
+    c.Execute(Clipper.ClipType.ctDifference, tree, Clipper.PolyFillType.pftNonZero, Clipper.PolyFillType.pftNonZero);
+    const rest = polysOf(tree).filter((p) => Math.abs(area2(p.outer)) / 200 > 2);
+    const after = rest.reduce((t, p) => t + Math.abs(area2(p.outer)) / 200 - p.holes.reduce((u, h) => u + Math.abs(area2(h)) / 200, 0), 0);
+    if (after > areaP(rs) - 0.5) continue;
+    houseLog.bridgeCut++; houseLog.bridgePieces += rest.length;
+    const pieces = rest.map((p) => ({ ...b, outer: orient(p.outer, true), holes: p.holes.map((h) => orient(h, false)) }));
+    if (pieces.length) { buildings[i] = pieces[0]; extra.push(...pieces.slice(1)); } else buildings.splice(i, 1);
+  }
+  buildings.push(...extra);
+  // 2) the houses standing on the ground cut the roadway, grown by the margin
+  const own = [];
+  for (const b of buildings) if (ground(b)) own.push(...rings(b));
+  const houses = unionPaths(own);
+  const grown = offsetPaths(houses, HOUSE_MARGIN, true);
+  {
+    const c = new Clipper.Clipper();
+    c.AddPaths(roadwayPaths, Clipper.PolyType.ptSubject, true);
+    c.AddPaths(grown, Clipper.PolyType.ptClip, true);
+    const out = new Clipper.Paths();
+    c.Execute(Clipper.ClipType.ctDifference, out, Clipper.PolyFillType.pftNonZero, Clipper.PolyFillType.pftNonZero);
+    houseLog.asphaltBefore = Math.round(areaP(roadwayPaths)); houseLog.asphaltAfter = Math.round(areaP(out));
+    asphaltPaths = out;
+  }
+  // 3) a street's centre line inside a house: that piece is a passage, its surface the street's width round it, within
+  // the grown house (so it meets the cut roadway at the facade)
+  const byW = new Map();
+  for (const [, w, f, , ids] of roads) {
+    if (f & 32) continue;
+    const key = Math.round(Math.max(w / 10, 4.4) * 2) / 2;
+    if (!byW.has(key)) byW.set(key, []);
+    byW.get(key).push(ids.map((id) => ({ X: gNodes[id * 2] * CM, Y: gNodes[id * 2 + 1] * CM })));
+  }
+  const pass = [];
+  for (const [w, lines] of byW) {
+    const c = new Clipper.Clipper();
+    for (const l of lines) c.AddPath(l, Clipper.PolyType.ptSubject, false);
+    c.AddPaths(houses, Clipper.PolyType.ptClip, true);
+    const tree = new Clipper.PolyTree();
+    c.Execute(Clipper.ClipType.ctIntersection, tree, Clipper.PolyFillType.pftNonZero, Clipper.PolyFillType.pftNonZero);
+    const inside = Clipper.Clipper.OpenPathsFromPolyTree(tree).filter((p) => p.length > 1 && Math.hypot(p[p.length - 1].X - p[0].X, p[p.length - 1].Y - p[0].Y) >= 50);
+    houseLog.passages += inside.length;
+    if (inside.length) pass.push(...offsetPaths(inside, (w / 2) * 100, false));
+  }
+  if (pass.length) {
+    const c = new Clipper.Clipper();
+    c.AddPaths(unionPaths(pass), Clipper.PolyType.ptSubject, true);
+    c.AddPaths(grown, Clipper.PolyType.ptClip, true);
+    const out = new Clipper.Paths();
+    c.Execute(Clipper.ClipType.ctIntersection, out, Clipper.PolyFillType.pftNonZero, Clipper.PolyFillType.pftNonZero);
+    passagePaths = out;
+  }
+}
+console.log('houses and the roadway:', houseLog);
+const { asphalt, under, surfaces, sidewalk } = layRoadway(asphaltPaths, passagePaths);
 
 // ---------- serialise ----------
 const flatRing = (r) => r.flat();

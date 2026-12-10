@@ -131,11 +131,14 @@ export class StreetFurniture {
       if (!spot) continue;
       // (the shelter is 3.7 m along the kerb and 1.6 m deep: where the pavement is too narrow for it, the stop goes
       // without. 43 of 323 stood inside a house and 51 more had their back within a metre of a front)
-      if (fronts) {
+      // (and none of its corners over the kerb or in a house: its disc fitted, its corners stood on the roadway at
+      // three stops, and in a house at three on the lighter tier, which has no wall list)
+      {
         let fits = true;
         for (const [b, a] of [[0, 0], [-1.9, 0.85], [1.9, 0.85], [0, 0.85], [-1.9, -0.75], [1.9, -0.75]]) {
           const x = spot[0] + ox * a + oz * b, z = spot[1] + oz * a - ox * b;
-          if (fronts.inside(x, z) || (a > 0 && fronts.dist(x, z, 1) < 0.3)) { fits = false; break; }
+          // (the houses through the placement raster on every tier; the fronts' distance where the walls came too)
+          if (raster.isRoad(x, z) || raster.occupied?.(x, z) || (fronts && (fronts.inside(x, z) || (a > 0 && fronts.dist(x, z, 1) < 0.3)))) { fits = false; break; }
         }
         if (!fits) { this.shelterSkipped++; continue; }
       }

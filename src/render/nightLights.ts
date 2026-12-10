@@ -6,6 +6,7 @@ import { getModel } from './vehicles';
 import { kerbDistance, settle, type Raster } from '../city/streetRules';
 import { LAMP_FIELD, bakeLampField } from './world/lampField';
 import { KIT_Y, type StreetKitBatches } from './models/streetKit';
+import type { Footprints } from '../city/placement';
 
 const glowMaterial = (color: number, uNight: { value: number }, shape: 'pool' | 'beam') =>
   new THREE.ShaderMaterial({
@@ -46,11 +47,14 @@ const glowMaterial = (color: number, uNight: { value: number }, shape: 'pool' | 
         }`,
   });
 
+/** how far the lampione's swan neck reaches out from its post (m) */
+export const ARM = 1.9;
 /**
  * Milanese lamp posts and their night pools (rule 6): along the main streets every ~30 m, alternating
  * sides, on the pavement behind the measured kerb; never inside a junction mouth, never next to a signal.
+ * `houses` (src/city/placement.ts): a post whose swan neck would reach into a wall at its height is not planted.
  */
-export function streetLamps(st: Streets, uNight: { value: number }, raster: Raster, degree: Uint16Array, poles: [number, number][], kit?: StreetKitBatches, hung: number[] = []) {
+export function streetLamps(st: Streets, uNight: { value: number }, raster: Raster, degree: Uint16Array, poles: [number, number][], kit?: StreetKitBatches, hung: number[] = [], houses?: Footprints) {
   const spots: number[] = [];
   const heads: number[] = [];
   const spacing = 30;
@@ -88,6 +92,9 @@ export function streetLamps(st: Streets, uNight: { value: number }, raster: Rast
       const kerb = kerbDistance(raster, cx, cy, nx, ny, 20);
       const spot = settle(raster, cx + nx * (kerb + 0.7), cy + ny * (kerb + 0.7), 0.25, 0.8);
       if (!spot || blocked(spot[0], spot[1])) continue;
+      // (the shaft clear of anything overhead up to the lantern, and the neck, 1.9 m back over the road at 8.2 to 9.5 m,
+      // clear of the walls at that height)
+      if (houses && (!houses.clear(spot[0], spot[1], 0.25, 0, 9.5) || houses.firstWall(spot[0], spot[1], spot[0] - nx * ARM, spot[1] - ny * ARM, 8.2, 9.5) >= 0)) continue;
       spots.push(spot[0], spot[1]);
       // the swan neck reaches back over the road
       heads.push(Math.atan2(-ny, -nx));

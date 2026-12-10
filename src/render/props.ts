@@ -3,6 +3,7 @@ import { uploadInstances, copy16 } from './instanceUpload';
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { withFade, type PlaneTrees, type TreeVariant } from './planeTrees';
 import { CULL, type View } from './cull';
+import { forestKind, forestTurn, forestStretch } from '../city/placement';
 
 // Procedural props: tree species with near/far levels of detail, Milanese lamp posts, chimneys.
 
@@ -213,10 +214,8 @@ export class Forest {
     const modelled = treeModels.size > 0 || !!cards;
     // streets are lined with planes and limes (and the odd purple plum); parks add poplars and stone pines
     const species: Species[] | string[] = modelled ? ['plane', 'lime', 'poplar', 'ornamental', 'pine'] : ['plane', 'lime', 'poplar', 'ornamental'];
-    const pick = (inPark: boolean, t: number) => {
-      if (!modelled) return inPark ? (t < 0.35 ? 0 : t < 0.6 ? 1 : t < 0.8 ? 2 : 3) : (t < 0.62 ? 0 : t < 0.9 ? 1 : 3);
-      return inPark ? (t < 0.3 ? 0 : t < 0.5 ? 1 : t < 0.65 ? 2 : t < 0.77 ? 3 : 4) : (t < 0.58 ? 0 : t < 0.88 ? 1 : 3);
-    };
+    // (the modelled kinds are the placement rules' own, src/city/placement.ts: the worker fitted each crown to them)
+    const pick = (inPark: boolean, t: number) => inPark ? (t < 0.35 ? 0 : t < 0.6 ? 1 : t < 0.8 ? 2 : 3) : (t < 0.62 ? 0 : t < 0.9 ? 1 : 3);
     const variants = modelled ? 2 : 1;
     for (let k = 0; k < species.length; k++) for (let v = 0; v < variants; v++) {
       const sp = species[k];
@@ -233,7 +232,7 @@ export class Forest {
     const n = trees.length / 4;
     for (let i = 0; i < n; i++) {
       const t = trees[i * 4 + 3];
-      const kind = pick(i >= streetTrees, t) * variants + (variants > 1 && ((t * 13.7) % 1) > 0.5 ? 1 : 0);
+      const kind = modelled ? forestKind(i >= streetTrees, t) : pick(i >= streetTrees, t);
       buckets[kind].push(i);
     }
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), sc = new THREE.Vector3();
@@ -243,8 +242,8 @@ export class Forest {
       const pos = new Float32Array(ids.length * 2);
       ids.forEach((i, j) => {
         const s = trees[i * 4 + 2], t = trees[i * 4 + 3];
-        q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, t * 6.283);
-        sc.set(s, s * (0.9 + ((t * 7.1) % 1) * 0.2), s);
+        q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, forestTurn(t));
+        sc.set(s, s * forestStretch(t), s);
         p.set(trees[i * 4], 0, trees[i * 4 + 1]);
         m4.compose(p, q, sc).toArray(mats, j * 16);
         pos[j * 2] = p.x; pos[j * 2 + 1] = p.z;
@@ -331,6 +330,9 @@ export class Forest {
     });
     this.lastR = -1;
   }
+
+  /** every tree as drawn, per kind (species x variant): its instance matrices, read-only (the placement audit) */
+  get instanceSets(): readonly { kind: number; mats: Float32Array }[] { return this.mats.map((mats, kind) => ({ kind, mats })); }
 
   /** (?v=next) trees out of sight are not drawn, unless their shadow is in sight */
   view: View | null = null;

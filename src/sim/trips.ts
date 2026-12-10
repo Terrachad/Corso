@@ -34,7 +34,10 @@ export function randomTrip(st: Streets, rng: Rng, names: string[], o: TripOption
     if (o.bounds && !inside(st, nodes, o.bounds)) continue; // trips never leave the mapped area
     const r = new Route(st, nodes, names);
     // no hairpins tighter than a car can follow (acute junction turns, U-turns through short stubs)
-    if (r.length >= o.min && r.length <= o.max && r.minRadius >= (o.minRadius ?? 3.5)) return r;
+    // (and a start where the car stands on the road: Agent.start puts it 4 m along, and from a gateway into a
+    // courtyard, cut at the facade, that was in the wall: a crash before it moved)
+    // (and none where a car on the line would have part of its body off the road: Route.offRoadAt)
+    if (r.length >= o.min && r.length <= o.max && r.minRadius >= (o.minRadius ?? 3.5) && !r.offRoadAt.length && r.fitsAt(Math.min(4, r.length * 0.1))) return r;
   }
   return null;
 }

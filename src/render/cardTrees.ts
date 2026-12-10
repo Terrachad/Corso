@@ -33,11 +33,11 @@ const SHAPES: Record<string, Shape> = {
   viale2: { ...VIALE, reach: 2.5, back: 2.0 },
   viale3: { ...VIALE, reach: 3.3, back: 1.5 },
 };
-/** how far a habit's crown reaches behind its stem (toward the wall) and in front of it, in metres at scale 1, leaf cards included */
+/** how far a habit's crown reaches behind its stem (toward the wall), in front of it and to either side, in metres at scale 1, leaf cards included */
 export function crownExtent(species: string) {
   const S = SHAPES[species] ?? SHAPES.plane;
   const pad = S.card * 0.45;
-  return { back: (S.back ?? S.rx) - (S.reach ?? 0) + pad, front: S.rx + (S.reach ?? 0) + pad, bottom: S.cy - S.ry - pad };
+  return { back: (S.back ?? S.rx) - (S.reach ?? 0) + pad, front: S.rx + (S.reach ?? 0) + pad, side: S.rx + pad, bottom: S.cy - S.ry - pad };
 }
 
 /** lod 0 near, 1 mid, 2 far */

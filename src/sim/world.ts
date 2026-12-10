@@ -32,6 +32,15 @@ function tightSamples(r: Route): number[] {
   return out;
 }
 
+/** the more drivable of two plans: one a car can follow on the road, then the one with fewer places it can't, then
+ *  the gentler tightest bend */
+function better(a: Route, b: Route) {
+  const fa = a.minRadius >= DRIVABLE && !a.offRoadAt.length, fb = b.minRadius >= DRIVABLE && !b.offRoadAt.length;
+  if (fa !== fb) return fa;
+  if (a.offRoadAt.length !== b.offRoadAt.length) return a.offRoadAt.length < b.offRoadAt.length;
+  return a.minRadius > b.minRadius;
+}
+
 export type Mode = 'autopilot' | 'evolve' | 'drive';
 /** Same rate the network was trained at; rendering interpolates between steps. */
 export const STEP = 1 / 30;
@@ -197,15 +206,16 @@ export class World {
         const nodes = prefix.length ? prefix.concat(tail.slice(1)) : tail;
         if (nodes.length < 2) return best;
         const r = new Route(this.streets, nodes, this.names);
-        if (!best || r.minRadius > best.minRadius) best = r;
-        if (r.minRadius >= DRIVABLE) return r;
+        if (!best || better(r, best)) best = r;
+        if (r.minRadius >= DRIVABLE && !r.offRoadAt.length) return r;
       }
-      // the nodes round each undrivable bend of the most drivable attempt (not the kept stretch, not the goal)
+      // the nodes round each undrivable bend of the most drivable attempt, and round each place where a car on its
+      // line would have part of its body off the road (Route.offRoadAt) (not the kept stretch, not the goal)
       const r = best!;
       const before = avoid.size;
-      for (const q of tightSamples(r)) {
+      for (const at of [...tightSamples(r).map((q) => r.s[q]), ...r.offRoadAt]) {
         for (let k = prefix.length ? prefix.length - 1 : 1; k < r.nodes.length - 1; k++) {
-          if (Math.abs(r.s[r.nodeSample[k]] - r.s[q]) < 12) avoid.add(r.nodes[k]);
+          if (Math.abs(r.s[r.nodeSample[k]] - at) < 12) avoid.add(r.nodes[k]);
         }
       }
       avoid.delete(from);
@@ -272,8 +282,8 @@ export class World {
         const k = r.nodeAhead(h.progress, 12 + h.v * 1.5 + extra);
         const cand = this.plan(r.nodes[k], d.x, d.y, r.nodes.slice(back, k + 1), k > 0 ? r.nodes[k - 1] : -1);
         if (!cand) continue;
-        if (!best || cand.minRadius > best.minRadius) best = cand;
-        if (cand.minRadius >= DRIVABLE) break;
+        if (!best || better(cand, best)) best = cand;
+        if (cand.minRadius >= DRIVABLE && !cand.offRoadAt.length) break;
       }
       route = best;
     } else if (r) {

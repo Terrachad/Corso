@@ -291,10 +291,11 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
   // (?v=next) what lies on the roadway: lane lines, wear, covers, zebras, arrows, bays
   const roadLayer = nextCity && build.roadMarks ? new RoadLayer(build.roadMarks, stage.renderer, view ?? undefined) : null;
   if (roadLayer) stage.scene.add(roadLayer.group);
-  // (?v=next) the flat blended layers on the roadway drawn in one pass, both faces at once, not three's two passes
-  // (src/render/perf/singlePass.ts); ?single=0: as it was
+  // (?v=next&single=1) the flat blended layers on the roadway drawn in one pass, both faces at once, not three's two
+  // passes (src/render/perf/singlePass.ts). Off until its pictures are proven the same at every view (16 pixels
+  // differed at A in the one comparison made)
   const flatLayers = nextCity ? flatBlended(stage.scene) : [];
-  singlePass(flatLayers, params.get('single') !== '0');
+  singlePass(flatLayers, params.get('single') === '1');
   // (the city's programs are asked for now, while the rest of the start runs: they are most of them)
   warmer?.scene(stage.scene, stage.camera).then((n) => mark('programs asked for: the city', `${n} new, ${programCount()}`)).catch((e) => mark('warming failed', String((e as Error)?.stack ?? e).slice(0, 1500)));
   await breathe();
@@ -837,10 +838,14 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
   let blocked: DOMRect[] = [];
   let blockedAt = 0;
   const isBlocked = (x: number, y: number) => blocked.some((r) => x > r.left - 70 && x < r.right + 70 && y > r.top - 16 && y < r.bottom + 30);
+  // (the canvas's size is read with the panels, twice a second, not each frame: a read after the last frame's writes
+  // makes the browser lay the page out again; a label is written only when it moves by a pixel or shows or hides)
+  let labelW = 0, labelH = 0;
+  const labelAt = new Float64Array(landmarks.length * 2).fill(NaN), labelOn = new Uint8Array(landmarks.length);
   function placeLabels() {
-    const w = canvas.clientWidth, h = canvas.clientHeight;
     const now = performance.now();
-    if (now - blockedAt > 500) { blockedAt = now; blocked = panels.map((p) => p.getBoundingClientRect()).filter((r) => r.width > 0 && r.height > 0); }
+    if (now - blockedAt > 500) { blockedAt = now; labelW = canvas.clientWidth; labelH = canvas.clientHeight; blocked = panels.map((p) => p.getBoundingClientRect()).filter((r) => r.width > 0 && r.height > 0); }
+    const w = labelW, h = labelH;
     const far = rig.distance > 160;
     for (let i = 0; i < landmarks.length; i++) {
       const l = landmarks[i], e = labelEls[i];
@@ -850,12 +855,15 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
         v3.set(l.x, far ? 40 : 44, l.y).project(stage.camera);
         const sx = ((v3.x + 1) / 2) * w, sy = ((1 - v3.y) / 2) * h;
         if (v3.z < 1 && Math.abs(v3.x) < 1.05 && Math.abs(v3.y) < 1.05 && !isBlocked(sx, sy)) {
-          e.style.opacity = '1';
-          e.style.transform = `translate(${sx}px, ${sy}px) translate(-50%, -100%)`;
+          if (!labelOn[i]) { labelOn[i] = 1; e.style.opacity = '1'; }
+          if (!(Math.abs(sx - labelAt[i * 2]) < 0.5 && Math.abs(sy - labelAt[i * 2 + 1]) < 0.5)) {
+            labelAt[i * 2] = sx; labelAt[i * 2 + 1] = sy;
+            e.style.transform = `translate(${sx}px, ${sy}px) translate(-50%, -100%)`;
+          }
           continue;
         }
       }
-      if (e.style.opacity !== '0') e.style.opacity = '0';
+      if (labelOn[i] || e.style.opacity !== '0') { labelOn[i] = 0; e.style.opacity = '0'; }
     }
   }
 
@@ -1082,9 +1090,11 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
       // (the first frame, in a task of its own: the street as the camera stands, its reflection capture taken)
       await nextTask();
       const pose = drawCars(1);
-      rig.update(0, pose.x, pose.z, pose.h);
+      // (the opening's descent runs behind the loader, as it did when frames were drawn there: twelve seconds of the
+      // camera's easing, the slow ease for its first 4.2, so the picture is handed over on the chase view behind the car)
+      for (let t = 0; t < 12; t += 1 / 60) { if (t >= 4.2) rig.ease = 6; rig.update(1 / 60, pose.x, pose.z, pose.h); }
       present(pose, 0);
-      mark('first frame drawn', programCount());
+      mark('first frame drawn', `${programCount()}, camera ${Math.round(rig.distance)} m from the car`);
       await nextTask();
     }
     setTimeout(reveal, 30);
@@ -1125,7 +1135,7 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
       if (!sunSeen.equals(stage.sunUniform.value)) view.setSun(sunSeen.copy(stage.sunUniform.value));
       stage.camera.updateMatrixWorld();
       const tc = performance.now();
-      view.update(stage.camera, stage.uniforms.uCut.value ? stage.uniforms.uFocus.value : null);
+      view.update(stage.camera, stage.uniforms.uCut.value ? stage.uniforms.uFocus.value : null, false, rig.farPlane);
       stage.stats?.cpu('view', performance.now() - tc);
     }
     if (starting) mark('present: view taken');
@@ -1430,9 +1440,10 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
    * Proof helper: the culling's allowances along a drive. The network drives on, stepped; every `every` frames
    * the frame as it was just drawn (with whatever the view last took, up to a metre and three degrees stale, cars
    * sorted a frame late) is compared with the same moment drawn with culling off. Returns each sample's count of
-   * differing pixels and where the car was.
+   * differing pixels and where the car was. `toggle`, as for `ab`: one change to compare in place of the culling
+   * switches, given false for the second picture and true to put it back.
    */
-  const abDrive = async (seconds = 20, every = 20, tol = 6) => {
+  const abDrive = async (seconds = 20, every = 20, tol = 6, toggle?: (on: boolean) => void, name = 'c2-drive') => {
     if (!view) return { error: 'no view' };
     const s = stage as any;
     s.adapt = () => {}; s.dpr = 1; s.setQuality(4); stage.resize();
@@ -1461,13 +1472,13 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
         const A = g.getImageData(0, 0, w, h).data;
         const lvOn = lv();
         const was = { o: CULL.occlusion, f: CULL.frustum, c: CULL.casters };
-        CULL.occlusion = CULL.frustum = CULL.casters = false;
+        if (toggle) toggle(false); else CULL.occlusion = CULL.frustum = CULL.casters = false;
         let p2 = drawCars(a / STEP);
         present(p2, 0); p2 = drawCars(a / STEP); present(p2, 0); present(p2, 0);
         g.drawImage(canvas, 0, 0);
         const B = g.getImageData(0, 0, w, h).data;
         const lvB = lv();
-        CULL.occlusion = was.o; CULL.frustum = was.f; CULL.casters = was.c;
+        if (toggle) toggle(true); else { CULL.occlusion = was.o; CULL.frustum = was.f; CULL.casters = was.c; }
         p2 = drawCars(a / STEP); present(p2, 0); p2 = drawCars(a / STEP); present(p2, 0);
         let n = 0, max = 0;
         for (let i = 0; i < A.length; i += 4) {
@@ -1484,7 +1495,7 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
           }
           g.putImageData(img, 0, 0);
           const blob = await new Promise<Blob | null>((r) => c.toBlob(r, 'image/jpeg', 0.9));
-          await fetch(`/__capture/c2-drive-diff-${saved++}.jpg`, { method: 'POST', body: blob });
+          await fetch(`/__capture/${name.toLowerCase()}-diff-${saved++}.jpg`, { method: 'POST', body: blob });
         }
         out.push({ x: Math.round(pose.x), z: Math.round(pose.z), differ: n, max, levels: lvOn === lvB });
       }
@@ -1570,7 +1581,8 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
       c.width = w; c.height = h;
       c.getContext('2d')!.putImageData(out, 0, 0);
       const blob = await new Promise<Blob | null>((r) => c.toBlob(r, 'image/jpeg', 0.9));
-      await fetch(`/__capture/${name}-diff.jpg`, { method: 'POST', body: blob });
+      // (the capture endpoint takes lower-case names only)
+      await fetch(`/__capture/${name.toLowerCase()}-diff.jpg`, { method: 'POST', body: blob });
     }
     return { name, view: viewName ?? null, stale: staleKept, levels: off.levels === on.levels, differ: n, max, box: n ? [x0, y0, x1, y1] : null, off: { calls: off.calls, tris: off.tris }, on: { calls: on.calls, tris: on.tris }, sight: { ...view.stats } };
   };

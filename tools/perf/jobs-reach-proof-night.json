@@ -1,0 +1,47 @@
+[
+ {
+  "name": "setup",
+  "timeoutS": 10,
+  "expr": "(() => { window.__reach = (on) => { __milano.cull.reach = on; }; window.__noop = () => {}; window.__diag = (corner, d, p) => { const b = __milano.rig.bounds; const cx = (b.minX + b.maxX) / 2, cz = (b.minZ + b.maxZ) / 2; const tx = corner === 'sw' ? b.minX + 500 : b.maxX - 500, tz = corner === 'sw' ? b.minZ + 500 : b.maxZ - 500; return { cam: [tx, tz, d, p, Math.atan2(cz - tz, cx - tx) * 180 / Math.PI] }; }; return { reachAtLoad: __milano.cull.reach, look: __milano.stage.lookName }; })()"
+ },
+ {
+  "name": "night-A",
+  "timeoutS": 240,
+  "expr": "__milano.ab('reach2-night-A', 'A', 0, '', false, window.__reach)"
+ },
+ {
+  "name": "night-M",
+  "timeoutS": 240,
+  "expr": "__milano.ab('reach2-night-M', 'M', 0, '', false, window.__reach)"
+ },
+ {
+  "name": "night-diag-sw-100",
+  "timeoutS": 240,
+  "expr": "__milano.ab('reach2-night-diag-sw-100', window.__diag('sw', 100, 1.3), 0, '', false, window.__reach)"
+ },
+ {
+  "name": "night-diag-sw-300",
+  "timeoutS": 240,
+  "expr": "__milano.ab('reach2-night-diag-sw-300', window.__diag('sw', 300, 1.2), 0, '', false, window.__reach)"
+ },
+ {
+  "name": "night-diag-ne-300",
+  "timeoutS": 240,
+  "expr": "__milano.ab('reach2-night-diag-ne-300', window.__diag('ne', 300, 1.2), 0, '', false, window.__reach)"
+ },
+ {
+  "name": "night-diag-ne-100",
+  "timeoutS": 240,
+  "expr": "__milano.ab('reach2-night-diag-ne-100', window.__diag('ne', 100, 1.3), 0, '', false, window.__reach)"
+ },
+ {
+  "name": "night-diag-ne-40",
+  "timeoutS": 240,
+  "expr": "__milano.ab('reach2-night-diag-ne-40', window.__diag('ne', 40, 1.4), 0, '', false, window.__reach)"
+ },
+ {
+  "name": "night-drive-A",
+  "timeoutS": 600,
+  "expr": "(async () => { __milano.cull.reach = true; __milano.place('A'); __milano.advance(0); const r = await __milano.abDrive(20, 20, 0, window.__reach, 'reach2-night-drive-A'); __milano.cull.reach = true; return r; })()"
+ }
+]

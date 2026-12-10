@@ -29,6 +29,11 @@ export const CULL = {
   lod: flag('lod'),
   /** the reflection probe sees the street, not its furniture */
   probe: flag('probe'),
+  /** the city's entries (ground, pavements, road layer, house blocks) are also tested against the view's own frustum,
+   *  whose far plane is the rig's: the stage pushes the camera's far plane to 40 km for the far city alone, and three
+   *  then drew every ground tile in the wedge to the map's edge. Only while the camera is under the roofs (cull.ts,
+   *  REACH_BELOW): from above, the far horizon's lit windows are in sight. Proven on pictures, design/PERF-LOG.md */
+  reach: flag('reach'),
   /** cheaper full-screen passes */
   post: flag('post'),
   /** house blocks drawn before the ground and the sky after everything solid, so neither is shaded where a house stands */

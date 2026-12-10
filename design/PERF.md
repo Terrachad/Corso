@@ -13,7 +13,10 @@ The performance lead's record. On-screen readings are in `PERF-LOG.md`; every ti
   that had arrived meanwhile were parsed and compiled after it, with more long tasks, until 33 s.
 - 93 programs; the thread waited 20.4 s in all for their links. 16 long tasks, 10 over 200 ms, 25.2 s in all.
 
-### Where it stands (`review/load-w3.json`): ready after 12.6 s
+### Where it stands: ready after 12.8 s on plain `?v=next` (`review/live-opening-final.json`, the wrap-up)
+
+The table below is the last run with the load report (`review/load-w3.json`, `?perf=load`, ready after 12.6 s); the
+wrap-up's plain run of `tools/perf/jobs-opening.json` on the rebased branch read 12.8 s, `readyAtMs` 12 060.
 
 Read with the load marks (`src/loadMarks.ts`) and the load report (`?perf=load`, `src/render/perf/loadProbe.ts`, which
 now also times each program's build, made to ready, and lists what was made after the warm-up);
@@ -59,11 +62,14 @@ now also times each program's build, made to ready, and lists what was made afte
 - **Long tasks over 200 ms remain:** the simulation's world, traffic and first trip (0.45, 0.75, 0.46 s, `src/sim`),
   the look's sky prefiltered at the start (0.74 s), and pieces of the start in other leads' files (city, furniture,
   tree rows: 0.25 to 0.31 s).
-- **The opening:** the descent now plays on screen from the hand-over; at 1 and 2 s after ready the camera is still
-  coming down (before, it ran behind the loader and the first frame seen was the chase view).
+- **The opening** (the coordinator's ruling): with no frame drawn behind the loader the descent played on screen and the
+  first frames passed against a house front. The camera's easing is now stepped through twelve seconds before the first
+  frame, so the picture comes in on the chase view; `jobs-opening.json` frames at 1 to 15 s all show it (`PERF-LOG.md`).
 
-## The drive's draw calls
+## The drive's draw calls (milestone 2: started, not done)
 
+- The wrap-up's drive (`PERF-LOG.md`): A held 11.7 / 17.9 ms (median / 95th), the drive from A 14.0 to 16.2 /
+  19.7 to 26.8: the target (95th within 12.12 ms) is not met, and these are worse than the 07:10 readings; see the log.
 - `__milano.draws()` (`src/render/perf/drawCensus.ts`) counts one frame's real draw calls by pass and kind, and the
   objects drawn twice in a pass.
 - First census at A (w1): 722 calls, 592 in the scene. The ground's tiles: 230 calls (the previous count, by meshes
@@ -72,8 +78,8 @@ now also times each program's build, made to ready, and lists what was made afte
 - **The flat blended layers in one pass** (`src/render/perf/singlePass.ts`, `?single=0` as before): three drew each
   transparent two-sided tile twice and rebuilt its program parameters before each draw. Scene calls with one pass:
   A 592 to 535, S 141 to 132, H 240 to 224, M 205 to 174, Z 264 to 220, D 154 to 130. Pictures (`__milano.ab`,
-  tolerance 6 of 255): 0 pixels differ at S, H, M, Z and D; 16 at A (largest difference 15), being checked against
-  the comparison's own noise.
+  tolerance 6 of 255): 0 pixels differ at S, H, M, Z and D; 16 at A (largest difference 15), not explained. **Off by
+  default** (`?single=1` turns it on) until a comparison with no change at A shows whether those 16 are its noise.
 
 ## Garbage per frame
 
@@ -83,3 +89,40 @@ now also times each program's build, made to ready, and lists what was made afte
   traffic, uniforms set by three, the network panel's drawing, the relief and tree sorters follow.
 - Done: `hyp()` for two-number distances in the view, the culler, the frame (bit-identical, 24 million pairs); the
   view's switches compared as bits, not a string a frame; the probe's list made once.
+
+## Hand-off (the project wrapped up here, 2026-12-10)
+
+**On by default** on the redesign's desktop tier: the shared build, the early start, the early world, the typed ground
+index, the workers' tiles, the early look, the kept prefilter, the warming (programs, textures, buffers), the start in
+tasks, the classic atlas drawn early. `?warm=0` and `?split=0` bring back the old start.
+
+**Behind switches, off:** `?single=1` (one pass for the flat blended road layers), `?cull=+reach` (the city's entries
+against the view's own frustum).
+
+**Shared lines** (other leads' files): `src/render/city.ts` (ground and skirt tiles taken from the worker, `tilesFor`),
+`src/render/cityNext.ts` (`tiled` takes the worker's tiles), `src/render/stage.ts` (`post` getter; `reflectSky` and
+`updateProbe` share one kept `PMREMGenerator`; `prepareProbe`; two `hyp` calls in `placeLights`; the `hyp` import),
+`index.html` (the early script), `src/city/groundMap.ts` (typed index), `src/ui` untouched.
+
+**Not verified, plainly:**
+- the weak-GPU restart (a desktop GPU found weak after the early build started: the workers let go, the classic build
+  started again); the lite tier was not loaded (`?v=next&lite=1`);
+- the kept prefilter has no pixel proof (the same algorithm on one generator instead of two);
+- the long-task target (no task over about 200 ms after the loader shows) is not met: the simulation's world, traffic
+  and first trip (0.45, 0.75, 0.46 s, `src/sim`), the look's sky prefiltered at the start (0.56 s, programs made in the
+  frame), the city, furniture and tree rows (0.25 to 0.31 s);
+- the drive's regression at A is not attributed (see the log).
+
+**A hazard for the look lead:** `main.ts` asks for the house fronts' program on a stand-in made by `nextFacade` as
+the page opens, and three finds the city's own by its cache key (`facade-next-v1-walls-blind`). If that shader's text
+ever comes to depend on something the stand-in lacks (the build's data, a texture's size), three would silently reuse
+the stand-in's program. Keep the key in step with everything the text depends on, or drop the stand-in.
+
+**Next, in order:**
+1. The ground's 230 calls at A: prove `?cull=+reach` with `__milano.ab` at every view (`(on) => { __milano.cull.reach = on }`),
+   then make it the default: it should cut about 200 scene calls at A.
+2. `?single=1`: run `ab` at A with no change at all twice to read its noise; if the 16 pixels are noise, make it the
+   default (it also ends three's re-making of program parameters, the largest garbage of the drive).
+3. The house fronts' program (6 to 8 s to build, the load's floor): the look lead's shader.
+4. The heap job again with `?single=1`; then the network panel's colour strings, `cull.ts` sort, `instanceCuller`.
+5. The kerbs and the tram beds share one program: one draw per cell where the pictures allow.

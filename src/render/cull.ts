@@ -11,6 +11,10 @@ const MOVE = 2;
 /** the travel after which the horizon and the view are taken again (m). The difference to MOVE is what the
  *  sorters that follow a take a few frames later (trees, props, parked cars: one a frame) may still travel */
 const TAKE = 1.05;
+/** (CULL.reach) the camera's height under which the city's pieces past the rig's far plane are left undrawn (m):
+ *  below the roofs they lie behind the houses or under a pixel of the horizon. From higher up the far horizon is
+ *  in open sight, lit windows and all, and the far city's stand-ins there are not the same picture */
+const REACH_BELOW = 20;
 const TWO_PI = Math.PI * 2;
 
 /**
@@ -209,9 +213,11 @@ export class View {
     this.version++; this.lastH = -1;
   }
 
-  update(camera: THREE.PerspectiveCamera, cut: THREE.Vector3 | null, force = false) {
+  /** `far`: the rig's far plane (CameraRig.farPlane), not the camera's own, which the stage pushes out to 40 km */
+  update(camera: THREE.PerspectiveCamera, cut: THREE.Vector3 | null, force = false, far = camera.far) {
+    this.reachOn = CULL.reach && camera.position.y < REACH_BELOW;
     // (the switches as bits: a string a frame was garbage)
-    const flags = (CULL.occlusion ? 1 : 0) | (CULL.frustum ? 2 : 0) | (CULL.casters ? 4 : 0) | (CULL.proof ? 8 : 0);
+    const flags = (CULL.occlusion ? 1 : 0) | (CULL.frustum ? 2 : 0) | (CULL.casters ? 4 : 0) | (CULL.proof ? 8 : 0) | (this.reachOn ? 16 : 0);
     if (flags !== this.lastFlags) { this.lastFlags = flags; force = true; }
     this.horizon.update(camera.position, cut, force);
     camera.getWorldDirection(this.dir);
@@ -227,7 +233,7 @@ export class View {
       // the frustum opened by 7 degrees a side (3 turn it again; the rest is for the sorters that follow), moved
       // back by what the camera may travel
       const w = this.wide;
-      w.fov = Math.min(170, camera.fov + 14); w.aspect = camera.aspect; w.near = 0.1; w.far = camera.far;
+      w.fov = Math.min(170, camera.fov + 14); w.aspect = camera.aspect; w.near = 0.1; w.far = far;
       w.updateProjectionMatrix();
       w.position.copy(camera.position).addScaledVector(this.dir, -MOVE * 2); w.quaternion.copy(camera.quaternion);
       w.updateMatrixWorld(true);
@@ -249,6 +255,8 @@ export class View {
   /** how far the camera has travelled since the view was sorted, squared (m2): a follower's turn in frames is cut
    *  short at half a metre, so its lag never uses up the allowance at speed or at a low frame rate */
   private travel2 = 0;
+  /** (CULL.reach) whether this frame's view leaves out what lies past the far plane: only from under the roofs */
+  private reachOn = false;
 
   /** inside the (widened) frustum: a ball of radius r about (x, y, z) */
   inView(x: number, y: number, z: number, r: number) {
@@ -295,7 +303,7 @@ export class View {
       // (what the stream does not hold is not asked about: `test` answers for it when it is handed over)
       if (!e.held) continue;
       // (three.js tests each mesh against the true frustum itself: only the horizon is asked here)
-      e.seen = H.box(e.x0, e.z0, e.x1, e.z1, e.top);
+      e.seen = H.box(e.x0, e.z0, e.x1, e.z1, e.top) && this.reaches(e);
       if (e.casts) {
         // what its shadow covers: its own plan and the same pushed down-sun by its height
         const dx = this.sx * e.top, dz = this.sz * e.top;
@@ -310,10 +318,16 @@ export class View {
     this.show(false);
   }
 
+  /** (CULL.reach) its box within the view's frustum, to the rig's far plane (from under the roofs only) */
+  private reaches(e: Entry) {
+    if (!this.reachOn) return true;
+    return this.inView((e.x0 + e.x1) / 2, e.top / 2, (e.z0 + e.z1) / 2, Math.hypot(e.x1 - e.x0, e.z1 - e.z0, e.top) / 2);
+  }
+
   /** one entry, now (a cell just handed over by its stream) */
   test(e: Entry) {
     const H = this.horizon;
-    e.seen = H.box(e.x0, e.z0, e.x1, e.z1, e.top);
+    e.seen = H.box(e.x0, e.z0, e.x1, e.z1, e.top) && this.reaches(e);
     if (e.casts) {
       const dx = this.sx * e.top, dz = this.sz * e.top;
       const x0 = Math.min(e.x0, e.x0 + dx), x1 = Math.max(e.x1, e.x1 + dx), z0 = Math.min(e.z0, e.z0 + dz), z1 = Math.max(e.z1, e.z1 + dz);

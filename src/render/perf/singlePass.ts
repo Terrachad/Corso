@@ -4,7 +4,8 @@ import * as THREE from 'three';
 // two-sided. three.js draws such a material in two passes, back faces then front faces, and marks it changed before
 // each (`needsUpdate`), so every draw also builds the material's program parameters and key again: two draw calls and
 // some kilobytes of garbage a tile, every frame. Seen from above, a layer lying on the ground shows one face; drawn
-// once with both faces (`forceSinglePass`) it gives the same picture, which `__milano.ab` checks view by view.
+// once with both faces (`forceSinglePass`) it should give the same picture; `__milano.ab` checks it view by view.
+// Off by default (?single=1): one comparison found 16 pixels different at A, not yet explained.
 
 /** the layers' draw order: they lie between the ground (-5) and the pavements (-4.2) */
 const LOW = -4.5, HIGH = -4.3;

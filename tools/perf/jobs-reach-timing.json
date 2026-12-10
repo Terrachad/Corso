@@ -1,0 +1,5 @@
+[
+  { "name": "A held 10 s", "expr": "__milano.bench({ view: 'A', seconds: 10, live: true })", "timeoutS": 90 },
+  { "name": "drive from A 20 s, first", "expr": "__milano.bench({ view: 'A', drive: true, seconds: 20, live: true })", "timeoutS": 120 },
+  { "name": "drive from A 20 s, second", "expr": "__milano.bench({ view: 'A', drive: true, seconds: 20, live: true })", "timeoutS": 120 }
+]

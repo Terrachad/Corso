@@ -72,6 +72,9 @@ mkdirSync(profile, { recursive: true });
 const chrome = spawn(CHROME, [
   `--user-data-dir=${profile}`, '--remote-debugging-port=0', '--no-first-run', '--no-default-browser-check',
   '--disable-extensions', '--disable-sync', '--window-position=0,0', '--window-size=1920,1080', '--new-window', 'about:blank',
+  // (a window covered by another is otherwise taken as hidden: its timers slow to one a second and a stepped proof
+  // of 1,200 frames never ends. Uncovered, these change nothing)
+  '--disable-backgrounding-occluded-windows', '--disable-background-timer-throttling', '--disable-renderer-backgrounding',
 ], { stdio: 'ignore' });
 const results = { query, root: ROOT, started: new Date().toISOString(), headroomGB: head, jobs: [] };
 const finish = async (code) => {

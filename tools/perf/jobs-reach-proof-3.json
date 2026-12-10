@@ -1,0 +1,42 @@
+[
+ {
+  "name": "setup",
+  "timeoutS": 10,
+  "expr": "(() => { window.__reach = (on) => { __milano.cull.reach = on; }; window.__resort = () => { __milano.view.lastFlags = -1; }; return { reachAtLoad: __milano.cull.reach, look: __milano.stage.lookName }; })()"
+ },
+ {
+  "name": "reach3-a-1",
+  "timeoutS": 240,
+  "expr": "__milano.ab('reach3-a-1', 'A', 0, '', false, window.__reach)"
+ },
+ {
+  "name": "reach3-a-2",
+  "timeoutS": 240,
+  "expr": "__milano.ab('reach3-a-2', 'A', 0, '', false, window.__reach)"
+ },
+ {
+  "name": "reach3-a-3",
+  "timeoutS": 240,
+  "expr": "__milano.ab('reach3-a-3', 'A', 0, '', false, window.__reach)"
+ },
+ {
+  "name": "reach3-a-resort",
+  "timeoutS": 240,
+  "expr": "__milano.ab('reach3-a-resort', 'A', 0, '', false, window.__resort)"
+ },
+ {
+  "name": "reach3-drive-a-resort",
+  "timeoutS": 600,
+  "expr": "(async () => { __milano.cull.reach = true; __milano.place('A'); __milano.advance(0); const r = await __milano.abDrive(20, 20, 0, window.__resort, 'reach3-drive-a-resort'); __milano.cull.reach = true; return r; })()"
+ },
+ {
+  "name": "reach3-drive-a",
+  "timeoutS": 600,
+  "expr": "(async () => { __milano.cull.reach = true; __milano.place('A'); __milano.advance(0); const r = await __milano.abDrive(20, 20, 0, window.__reach, 'reach3-drive-a'); __milano.cull.reach = true; return r; })()"
+ },
+ {
+  "name": "reach3-drive-a-again",
+  "timeoutS": 600,
+  "expr": "(async () => { __milano.cull.reach = true; __milano.place('A'); __milano.advance(0); const r = await __milano.abDrive(20, 20, 0, window.__reach, 'reach3-drive-a-again'); __milano.cull.reach = true; return r; })()"
+ }
+]

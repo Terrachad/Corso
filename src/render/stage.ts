@@ -415,7 +415,7 @@ export class Stage {
     if (this.edgePass || this.far) return;
     if (this.pano && this.air) {
       // (the redesign: the city goes on past the map instead of sinking into a bank of cloud)
-      this.far = new FarCity(this.scene, b, () => {
+      this.far = new FarCity(this.scene, b, this.sunDir, () => {
         this.skyU.uGroundAir.value = 1;
         this.air!.setFar(atmosphereOf(this.lookName, this.look).high);
         if (this.streamEdge) this.setStreamEdge(this.streamEdge);
@@ -463,7 +463,11 @@ export class Stage {
       fog.far = dist * 4.5 + (this.look.hazeFar ?? 2600);
     }
     this.sky.position.copy(this.camera.position);
-    this.far?.setHole(this.camera.position.x, this.camera.position.z, this.streamEdge * 0.8);
+    // (the prisms stand everywhere, inside the real blocks too, which cover them. They are left out only where the
+    // roofs are cut away between the camera and the car: with a hole as wide as the held city, a cell that had
+    // not arrived yet stood as bare ground)
+    const cut = this.uniforms.uCut.value ? Math.min(this.streamEdge * 0.8, Math.hypot(this.camera.position.x - this.uniforms.uFocus.value.x, this.camera.position.z - this.uniforms.uFocus.value.z) + 60) : 0;
+    this.far?.setHole(this.camera.position.x, this.camera.position.z, cut);
   }
 
   private tmp = new THREE.Vector3();

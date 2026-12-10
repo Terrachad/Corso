@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { FarCity as FarBuffers } from './farCityBuild';
-import { GRID } from './farCityBuild';
+import { FAR } from './farCityBuild';
 
 /**
  * The far city (?v=next): one draw for everything that stands where the detailed city is not held. The mapped
@@ -11,12 +11,13 @@ import { GRID } from './farCityBuild';
  */
 export class FarCity {
   mesh: THREE.Mesh | null = null;
-  /** x, z of the camera and the radius inside which the mapped prisms are not drawn (the real blocks are held there) */
+  /** x, z of the camera and the radius inside which the mapped prisms are not drawn (where the roofs are cut away round the car) */
   private hole = new THREE.Vector3(0, 0, 0);
   private tone = new THREE.Vector3(1, 1, 1);
   counts: FarBuffers['counts'] | null = null;
 
-  constructor(scene: THREE.Scene, bounds: [number, number, number, number], onReady?: () => void) {
+  /** `sun`: the unit vector toward the sun, as the stage keeps it (the far city's shadows are laid along it) */
+  constructor(scene: THREE.Scene, bounds: [number, number, number, number], private sun: THREE.Vector3, onReady?: () => void) {
     const worker = new Worker(new URL('./farCity.worker.ts', import.meta.url), { type: 'module' });
     worker.onmessage = (e: MessageEvent<FarBuffers>) => {
       worker.terminate();
@@ -39,7 +40,7 @@ export class FarCity {
     worker.postMessage({ url: new URL('data/milano.json', document.baseURI).href });
   }
 
-  /** where the camera is, and how far from it the detailed city is held */
+  /** where the camera is, and how far from it the mapped prisms are left out */
   setHole(x: number, z: number, r: number) { this.hole.set(x, z, r); }
 
   private material(bounds: [number, number, number, number]) {
@@ -47,22 +48,51 @@ export class FarCity {
     m.onBeforeCompile = (sh) => {
       sh.uniforms.uFarHole = { value: this.hole };
       sh.uniforms.uFarTone = { value: this.tone };
+      sh.uniforms.uFarSun = { value: this.sun };
       sh.uniforms.uFarBounds = { value: new THREE.Vector4(...bounds) };
       sh.vertexShader = sh.vertexShader
-        .replace('#include <common>', '#include <common>\nvarying vec3 vFarW;')
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFarW = transformed;');
+        .replace('#include <common>', '#include <common>\nvarying vec3 vFarW; varying vec3 vFarN; uniform vec3 uFarSun;')
+        // (a shadow's vertex stands at the height of the roof that casts it: it is laid on the ground along the sun,
+        // four times the height at most, and drawn a little toward the eye so that it lies over the ground)
+        .replace('#include <begin_vertex>', /* glsl */ `#include <begin_vertex>
+          bool farShadow = color.a > 0.3 && color.a < 0.44;
+          if (farShadow) { transformed.xz -= uFarSun.xz * (transformed.y / max(uFarSun.y, 0.26)); transformed.y = 0.0; }
+          vFarW = transformed; vFarN = normal;`)
+        .replace('#include <project_vertex>', /* glsl */ `#include <project_vertex>
+          if (farShadow) { mvPosition.xyz *= 0.997; gl_Position = projectionMatrix * mvPosition; }`);
       sh.fragmentShader = sh.fragmentShader
         .replace('#include <common>', `#include <common>\n${paint}`)
         .replace('#include <color_fragment>', /* glsl */ `
           {
             float kind = vColor.a;
             vec2 toCam = vFarW.xz - uFarHole.xy;
-            // (a mapped building's prism: only out where its real block is not held)
-            if (kind < 0.25 && dot(toCam, toCam) < uFarHole.z * uFarHole.z) discard;
             vec3 alb = pow(vColor.rgb, vec3(2.2));
-            if (kind > 0.25 && kind < 0.75) alb = farGround(vFarW.xz);
-            // (the unmapped blocks stand in no one's shadow: their tone is taken down to the mapped city's, seen from above)
-            else if (kind > 0.75) alb *= 0.5;
+            if (kind < 0.25) {
+              // (a mapped building's prism: left out where the roofs are cut away round the car)
+              if (dot(toCam, toCam) < uFarHole.z * uFarHole.z) discard;
+            } else if (kind < 0.44) {
+              // (a shadow: the ground with the sun taken off it; never over the mapped city, which has its own)
+              if (vFarW.x > uFarBounds.x && vFarW.x < uFarBounds.z && vFarW.z > uFarBounds.y && vFarW.z < uFarBounds.w) discard;
+              alb = vec3(0.026, 0.025, 0.027);
+            } else if (kind < 0.6) alb = farGround(vFarW.xz);
+            // (crowns: broken into leaf and gap)
+            else if (kind < 0.9) {
+              // (and, near enough to resolve them, the gaps cut out of the outline: a row is crowns, not a hedge)
+              float fine = length(fwidth(vFarW.xz));
+              if (farNoise(vFarW.xz / 2.6 + vFarW.y * 0.41) < 0.34 * (1.0 - smoothstep(0.5, 1.6, fine))) discard;
+              alb *= 0.66 + 0.68 * farNoise(vFarW.xz / 3.2);
+            } else {
+              alb *= (0.88 + 0.24 * farNoise(vFarW.xz / 6.0)) * 0.8;
+              if (abs(vFarN.y) < 0.3) {
+                // (a house front: rows of windows, a darker ground floor; their mean tone where they are too fine to draw)
+                float u = dot(vFarW.xz, normalize(vec2(-vFarN.z, vFarN.x))), fine = fwidth(u) + fwidth(vFarW.y);
+                vec2 w = abs(fract(vec2(u / 2.7, vFarW.y / 3.3 - 0.12)) - 0.5);
+                float pane = (1.0 - smoothstep(0.2, 0.24, w.x)) * (1.0 - smoothstep(0.24, 0.28, w.y)) * step(3.6, vFarW.y);
+                alb *= mix(mix(1.0, 0.4, pane), 0.87, smoothstep(0.9, 2.2, fine)) * (vFarW.y < 3.6 ? 0.72 : 1.0);
+                // (plaster seen across a kilometre of air is paler and greyer than its paint)
+                alb = mix(alb, vec3(dot(alb, vec3(0.3, 0.5, 0.2))), 0.3) * 0.82;
+              }
+            }
             diffuseColor.rgb = alb * uFarTone;
           }`);
     };
@@ -74,8 +104,8 @@ export class FarCity {
 // shed, a park), thinning into fields further out; each pattern gives way to its mean tone before it is too
 // fine for the screen.
 const paint = /* glsl */ `
-uniform vec3 uFarHole; uniform vec3 uFarTone; uniform vec4 uFarBounds;
-varying vec3 vFarW;
+uniform vec3 uFarHole; uniform vec3 uFarTone; uniform vec4 uFarBounds; uniform vec3 uFarSun;
+varying vec3 vFarW; varying vec3 vFarN;
 float farRand(int n) {
   uint h = uint(n);
   h = (h ^ (h >> 16)) * 0x45d9f3bu; h = (h ^ (h >> 16)) * 0x45d9f3bu;
@@ -88,39 +118,79 @@ float farNoise(vec2 p) {
   float d = farRand(c.x * 7349 + (c.y + 1) * 3571 + 77), e = farRand((c.x + 1) * 7349 + (c.y + 1) * 3571 + 77);
   return mix(mix(a, b, f.x), mix(d, e, f.x), f.y);
 }
+vec2 farSeed(ivec2 c, out int h) {
+  h = c.x * 7349 + c.y * 3571;
+  return (vec2(c) + 0.5 + ${FAR.jitter.toFixed(2)} * (vec2(farRand(h + 11), farRand(h + 12)) - 0.5)) * ${FAR.district.toFixed(1)};
+}
 vec3 farGround(vec2 p) {
-  const vec2 CELL = vec2(${GRID.cx.toFixed(1)}, ${GRID.cz.toFixed(1)});
-  const float STREET = ${GRID.street.toFixed(1)};
-  const vec3 street = vec3(0.05, 0.047, 0.043), paving = vec3(0.16, 0.145, 0.12), park = vec3(0.1, 0.125, 0.04);
+  const float DIST = ${FAR.district.toFixed(1)}, AVE = ${FAR.avenue.toFixed(1)}, STREET = ${FAR.street.toFixed(1)}, RING = ${FAR.ring.toFixed(1)};
+  const vec3 street = vec3(0.05, 0.047, 0.043), paving = vec3(0.16, 0.145, 0.12);
   // how far past the map's edge
   float e = max(max(uFarBounds.x - p.x, p.x - uFarBounds.z), max(uFarBounds.y - p.y, p.y - uFarBounds.w));
-  // ---- the city: the bent grid (as ./farCityBuild.ts bends it)
-  vec2 w = p + 80.0 * vec2(sin(p.y / 410.0 + 1.3) + 0.5 * sin(p.x / 230.0), sin(p.x / 370.0 + 0.7) + 0.5 * sin(p.y / 190.0)) + 260.0 * vec2(sin(p.y / 1700.0 + 0.4), sin(p.x / 1500.0 + 2.1));
-  const float c = ${Math.cos(GRID.turn).toFixed(6)}, s = ${Math.sin(GRID.turn).toFixed(6)};
-  vec2 g = vec2(c * w.x + s * w.y, -s * w.x + c * w.y);
-  float px = length(fwidth(g)) * 0.7 + 0.01;
-  vec2 cell = floor(g / CELL), f = g - cell * CELL;
-  vec2 d2 = min(f, CELL - f) - STREET * 0.5;
-  float d = min(d2.x, d2.y);                       // metres inside the lot (negative: on the street)
-  int seed = int(cell.x) * 7349 + int(cell.y) * 3571;
-  float what = farRand(seed + 1), tint = farRand(seed + 4);
-  vec3 roof = mix(vec3(0.3, 0.1, 0.05), vec3(0.42, 0.18, 0.1), tint) * 0.8;
-  vec3 lot;
-  // (where the blocks themselves stand, out to the ring's edge, the lots are bare paving under them)
-  float flat_ = smoothstep(${(GRID.ring - 260).toFixed(1)}, ${(GRID.ring - 120).toFixed(1)}, e);
-  if (what < 0.07) lot = park * (0.8 + 0.5 * tint);
-  else if (flat_ < 0.5) lot = paving * 0.7;
-  else if (what < 0.1) lot = mix(paving, vec3(0.2, 0.195, 0.18), smoothstep(4.0 - px, 4.0 + px, d));
-  else if (what < 0.13) lot = mix(paving, vec3(0.22, 0.215, 0.2), smoothstep(14.0 - px, 14.0 + px, d));
-  else lot = mix(mix(paving, roof, smoothstep(1.5 - px, 1.5 + px, d)), paving * 0.55, smoothstep(12.5 - px, 12.5 + px, d));
-  vec3 town = mix(street, lot, smoothstep(-px, px, d));
-  vec3 townMean = mix(street, vec3(0.22, 0.12, 0.075), 0.6);
+  vec2 mid = 0.5 * (uFarBounds.xy + uFarBounds.zw);
+  float px = length(fwidth(p)) * 0.7 + 0.01;
+  // ---- the city: the district this point is in, and how far it is from the nearest other (as ./farCityBuild.ts has them)
+  ivec2 c0 = ivec2(floor(p / DIST));
+  float d1 = 1e9; vec2 s1 = vec2(0.0); int h1 = 0;
+  for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
+    int h; vec2 s = farSeed(c0 + ivec2(i, j), h);
+    float d = distance(p, s);
+    if (d < d1) { d1 = d; s1 = s; h1 = h; }
+  }
+  float bd = 1e9; int h2 = 0;
+  for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
+    int h; vec2 s = farSeed(c0 + ivec2(i, j), h);
+    if (h == h1) continue;
+    float b = (dot(p - s, p - s) - d1 * d1) / (2.0 * distance(s, s1));
+    if (b < bd) { bd = b; h2 = h; }
+  }
+  float r1 = farRand(h1 + 1);
+  int type = r1 < 0.05 ? 3 : r1 < 0.1 ? 2 : r1 < 0.36 ? 1 : 0;
+  float ang = atan(s1.y - mid.y, s1.x - mid.x) + (farRand(h1 + 2) - 0.5) * 0.8;
+  vec2 pitch = vec2(78.0 + 44.0 * farRand(h1 + 3), 62.0 + 34.0 * farRand(h1 + 4)) * (type == 2 ? 1.5 : type == 1 ? 1.25 : 1.0);
+  float ca = cos(ang), sa = sin(ang);
+  vec2 dp = p - s1, q = vec2(ca * dp.x + sa * dp.y, -sa * dp.x + ca * dp.y);
+  vec2 cell = floor(q / pitch), f = q - cell * pitch;
+  int ci = int(cell.x), cj = int(cell.y), pr = ci >> 1;
+  // (two lots in a row are one, now and then)
+  int ph = h1 * 31 + pr * 9241 + cj * 3571, lh = h1 * 31 + ci * 7349 + cj * 3571 + 17;
+  float lo = f.x, hi = pitch.x - f.x;
+  if (farRand(ph + 5) < (type == 2 ? 0.5 : 0.18)) { if ((ci & 1) == 0) hi += pitch.x; else lo += pitch.x; lh = ph; }
+  // metres inside the lot (negative: on a street or an avenue)
+  float d = min(min(min(lo, hi), min(f.y, pitch.y - f.y)) - STREET * 0.5, bd - AVE * 0.5 - 1.5);
+  float rl = farRand(lh + 1), tint = farRand(lh + 4);
+  // what stands on the lot: 0 houses round a court, 1 slabs in green, 2 sheds, 3 a park, 4 a yard
+  int what = type == 0 ? (rl < 0.06 ? 3 : rl < 0.12 ? 1 : rl < 0.16 ? 2 : 0) : type == 1 ? (rl < 0.12 ? 3 : rl < 0.3 ? 0 : 1) : type == 2 ? (rl < 0.08 ? 4 : 2) : 3;
+  vec3 lawn = vec3(0.1, 0.125, 0.04) * (0.7 + 0.6 * farNoise(p / 23.0));
+  vec3 green = mix(lawn, paving, 0.3);
+  // (where the blocks themselves stand, out to the ring's edge, a lot is its ground alone)
+  vec3 lotNear = what == 3 ? lawn : what == 1 ? green : paving * (what == 0 && d > 15.0 ? 0.7 : 1.0);
+  vec3 roofT = mix(vec3(0.3, 0.1, 0.05), vec3(0.34, 0.2, 0.14), tint) * 0.8, roofG = mix(vec3(0.17, 0.165, 0.155), vec3(0.3, 0.29, 0.26), tint);
+  vec3 roof = farRand(lh + 6) < (type == 1 ? 0.6 : type == 2 ? 0.75 : 0.26) ? roofG : roofT;
+  vec3 lotFar;
+  if (what == 3) lotFar = lawn * mix(1.0, 0.5, smoothstep(0.5, 0.62, farNoise(p / 11.0)));
+  else if (what == 1) lotFar = mix(green, roofG, smoothstep(8.0 - px, 8.0 + px, d) * (1.0 - smoothstep(6.3 - px, 6.3 + px, abs(fract(f.y / pitch.y * 2.0) - 0.5) * pitch.y * 0.5)));
+  else if (what == 2) lotFar = mix(paving, (farRand(lh + 6) < 0.75 ? roofG : roofT) * (0.75 + 0.5 * farRand(lh + 8)), smoothstep(4.7 - px, 4.7 + px, d));
+  else if (what == 4) lotFar = paving;
+  else lotFar = mix(mix(paving, roof, smoothstep(2.2 - px, 2.2 + px, d)), paving * 0.5, smoothstep(14.5 - px, 14.5 + px, d));
+  float ringK = smoothstep(RING - 25.0, RING + 25.0, e);
+  // (painted houses lay a painted shadow: the street is dark where the lot up-sun of it is built on)
+  vec2 sl = vec2(ca * uFarSun.x + sa * uFarSun.z, -sa * uFarSun.x + ca * uFarSun.z) * (17.0 / max(uFarSun.y, 0.26));
+  vec2 fs = mod(f + sl, pitch), ds = min(fs, pitch - fs) - STREET * 0.5;
+  float shade = (what == 0 || what == 2 ? 1.0 : 0.0) * smoothstep(2.2 - px, 2.2 + px, min(ds.x, ds.y)) * ringK * step(AVE * 0.5 + 1.5, bd);
+  vec3 town = mix(street * mix(1.0, 0.45, shade), mix(lotNear, lotFar, ringK), smoothstep(-px, px, d));
+  // plane trees along most avenues: their crowns as paint out here, the ground in their shade where they stand
+  if (farRand(min(h1, h2) * 31 + max(h1, h2)) < 0.62) {
+    float row = 1.0 - smoothstep(4.0 - px, 4.0 + px, abs(bd - 7.5));
+    town = mix(town, mix(vec3(0.024, 0.024, 0.02), vec3(0.075, 0.09, 0.03) * (0.6 + 0.8 * farNoise(p / 5.0)), ringK), row);
+  }
+  vec3 townMean = mix(street, vec3(0.19, 0.135, 0.095), 0.6);
   town = mix(town, townMean, smoothstep(14.0, 50.0, px));
   // ---- the plain: fields in strips, each its own crop
   vec2 pf = p + 420.0 * vec2(sin(p.y / 1300.0 + 2.0) + 0.6 * sin(p.x / 2100.0), sin(p.x / 1700.0) + 0.6 * sin(p.y / 900.0 + 4.0));
-  vec2 q = vec2(0.94 * pf.x + 0.34 * pf.y, -0.34 * pf.x + 0.94 * pf.y) / vec2(520.0, 230.0);
-  q.x += farRand(int(floor(q.y)) * 313 + 3) + 0.35 * sin(q.y * 2.3);
-  ivec2 fc = ivec2(floor(q));
+  vec2 fq = vec2(0.94 * pf.x + 0.34 * pf.y, -0.34 * pf.x + 0.94 * pf.y) / vec2(520.0, 230.0);
+  fq.x += farRand(int(floor(fq.y)) * 313 + 3) + 0.35 * sin(fq.y * 2.3);
+  ivec2 fc = ivec2(floor(fq));
   float crop = farRand(fc.x * 911 + fc.y * 577 + 5);
   vec3 field = crop < 0.45 ? vec3(0.13, 0.15, 0.055) : crop < 0.7 ? vec3(0.24, 0.2, 0.1) : crop < 0.88 ? vec3(0.17, 0.125, 0.075) : vec3(0.09, 0.115, 0.045);
   field *= 0.85 + 0.3 * farRand(fc.x * 131 + fc.y * 733 + 9);

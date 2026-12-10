@@ -1848,6 +1848,116 @@ lamps. (5) Kerbs: ramps cut along their folds so their tops need no refining (th
 the rest of the build time), the strip at Z, drops along the kerb's arc, gutters, tactile paving, tree pits
 from `treeFeet`.
 
+### 9.4r The world, third sitting (2026-12-10): the edge in motion, the far city made a city; a hand-off
+
+The owner's words stand as in 9.4n. Five milestones were set in order: the edge in motion, the far city made
+real, the air, lights and night, the rest of the kerbs. This sitting did the first two and one fix the coordinator
+sent ahead of them. The air, the lights and the kerbs are not started.
+
+**0. The cool street at load (`main.ts`, two edits).** Until the street's reflection probe had been captured once,
+the ground was lit by the bare sky environment, and the probe was only captured below a camera distance of 400 m:
+the whole opening descent ran on the sky and its shaded tarmac was blue. `probe.force` now starts true and a forced
+capture does not wait for the distance, so the first drawn frame of a load, and a change of look from high up,
+takes all six faces at once. `p1-descent-compare.jpg`: one frame from 240 m up with each environment (lower half
+125.7, 93.6, 73.2 with the sky; 128.1, 91.8, 58.2 with the capture). The frames of a live load are the
+coordinator's: this session's browser pane never runs animation frames.
+
+**1. The edge in motion (`stage.ts`, `cityStream.ts`, `sky.ts`, `world/farCityBuild.ts`).**
+- How it was watched. Every frame here is stepped (`__milano.advance`), because the pane runs no animation frames.
+  Review helpers are in `review/w.js` (not tracked): a view with the cells beyond a distance switched off against
+  all on, differing pixels counted (`W.swap`); a list of views one frame a step with nothing flushed (`W.run`);
+  contact sheets.
+- The swap of a prism for its real block, at 1,200 m from 70 m up over A: 1.4 % of the pixels differ by more than
+  10 levels, 0.2 % by more than 25, the largest 54 (`m1-swap-crops-before.jpg`, `m1-swap-crops-after.jpg`). What
+  showed was the towers: their prisms were darker than their glass. They now carry no dark foot and are 12 %
+  lighter. The cut was at 1,200 m, nearer than the stream's real 1,500 m, and there is no like-for-like count
+  from before the change. A cell still comes in within one frame: nothing is cross-faded (that needs the
+  blocks' own material, the look lead's).
+- A prism took the map's own roof colour where it had one (275 buildings, 67 of them pale); the city's worker
+  never reads it and tiles those roofs. So on a climb such a roof stood white until its cell arrived
+  (`m2-e-climb.jpg`, frames 13 to 22, centre right: frame 13 has it before any new cell is in). The prisms' roofs
+  now follow the worker's rule (tiles; gravel or metal on towers, parts, post-war fronts, tall sacred ones). This
+  last change was made after the lock was given back: it passes `check-far` and was not seen in the browser.
+- The prisms were cut out as far as 0.8 of the held city's reach, whether or not the cells there had arrived, so
+  a climb to the city view (the reach grows 9 m for each metre, two cells a frame) could show bare ground. They
+  are now left out only where the roofs are cut away between the camera and the car; everywhere else they stand
+  inside their real blocks, which cover them.
+- A cell leaves 80 m further out than it comes in: a car that turns round at the edge swaps nothing.
+- A thin dark line stood on the horizon at four bearings (`m1-line.jpg`). The far ground was a square of 30 km
+  half-side: its corners lay 42 km off, past the last depth the air pass could tell from sky, and came out bare.
+  The ground is a disc of 29 km, and the air takes for sky only what is at the far plane itself.
+- A deck 5 m thick 30 m up (a station's canopy) is no longer made a prism.
+- Sheets: `m1-drive-a.jpg`, `m1-drive-m.jpg` (sixteen moments 2 s apart of the network driving from A and from M),
+  `m1-climb-after.jpg` and `m2-e-climb.jpg` (24 steps from the follow view to 2,600 m), `m2-d-orbit.jpg` (eight
+  bearings from 2,300 m). In the drives the stream's edge is never in sight (a street closes the view; M looks
+  down).
+
+**2. The far city (`world/farCityBuild.ts`, `world/farCity.ts`, `world/atmosphere.ts`, `sky.ts`).** The bent grid
+of one lot is gone (its inverse was wrong as well: the blocks stood up to 520 m off the streets painted for them).
+- Districts some 640 m across, seeded on a jittered lattice; each has its own grid turned roughly to face the
+  centre, its own lot (78 to 122 m by 62 to 96 m, larger for slabs and sheds) and its own kind: old blocks (64 %),
+  slabs and towers in green (26 %), sheds (5 %), a park (5 %). Two lots in a row are one now and then.
+- Avenues 30 m wide run between districts, 62 % of them under two rows of plane crowns.
+- An old block is houses round a court: one to three a side, each with its own height (three to eight floors),
+  wall colour and roof (tiles from new to weathered, a quarter of them flat and grey), a gable end wherever the
+  neighbour is lower, a low garage now and then, a tree in some courts.
+- Slabs stand two or three to a lot with a stair head on the roof and crowns on the lawn; a tower now and then.
+- Every roof and crown lays a shadow: its outline at roof height, which the vertex shader lays on the ground
+  along the sun (four times the height at most) and draws 0.3 % nearer the eye so it lies over the ground. It is
+  one opaque colour, so shadows do not add up, and it follows a cut to the other sun.
+- The ground's paint follows the same districts, grids, avenues and tree rows from the same hashes (integer for
+  integer), so streets run on from the built ring into the paint; out there the lots carry painted roofs, and a
+  painted shadow on the street up-sun of a built lot.
+- House fronts carry rows of windows where a pixel is under about a metre; beyond that their mean tone.
+- Crowns are broken into leaf and gap in the fragment (gaps are cut out near enough to resolve).
+- The upper air is 0.000016 a metre (was 0.00003), and the air seen looking down is a darker veil (0.7 of the
+  horizon's colour at 35 degrees down and steeper).
+- Frames: `m2-e-views.jpg` (F3, the north-east edge from 400 m, the west edge from 120 m, F2: its label says
+  night and it is day), `m2-e-f3.jpg`, `m2-e-edge-ne.jpg` at full size, `m2-d-crops.jpg`, `m2-d-views.jpg`,
+  `m2-d-orbit.jpg`; the stages before: `m2-a-*`, `m2-b-*`, `m2-c-*`. Against `b3-f3-compare.jpg` of 9.4p.
+
+**Cost, counted, none of it timed.**
+- Draw calls: none added, none removed. The far city is still one draw, in neither the shadow pass nor the probe.
+- Triangles: 702,288 in the far city (were 426,824): 275,464 more in every frame's scene pass.
+- Buffers: 34.9 MB (were 20.6): 14.3 MB more on the card and in memory. 1,322,164 vertices.
+- Fragment work: the far ground's paint reads eighteen district seeds a pixel (was a single grid); the far house
+  fronts and crowns one or two noise reads. Samplers and textures: none. Fetches, downloads: none.
+- The worker's build: about 0.37 s under node (was 0.36).
+- The first frame of a load draws six probe faces (it drew them on the first frame under 400 m before).
+
+**Still wrong, not done, not verified.**
+- Nothing was watched in real time. The pane runs no animation frames: every sheet is stepped, the drift of the
+  clouds was held still, and the opening descent could not be played.
+- The window rows on the far fronts, the gaps cut out of the crowns and the painted lots all sit near the size
+  of a pixel and were judged in stills only: they may shimmer in an orbit. The knobs, in `world/farCity.ts`: the
+  windows give way to their mean between 0.9 and 2.2 m a pixel (widened after the last frame they were looked
+  for in), the crowns' gaps close between 0.5 and 1.6 m, the painted lots go to their mean between 14 and 50 m.
+- The white roofs of the climb (above) are fixed in code and not re-shot; the opening descent, which passes the
+  same heights, was not looked at for them.
+- There is no before and after of the far city on one build: `b3-f3-compare.jpg` was shot under another state of
+  the look.
+- The far shadows are one fixed dark colour: never seen in `fog`, `blue` or at night, where they should fade.
+- The unmapped house fronts are plain beside the mapped ones from nearer than about 700 m (`m2-d-crops.jpg`):
+  windows are not resolved there and the walls are one tone a house.
+- Seen from 2,600 m a single old district still reads as its own regular grid (`m2-e-climb.jpg`, frame 23, the
+  foot of the frame), and the painted lots past the ring are paler and more regular than the built ones
+  (`m2-e-views.jpg`, the north-east edge, the top). No one grid runs through the whole.
+- Shadows fall on the ground only: not on a neighbour's wall, not on a lawn's crowns. The mapped prisms beyond
+  the stream's reach lay none.
+- No street that runs out of the map was looked down from inside it: the one view tried stood inside a house.
+- The glass tone of the towers was judged from one view; the swap in `fog`, `blue`, `afternoon` and at night was
+  not looked at. Night shows the far city dark, as before.
+- `tools/world/check-pavement.ts` exits 1 on main as it does here (599 kerb tops facing down, 24 of no area); the
+  five ground hashes are the same. `src/city` was not touched in this sitting.
+- The `high` and the veil were chosen from F3 and one edge view of `sera`.
+
+**Hand-off, in order.** (1) The air: sun glow on the air, shafts through the rows where cheap, height fog by
+look; judge `high` and the veil in every look. (2) Lights and night as in 9.4p's hand-off, with lit windows on the
+far fronts (the window pattern is in the far material now) and lamps along the far avenues. (3) Kerbs as in
+9.4p's hand-off. (4) The far city: lots split within a district and a second lot size, so no district is one
+grid; shadows of the mapped prisms; a facade pattern that holds at 300 to 700 m; a view down a street that
+leaves the map. Each load needs the desk lock; the review server is `tools/world/vite.config.ts` on port 5197.
+
 ### 9.5 Revised plan
 
 | # | Step | Files | Accept on |

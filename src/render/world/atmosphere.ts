@@ -25,5 +25,5 @@ const BY_LOOK: Record<string, Partial<Atmosphere>> = {
 };
 
 export function atmosphereOf(key: string, look: Look): Atmosphere {
-  return { cover: look.cloud ?? 0.42, gain: look.skyGain ?? 2, seed: look.cloudSeed ?? [3.7, 1.9], wind: WIND, high: 0.00003, alps: 1, ...BY_LOOK[key] };
+  return { cover: look.cloud ?? 0.42, gain: look.skyGain ?? 2, seed: look.cloudSeed ?? [3.7, 1.9], wind: WIND, high: 0.000016, alps: 1, ...BY_LOOK[key] };
 }

@@ -102,7 +102,8 @@ uniform vec2 uEdge;       // where what is drawn ends: the air closes between th
 ${FAR_AIR}
 
 void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth, out vec4 outputColor) {
-  if (depth >= 0.99999) { outputColor = inputColor; return; }
+  // (only the sky itself, drawn at the far plane: the plain 30 km off is a few millionths short of it)
+  if (depth >= 0.9999999) { outputColor = inputColor; return; }
   vec4 ndc = vec4(uv * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
   vec4 view = uInvProj * ndc;
   view /= view.w;
@@ -125,7 +126,9 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth,
   // the computed sky: far things dissolve into the sky that stands behind them, a little above the horizon and
   // well blurred (a coarse level of the panorama), so the end of a street takes the colour of its own sky. Lifted
   // away from the sun (open shade is never black from above), held back toward it (house fronts must not wash out)
-  if (uPanoMix > 0.0) col = mix(col, uFarAir > 0.5 ? farAir(uPano, dir) : textureLod(uPano, vec2(fract(atan(dir.z, dir.x) / 6.2831853), 0.07), 3.4).rgb * mix(1.45, 0.8, smoothstep(0.35, 0.95, s)), uPanoMix);
+  // (looking down from high up the air is lit from above and seen against the ground, not against the horizon's
+  // glow: it is a darker veil, or the whole city turns to dust)
+  if (uPanoMix > 0.0) col = mix(col, uFarAir > 0.5 ? farAir(uPano, dir) * mix(1.0, 0.7, smoothstep(0.05, 0.6, -dir.y)) : textureLod(uPano, vec2(fract(atan(dir.z, dir.x) / 6.2831853), 0.07), 3.4).rgb * mix(1.45, 0.8, smoothstep(0.35, 0.95, s)), uPanoMix);
   outputColor = vec4(mix(inputColor.rgb, col, f), inputColor.a);
 }`;
 

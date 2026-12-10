@@ -1,0 +1,208 @@
+{
+ "minutes": 10,
+ "seeds": [
+  3
+ ],
+ "brain": "public/brains/milano.json",
+ "depth": 0.15,
+ "carKm": 337.5666933440189,
+ "sizes": [],
+ "guarded": {
+  "tram": 703
+ },
+ "guardRuns": [
+  {
+   "seed": 3,
+   "car": 1000056,
+   "by": 16000128,
+   "t0": 455.63,
+   "t1": 455.6333333334802,
+   "n": 1,
+   "x": -658.7,
+   "y": -1392,
+   "road": "Piazzale Antonio Baiamonti",
+   "blocker": 0,
+   "ignore": 0,
+   "ghost": false,
+   "aside": 0,
+   "dHero": 580
+  },
+  {
+   "seed": 3,
+   "car": 1000046,
+   "by": 16000128,
+   "t0": 499.67,
+   "t1": 499.6666666668486,
+   "n": 1,
+   "x": -781.1,
+   "y": -1013.1,
+   "road": "Via Pietro Giannone",
+   "blocker": 16000128,
+   "ignore": 0,
+   "ghost": false,
+   "aside": 0,
+   "dHero": 194
+  },
+  {
+   "seed": 3,
+   "car": 1000103,
+   "by": 16000071,
+   "t0": 409.83,
+   "t1": 409.83333333344376,
+   "n": 1,
+   "x": -778.3,
+   "y": -1011.5,
+   "road": "Via Bramante",
+   "blocker": 0,
+   "ignore": 0,
+   "ghost": false,
+   "aside": 0.51,
+   "dHero": 420
+  },
+  {
+   "seed": 3,
+   "car": 1000056,
+   "by": 16000128,
+   "t0": 456.33,
+   "t1": 464.4333333334872,
+   "n": 99,
+   "x": -658.8,
+   "y": -1392.3,
+   "road": "Via Ceresio",
+   "blocker": 0,
+   "ignore": 0,
+   "ghost": false,
+   "aside": 0,
+   "dHero": 580
+  },
+  {
+   "seed": 3,
+   "car": 1000046,
+   "by": 16000128,
+   "t0": 500.63,
+   "t1": 520.6666666668505,
+   "n": 601,
+   "x": -781.2,
+   "y": -1013.1,
+   "road": "Via Pietro Giannone",
+   "blocker": 0,
+   "ignore": 0,
+   "ghost": false,
+   "aside": 0,
+   "dHero": 194
+  }
+ ],
+ "graded": [],
+ "by": {
+  "car-tram: alongside, same way": {
+   "n": 1,
+   "near": 0,
+   "s": 8.87000000015391,
+   "max": 0.9348470922162955,
+   "deep05": 1
+  }
+ },
+ "spots": {
+  "-650,-1400": {
+   "n": 1,
+   "cls": {
+    "car-tram: alongside, same way": 1
+   },
+   "roads": {
+    "Piazzale Antonio Baiamonti": 1
+   }
+  }
+ },
+ "episodes": [
+  {
+   "seed": 3,
+   "t0": 368.4,
+   "t1": 368.40000000007745,
+   "max": 0.08708077662201852,
+   "cls": "hero-car: network car crashed",
+   "pair": "hero-car",
+   "sit": "network car crashed",
+   "tags": [
+    "hero-crashed",
+    "junction"
+   ],
+   "movers": "car",
+   "x": -1241.6,
+   "y": -887.8,
+   "a": {
+    "kind": "hero",
+    "id": 1,
+    "v": 0,
+    "road": "Via Francesco Melzi d'Eril"
+   },
+   "b": {
+    "kind": "car",
+    "id": 1000032,
+    "v": 3.55,
+    "road": "Via Francesco Melzi d'Eril"
+   },
+   "dHero": 2,
+   "gone": 1.0333333333333332
+  },
+  {
+   "seed": 3,
+   "t0": 455.63,
+   "t1": 464.4666666668206,
+   "max": 0.9348470922162955,
+   "cls": "car-tram: alongside, same way",
+   "pair": "car-tram",
+   "sit": "alongside, same way",
+   "tags": [
+    "junction",
+    "tracks"
+   ],
+   "movers": "tram",
+   "x": -659.6,
+   "y": -1388.6,
+   "a": {
+    "kind": "car",
+    "id": 1000056,
+    "v": 0,
+    "road": "Piazzale Antonio Baiamonti"
+   },
+   "b": {
+    "kind": "tram",
+    "id": 16000128,
+    "v": 4.9,
+    "road": ""
+   },
+   "dHero": 576,
+   "gone": 1.0333333333333332
+  },
+  {
+   "seed": 3,
+   "t0": 499.7,
+   "t1": 520.6333333335172,
+   "max": 0.12144226674364811,
+   "cls": "car-tram: across",
+   "pair": "car-tram",
+   "sit": "across",
+   "tags": [
+    "junction",
+    "tracks"
+   ],
+   "movers": "tram",
+   "x": -780,
+   "y": -1015.7,
+   "a": {
+    "kind": "car",
+    "id": 1000046,
+    "v": 0,
+    "road": "Via Pietro Giannone"
+   },
+   "b": {
+    "kind": "tram",
+    "id": 16000128,
+    "v": 5.4,
+    "road": ""
+   },
+   "dHero": 196,
+   "gone": 1.0333333333333332
+  }
+ ]
+}

@@ -1,0 +1,52 @@
+seed 6: 10 min, 34 overlaps (>= 0.15 m), hero crashes 1
+
+1 seeds x 10 min: traffic drove 395.6 car-km; 34 overlaps of 0.15 m or more (4 touches below), 0.086 per car-km; 2 within 160 m of the network's car
+
+class                                  n  /car-km  in view  >=0.5m  mean s  deepest
+car-car: across                        6    0.015        0       4     0.8     2.20
+car-car: face-to-face                  5    0.013        0       2     1.3     0.70
+car-tram: tram appeared                5    0.013        0       4     3.1     2.26
+car-car: pass (ring breaker)           5    0.013        1       5     2.1     2.75
+car-tram: car appeared                 4    0.010        0       3     3.4     1.45
+car-tram: across                       3    0.008        0       2     3.6     1.78
+car-tram: alongside, same way          3    0.008        0       3    12.2     1.39
+car-car: edging aside                  1    0.003        0       0     2.6     0.45
+hero-car: side-by-side                 1    0.003        1       1     0.5     0.56
+car-tram: behind or ahead, same way     1    0.003        0       1     1.9     1.20
+
+by the drawn models (mirrors included): 33 overlaps of 0.15 m or more (0.083 per car-km; car-tram 16, car-car 17), 0 of them where the simulation's outlines overlap less ()
+
+by pair: car-car 17 (0.043/car-km, 1 in view), car-tram 16 (0.040/car-km, 0 in view), hero-car 1 (0.003/car-km, 1 in view)
+
+tags: junction 24, tracks 23, tram-appeared 9, aside 5, passes 5, spawn 4, merge 1
+
+worst spots (25 m):
+  -1100,450      3  Largo Paolo D'Ancona  | car-car: face-to-face 2, car-car: edging aside 1
+  -1725,-650     2  Via Abbondio Sangiorgio / Via Antonio Canova  | car-car: face-to-face 1, car-car: pass (ring breaker) 1
+  -1675,-650     2  Via Antonio Canova / Via Abbondio Sangiorgio  | hero-car: side-by-side 1, car-car: pass (ring breaker) 1
+  -575,-175      1  Foro Buonaparte  | car-tram: car appeared 1
+  -1025,450      1  Corso Magenta  | car-tram: car appeared 1
+  -1175,375      1  Via Vincenzo Monti  | car-tram: car appeared 1
+  -1000,450      1  Corso Magenta  | car-tram: car appeared 1
+  -875,475       1  Corso Magenta  | car-tram: tram appeared 1
+  -1275,250      1  Piazza Virgilio  | car-tram: across 1
+  -1325,250      1  Piazza Virgilio / Via Vincenzo Monti  | car-car: pass (ring breaker) 1
+  -1650,-125     1  Via Vincenzo Monti  | car-tram: alongside, same way 1
+  -1100,75       1  Via Pietro Paleocapa / Via Stefano Jacini  | car-car: across 1
+  -1500,-50      1  Via Venti Settembre  | car-car: across 1
+  -1550,-25      1  Via Venti Settembre  | car-tram: across 1
+  -1500,50       1  Via Vincenzo Monti  | car-tram: alongside, same way 1
+
+deepest:
+  seed 6 t 98.53 2.4 s depth 2.75 car-car: pass (ring breaker) [aside passes junction] movers car @-1322,241.1 car1000035 Piazza Virgilio / car1000080 Via Vincenzo Monti dHero 546
+  seed 6 t 566.93 4.0 s depth 2.26 car-tram: tram appeared [tram-appeared tracks] movers car+tram @-833.9,-1227.4 car1000070 Via Bramante / tram16000128  dHero 556
+  seed 6 t 224.57 0.7 s depth 2.20 car-car: across [junction] movers car @-1557.2,-1055.5 car1000012 Via Francesco Londonio / car1000122 Via Pietro Moscati dHero 256
+  seed 6 t 267.5 2.4 s depth 2.09 car-tram: tram appeared [tram-appeared tracks] movers car+tram @-1687.3,-335.2 car1000089 Via Mario Pagano / tram16000032  dHero 614
+  seed 6 t 433.7 4.8 s depth 2.08 car-tram: tram appeared [tram-appeared tracks] movers car+tram @-791,-1077.6 car1000063 Via Bramante / tram16000144  dHero 270
+  seed 6 t 167.17 6.1 s depth 1.78 car-tram: across [junction tracks] movers tram @-1543.1,-16.7 car1000090 Via Venti Settembre / tram16000000  dHero 545
+  seed 6 t 566.93 0.6 s depth 1.71 car-tram: tram appeared [tram-appeared tracks] movers car+tram @-825.7,-1202.1 car1000001 Via Bramante / tram16000128  dHero 545
+  seed 6 t 321.03 2.0 s depth 1.56 car-car: pass (ring breaker) [aside passes junction] movers car+car @-1686.2,-647.4 car1000064 Via Abbondio Sangiorgio / car1000075 Via Abbondio Sangiorgio dHero 515
+  seed 6 t 0.03 4.1 s depth 1.45 car-tram: car appeared [spawn tram-appeared tracks] movers car+tram @-1181.5,372.8 car1000016 Via Vincenzo Monti / tram16000016  dHero 375
+  seed 6 t 104.07 4.7 s depth 1.39 car-tram: alongside, same way [junction tracks] movers car+tram @-1638.2,-121.7 car1000003 Via Vincenzo Monti / tram16000016  dHero 281
+  seed 6 t 82.57 3.3 s depth 1.21 car-tram: across [junction tracks] movers tram @-1273.5,244.2 car1000004 Piazza Virgilio / tram16000048  dHero 420
+  seed 6 t 514.17 1.9 s depth 1.20 car-tram: behind or ahead, same way [junction tracks] movers tram @-723.5,-854.6 car1000076 Via Legnano / tram16000048  dHero 182

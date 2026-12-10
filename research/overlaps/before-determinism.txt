@@ -1,0 +1,3 @@
+pass 1: AAXAAAAAXAAAAAAAAAAXAAAAAAAAAASAAAAAXAXAXAAAASSA  arrived 39/48
+pass 2: AAXAAAAAXAAAAAAAAAAXAAAAAAAAAASAAAAAXAXAXAAAASSA  arrived 39/48
+trips that end differently between passes: 0 (); 0 of them with traffic

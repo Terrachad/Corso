@@ -1,0 +1,53 @@
+seed 4: 10 min, 44 overlaps (>= 0.15 m), hero crashes 0
+
+1 seeds x 10 min: traffic drove 382.6 car-km; 44 overlaps of 0.15 m or more (7 touches below), 0.115 per car-km; 1 within 160 m of the network's car
+
+class                                  n  /car-km  in view  >=0.5m  mean s  deepest
+car-car: across                       16    0.042        0      15     1.2     1.83
+car-tram: across                       7    0.018        0       6     6.8     2.18
+car-tram: alongside, same way          5    0.013        0       2     8.5     1.58
+car-car: face-to-face                  4    0.010        0       3     3.2     1.23
+car-tram: nose to nose                 3    0.008        0       3     3.6     1.80
+car-car: pass (ring breaker)           3    0.008        0       3     1.7     1.11
+car-tram: tram appeared                2    0.005        0       2     2.6     0.69
+car-tram: car appeared                 1    0.003        0       1     4.0     0.70
+car-car: edging aside                  1    0.003        0       1     3.0     0.64
+hero-car: side-by-side                 1    0.003        1       0     0.4     0.21
+car-tram: edging aside                 1    0.003        0       0     0.9     0.27
+
+by the drawn models (mirrors included): 42 overlaps of 0.15 m or more (0.110 per car-km; car-tram 19, car-car 23), 0 of them where the simulation's outlines overlap less ()
+
+by pair: car-car 24 (0.063/car-km, 0 in view), car-tram 19 (0.050/car-km, 0 in view), hero-car 1 (0.003/car-km, 1 in view)
+
+tags: junction 35, tracks 34, tram-appeared 3, aside 3, passes 3, spawn 1, ring 1, merge 1
+
+worst spots (25 m):
+  -1100,450      8  Largo Paolo D'Ancona  | car-car: face-to-face 2, car-car: across 5, car-car: edging aside 1
+  -1225,-875     4  Via Domenico Cirillo / Via Francesco Melzi d'Eril  | car-car: across 4
+  -1650,-150     3  Via Vincenzo Monti  | car-tram: alongside, same way 3
+  -1600,-875     3  Via Antonio Canova  | car-tram: across 3
+  -1525,0        2  Via Vincenzo Monti / Via Venti Settembre  | car-tram: alongside, same way 1, car-car: pass (ring breaker) 1
+  -1425,100      2  Via Aurelio Saffi  | car-tram: across 2
+  -1050,150      2  Piazzale Luigi Cadorna  | car-car: face-to-face 2
+  -1650,-125     2  Via Francesco Petrarca / Via Vincenzo Monti  | car-car: across 2
+  -1575,-450     2  Viale Giovanni Milton / Via Antonio Canova / Via Mario Pagano  | car-car: across 1, car-tram: edging aside 1
+  -950,450       1  Corso Magenta  | car-tram: car appeared 1
+  -675,250       1  Foro Buonaparte  | car-tram: nose to nose 1
+  -1175,250      1  Via Giovanni Boccaccio  | car-car: across 1
+  -425,-50       1  Via Ponte Vetero / Via Mercato  | car-car: pass (ring breaker) 1
+  -1325,225      1  Piazza Virgilio  | car-tram: tram appeared 1
+  -1275,225      1  Via Pietro Metastasio / Piazza Virgilio  | car-car: across 1
+
+deepest:
+  seed 4 t 361.5 8.5 s depth 2.18 car-tram: across [junction tracks] movers car+tram @-1598.8,-875.6 car1000125 Via Antonio Canova / tram16000000  dHero 635
+  seed 4 t 112.7 1.9 s depth 1.83 car-car: across [junction] movers car @-1282.7,231.7 car1000000 Via Pietro Metastasio / car1000033 Piazza Virgilio dHero 510
+  seed 4 t 598.33 1.3 s depth 1.80 car-tram: nose to nose [junction tracks] movers tram @-667.1,-1324.2 car1000046 Piazzale Antonio Baiamonti / tram16000112  dHero 648
+  seed 4 t 132.93 5.5 s depth 1.72 car-tram: across [junction tracks] movers car+tram @-1772.4,-263.5 car1000128 Via Vincenzo Monti / tram16000016  dHero 292
+  seed 4 t 210.57 13.1 s depth 1.69 car-tram: across [junction tracks] movers tram @-1636.2,-116.2 car1000073 Via Francesco Petrarca / tram16000144  dHero 583
+  seed 4 t 426.67 1.4 s depth 1.58 car-tram: alongside, same way [junction tracks] movers car+tram @-659.2,-1388.8 car1000117 Piazzale Antonio Baiamonti / tram16000144  dHero 568
+  seed 4 t 434.73 1.0 s depth 1.40 car-car: across [junction] movers car @-1237.1,-885.8 car1000029 Via Domenico Cirillo / car1000062 Via Francesco Melzi d'Eril dHero 559
+  seed 4 t 437.33 0.3 s depth 1.40 car-car: across [junction] movers car @-1237,-885.8 car1000029 Via Domenico Cirillo / car1000103 Via Francesco Melzi d'Eril dHero 563
+  seed 4 t 31.23 3.9 s depth 1.23 car-car: face-to-face [junction tracks] movers car @-1109.9,442.3 car1000039 Largo Paolo D'Ancona / car1000083 Largo Paolo D'Ancona dHero 435
+  seed 4 t 284.87 1.7 s depth 1.23 car-car: across [junction tracks] movers car @-1573.5,-444 car1000034 Viale Giovanni Milton / car1000091 Via Antonio Canova dHero 542
+  seed 4 t 153.83 0.9 s depth 1.14 car-car: across [junction tracks] movers car @-1640.3,-117.9 car1000018 Via Vincenzo Monti / car1000110 Via Francesco Petrarca dHero 325
+  seed 4 t 32.8 2.1 s depth 1.11 car-car: pass (ring breaker) [aside passes junction tracks] movers car @-423.1,-61.4 car1000018 Via Ponte Vetero / car1000123 Via Mercato dHero 704

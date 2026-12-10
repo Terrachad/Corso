@@ -1,0 +1,137 @@
+{
+ "minutes": 10,
+ "seeds": [
+  3
+ ],
+ "brain": "public/brains/milano.json",
+ "depth": 0.15,
+ "carKm": 373.1617883618792,
+ "sizes": [],
+ "guarded": {
+  "tram": 200
+ },
+ "guardRuns": [
+  {
+   "seed": 3,
+   "car": 1000090,
+   "by": 16000064,
+   "t0": 489.93,
+   "t1": 496.80000000017964,
+   "n": 199,
+   "x": -706.9,
+   "y": -834,
+   "road": "Piazzale Biancamano",
+   "blocker": 0,
+   "ignore": 0,
+   "ghost": false,
+   "aside": 0,
+   "dHero": 356
+  },
+  {
+   "seed": 3,
+   "car": 1000032,
+   "by": 16000016,
+   "t0": 542.9,
+   "t1": 542.9000000001636,
+   "n": 1,
+   "x": -657.2,
+   "y": -1388.5,
+   "road": "Piazzale Antonio Baiamonti",
+   "blocker": 16000017,
+   "ignore": 0,
+   "ghost": false,
+   "aside": 0,
+   "dHero": 605
+  }
+ ],
+ "graded": [
+  {
+   "seed": 3,
+   "t0": 592.13,
+   "t1": 593.2000000001178,
+   "x": -353.9,
+   "y": -1596,
+   "levels": "3/0",
+   "n": 1
+  }
+ ],
+ "drawn": [
+  {
+   "seed": 3,
+   "t0": 542.87,
+   "t1": 545.6333333334944,
+   "max": 0.20988933453616632,
+   "pair": "car-tram",
+   "gone": 1.0333333333333332,
+   "x": -658.9,
+   "y": -1386.9,
+   "models": "prius/tram",
+   "sim": 0.09866677859982609
+  }
+ ],
+ "by": {},
+ "spots": {},
+ "episodes": [
+  {
+   "seed": 3,
+   "t0": 488.77,
+   "t1": 496.80000000017964,
+   "max": 0.08169664199138538,
+   "cls": "car-tram: across",
+   "pair": "car-tram",
+   "sit": "across",
+   "tags": [
+    "ring",
+    "junction",
+    "tracks"
+   ],
+   "movers": "car+tram",
+   "x": -708.8,
+   "y": -837.7,
+   "a": {
+    "kind": "car",
+    "id": 1000090,
+    "v": 1.89,
+    "road": "Piazzale Biancamano"
+   },
+   "b": {
+    "kind": "tram",
+    "id": 16000064,
+    "v": 4.84,
+    "road": ""
+   },
+   "dHero": 346,
+   "gone": 1.0333333333333332
+  },
+  {
+   "seed": 3,
+   "t0": 542.87,
+   "t1": 545.6333333334944,
+   "max": 0.09866677859982609,
+   "cls": "car-tram: alongside, same way",
+   "pair": "car-tram",
+   "sit": "alongside, same way",
+   "tags": [
+    "junction",
+    "tracks"
+   ],
+   "movers": "car+tram",
+   "x": -658.9,
+   "y": -1386.9,
+   "a": {
+    "kind": "car",
+    "id": 1000032,
+    "v": 4.84,
+    "road": "Piazzale Antonio Baiamonti"
+   },
+   "b": {
+    "kind": "tram",
+    "id": 16000016,
+    "v": 8.3,
+    "road": ""
+   },
+   "dHero": 606,
+   "gone": 1.0333333333333332
+  }
+ ]
+}

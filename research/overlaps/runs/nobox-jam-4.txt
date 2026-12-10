@@ -1,0 +1,1 @@
+{"seed":4,"tag":"still30","t":606,"x":691,"y":-1137,"v":0,"still":30,"lat":0.6,"junction":10.9,"stopDist":5.3,"leadGap":14.7,"leadV":4.7,"corrGap":30,"yieldNow":true,"out":[0.9,-1],"heroLead":0,"via":"heroLead","chainEnd":"nothing ahead (heroLead 0)","chain":[],"onHero":[],"behindHero":0,"moving25":4}

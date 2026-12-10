@@ -11,6 +11,7 @@ import { randomTrip, type Bounds } from './trips';
 import { StopTracker, StopKind, type Signals } from './signals';
 import { RULES, priority, wayAt, type Way } from './rules';
 import { hyp } from './fmath';
+import { carOverlap } from './outline';
 
 /** a car that should give way still goes when it reaches the conflict this much (s) before the car with priority */
 const GAP_ACCEPT = 2.5;
@@ -90,6 +91,10 @@ export class TrafficCar implements Body {
   planTries = 0;
   /** sideways shift from the lane line (m, + = right): pulling aside for the network's car */
   aside = 0;
+  /** giving way to a car it stood nose to nose with (see driveStep): which, seconds left, metres backed off so far */
+  giveWayTo = 0;
+  giveWayFor = 0;
+  backed = 0;
   /** seconds left in which this car stops predicting the network's car's path (to clear a junction) */
   goFirst = 0;
   /** in a tunnel (Obstacles.add sets it) */
@@ -104,13 +109,15 @@ export class TrafficCar implements Body {
   /** seconds left of a right of way taken in a knot (see the ring breaker): I give way to no other car's path,
    *  but still stop for anything standing in front of me */
   passFor = 0;
-  /** seconds left of squeezing slowly through a knot that stood for long (see the ring breaker) */
+  /** seconds left of squeezing slowly through a knot that stood for long, past the others' ways (see the ring breaker) */
   ghostFor = 0;
   idx = 0;
   idxF = 0;
   progress = 0;
   /** seconds stopped in a row (used for junction priority and deadlock clearing) */
   stuck = 0;
+  /** seconds in a row whose steps were undone: it would have driven into something (see Traffic.drive) */
+  pressed = 0;
   /** the car we're waiting for (0 = none), and one we may ignore for a few seconds to break a mutual standoff */
   blocker = 0;
   /** why it is slow, for diagnostics: target speed and whether a stop line is what holds it */
@@ -163,15 +170,18 @@ const STALE_YIELD = typeof process === 'undefined' || process.env?.STALE_YIELD !
 const HERO_RING = typeof process === 'undefined' || process.env?.HERO_RING !== '0';
 /** A/B switch: SQUEEZE=0 leaves a long-standing knot of traffic standing (see the ring breaker) */
 const SQUEEZE = typeof process === 'undefined' || process.env?.SQUEEZE !== '0';
-/** A/B switch, off by default (no measurable gain over 16 drives at 130 cars, 2026-11-29): KNOT_PASS=1 hands a knot's
- *  right of way to a car whose way is clear, for every car it gives way to */
-const KNOT_PASS = typeof process !== 'undefined' && process.env?.KNOT_PASS === '1';
+/** A/B switch: KNOT_PASS=0 gives a knot's right of way to the lowest id only (see the ring breaker). Off until 2026-12-10
+ *  (no measurable gain over 16 drives at 130 cars, 2026-11-29, while the car given the pass drove through the car it
+ *  passed); since cars are solid to each other, the pass must go to a car whose own way is clear, or the knot stands */
+const KNOT_PASS = typeof process === 'undefined' || process.env?.KNOT_PASS !== '0';
 /** A/B switch, off by default (no measurable gain, see KNOT_PASS): TRACKS_CLEAR=1 keeps queues off crossing tram
  *  tracks (see driveStep, "keep tram tracks clear") */
 const TRACKS_CLEAR = typeof process !== 'undefined' && process.env?.TRACKS_CLEAR === '1';
-/** A/B switch, off by default (no measurable gain, see KNOT_PASS): BOX=1 keeps cars out of a junction with someone
- *  standing in it across their way out (see driveStep, "the junction box") */
-const BOX = typeof process !== 'undefined' && process.env?.BOX === '1';
+/** A/B switch: BOX=0 lets cars into a junction with someone standing in it across their way out (see driveStep, "the
+ *  junction box"). Off until 2026-12-10 (no measurable gain while knots dissolved by cars passing through each other);
+ *  with cars solid to each other, six cars and two trams wedged in Corso Sempione at Via Antonio Canova for good (one
+ *  drive in eight, 2,228 car-samples standing over 45 s in ten minutes); keeping out of the box, 21 */
+const BOX = typeof process === 'undefined' || process.env?.BOX !== '0';
 /** A/B switch: HERO_PASS=0 keeps cars waiting on the network's car however long it stands (see drive) */
 const HERO_PASS = typeof process === 'undefined' || process.env?.HERO_PASS !== '0';
 /** bodies with ids from here on are trams (src/sim/trams.ts) */
@@ -179,6 +189,11 @@ const TRAM_IDS = 16_000_000;
 const parkProj = { s: 0, lat: 0, i: 0 };
 const ENV = (globalThis as any).process?.env ?? {};
 /** A/B switches for the audits (both on in the app) */
+/** A/B switches (on in the app): SOLID=0: only the network's car is solid to traffic, as before 2026-12-10 (see drive);
+ *  IN_WAY=0: no look along the lane for bodies standing in it (see driveStep, "bodies in my way") */
+const SOLID = ENV.SOLID !== '0', IN_WAY = ENV.IN_WAY !== '0';
+/** A/B switch: BACK_OFF=0: two cars standing in each other's way wait (see driveStep) */
+const BACK_OFF = ENV.BACK_OFF !== '0';
 const STAND_TRAM = ENV.STAND_TRAM !== '0', KEEP_CLEAR = ENV.KEEP_CLEAR !== '0', TRAM_FACING = ENV.TRAM_FACING !== '0', TRAM_RING = ENV.TRAM_RING !== '0', HERO_SQUEEZE = ENV.HERO_SQUEEZE !== '0', HERO_BODY = ENV.HERO_BODY !== '0', HERO_SOLID = ENV.HERO_SOLID !== '0';
 /** metres from the focus beyond which a car may leave the road unseen */
 const OUT_OF_SIGHT = 160;               // lateral distance within which another car is in my path
@@ -290,7 +305,7 @@ export class Traffic {
       obstacles.near(x, y, 14, (b) => { if (hyp(b.x - x, b.y - y) < 12) clear = false; });
       if (!clear) continue;
       r.at(s + 2, tmp, i);
-      c.route = r; c.idx = i; c.idxF = i; c.progress = s; c.stuck = 0; c.blocker = 0; c.ignore = 0; c.ignoreFor = 0; c.nextTry = 0; c.aside = 0; c.goFirst = 0; c.faceHero = 0;
+      c.route = r; c.idx = i; c.idxF = i; c.progress = s; c.stuck = 0; c.pressed = 0; c.backed = 0; c.giveWayFor = 0; c.blocker = 0; c.ignore = 0; c.ignoreFor = 0; c.nextTry = 0; c.aside = 0; c.goFirst = 0; c.faceHero = 0;
       // include stop lines just ahead, and arrive slowly enough to honour them
       let stops = this.stopsOf.get(r);
       if (!stops) { stops = this.sig ? this.sig.stopsFor(r) : []; this.stopsOf.set(r, stops); }
@@ -480,17 +495,93 @@ export class Traffic {
     return 0;
   }
 
-  /** Fills a car's path cache (next 24 m) and its bounding box for this step. */
-  /** Nothing stands on the next ~8 m of this car's way (a body centre within 2 m of it): see the ring breaker. */
-  private wayClear(o: TrafficCar, obstacles: Obstacles) {
-    this.pathOf(o);
-    for (let k = 1; k < Math.min(o.pathN, 5); k++) {
-      const px = o.path[k * 2], py = o.path[k * 2 + 1];
-      let hit = false;
-      obstacles.near(px, py, 3, (b) => { if (!hit && b.id !== o.id && hyp(b.x - px, b.y - py) < 2) hit = true; });
-      if (hit) return false;
+  /**
+   * The first body my outline would meet along my lane line (shifted by `aside`), from where I stand out to my
+   * stopping distance and 8 m more (at most 40 m), or within the next 3 m as I am steering now (off my lane line, in a
+   * turn, the car runs on its own arc first): the free distance to it (m, the gap the car-following model takes), its
+   * speed along my way and whether it faces me. A body standing (or slower than 1 m/s) counts wherever it is on that
+   * stretch; a moving one only within the next 6 m (further on, the conflict prediction decides who goes first). A
+   * body my outline already overlaps counts only if going on would overlap it further.
+   */
+  inWay(c: TrafficCar, obstacles: Obstacles) {
+    const car = c.car, r = c.route, out = inWayOut;
+    out.id = 0; out.gap = Infinity; out.v = 0; out.facing = false;
+    const reach = Math.min(40, (car.v * car.v) / 4 + 8);
+    // the bodies round that stretch (most cars have one or two: the samples below are laid only when there are any)
+    const hx = Math.cos(car.h), hy = Math.sin(car.h);
+    let nb = 0;
+    obstacles.near(car.x + hx * reach * 0.5, car.y + hy * reach * 0.5, reach / 2 + 6, (b) => {
+      // (a tram that stands waiting for me is not in my way: I clear its tracks, as the leader scan and the prediction
+      // let me; a step into it is still undone. Counted, the car and the tram waited for each other for good at Piazzale
+      // Biancamano, the network's car behind them)
+      if (b.id === c.id || nb >= NEAR_MAX || (b.id >= TRAM_IDS && b.waitingFor === c.id)) return;
+      const ex = b.x - car.x, ey = b.y - car.y;
+      if (ex * ex + ey * ey > (reach + 6) * (reach + 6) || ex * hx + ey * hy < -6) return;
+      NEAR[nb++] = b;
+    });
+    if (!nb) return out;
+    // my outline's centre along the lane line (x, y, heading, distance on): every metre to 12 m, then every 2 m
+    let n = 0, hint = c.idx;
+    for (let d = 1; d <= reach && c.progress + d <= r.length; d += d < 12 ? 1 : 2) {
+      hint = r.at(c.progress + d, tmp, hint);
+      const h = headingAt(r, c.progress + d, hint);
+      W[n * 4] = tmp.x - Math.sin(h) * c.aside; W[n * 4 + 1] = tmp.y + Math.cos(h) * c.aside; W[n * 4 + 2] = h; W[n * 4 + 3] = d; n++;
     }
-    return true;
+    // ... and every half metre along the arc my wheels steer now, for 3 m
+    const k = Math.tan(car.wheel) / CAR.wheelbase;
+    let ax = car.x, ay = car.y, ah = car.h;
+    for (let i = 0; i < 6; i++) {
+      ax += Math.cos(ah + k * 0.25) * 0.5; ay += Math.sin(ah + k * 0.25) * 0.5; ah += k * 0.5;
+      ARC[i * 3] = ax; ARC[i * 3 + 1] = ay; ARC[i * 3 + 2] = ah;
+    }
+    for (let q = 0; q < nb; q++) {
+      const b = NEAR[q]!;
+      NEAR[q] = null;
+      // already overlapping where I stand: only if going on would overlap further
+      const now = carOverlap(car.x, car.y, car.h, b);
+      if (now > 0) {
+        if (carOverlap(ARC[3], ARC[4], ARC[5], b) > now + 1e-3 && 0.1 < out.gap) set(b, 0.1);
+        continue;
+      }
+      let g = Infinity;
+      const ex = b.x - car.x, ey = b.y - car.y;
+      // (a tram across my way is a wall for as long as it takes to pass, 35 m of it, moving or not: a car at 30 km/h
+      // saw a crossing tram's flank only within 6 m and drove into it. I keep 0.3 m more from it, whose last modules
+      // cut the inside of a curve)
+      const tram = b.id >= TRAM_IDS, across = tram && Math.abs(Math.cos(b.h - car.h)) < 0.85, pad = across ? 0.3 : 0;
+      if (ex * ex + ey * ey < 81) for (let i = 0; i < 6; i++) if (carOverlap(ARC[i * 3], ARC[i * 3 + 1], ARC[i * 3 + 2], b, pad) > 0) { g = i * 0.5; break; }
+      const far = b.v < 1 || across ? reach : 6;
+      for (let j = 0; j < n && W[j * 4 + 3] <= far && W[j * 4 + 3] - 1 < g; j++) {
+        const px = W[j * 4] - b.x, py = W[j * 4 + 1] - b.y;
+        if (px * px + py * py > 36) continue; // (outlines 6 m apart never touch: a tram piece's corner is 2.6 m out)
+        if (carOverlap(W[j * 4], W[j * 4 + 1], W[j * 4 + 2], b, pad) > 0) { g = Math.min(g, j ? W[(j - 1) * 4 + 3] : 0); break; }
+      }
+      if (g < out.gap) set(b, Math.max(0.1, g));
+    }
+    function set(b: Body, g: number) {
+      out.id = b.id; out.gap = g; out.x = b.x; out.y = b.y;
+      const along = Math.cos(b.h - car.h);
+      out.v = along > 0.6 ? b.v * along : 0;
+      out.facing = along < -0.6 && b.id < PARKED_IDS;
+    }
+    return out;
+  }
+
+  /** Nothing stands within a metre behind this car's outline (it could back off: see driveStep). */
+  private roomBehind(c: TrafficCar, obstacles: Obstacles) {
+    const car = c.car, x = car.x - Math.cos(car.h), y = car.y - Math.sin(car.h);
+    let free = true;
+    obstacles.near(x, y, 6, (b) => { if (free && b.id !== c.id && carOverlap(x, y, car.h, b) > carOverlap(car.x, car.y, car.h, b) + 1e-4) free = false; });
+    return free;
+  }
+
+  /** Fills a car's path cache (next 24 m) and its bounding box for this step. */
+  /** Nothing stands where this car's outline will be over the next 3 m of its way (see inWay): see the ring breaker.
+   *  (Until 2026-12-10: no body centre within 2 m of the next 8 m of its lane line, a test that passed cars wedged
+   *  against another's corner, when passing still meant driving through.) */
+  private wayClear(o: TrafficCar, obstacles: Obstacles) {
+    const w = this.inWay(o, obstacles);
+    return !w.id || w.gap > 3;
   }
 
   private pathOf(c: TrafficCar) {
@@ -504,31 +595,47 @@ export class Traffic {
     c.pathStamp = this.stamp;
   }
 
+  /** steps undone because the car would have driven into a body, by what it is (see drive), and a listener (audits) */
+  readonly guarded: Record<string, number> = {};
+  onGuard: ((c: TrafficCar, by: number) => void) | null = null;
+
   /**
-   * One step of a car, and the rule that keeps traffic proper: it never moves into the network's car. A step that
-   * would newly touch its body is undone and the car stands (whatever the reason: a misjudged gap, a car edging
-   * aside, a turn past its corner). Touching cars used to be removed in view.
+   * One step of a car, and the rule that keeps traffic proper: it never moves into anything. A step after which its
+   * drawn outline would overlap another body's (a car, the network's car, a tram, a parked car), where it did not, or
+   * further than it did, is undone and the car stands, whatever the reason (a misjudged gap, a car edging aside, a
+   * turn past its corner, a right of way taken in a knot). Touching cars used to be removed in view; until 2026-12-10
+   * only the network's car was solid, and cars drove through each other, through trams and through parked cars (the
+   * owner saw two merged in a junction; tools/audit/overlaps-traffic.ts counted 220 in an hour of six drives).
    */
   private drive(c: TrafficCar, dt: number, obstacles: Obstacles, distToFocus: number) {
     const car = c.car, x0 = car.x, y0 = car.y, h0 = car.h;
     this.driveStep(c, dt, obstacles, distToFocus);
-    if (!HERO_SOLID || !c.active || (car.x === x0 && car.y === y0 && car.h === h0)) return;
+    if (!c.active || (car.x === x0 && car.y === y0 && car.h === h0)) return;
     let undo = 0;
-    obstacles.near(car.x, car.y, 6, (b) => {
-      if (undo || b.id >= 1_000_000) return;
-      if (touches(car.x, car.y, car.h, b) && !touches(x0, y0, h0, b)) undo = b.id;
+    obstacles.near(car.x, car.y, 8, (b) => {
+      if (undo || b.id === c.id) return;
+      if (b.id < 1_000_000 ? !HERO_SOLID : !SOLID) return;
+      const after = carOverlap(car.x, car.y, car.h, b);
+      if (after > 0 && after > carOverlap(x0, y0, h0, b) + 1e-4) undo = b.id;
     });
+    c.pressed = undo ? c.pressed + dt : 0;
     if (undo) {
+      const kind = undo < 1_000_000 ? 'network car' : undo < PARKED_IDS ? 'car' : undo < TRAM_IDS ? 'parked' : 'tram';
+      this.guarded[kind] = (this.guarded[kind] ?? 0) + 1;
+      this.onGuard?.(c, undo);
       car.x = car.px = x0; car.y = car.py = y0; car.h = car.ph = h0; car.v = 0;
       // I wait on the network's car (a merge into its lane beside it): said, so the ring breaker sees a ring through
       // it (at Via Manzoni the car beside it stood with nothing "ahead", the queue in front gave way to it, and the
       // network's car waited on that queue: 90 s, drive 36)
       c.blocker = undo;
       // a pass of the network's car that runs into it is called off: the car sees it again (and pulls aside if
-      // they face each other)
-      if (c.ignore > 0 && c.ignore < 1_000_000) { c.ignore = 0; c.ignoreFor = 0; }
+      // they face each other); so is a pass of any car that runs into that car
+      if ((c.ignore > 0 && c.ignore < 1_000_000) || c.ignore === undo) { c.ignore = 0; c.ignoreFor = 0; }
       // (the road rules) stopped dead by the network's car where I had the right of way: it broke the rule
-      if (RULES && c.priHero === undo && c.goFirst <= 0) this.rowBreak(c, undo);
+      if (RULES && undo < 1_000_000 && c.priHero === undo && c.goFirst <= 0) this.rowBreak(c, undo);
+      // held by the rule for long (a knot of bodies nobody can leave without driving into another): out of sight the
+      // car leaves the road, as a jam does (in view it waits)
+      if (c.pressed > 20 && distToFocus > OUT_OF_SIGHT) this.remove(c, 'jam');
     }
   }
 
@@ -636,6 +743,24 @@ export class Traffic {
       const g = ahead - CAR.length;
       if (g < gap) { gap = g; leadV = same > 0.6 ? b.v * same : 0; leadIsHero = isHero; waitingOnCar = true; blocker = b.id; heroOncoming = isHero && same < -0.6; oncomingId = same < -0.6 ? b.id : 0; oncomingSide = -dx * hy + dy * hx; }
     });
+    // ---- bodies in my way: whatever stands where my outline will be along the next stretch of my lane line, whatever
+    //      its heading and whoever has the right of way, I stop short of (as of anything moving that my outline would
+    //      meet within the next few metres). The rules below decide who goes first where two ways will cross; a body
+    //      already in my way is no question of rules. Without it, a car on a ring drove into the nose of one waiting
+    //      to enter it (a car that waits at its line counts as occupying nothing), a car with the right of way into
+    //      one standing in the junction, a car on a narrow two-way street into the one coming the other way (the two
+    //      lane lines there are closer than a car is wide, and an oncoming car counted only within 1.4 m of mine), a
+    //      car passing a knot (see the ring breaker) into the car it passed, and cars into trams' flanks (in all 220
+    //      overlaps in an hour of six drives, tools/audit/overlaps-traffic.ts)
+    if (IN_WAY) {
+      const w = this.inWay(c, obstacles);
+      if (w.id && w.gap < gap) {
+        gap = w.gap; leadV = w.v; waitingOnCar = true; blocker = w.id; leadIsHero = w.id < 1_000_000;
+        // (a car coming the other way: face to face, as in a narrow street, where the two make room, see headOn)
+        if (w.facing) { oncomingId = w.id; heroOncoming = leadIsHero; const dx = w.x - car.x, dy = w.y - car.y; oncomingSide = -dx * hy + dy * hx; }
+        else { oncomingId = 0; heroOncoming = false; }
+      }
+    }
     // ---- keep junctions clear: following a queue that stands (or crawls) just past a junction where three or
     //      more streets meet, with no room for my whole length behind its last car, I wait before the junction
     //      instead of stopping inside it, where I would block the crossing traffic (and, on a ring, the cars
@@ -954,8 +1079,9 @@ export class Traffic {
       // car it waits on.
       // A knot that has stood for long (two of its cars 40 s or more): the car that has stood longest squeezes through
       // the others at a crawl for up to 8 s, as drivers sort out a knot that no right of way can (cars nose to nose and
-      // wedged in a junction from four sides stood there for good, new cars joining it all the time). It never touches
-      // the network's car (a step that would is undone) and never drives through a tram.
+      // wedged in a junction from four sides stood there for good, new cars joining it all the time). Since 2026-12-10
+      // it squeezes past their ways only, never through their bodies (bodies in its way still stop it, and a step into
+      // any body is undone: see inWay and drive); a pass (ignore, above) likewise passes a car's way, not its body.
       if (ring && SQUEEZE && members.every((o) => o.ghostFor <= 0)) {
         let oldest: TrafficCar | null = null, old = 0;
         // (only a car that waits on traffic: squeezing never passes the network's car or a tram)
@@ -967,6 +1093,21 @@ export class Traffic {
         if (KNOT_PASS) for (const o of members) if (o.soft && !o.boxWait && o.blocker >= 1_000_000 && o.blocker < TRAM_IDS && o.id < pick && this.wayClear(o, obstacles)) pick = o.id;
         if (pick === c.id) c.passFor = 5;
         else if (pick === Infinity && lowest === c.id) { c.ignore = c.blocker; c.ignoreFor = 6; }
+        // ... and when no car of it can pass (each stands in the next one's way), after 10 s the car with the highest id
+        // that another of the ring waits on gives way to that one as two cars nose to nose do (backs off and stands,
+        // see below), and that one passes it
+        if (BACK_OFF && pick === Infinity && c.stuck > 10 && c.giveWayFor <= 0) {
+          let giver: TrafficCar | null = null, taker: TrafficCar | null = null;
+          let room = false;
+          for (const m of members) {
+            if (m.giveWayFor > 0) { giver = null; break; }
+            const w = members.find((o) => o.blocker === m.id);
+            if (!w) continue;
+            const r = this.roomBehind(m, obstacles);
+            if (!giver || (r !== room ? r : m.id > giver.id)) { giver = m; taker = w; room = r; }
+          }
+          if (giver === c && taker) { c.giveWayTo = taker.id; c.giveWayFor = 8; c.backed = 0; taker.ignore = c.id; taker.ignoreFor = 6; }
+        }
       }
     }
     // giving way to the network's car while it stands still (its way crosses mine, a merge, face to face) can last for
@@ -992,6 +1133,29 @@ export class Traffic {
     if (c.stuck > 2 && c.blocker && c.blocker === oncomingId && gap < 0.2) {
       const o = this.byId.get(c.blocker);
       if (o && o.blocker === c.id) { c.ignore = o.id; c.ignoreFor = 3; o.ignore = c.id; o.ignoreFor = 3; }
+    }
+    // two cars that stand in each other's way (noses into each other's turn in a junction: neither can go on without
+    // driving into the other, and passing no longer drives through): after 6 s the one with the higher id gives way. It
+    // backs off at walking pace, up to 3 m, as a driver would, if nothing is behind it (a step into a body is undone,
+    // see drive), and stands until the other has gone by (8 s at most); the other passes its way (a pass, as the ring
+    // breaker's). Backing off without standing, it crept straight back in, and the knot stood longer
+    // (of the two, the one with room behind it; if both have, or neither, the higher id)
+    if (BACK_OFF && c.giveWayFor <= 0 && c.stuck > 6 && waitingOnCar && blocker >= 1_000_000 && blocker < PARKED_IDS) {
+      const o = this.byId.get(blocker);
+      if (o && o.blocker === c.id && o.stuck > 3 && o.car.v < 0.3 && o.giveWayFor <= 0) {
+        const mine = this.roomBehind(c, obstacles), theirs = this.roomBehind(o, obstacles);
+        if (mine !== theirs ? mine : c.id > o.id) { c.giveWayTo = o.id; c.giveWayFor = 8; c.backed = 0; o.ignore = c.id; o.ignoreFor = 6; }
+      }
+    }
+    if (c.giveWayFor > 0) {
+      c.giveWayFor -= dt;
+      const o = this.byId.get(c.giveWayTo);
+      if (!o || !o.active || hyp(o.x - car.x, o.y - car.y) > 12) c.giveWayFor = 0;
+      else {
+        if (c.backed < 3) { const d = 0.5 * dt; car.x -= Math.cos(car.h) * d; car.y -= Math.sin(car.h) * d; c.backed += d; }
+        car.v = 0;
+        c.blocker = o.id; c.soft = true;
+      }
     }
     // safety net: a car that has lost its lane by more than half a road width leaves (never drives through buildings)
     // off its lane by more than half a road: out of sight it leaves; in view it re-plans from where it is,
@@ -1030,7 +1194,9 @@ export class Traffic {
     // edge, 1 m aside, as for a tram, after 6 s. On the road alone they stood nose to nose until the network's car
     // counted as stalled, 100 s, Porta Nuova)
     const kerbRoom = kerbRight - CAR.width / 2 - 0.3;
-    const narrowFace = headOn && leadIsHero && c.faceHero > 6 && kerbRoom < 0.6;
+    // (two cars of traffic face to face in such a street, the same, each to its own kerb edge: the lane lines of a
+    // two-way street under 4.5 m wide lie closer than a car is wide, and the two used to drive through each other)
+    const narrowFace = headOn && (leadIsHero ? c.faceHero > 6 : c.stuck > 6) && kerbRoom < 0.6;
     const room = headOn ? (narrowFace ? 1 : Math.max(0, Math.min(1.3, kerbRoom))) : tramHeadOn ? (oncomingSide > 0 ? -2 : 2) : 0;
     c.aside += ((headOn || tramHeadOn ? room : 0) - c.aside) * Math.min(1, dt * 0.8);
     // ... and once aside, I go by: the network's predicted path runs along its lane line and mine along mine, so
@@ -1047,15 +1213,11 @@ export class Traffic {
 }
 
 const bufB = new Float64Array(26);
-/** The same body test as Obstacles.overlapping (two circles each, 1.05 m, ±1.15 m along). */
-function touches(x: number, y: number, h: number, b: Body) {
-  const ax = Math.cos(h) * 1.15, ay = Math.sin(h) * 1.15, bx = Math.cos(b.h) * 1.15, by = Math.sin(b.h) * 1.15;
-  for (let s = -1; s <= 1; s += 2) for (let t = -1; t <= 1; t += 2) {
-    const dx = x + ax * s - (b.x + bx * t), dy = y + ay * s - (b.y + by * t);
-    if (dx * dx + dy * dy < 4 * 1.05 * 1.05 * 0.81) return true;
-  }
-  return false;
-}
+/** inWay's outline centres along the lane (x, y, heading and distance on, at most 26) and along the arc steered now
+ *  (every half metre for 3 m), the bodies it looks at, and its answer */
+const W = new Float64Array(26 * 4), ARC = new Float64Array(6 * 3);
+const NEAR_MAX = 48, NEAR: (Body | null)[] = new Array(NEAR_MAX).fill(null);
+const inWayOut = { id: 0, gap: Infinity, v: 0, facing: false, x: 0, y: 0 };
 /** Seconds to reach a point d metres ahead (a standing car is assumed to pull away at walking pace). */
 const arrival = (d: number, v: number) => d / Math.max(v, 2);
 /** Samples a route every 2 m for the next 24 m; returns the number of points written. */

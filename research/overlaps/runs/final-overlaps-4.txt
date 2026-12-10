@@ -1,0 +1,18 @@
+seed 4: 10 min, 0 overlaps (>= 0.15 m), hero crashes 0, steps undone (would have driven into): {"tram":172}
+
+1 seeds x 10 min: traffic drove 365.7 car-km; 0 overlaps of 0.15 m or more (5 touches below), 0.000 per car-km; 0 within 160 m of the network's car
+traffic steps undone because they would have driven into something: tram 172 (0.47/car-km)
+  in 1 runs (a car's undone steps less than 0.5 s apart); the longest:
+    seed 4 t 71.03-77.0 car 1000078 x172 into 16000112 @-1434.1,97.1 Via Aurelio Saffi (waits on 1000090, passing 0, aside 0) dHero 279
+
+class                                  n  /car-km  in view  >=0.5m  mean s  deepest
+
+by the drawn models (mirrors included): 1 overlaps of 0.15 m or more (0.003 per car-km; car-tram 1), 1 of them where the simulation's outlines overlap less (punto/tram 1)
+
+by pair: 
+
+tags: 
+
+worst spots (25 m):
+
+deepest:

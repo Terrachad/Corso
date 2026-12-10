@@ -1,0 +1,4 @@
+hero km 3.7, incidents 7 = 1.90/km
+  5  stalled
+  2  collision: side/crossing
+repeat spots: -1525,-925×3  150,-1075×2

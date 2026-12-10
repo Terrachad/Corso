@@ -1,0 +1,21 @@
+seed 3: 10 min, 0 overlaps (>= 0.15 m), hero crashes 0, steps undone (would have driven into): {"tram":200}
+
+1 seeds x 10 min: traffic drove 373.2 car-km; 0 overlaps of 0.15 m or more (2 touches below), 0.000 per car-km; 0 within 160 m of the network's car
+grade-separated, not counted: 1 pairs overlapping in plan with a bridge deck between them (levels a/b; 3 a deck, 4 where it lands):
+  seed 3 t 592.13-593.2 @-353.9,-1596 levels 3/0
+traffic steps undone because they would have driven into something: tram 200 (0.54/car-km)
+  in 2 runs (a car's undone steps less than 0.5 s apart); the longest:
+    seed 3 t 489.93-496.8 car 1000090 x199 into 16000064 @-706.9,-834 Piazzale Biancamano (waits on 0, passing 0, aside 0) dHero 356
+    seed 3 t 542.9-542.9 car 1000032 x1 into 16000016 @-657.2,-1388.5 Piazzale Antonio Baiamonti (waits on 16000017, passing 0, aside 0) dHero 605
+
+class                                  n  /car-km  in view  >=0.5m  mean s  deepest
+
+by the drawn models (mirrors included): 1 overlaps of 0.15 m or more (0.003 per car-km; car-tram 1), 1 of them where the simulation's outlines overlap less (prius/tram 1)
+
+by pair: 
+
+tags: 
+
+worst spots (25 m):
+
+deepest:

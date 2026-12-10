@@ -1,0 +1,2 @@
+samples 120, car-samples 15600; stuck>45s car-samples by root: { LINE: 8, TRAM: 1701, HERO: 78 }
+worst roots: TRAM -1600,-875×1180  TRAM -1675,-950×202  TRAM -1525,-775×93  HERO -1625,-850×76  TRAM -1700,-925×74  TRAM -1500,-800×57  TRAM -1550,-850×50  TRAM -1525,-800×44  LINE -1750,-250×5  LINE -1775,-275×3

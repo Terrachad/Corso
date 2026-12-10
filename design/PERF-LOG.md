@@ -319,3 +319,33 @@ warm look).
 - Before and after from above (`review/fr-before-*.jpg`, `fr-after-*.jpg`, separate loads, so the cars and clouds
   differ): the same picture at 300, 1,200 and 2,500 m, the north-east diagonal and the owner's junction; mean colour
   within 0.3 of a level.
+
+## 2026-12-10 ~20:40: no cap on the frame rate (the owner), measured on main after the three merges
+
+The owner: "No, we don't need to implement the cap on fps". The beat is off by default since d6fd5cc (`?pace=16`
+brings it back); the governor stays, with a 16.7 ms budget. Main at f9624b2 (world-fit, perf-stable, traffic-fit),
+`jobs-views-governed.json`, `review/uncapped-governed.json`, 1891 x 884, RTX 2070, 165 Hz.
+
+The frame-gap recorder read nothing (`gaps.n` 0): it counts the pacer's drawn frames, which the pacer did not count
+without a beat. Fixed in `FramePacer.skip` with this entry. So the intervals below are the bench's own `dt` (ms,
+median / 95th / 99th / worst):
+
+| View | dt | page's own frame |
+|---|---|---|
+| A held | 9.9 / 13.2 / 14.7 / 17.4 | 8.8 / 11.6 / 13.2 / 15.1 |
+| Drive from A | 11.4 / 17.2 / 20.7 / 24.8 | 9.7 / 14.7 / 17.3 / 22.5 |
+| Drive from M | 9.3 / 17.1 / 20.9 / 28.0 | 7.7 / 14.9 / 18.0 / 26.8 |
+| Night, A held | 9.8 / 13.3 / 14.8 / 16.5 | 8.2 / 10.6 / 12.2 / 15.1 |
+| Night drive | 12.0 / 19.0 / 21.3 / 31.4 | 10.1 / 16.3 / 19.4 / 28.9 |
+| 300 m / 1,200 m / 2,500 m held | 12.6 to 13.1 / 19.1 to 19.4 / 20.3 / 21.9 to 22.4 | 5.2 to 6.3 at the median: the card holds these |
+| Owner's junction, 95 m | 7.4 / 11.2 / 12.8 / 19.5 | 6.4 / 8.1 / 9.1 / 12.0 |
+| Street to city view and back | 12.7 / 21.9 / 26.5 / 66.7 | 8.0 / 15.0 / 21.2 / 46.4 |
+
+The governor took no step in any view (lod 1, res 1, empty log). Not settled by this run:
+- The load: 30.7 s, ready at 29.8 s, but the script started only at 11.4 s (the review server's first, cold
+  transform after the merges), and the worker's parts ran 3 to 30 times their usual length (map parsed in 3.4 s
+  against 0.1 s) with other projects' test runs on the machine and commit headroom just back to 6.4 GB. Not a load
+  measurement; a controlled pair against 5404a0e is owed.
+- With no beat the pacer still estimates the refresh, and in the views the card holds at two blanks it read 12.1 ms
+  (no single blank in 240 gaps reads as a slower display). Harmless with the beat off; with `?pace=16` it would pick
+  a 24.2 ms beat there. To fix before the beat is used again.

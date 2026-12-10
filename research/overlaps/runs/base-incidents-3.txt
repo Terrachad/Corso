@@ -1,0 +1,3 @@
+hero km 5.4, incidents 3 = 0.56/km
+  3  stalled
+repeat spots: -725,-825×2

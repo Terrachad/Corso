@@ -1,0 +1,23 @@
+seed 3: 10 min, 1 overlaps (>= 0.15 m), hero crashes 2, steps undone (would have driven into): {"tram":703}
+
+1 seeds x 10 min: traffic drove 337.6 car-km; 1 overlaps of 0.15 m or more (2 touches below), 0.003 per car-km; 0 within 160 m of the network's car
+traffic steps undone because they would have driven into something: tram 703 (2.08/car-km)
+  in 5 runs (a car's undone steps less than 0.5 s apart); the longest:
+    seed 3 t 500.63-520.7 car 1000046 x601 into 16000128 @-781.2,-1013.1 Via Pietro Giannone (waits on 0, passing 0, aside 0) dHero 194
+    seed 3 t 456.33-464.4 car 1000056 x99 into 16000128 @-658.8,-1392.3 Via Ceresio (waits on 0, passing 0, aside 0) dHero 580
+    seed 3 t 455.63-455.6 car 1000056 x1 into 16000128 @-658.7,-1392 Piazzale Antonio Baiamonti (waits on 0, passing 0, aside 0) dHero 580
+    seed 3 t 499.67-499.7 car 1000046 x1 into 16000128 @-781.1,-1013.1 Via Pietro Giannone (waits on 16000128, passing 0, aside 0) dHero 194
+    seed 3 t 409.83-409.8 car 1000103 x1 into 16000071 @-778.3,-1011.5 Via Bramante (waits on 0, passing 0, aside 0.51) dHero 420
+
+class                                  n  /car-km  in view  >=0.5m  mean s  deepest
+car-tram: alongside, same way          1    0.003        0       1     8.9     0.93
+
+by pair: car-tram 1 (0.003/car-km, 0 in view)
+
+tags: junction 1, tracks 1
+
+worst spots (25 m):
+  -650,-1400     1  Piazzale Antonio Baiamonti  | car-tram: alongside, same way 1
+
+deepest:
+  seed 3 t 455.63 8.8 s depth 0.93 car-tram: alongside, same way [junction tracks] movers tram @-659.6,-1388.6 car1000056 Piazzale Antonio Baiamonti / tram16000128  dHero 576

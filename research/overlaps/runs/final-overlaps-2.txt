@@ -1,0 +1,29 @@
+seed 2: 10 min, 3 overlaps (>= 0.15 m), hero crashes 0, steps undone (would have driven into): {"tram":338,"car":3,"network car":1}
+
+1 seeds x 10 min: traffic drove 368.2 car-km; 3 overlaps of 0.15 m or more (2 touches below), 0.008 per car-km; 2 within 160 m of the network's car
+traffic steps undone because they would have driven into something: tram 338 (0.92/car-km), car 3 (0.01/car-km), network car 1 (0.00/car-km)
+  in 4 runs (a car's undone steps less than 0.5 s apart); the longest:
+    seed 2 t 80.83-88.9 car 1000109 x243 into 16000112 @-1640.9,-125.2 Via Vincenzo Monti (waits on 0, passing 0, aside 0) dHero 329
+    seed 2 t 570.33-573.6 car 1000089 x95 into 16000096 @-660.9,-1382.6 Piazzale Antonio Baiamonti (waits on 0, passing 0, aside -0.93) dHero 314
+    seed 2 t 207.13-207.2 car 1000073 x3 into 1000034 @-1478,-530.4 Via Mario Pagano (waits on 1000034, passing 0, aside 0.1) dHero 198
+    seed 2 t 361.73-361.7 car 1000049 x1 into 1 @-1233.6,-885.5 Via Domenico Cirillo (waits on 1, passing 0, aside 0.11) dHero 3
+
+class                                  n  /car-km  in view  >=0.5m  mean s  deepest
+hero-car: across                       2    0.005        2       0     0.5     0.29
+car-tram: alongside, same way          1    0.003        0       0     8.2     0.19
+
+by the drawn models (mirrors included): 4 overlaps of 0.15 m or more (0.011 per car-km; car-tram 2, hero-car 2), 1 of them where the simulation's outlines overlap less (prius/tram 1)
+
+by pair: hero-car 2 (0.005/car-km, 2 in view), car-tram 1 (0.003/car-km, 0 in view)
+
+tags: junction 3, tracks 2
+
+worst spots (25 m):
+  -1650,-125     1  Via Vincenzo Monti  | car-tram: alongside, same way 1
+  -1575,-450     1  Viale Giovanni Milton / Via Mario Pagano  | hero-car: across 1
+  -1225,-875     1  Via Francesco Melzi d'Eril / Via Domenico Cirillo  | hero-car: across 1
+
+deepest:
+  seed 2 t 183.37 0.4 s depth 0.29 hero-car: across [junction tracks] movers hero @-1570.2,-443.8 hero1 Viale Giovanni Milton / car1000107 Via Mario Pagano dHero 2
+  seed 2 t 361.47 0.4 s depth 0.21 hero-car: across [junction] movers hero @-1235.7,-885.4 hero1 Via Francesco Melzi d'Eril / car1000049 Via Domenico Cirillo dHero 2
+  seed 2 t 80.77 8.1 s depth 0.19 car-tram: alongside, same way [junction tracks] movers car+tram @-1638.9,-122 car1000109 Via Vincenzo Monti / tram16000112  dHero 328

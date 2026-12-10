@@ -1,0 +1,198 @@
+{
+ "minutes": 10,
+ "seeds": [
+  4
+ ],
+ "brain": "public/brains/milano.json",
+ "depth": 0.15,
+ "carKm": 365.72721462113554,
+ "sizes": [],
+ "guarded": {
+  "tram": 172
+ },
+ "guardRuns": [
+  {
+   "seed": 4,
+   "car": 1000078,
+   "by": 16000112,
+   "t0": 71.03,
+   "t1": 76.96666666666486,
+   "n": 172,
+   "x": -1434.1,
+   "y": 97.1,
+   "road": "Via Aurelio Saffi",
+   "blocker": 1000090,
+   "ignore": 0,
+   "ghost": false,
+   "aside": 0,
+   "dHero": 279
+  }
+ ],
+ "graded": [],
+ "drawn": [
+  {
+   "seed": 4,
+   "t0": 165.93,
+   "t1": 174.16666666665935,
+   "max": 0.15319623810189853,
+   "pair": "car-tram",
+   "gone": 1.0333333333333332,
+   "x": -1772.6,
+   "y": -260.5,
+   "models": "punto/tram",
+   "sim": 0.1081962381018986
+  }
+ ],
+ "by": {},
+ "spots": {},
+ "episodes": [
+  {
+   "seed": 4,
+   "t0": 2.57,
+   "t1": 3.266666666666665,
+   "max": 0.04540746554494035,
+   "cls": "car-tram: passing, other way",
+   "pair": "car-tram",
+   "sit": "passing, other way",
+   "tags": [
+    "tracks"
+   ],
+   "movers": "tram",
+   "x": -737.5,
+   "y": 485.2,
+   "a": {
+    "kind": "car",
+    "id": 1000127,
+    "v": 0,
+    "road": "Via Meravigli"
+   },
+   "b": {
+    "kind": "tram",
+    "id": 16000048,
+    "v": 8.3,
+    "road": ""
+   },
+   "dHero": 454,
+   "gone": 1.0333333333333332
+  },
+  {
+   "seed": 4,
+   "t0": 4.53,
+   "t1": 4.56666666666666,
+   "max": 0.00026345656533344197,
+   "cls": "car-tram: passing, other way",
+   "pair": "car-tram",
+   "sit": "passing, other way",
+   "tags": [
+    "tracks"
+   ],
+   "movers": "tram",
+   "x": -735.7,
+   "y": 485.2,
+   "a": {
+    "kind": "car",
+    "id": 1000127,
+    "v": 0,
+    "road": "Via Meravigli"
+   },
+   "b": {
+    "kind": "tram",
+    "id": 16000048,
+    "v": 8.3,
+    "road": ""
+   },
+   "dHero": 469,
+   "gone": 1.0333333333333332
+  },
+  {
+   "seed": 4,
+   "t0": 3.4,
+   "t1": 8.39999999999998,
+   "max": 0.14861387740977694,
+   "cls": "car-tram: nose to nose",
+   "pair": "car-tram",
+   "sit": "nose to nose",
+   "tags": [
+    "junction",
+    "tracks"
+   ],
+   "movers": "tram",
+   "x": -671.2,
+   "y": 242.7,
+   "a": {
+    "kind": "car",
+    "id": 1000108,
+    "v": 0,
+    "road": "Foro Buonaparte"
+   },
+   "b": {
+    "kind": "tram",
+    "id": 16000032,
+    "v": 4.5,
+    "road": ""
+   },
+   "dHero": 322,
+   "gone": 1.0333333333333332
+  },
+  {
+   "seed": 4,
+   "t0": 71.3,
+   "t1": 76.96666666666486,
+   "max": 0.000019095447073347316,
+   "cls": "car-tram: across",
+   "pair": "car-tram",
+   "sit": "across",
+   "tags": [
+    "junction",
+    "tracks"
+   ],
+   "movers": "none",
+   "x": -1432.7,
+   "y": 100,
+   "a": {
+    "kind": "car",
+    "id": 1000078,
+    "v": 0.03,
+    "road": "Via Aurelio Saffi"
+   },
+   "b": {
+    "kind": "tram",
+    "id": 16000112,
+    "v": 0,
+    "road": ""
+   },
+   "dHero": 281,
+   "gone": 1.0333333333333332
+  },
+  {
+   "seed": 4,
+   "t0": 165.97,
+   "t1": 174.16666666665935,
+   "max": 0.1081962381018986,
+   "cls": "car-tram: across",
+   "pair": "car-tram",
+   "sit": "across",
+   "tags": [
+    "junction",
+    "tracks"
+   ],
+   "movers": "tram",
+   "x": -1772.6,
+   "y": -260.5,
+   "a": {
+    "kind": "car",
+    "id": 1000036,
+    "v": 0,
+    "road": "Largo Quinto Alpini"
+   },
+   "b": {
+    "kind": "tram",
+    "id": 16000000,
+    "v": 1.19,
+    "road": ""
+   },
+   "dHero": 339,
+   "gone": 1.0333333333333332
+  }
+ ]
+}

@@ -1,5 +1,7 @@
 // Spatial hash of moving cars, used by sensors (ray hits) and traffic (who is ahead of me).
 import { CAR } from './vehicle';
+import { LEVEL_MASK } from './decks';
+import { carOverlap } from './outline';
 
 export interface Body {
   x: number; y: number; h: number; v: number; id: number; route?: import('./route').Route; progress?: number;
@@ -9,7 +11,11 @@ export interface Body {
   waitingFor?: number;
   /** in a tunnel (set by Obstacles.add when the world gives `underAt`): out of sight */
   under?: boolean;
-  /** the level it meets others on (set by Obstacles.add): 0 the street, 1 a tunnel, 2 both (at a tunnel's mouth) */
+  /** (a tram's body) the module it lies in, whose outline the outline tests use (outline.ts), and its length */
+  module?: { x: number; y: number; h: number };
+  moduleLen?: number;
+  /** the level it meets others on (set by Obstacles.add): 0 the street, 1 a tunnel, 2 both (at a tunnel's mouth),
+   *  3 a bridge deck over another road, 4 both (where a deck lands; see decks.ts) */
   lvl?: number;
 }
 
@@ -22,13 +28,17 @@ export class Obstacles {
   private pool: Body[][] = [];
   /** where the road runs in a tunnel (Surface.isUnder): a body added there is under; null = no tunnels */
   underAt: ((x: number, y: number) => boolean) | null = null;
-  /** the level of a body on a route, from the road it is on (Streets.levelAt): 0 the street, 1 a tunnel, 2 both.
+  /** the level of a body on a route, from the road it is on (Streets.levelAt): 0 the street, 1 a tunnel, 2 both, 3 a
+   *  deck, 4 a deck's end.
    *  (Without it, by position: the tunnels' surface ends short of the tunnel road in places, and four cars in the
    *  Porta Nuova tunnel stood nose to nose with the network's car on the promenade above them.) */
   roadLevel: ((r: import('./route').Route, s: number, x: number, y: number) => number) | null = null;
   /** the level the queries see (as Body.lvl; null = all): set while a body looks round, so a car in a tunnel and one
    *  on the street above never meet */
   level: number | null = null;
+  /** the level of a body off the road graph (a parked car, a tram) by where it stands, as Decks.pointLevel: 0 or a
+   *  deck's (null: the street) */
+  pointLevel: ((x: number, y: number) => number) | null = null;
 
   clear() {
     for (const c of this.cells.values()) { c.length = 0; this.pool.push(c); }
@@ -38,7 +48,7 @@ export class Obstacles {
   add(b: Body) {
     if (this.underAt) {
       b.under = this.underAt(b.x, b.y);
-      b.lvl = this.roadLevel && b.route ? this.roadLevel(b.route, b.progress ?? 0, b.x, b.y) : b.under ? 1 : 0;
+      b.lvl = this.roadLevel && b.route ? this.roadLevel(b.route, b.progress ?? 0, b.x, b.y) : b.under ? 1 : this.pointLevel ? this.pointLevel(b.x, b.y) : 0;
     }
     const k = key(Math.floor(b.x / CELL), Math.floor(b.y / CELL));
     let c = this.cells.get(k);
@@ -55,7 +65,7 @@ export class Obstacles {
       if (!c) continue;
       const lv = this.level;
       if (lv === null) for (const b of c) fn(b);
-      else for (const b of c) { const bl = b.lvl ?? (b.under ? 1 : 0); if (bl === lv || bl === 2 || lv === 2) fn(b); }
+      else { const m = LEVEL_MASK[lv]; for (const b of c) if (LEVEL_MASK[b.lvl ?? (b.under ? 1 : 0)] & m) fn(b); }
     }
   }
 
@@ -106,6 +116,17 @@ export class Obstacles {
   overlapping(x: number, y: number, h: number, self: number): number {
     let hitId = 0;
     this.overlapsImpl(x, y, h, self, (id) => { hitId = id; });
+    return hitId;
+  }
+
+  /** Id of a body whose drawn outline the car's outline at (x,y,h) overlaps by more than `tol` m (outline.ts), or 0. */
+  outlineOverlapping(x: number, y: number, h: number, self: number, tol = 0.05): number {
+    let hitId = 0, best = tol;
+    this.near(x, y, 8, (b) => {
+      if (b.id === self) return;
+      const d = carOverlap(x, y, h, b);
+      if (d > best) { best = d; hitId = b.id; }
+    });
     return hitId;
   }
 

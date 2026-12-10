@@ -1,0 +1,3 @@
+hero km 7.0, incidents 2 = 0.29/km
+  2  collision: ran into the car ahead
+repeat spots: 

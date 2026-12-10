@@ -2404,3 +2404,141 @@ Tools: `scan/marks.ts` (`npx tsx marks.ts x,z,R[,r] [dump|plot name]`), `vcrop.m
 | 9 | Move the building, pavement and overhead passes into the map build; lite and phone fallbacks | `tools/build-map.mjs` (after the driving test) | load time, phones |
 | 10 | Make `?v=next` the default; overlay redesign, perception layer, camera library (stage-1 steps 6 to 8) | `flags.ts`, `hud.ts`, `cameraRig.ts` | F |
 | 11 | One performance sitting | — | 60 fps at H, D, C |
+
+### 9.4w Traffic: cars that drove through each other (2026-12-10)
+
+The owner: "Also fix the cars driving through each other". His frame (`review/owner-cars.webp`) is Piazzale
+Biancamano from above (identified against `review/ov-area-1463.jpg`), the network's car on its way up Via Legnano to
+Via Tommaso da Cazzaniga, a white car merged into its rear corner. (What he also saw as a garbled car was the Punto's
+broken far copy, its wheels built 1.4 m out; that is the render side's, fixed there.)
+
+**How it was counted.** `tools/audit/overlaps-traffic.ts` runs the app's world headless (`setupLikeApp`: 130 cars in
+the 540 m bubble, 10 trams, the parked cars; the network's car from the Castello to the Duomo and cruising on, as the
+app starts) and after every step finds every pair of outlines that overlap: cars and the network's car as the
+simulation's 4.3 x 1.85 m, trams as their five drawn modules at the model's width (2.65 m), parked cars as cars; and,
+counted apart, the drawn models with their mirrors (Fiat 500 3.66 x 1.88, Punto 4.07 x 1.94, Prius 4.48 x 2.00, the
+network's car 3.77 x 2.11, by the model each car wears). Pairs on different levels never count: a tunnel and the street
+above it, a bridge deck and the street under it (below). An overlap is an episode from the step two outlines first
+overlap until they have been apart for a second; it counts when its deepest point is 0.15 m or more (the least push
+that parts them; shallower ones are touches). Six seeds of ten minutes; results in `research/overlaps/` (every
+multi-seed run in `runs/`, added up in `runs/SUMMARY.txt`: `main-*` the main without the branch, `final-*` the branch on it, `base-*` the old main, `after-*`
+the change alone on the old main, `nobox-*` and `rect-*` the two switches below).
+
+| | main (`d6fd5cc`) | `traffic-fit` on it |
+|---|---|---|
+| overlaps of 0.15 m or more | 208 in 2,239 car-km (0.093 per car-km) | 8 in 2,210 car-km (0.004 per car-km) |
+| within 160 m of the network's car | 23 | 4 |
+| touches under 0.15 m | 34 | 16 |
+| car with car | 112 (on the old main: 61 across, 22 a knot's pass, 16 face to face, 15 edging aside of 114) | 0 |
+| car with tram | 92 (on the old main 103: 36 a tram appeared on a car, 22 across, 15 alongside, 12 a car appeared) | 4, 0.16 to 0.19 m deep |
+| the network's car with a car or tram | 4 | 4 (0.21 to 0.61 m: three with only the network's car moving, one with both) |
+| by the drawn models | | 10, 4 of them only by the models' size (a Prius or Punto with its mirrors against a tram's flank, 0.15 to 0.24 m); none car with car |
+
+(The old main, `5404a0e`, before the world's lane fit: 220 in 2,197 car-km, 0.100 per car-km, 30 in view.) The worst
+spots there were the junction of Viale Giovanni Milton, Via Mario Pagano and Via Antonio Canova (23 overlaps in the
+hour) and Largo Paolo D'Ancona (14). Nothing was counted at a bridge deck before.
+
+**Why.** Traffic was solid only to the network's car. Against other cars, trams and parked cars a car had its rules
+and nothing else: a leader straight ahead in its lane, an oncoming car within 1.4 m of its line, a crossing car's
+predicted path, the rules of the road at junctions and rings. Wherever they misjudged, it drove on through:
+- a car on a ring never saw a car waiting to enter it, even with its nose in the ring lane; a car with the right of
+  way drove into one standing in the junction;
+- on two-way streets under 4.5 m the two lane lines are closer than a car is wide, and an oncoming car counted only
+  within 1.4 m;
+- the knot breakers drove through by design: a pass ignored the passed car's body with its path, the long-knot squeeze
+  ignored all traffic for 8 s, two cars face to face inside each other both passed, and a car edging aside shuffled
+  sideways into whatever was there;
+- trams looked for what was in their way along a straight line from the front, 1.75 m either side: they missed cars
+  across the track with a nose or a tail and passed oncoming cars 1.75 to 2.25 m off through their flanks; a car saw a
+  crossing tram's flank only within 6 m; trams appeared on top of cars; a tram that turned round was laid anew along
+  the piece of track under its rear, which on a short piece piled 30 m of tram into 5 (Corso Magenta); and the
+  simulation kept cars from eight 4.4 m pieces along a tram's trail while it is drawn as five rigid modules up to
+  9.2 m long, which on a curve stand up to 0.7 m off the track (a car clear of the pieces stood inside a module's
+  flank at Piazzale Biancamano, 1.08 m deep, seen in the app);
+- the network's car was kept apart by two circles a car, which leave a car's corners 0.4 m proud: a car turning in
+  behind it could stand with its corner in the network's car's rear corner, as in the owner's frame.
+
+**What changed** (in `src/sim`; nothing on the render side):
+- `outline.ts`: the drawn outline as a rectangle (a tram's body takes its module's) and its overlap depth, one function
+  for the simulation and the audit.
+- `traffic.ts`: a step after which a car's outline would overlap any body on its level, where it did not or less
+  deep, is undone and the car stands (the old rule held for the network's car only, with circles). Each step a car
+  looks along its lane line (to its stopping distance and 8 m more) and along the arc it is steering (3 m) for bodies
+  its outline would meet: standing ones anywhere on that stretch, a tram across its way moving or not (0.3 m more from
+  its flank), moving ones within 6 m; a tram that stands waiting for the car is not in its way (it clears the tracks).
+  A knot's pass goes to a car whose own way is clear (it went to the lowest id, who drove through the car it passed);
+  passes and squeezes pass others' ways, never their bodies. Facing cars in a street too narrow for both each pull
+  1 m onto their kerb edge. Two cars in each other's way, or a ring of them, after 6 s (10 s for a ring): the one with
+  room behind backs off at walking pace up to 3 m and stands up to 8 s while the other passes. And the junction-box
+  rule is on: a car enters a junction only when nobody stands in it across its way out (off until now, as knots
+  dissolved anyway; solid, six cars and two trams wedged at Corso Sempione and Via Antonio Canova for good in one
+  drive of eight on the old main; on the main, over 8 drives, 1,894 car-samples standing over 45 s without the rule
+and 223 with it).
+- `trams.ts`: the front's outline runs along the curving track to find what is in the way (a margin of 0.15 m only for
+  what stands across it); the modules never step into a car; a tram appears only where it stands clear and turns
+  round in place. The simulation's tram is 2.4 m wide, as Milan's are: the map puts car lanes 2.2 m from an oncoming
+  track (`Streets.markTramLanes`), and kept apart at the model's 2.65 m every such car and tram waited for each other.
+- `world.ts`: the network's car is in the obstacle field when traffic is first scattered round it.
+- `decks.ts`, `streets.ts`, `obstacles.ts`: bridge decks over other roads are a level of their own, from the map's
+  bridge flag (bit 4; tunnels as before from bit 32): a bridge that crosses another road's segment is a deck, the
+  Cavalcavia Eugenio Bussa over Via Giuseppe Ferrari and an unnamed 4.5 m bridge over a tunnel near (-75, -1661). The
+  other bridges (Viale Pietro e Maria Curie, Via Carlo Farini, Viale Gorizia, Via Andrea Massena, Via Abbondio
+  Sangiorgio, Via Mario Pagano) have no road under them and stay the street. Within 10 m of where a deck lands a car is
+  on both. Levels are masks now (street, tunnel, deck), and parked cars and trams take the level of where they stand.
+  Round the Cavalcavia (2 x 4 min) six pairs passed over and under each other, uncounted and not stopping for each
+  other. When the world's per-road layer lands, it replaces the flag in `Streets.levelAt` and `Streets.pointLevel`.
+- `agent.ts` (off): `CRASH_OUTLINE=1` makes the network's car crash on its drawn outline too. Measured on the change
+  alone on the old main (seeds 1 to 3, 20 min each): its incidents rose from 5 in 21.9 km to 13 in 19.2 km, and its overlaps with cars
+  fell (the deepest 0.64 m to 0.19 m, ten minutes a seed). Left off: it
+  changes what the network is scored on, the remaining overlaps of the network's car are its own driving (corners it
+  scrapes past at 0.2 to 0.6 m, four in the hour), and the way to remove them is to train with that test, the owner's
+  call.
+
+**Side effects**, the main against the branch on it (the same seeds; a second comparison, the change alone on the old main
+before the box rule and the trams' modules, in brackets):
+- Cars standing over 45 s (`tools/audit/stalls.ts`, 8 seeds x 10 min, car-samples by what holds them): main 1,822
+  (1,701 a tram, 78 the network's car, 42 a light), the branch 223 (82 a ring of cars, 70 a tram, 59 the network's car,
+  12 a light). (Old main 474; the change alone 2,318, of it 2,228 in one seed: six cars and two trams wedged at Corso
+  Sempione and Via Antonio Canova, which the box rule now prevents.) With the box rule off on the branch: 1,894, so it
+  stays on.
+- Traffic round the network's car (`tools/audit/_trafficflow.ts`, seeds 21 to 26 x 15 min): main standing 39.9% of
+  car-time, 10.8% over 60 s, 11.4 km/h; the branch 32.0%, 2.9%, 12.8 km/h. (Old main 23.1%, 0%, 15.1 km/h; the change
+  alone 33.6%, 4.2%, 12.8 km/h: on the old main the change made it worse.)
+- The network's incidents (`tools/audit/incidents.ts`, 6 seeds x 20 min): main 10 in 38.0 km (0.26 per km: 5 stalls,
+  3 side or crossing, 2 into the car ahead); the branch 5 in 40.9 km (0.12 per km: 3 into the car ahead, 1 side or
+  crossing, 1 stall). (Old main 0.25 per km; the change alone 0.34, more of them into the car ahead: traffic stood
+  where the network's car did not expect it.)
+- The network's car stood over 75 s (`tools/audit/jam-probe.ts`, 4 seeds x 15 min, its own starts): never on main
+  nor the old main; 3 times on the branch (2 counted as stalls), each behind a knot of cars and a tram at Largo Paolo
+  D'Ancona, the knot that used to dissolve by cars passing through each other (8 for the change alone, 6 with the box
+  rule off). This is the one measure still worse than main.
+- Training world (`tools/audit/determinism.ts`, 48 validation trips twice): repeatable on the branch; 39 of 48
+  arrived (and 39 for the change alone on the old main, as before it).
+- The step's cost, measured apart before the box rule and the trams' modules (headless `World.step`, 3 seeds x 2 runs
+  x 3,600 steps): 1.88 ms on the old main, 2.37 ms with the change on average (median 1.41 to 2.09 ms), of which traffic
+  1.49 to 1.90 ms: about 0.5 ms more a step, a step every other frame. Handed to the perf lead.
+
+**What is left.** The network's car still scrapes cars with its own corners (4 in the hour, 0.21 to 0.61 m; its crash
+test, above). Trams brush cars beside the track by up to 0.19 m (the model is drawn 2.65 m wide against the
+simulation's 2.4; 0.24 m counting a Prius's mirrors). And the dense tram junctions now queue and, at times, knot for
+minutes where cars passed through each other before; out of sight a knot dissolves (its cars leave the road after
+20 s), in view it waits.
+
+**Frames** (the live harness at 1891 x 884; `tools/audit/overlap-frames.mjs` puts the network's car near a spot, steps
+the page's world held and searches up to 4 min for the first overlap of 0.3 m within 45 m, keeping the deepest of each
+kind; the page's world is not the tools' world, not even on the old main, so spots are searched, not replayed).
+Before, served from an export of the old main with the audit only (its first commit here): `review/ov-before-biancamano.jpg` (two cars wedged corner into corner on
+the tracks, 0.32 m, 19 s in), `review/ov-before-ancona.jpg` (the network's car and a car side by side inside each
+other, 0.31 m), `review/ov-before-milton.jpg` (two cars corner into corner in the junction, 0.34 m). After, the branch
+on the main, the whole 4 min each: `review/ov-final-biancamano.jpg` (nothing past 0.09 m, a car and a tram),
+`review/ov-final-ancona.jpg` (no car with car; a tram and a car 0.23 m, the network's car into a car 0.49 m),
+`review/ov-final-milton.jpg` (nothing).
+
+**What the network's car meets differently.** Traffic, trams and parked cars no longer drive into each other or into
+it at corners (traffic keeps a 4.3 x 1.85 m rectangle clear of it, where it kept two circles); cars stop for anything
+standing in their lane outline, including a nose in a ring or a car in the junction, keep out of a junction box with
+someone standing across their way out, and sometimes back off up to 3 m in a knot, so queues and give-ways hold where
+cars used to slip through; on narrow two-way streets two cars pull onto their kerb edges; trams wait for oncoming cars
+within 2.2 m of their track (they passed through them), stop for cars across the track with a nose or a tail, keep
+their modules out of cars, never appear on a car and turn round in place; on and under the Cavalcavia Eugenio Bussa
+nothing on the other level is seen or met, its rays included. Knots at the dense tram junctions can hold it up.

@@ -27,6 +27,9 @@ export const STOP_RANGE = 45;
 let nextId = 1;
 /** A/B switch for the audits: SWIPE=0 counts only a car straight ahead as the network's crash */
 const SWIPE = (globalThis as any).process?.env?.SWIPE !== '0';
+/** A/B switch: CRASH_OUTLINE=1: the network's car also crashes where its drawn outline overlaps another's (outline.ts),
+ *  not only where its two circles touch a body's (they leave a car's corners 0.4 m proud: see the audit, 9.4w) */
+export const CRASH_OUTLINE = (globalThis as any).process?.env?.CRASH_OUTLINE === '1';
 /** audit switch: NO_CARRAYS=1 holds the car-only rays (inputs 19-25) at their 'no car' value */
 const NO_CARRAYS = (globalThis as any).process?.env?.NO_CARRAYS === '1';
 const tmp = { x: 0, y: 0 };
@@ -445,7 +448,7 @@ export class Agent {
     if (this.alive && this.sig && this.stops.violated(this.sig, this.progress + CAR.length / 2, this.car.v)) this.fate = Fate.RanSignal;
     if (this.alive && !this.onRoad(surface)) this.fate = Fate.Crashed;
     if (this.alive && obstacles) {
-      const other = obstacles.overlapping(this.car.x, this.car.y, this.car.h, this.id);
+      const other = obstacles.overlapping(this.car.x, this.car.y, this.car.h, this.id) || (CRASH_OUTLINE ? obstacles.outlineOverlapping(this.car.x, this.car.y, this.car.h, this.id) : 0);
       if (other) {
         // only the network's fault if it drove into something ahead of it. Standing (for over a second) while
         // a moving car runs into its nose, one cutting in or crossing, is the other driver's fault; creeping

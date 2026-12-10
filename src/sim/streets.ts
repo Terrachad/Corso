@@ -3,6 +3,10 @@
 
 import { laneOffset, URBAN_LIMIT } from './route';
 import { hyp } from './fmath';
+import { Decks } from './decks';
+
+/** A/B switch: DECKS=0 keeps bridge decks on the street's level, as before 2026-12-10 (see decks.ts) */
+const DECKS = (globalThis as any).process?.env?.DECKS !== '0';
 export { URBAN_LIMIT };
 /** bans: the turn bans, [fromRoad, viaNode, toRoad, only] (research/driving/plan/world-rules-build.md) */
 export interface GraphSource { nodes: number[]; roads: number[]; bans?: number[] }
@@ -27,6 +31,11 @@ export class Streets {
   readonly roadName: Int32Array;
   /** 1 for a road in a tunnel (driven out of sight; no parked cars, nothing drawn) */
   readonly roadTunnel: Uint8Array;
+  /** per road: 1 where the map flags a bridge (bit 4); where one passes over another road it is a deck (decks.ts) */
+  readonly roadBridge: Uint8Array;
+  private decks_?: Decks;
+  /** the bridge decks over other roads, a level of their own (decks.ts) */
+  get decks() { return (this.decks_ ??= new Decks(this, this.roadBridge)); }
   /** per out-edge: 1 when it is part of a ring (a roundabout, or a one-way gyratory round a piazza) */
   readonly ringEdge: Uint8Array;
   /** 1 on a one-way edge that is one carriageway of a divided road: its twin, same name, runs the other way alongside */
@@ -61,14 +70,14 @@ export class Streets {
     for (let i = 0; i < n; i++) { this.x[i] = src.nodes[i * 2] / 10; this.y[i] = src.nodes[i * 2 + 1] / 10; }
 
     const R = src.roads;
-    const widths: number[] = [], twoWay: number[] = [], cls: number[] = [], names: number[] = [], round: number[] = [], tunnel: number[] = [];
+    const widths: number[] = [], twoWay: number[] = [], cls: number[] = [], names: number[] = [], round: number[] = [], tunnel: number[] = [], bridge: number[] = [];
     const limit: number[] = [], access: number[] = [], oneLane: number[] = [], bus: number[] = [], ends: number[] = [];
     const edges: [number, number, number][] = [];
     const segs: number[] = [];
     let ri = 0;
     for (let i = 0; i < R.length; ri++) {
       const c = R[i], w = R[i + 1] / 10, f = R[i + 2], name = R[i + 3], k = R[i + 4];
-      widths.push(w); cls.push(c); names.push(name); round.push(f & 8 ? 1 : 0); tunnel.push(f & 32 ? 1 : 0);
+      widths.push(w); cls.push(c); names.push(name); round.push(f & 8 ? 1 : 0); tunnel.push(f & 32 ? 1 : 0); bridge.push(f & 4 ? 1 : 0);
       twoWay.push(f & (Flag.Oneway | Flag.Reverse) ? 0 : 1);
       // the road rules (bits 6-10, limit in bits 16-23; see tools/build-map.mjs)
       const kmh = (f >> 16) & 255;
@@ -91,6 +100,7 @@ export class Streets {
     this.roadClass = Uint8Array.from(cls);
     this.roadName = Int32Array.from(names);
     this.roadTunnel = Uint8Array.from(tunnel);
+    this.roadBridge = Uint8Array.from(bridge);
     this.segA = new Int32Array(segs.length / 3);
     this.segB = new Int32Array(segs.length / 3);
     this.segRoad = new Int32Array(segs.length / 3);
@@ -518,8 +528,14 @@ export class Streets {
     const k = Math.min(lo, N - 2), a = r.nodes[k], b = r.nodes[k + 1];
     if (this.nearPortal(a, x, y) || this.nearPortal(b, x, y)) return 2;
     const rd = this.roadBetween(a, b);
-    return rd >= 0 && this.roadTunnel[rd] ? 1 : 0;
+    if (rd >= 0 && this.roadTunnel[rd]) return 1;
+    // (on a bridge deck over another road: the deck, or both where it lands)
+    const d = DECKS ? this.decks.onRoad(rd, a, b, x, y) : -1;
+    return d >= 0 ? d : 0;
   }
+
+  /** The level of something off the road graph (a parked car, a tram) at (x, y): a bridge deck's or the street's. */
+  pointLevel(x: number, y: number) { return DECKS ? this.decks.pointLevel(x, y) : 0; }
 
   /** (levelAt) node v is a tunnel mouth within 30 m of (x, y) */
   private nearPortal(v: number, x: number, y: number) { return this.portal![v] === 1 && hyp(this.x[v] - x, this.y[v] - y) < 30; }

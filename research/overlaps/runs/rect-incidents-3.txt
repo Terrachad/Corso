@@ -1,0 +1,5 @@
+hero km 5.1, incidents 8 = 1.56/km
+  4  collision: side/crossing
+  3  stalled
+  1  collision: ran into the car ahead
+repeat spots: -750,-825×2  150,-1075×2  225,-1050×2

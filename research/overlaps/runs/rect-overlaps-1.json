@@ -1,0 +1,192 @@
+{
+ "minutes": 10,
+ "seeds": [
+  1
+ ],
+ "brain": "public/brains/milano.json",
+ "depth": 0.15,
+ "carKm": 364.4022178847773,
+ "sizes": [],
+ "guarded": {
+  "car": 71,
+  "tram": 264
+ },
+ "guardRuns": [
+  {
+   "seed": 1,
+   "car": 1000075,
+   "by": 16000112,
+   "t0": 524.8,
+   "t1": 524.80000000018,
+   "n": 1,
+   "x": -706.8,
+   "y": -834.7,
+   "road": "Piazzale Biancamano",
+   "blocker": 16000112,
+   "ignore": 0,
+   "ghost": false,
+   "aside": 0,
+   "dHero": 67
+  },
+  {
+   "seed": 1,
+   "car": 1000024,
+   "by": 1000080,
+   "t0": 383.83,
+   "t1": 386.16666666675826,
+   "n": 71,
+   "x": -1602.9,
+   "y": -882.5,
+   "road": "Corso Sempione",
+   "blocker": 1000080,
+   "ignore": 0,
+   "ghost": false,
+   "aside": -1.86,
+   "dHero": 419
+  },
+  {
+   "seed": 1,
+   "car": 1000075,
+   "by": 16000112,
+   "t0": 526,
+   "t1": 543.933333333496,
+   "n": 263,
+   "x": -706.8,
+   "y": -834.4,
+   "road": "Piazzale Biancamano",
+   "blocker": 0,
+   "ignore": 0,
+   "ghost": false,
+   "aside": 0,
+   "dHero": 67
+  }
+ ],
+ "graded": [],
+ "by": {
+  "hero-car: side-by-side": {
+   "n": 1,
+   "near": 1,
+   "s": 0.1633333333225001,
+   "max": 0.19014084809707832,
+   "deep05": 0
+  },
+  "car-tram: across": {
+   "n": 1,
+   "near": 1,
+   "s": 21.366666666827346,
+   "max": 0.9001495627503004,
+   "deep05": 1
+  }
+ },
+ "spots": {
+  "-1675,-650": {
+   "n": 1,
+   "cls": {
+    "hero-car: side-by-side": 1
+   },
+   "roads": {
+    "Via Antonio Canova": 2
+   }
+  },
+  "-700,-825": {
+   "n": 1,
+   "cls": {
+    "car-tram: across": 1
+   },
+   "roads": {
+    "Piazzale Biancamano": 1
+   }
+  }
+ },
+ "episodes": [
+  {
+   "seed": 1,
+   "t0": 235.87,
+   "t1": 235.99999999998917,
+   "max": 0.19014084809707832,
+   "cls": "hero-car: side-by-side",
+   "pair": "hero-car",
+   "sit": "side-by-side",
+   "tags": [
+    "junction"
+   ],
+   "movers": "hero+car",
+   "x": -1682.1,
+   "y": -642.2,
+   "a": {
+    "kind": "hero",
+    "id": 1,
+    "v": 6.59,
+    "road": "Via Antonio Canova"
+   },
+   "b": {
+    "kind": "car",
+    "id": 1000096,
+    "v": 1.72,
+    "road": "Via Antonio Canova"
+   },
+   "dHero": 2,
+   "gone": 1.0333333333333332
+  },
+  {
+   "seed": 1,
+   "t0": 307.43,
+   "t1": 308.80000000003,
+   "max": 0.06248775316402,
+   "cls": "hero-car: network car crashed",
+   "pair": "hero-car",
+   "sit": "network car crashed",
+   "tags": [
+    "hero-crashed"
+   ],
+   "movers": "none",
+   "x": -1394,
+   "y": -951.7,
+   "a": {
+    "kind": "hero",
+    "id": 1,
+    "v": 0,
+    "road": "Via Francesco Melzi d'Eril"
+   },
+   "b": {
+    "kind": "car",
+    "id": 1000057,
+    "v": 0.25,
+    "road": "Via Francesco Melzi d'Eril"
+   },
+   "dHero": 2,
+   "gone": 1.0333333333333332
+  },
+  {
+   "seed": 1,
+   "t0": 524.8,
+   "t1": 546.133333333494,
+   "max": 0.9001495627503004,
+   "cls": "car-tram: across",
+   "pair": "car-tram",
+   "sit": "across",
+   "tags": [
+    "ring",
+    "junction",
+    "tracks"
+   ],
+   "movers": "tram",
+   "x": -709.1,
+   "y": -836.5,
+   "a": {
+    "kind": "car",
+    "id": 1000075,
+    "v": 0,
+    "road": "Piazzale Biancamano"
+   },
+   "b": {
+    "kind": "tram",
+    "id": 16000112,
+    "v": 3.72,
+    "road": ""
+   },
+   "dHero": 67,
+   "gone": 1.0333333333333332
+  }
+ ]
+}

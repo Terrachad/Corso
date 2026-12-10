@@ -1,0 +1,1911 @@
+{
+ "minutes": 10,
+ "seeds": [
+  6
+ ],
+ "brain": "public/brains/milano.json",
+ "depth": 0.15,
+ "carKm": 395.56579426005294,
+ "sizes": [],
+ "guarded": {},
+ "guardRuns": [],
+ "graded": [],
+ "drawn": [
+  {
+   "seed": 6,
+   "t0": 0.03,
+   "t1": 0.6666666666666666,
+   "max": 0.5361860867962678,
+   "pair": "car-tram",
+   "gone": 1.0333333333333332,
+   "x": -575.1,
+   "y": -177,
+   "models": "fiat_500/tram",
+   "sim": 0.5531835754342946
+  },
+  {
+   "seed": 6,
+   "t0": 0.03,
+   "t1": 3.466666666666664,
+   "max": 0.5624308620965766,
+   "pair": "car-tram",
+   "gone": 1.0333333333333332,
+   "x": -1024.8,
+   "y": 442.1,
+   "models": "punto/tram",
+   "sim": 0.5193824492083119
+  },
+  {
+   "seed": 6,
+   "t0": 0.03,
+   "t1": 4.133333333333328,
+   "max": 1.4592398468992136,
+   "pair": "car-tram",
+   "gone": 1.0333333333333332,
+   "x": -1181.5,
+   "y": 372.8,
+   "models": "fiat_500/tram",
+   "sim": 1.4476578876976332
+  },
+  {
+   "seed": 6,
+   "t0": 0.03,
+   "t1": 5.333333333333324,
+   "max": 0.4944225414091372,
+   "pair": "car-tram",
+   "gone": 1.0333333333333332,
+   "x": -1011.2,
+   "y": 442.2,
+   "models": "prius/tram",
+   "sim": 0.41367526123752985
+  },
+  {
+   "seed": 6,
+   "t0": 12.1,
+   "t1": 12.866666666666632,
+   "max": 0.42973345028280896,
+   "pair": "car-car",
+   "gone": 1.0333333333333332,
+   "x": -1110.3,
+   "y": 443.2,
+   "models": "fiat_500/fiat_500",
+   "sim": 0.5766596702165163
+  },
+  {
+   "seed": 6,
+   "t0": 47.23,
+   "t1": 50.63333333333302,
+   "max": 0.5010501007928791,
+   "pair": "car-tram",
+   "gone": 1.0333333333333332,
+   "x": -887.1,
+   "y": 475.2,
+   "models": "fiat_500/tram",
+   "sim": 0.4863016650491039
+  },
+  {
+   "seed": 6,
+   "t0": 78.9,
+   "t1": 80.499999999998,
+   "max": 0.800471559057913,
+   "pair": "car-car",
+   "gone": 1.0333333333333332,
+   "x": -1102.3,
+   "y": 446.4,
+   "models": "prius/punto",
+   "sim": 0.6965751860182565
+  },
+  {
+   "seed": 6,
+   "t0": 82.53,
+   "t1": 85.86666666666436,
+   "max": 1.1099770323138456,
+   "pair": "car-tram",
+   "gone": 1.0333333333333332,
+   "x": -1273.4,
+   "y": 244.2,
+   "models": "punto/tram",
+   "sim": 1.208746657892112
+  },
+  {
+   "seed": 6,
+   "t0": 88.77,
+   "t1": 91.19999999999739,
+   "max": 0.4992195717224037,
+   "pair": "car-car",
+   "gone": 1.0333333333333332,
+   "x": -1105.8,
+   "y": 445.2,
+   "models": "punto/fiat_500",
+   "sim": 0.45411386762180905
+  },
+  {
+   "seed": 6,
+   "t0": 98.7,
+   "t1": 100.93333333333017,
+   "max": 2.5507450819855837,
+   "pair": "car-car",
+   "gone": 1.0333333333333332,
+   "x": -1322.1,
+   "y": 241,
+   "models": "punto/fiat_500",
+   "sim": 2.74998649105118
+  },
+  {
+   "seed": 6,
+   "t0": 104.07,
+   "t1": 108.73333333332972,
+   "max": 1.3955463301681879,
+   "pair": "car-tram",
+   "gone": 1.0333333333333332,
+   "x": -1638.2,
+   "y": -121.7,
+   "models": "punto/tram",
+   "sim": 1.3904562482411311
+  },
+  {
+   "seed": 6,
+   "t0": 111.33,
+   "t1": 112.29999999999619,
+   "max": 0.6857601896841885,
+   "pair": "car-car",
+   "gone": 1.0333333333333332,
+   "x": -1090.6,
+   "y": 72.5,
+   "models": "punto/prius",
+   "sim": 0.5294724139378375
+  },
+  {
+   "seed": 6,
+   "t0": 126.57,
+   "t1": 126.89999999999536,
+   "max": 0.24859471117734877,
+   "pair": "car-car",
+   "gone": 1.0333333333333332,
+   "x": -1494.6,
+   "y": -48.2,
+   "models": "punto/fiat_500",
+   "sim": 0.33987796772458667
+  },
+  {
+   "seed": 6,
+   "t0": 161.4,
+   "t1": 162.4333333333267,
+   "max": 0.411774386218394,
+   "pair": "car-car",
+   "gone": 1.0333333333333332,
+   "x": -1722.7,
+   "y": -648.1,
+   "models": "punto/fiat_500",
+   "sim": 0.4068987120356171
+  },
+  {
+   "seed": 6,
+   "t0": 171.17,
+   "t1": 172.59999999999278,
+   "max": 0.4238935759204243,
+   "pair": "car-car",
+   "gone": 1.0333333333333332,
+   "x": -1713.1,
+   "y": -648.3,
+   "models": "fiat_500/fiat_500",
+   "sim": 0.5356474889329985
+  },
+  {
+   "seed": 6,
+   "t0": 167.2,
+   "t1": 173.29999999999274,
+   "max": 1.4787216447017806,
+   "pair": "car-tram",
+   "gone": 1.0333333333333332,
+   "x": -1543.2,
+   "y": -16.7,
+   "models": "fiat_500/tram",
+   "sim": 1.7754109848723347
+  },
+  {
+   "seed": 6,
+   "t0": 149.07,
+   "t1": 177.63333333332582,
+   "max": 0.5757719094189366,
+   "pair": "car-tram",
+   "gone": 1.0333333333333332,
+   "x": -1490.4,
+   "y": 37.7,
+   "models": "prius/tram",
+   "sim": 0.5007719094188672
+  },
+  {
+   "seed": 6,
+   "t0": 224.6,
+   "t1": 225.26666666665645,
+   "max": 2.311139601638827,
+   "pair": "car-car",
+   "gone": 1.0333333333333332,
+   "x": -1557.3,
+   "y": -1055.6,
+   "models": "fiat_500/prius",
+   "sim": 2.19908632185403
+  },
+  {
+   "seed": 6,
+   "t0": 240.83,
+   "t1": 242.0666666666555,
+   "max": 0.21198974681641403,
+   "pair": "car-tram",
+   "gone": 1.0333333333333332,
+   "x": -1752.7,
+   "y": -243.4,
+   "models": "punto/tram",
+   "sim": 0.1669897468164141
+  },
+  {
+   "seed": 6,
+   "t0": 244.2,
+   "t1": 245.19999999998865,
+   "max": 0.42265997774234654,
+   "pair": "car-car",
+   "gone": 1.0333333333333332,
+   "x": -1826.3,
+   "y": -209.7,
+   "models": "punto/punto",
+   "sim": 0.3511947528427126
+  },
+  {
+   "seed": 6,
+   "t0": 267.5,
+   "t1": 269.799999999999,
+   "max": 2.093660587044935,
+   "pair": "car-tram",
+   "gone": 1.0333333333333332,
+   "x": -1687.3,
+   "y": -335.2,
+   "models": "fiat_500/tram",
+   "sim": 2.086852464115135
+  },
+  {
+   "seed": 6,
+   "t0": 321.07,
+   "t1": 323.0333333333747,
+   "max": 1.6736512681867626,
+   "pair": "car-car",
+   "gone": 1.0333333333333332,
+   "x": -1686.2,
+   "y": -647.4,
+   "models": "prius/punto",
+   "sim": 1.5593935227565472
+  },
+  {
+   "seed": 6,
+   "t0": 322.9,
+   "t1": 324.3666666667091,
+   "max": 1.0043369799206092,
+   "pair": "car-car",
+   "gone": 1.0333333333333332,
+   "x": -1571.3,
+   "y": -443.3,
+   "models": "punto/fiat_500",
+   "sim": 1.1428680047625952
+  },
+  {
+   "seed": 6,
+   "t0": 340.23,
+   "t1": 341.23333333338917,
+   "max": 0.25225864130160414,
+   "pair": "car-car",
+   "gone": 1.0333333333333332,
+   "x": -1605.2,
+   "y": -888.1,
+   "models": "fiat_500/punto",
+   "sim": 0.5186920336134446
+  },
+  {
+   "seed": 6,
+   "t0": 417.03,
+   "t1": 417.5333333334499,
+   "max": 0.2516700196846253,
+   "pair": "car-car",
+   "gone": 1.0333333333333332,
+   "x": -779.8,
+   "y": -1016.3,
+   "models": "fiat_500/punto",
+   "sim": 0.3281928247322208
+  },
+  {
+   "seed": 6,
+   "t0": 433.7,
+   "t1": 438.4333333334665,
+   "max": 2.0906328407149193,
+   "pair": "car-tram",
+   "gone": 1.0333333333333332,
+   "x": -791,
+   "y": -1077.6,
+   "models": "fiat_500/tram",
+   "sim": 2.0812589310032865
+  },
+  {
+   "seed": 6,
+   "t0": 460,
+   "t1": 460.6000000001508,
+   "max": 0.4535550719097272,
+   "pair": "car-car",
+   "gone": 1.0333333333333332,
+   "x": -1236.1,
+   "y": -885.4,
+   "models": "fiat_500/punto",
+   "sim": 0.6741667105559466
+  },
+  {
+   "seed": 6,
+   "t0": 514.17,
+   "t1": 516.000000000188,
+   "max": 1.1279740003060912,
+   "pair": "car-tram",
+   "gone": 1.0333333333333332,
+   "x": -723.5,
+   "y": -854.6,
+   "models": "punto/tram",
+   "sim": 1.1953798185122495
+  },
+  {
+   "seed": 6,
+   "t0": 527,
+   "t1": 528.6666666668432,
+   "max": 0.3780701366170973,
+   "pair": "car-car",
+   "gone": 1.0333333333333332,
+   "x": -781.5,
+   "y": -825.7,
+   "models": "punto/punto",
+   "sim": 0.32180549282991855
+  },
+  {
+   "seed": 6,
+   "t0": 547.5,
+   "t1": 550.2000000001569,
+   "max": 1.1054996555964194,
+   "pair": "car-car",
+   "gone": 1.0333333333333332,
+   "x": -816.7,
+   "y": -1166.2,
+   "models": "prius/punto",
+   "sim": 1.0412340718992952
+  },
+  {
+   "seed": 6,
+   "t0": 566.93,
+   "t1": 567.4666666668079,
+   "max": 1.5957681824318533,
+   "pair": "car-tram",
+   "gone": 1.0333333333333332,
+   "x": -825.7,
+   "y": -1202.1,
+   "models": "punto/tram",
+   "sim": 1.7102372010438076
+  },
+  {
+   "seed": 6,
+   "t0": 566.93,
+   "t1": 570.9000000001381,
+   "max": 2.2754536224968955,
+   "pair": "car-tram",
+   "gone": 1.0333333333333332,
+   "x": -833.9,
+   "y": -1227.4,
+   "models": "fiat_500/tram",
+   "sim": 2.261719630573563
+  },
+  {
+   "seed": 6,
+   "t0": 596.87,
+   "t1": 600.0000000001116,
+   "max": 0.18437537591477238,
+   "pair": "car-tram",
+   "gone": 0,
+   "x": -690.1,
+   "y": -1139,
+   "models": "fiat_500/tram",
+   "sim": 0.5038856387332853
+  }
+ ],
+ "by": {
+  "car-tram: car appeared": {
+   "n": 4,
+   "near": 0,
+   "s": 13.679999999999982,
+   "max": 1.4476578876976332,
+   "deep05": 3
+  },
+  "car-car: face-to-face": {
+   "n": 5,
+   "near": 0,
+   "s": 6.356666666823069,
+   "max": 0.6965751860182565,
+   "deep05": 2
+  },
+  "car-tram: tram appeared": {
+   "n": 5,
+   "near": 0,
+   "s": 15.343333333744662,
+   "max": 2.261719630573563,
+   "deep05": 4
+  },
+  "car-tram: across": {
+   "n": 3,
+   "near": 0,
+   "s": 10.726666666645931,
+   "max": 1.7754109848723347,
+   "deep05": 2
+  },
+  "car-car: edging aside": {
+   "n": 1,
+   "near": 0,
+   "s": 2.603333333330726,
+   "max": 0.45411386762180905,
+   "deep05": 0
+  },
+  "car-car: pass (ring breaker)": {
+   "n": 5,
+   "near": 1,
+   "s": 10.510000000230287,
+   "max": 2.74998649105118,
+   "deep05": 5
+  },
+  "car-tram: alongside, same way": {
+   "n": 3,
+   "near": 0,
+   "s": 36.600000000100515,
+   "max": 1.3904562482411311,
+   "deep05": 3
+  },
+  "car-car: across": {
+   "n": 6,
+   "near": 0,
+   "s": 4.780000000304651,
+   "max": 2.19908632185403,
+   "deep05": 4
+  },
+  "hero-car: side-by-side": {
+   "n": 1,
+   "near": 1,
+   "s": 0.4666666666583713,
+   "max": 0.5638667714862837,
+   "deep05": 1
+  },
+  "car-tram: behind or ahead, same way": {
+   "n": 1,
+   "near": 0,
+   "s": 1.9300000001880184,
+   "max": 1.1953798185122495,
+   "deep05": 1
+  }
+ },
+ "spots": {
+  "-575,-175": {
+   "n": 1,
+   "cls": {
+    "car-tram: car appeared": 1
+   },
+   "roads": {
+    "Foro Buonaparte": 1
+   }
+  },
+  "-1025,450": {
+   "n": 1,
+   "cls": {
+    "car-tram: car appeared": 1
+   },
+   "roads": {
+    "Corso Magenta": 1
+   }
+  },
+  "-1175,375": {
+   "n": 1,
+   "cls": {
+    "car-tram: car appeared": 1
+   },
+   "roads": {
+    "Via Vincenzo Monti": 1
+   }
+  },
+  "-1000,450": {
+   "n": 1,
+   "cls": {
+    "car-tram: car appeared": 1
+   },
+   "roads": {
+    "Corso Magenta": 1
+   }
+  },
+  "-1100,450": {
+   "n": 3,
+   "cls": {
+    "car-car: face-to-face": 2,
+    "car-car: edging aside": 1
+   },
+   "roads": {
+    "Largo Paolo D'Ancona": 6
+   }
+  },
+  "-875,475": {
+   "n": 1,
+   "cls": {
+    "car-tram: tram appeared": 1
+   },
+   "roads": {
+    "Corso Magenta": 1
+   }
+  },
+  "-1275,250": {
+   "n": 1,
+   "cls": {
+    "car-tram: across": 1
+   },
+   "roads": {
+    "Piazza Virgilio": 1
+   }
+  },
+  "-1325,250": {
+   "n": 1,
+   "cls": {
+    "car-car: pass (ring breaker)": 1
+   },
+   "roads": {
+    "Piazza Virgilio": 1,
+    "Via Vincenzo Monti": 1
+   }
+  },
+  "-1650,-125": {
+   "n": 1,
+   "cls": {
+    "car-tram: alongside, same way": 1
+   },
+   "roads": {
+    "Via Vincenzo Monti": 1
+   }
+  },
+  "-1100,75": {
+   "n": 1,
+   "cls": {
+    "car-car: across": 1
+   },
+   "roads": {
+    "Via Pietro Paleocapa": 1,
+    "Via Stefano Jacini": 1
+   }
+  },
+  "-1500,-50": {
+   "n": 1,
+   "cls": {
+    "car-car: across": 1
+   },
+   "roads": {
+    "Via Venti Settembre": 2
+   }
+  },
+  "-1725,-650": {
+   "n": 2,
+   "cls": {
+    "car-car: face-to-face": 1,
+    "car-car: pass (ring breaker)": 1
+   },
+   "roads": {
+    "Via Abbondio Sangiorgio": 3,
+    "Via Antonio Canova": 1
+   }
+  },
+  "-1550,-25": {
+   "n": 1,
+   "cls": {
+    "car-tram: across": 1
+   },
+   "roads": {
+    "Via Venti Settembre": 1
+   }
+  },
+  "-1500,50": {
+   "n": 1,
+   "cls": {
+    "car-tram: alongside, same way": 1
+   },
+   "roads": {
+    "Via Vincenzo Monti": 1
+   }
+  },
+  "-1675,-650": {
+   "n": 2,
+   "cls": {
+    "hero-car: side-by-side": 1,
+    "car-car: pass (ring breaker)": 1
+   },
+   "roads": {
+    "Via Antonio Canova": 2,
+    "Via Abbondio Sangiorgio": 2
+   }
+  },
+  "-1550,-1050": {
+   "n": 1,
+   "cls": {
+    "car-car: across": 1
+   },
+   "roads": {
+    "Via Francesco Londonio": 1,
+    "Via Pietro Moscati": 1
+   }
+  },
+  "-1750,-250": {
+   "n": 1,
+   "cls": {
+    "car-tram: across": 1
+   },
+   "roads": {
+    "Largo Quinto Alpini": 1
+   }
+  },
+  "-1825,-200": {
+   "n": 1,
+   "cls": {
+    "car-car: face-to-face": 1
+   },
+   "roads": {
+    "Largo Quinto Alpini": 2
+   }
+  },
+  "-1675,-325": {
+   "n": 1,
+   "cls": {
+    "car-tram: tram appeared": 1
+   },
+   "roads": {
+    "Via Mario Pagano": 1
+   }
+  },
+  "-1575,-450": {
+   "n": 1,
+   "cls": {
+    "car-car: pass (ring breaker)": 1
+   },
+   "roads": {
+    "Via Mario Pagano": 2
+   }
+  },
+  "-1600,-900": {
+   "n": 1,
+   "cls": {
+    "car-car: across": 1
+   },
+   "roads": {
+    "Via Francesco Melzi d'Eril": 1,
+    "Corso Sempione": 1
+   }
+  },
+  "-775,-1025": {
+   "n": 1,
+   "cls": {
+    "car-car: across": 1
+   },
+   "roads": {
+    "Via Bramante": 1,
+    "Via Pietro Giannone": 1
+   }
+  },
+  "-800,-1075": {
+   "n": 1,
+   "cls": {
+    "car-tram: tram appeared": 1
+   },
+   "roads": {
+    "Via Bramante": 1
+   }
+  },
+  "-1225,-875": {
+   "n": 1,
+   "cls": {
+    "car-car: across": 1
+   },
+   "roads": {
+    "Via Domenico Cirillo": 1,
+    "Via Francesco Melzi d'Eril": 1
+   }
+  },
+  "-725,-850": {
+   "n": 1,
+   "cls": {
+    "car-tram: behind or ahead, same way": 1
+   },
+   "roads": {
+    "Via Legnano": 1
+   }
+  },
+  "-775,-825": {
+   "n": 1,
+   "cls": {
+    "car-car: face-to-face": 1
+   },
+   "roads": {
+    "unnamed": 2
+   }
+  },
+  "-825,-1175": {
+   "n": 1,
+   "cls": {
+    "car-car: pass (ring breaker)": 1
+   },
+   "roads": {
+    "Via Bramante": 1,
+    "Via Giuseppe Giusti": 1
+   }
+  },
+  "-825,-1200": {
+   "n": 1,
+   "cls": {
+    "car-tram: tram appeared": 1
+   },
+   "roads": {
+    "Via Bramante": 1
+   }
+  },
+  "-825,-1225": {
+   "n": 1,
+   "cls": {
+    "car-tram: tram appeared": 1
+   },
+   "roads": {
+    "Via Bramante": 1
+   }
+  },
+  "-700,-1150": {
+   "n": 1,
+   "cls": {
+    "car-tram: alongside, same way": 1
+   },
+   "roads": {
+    "Viale Montello": 1
+   }
+  }
+ },
+ "episodes": [
+  {
+   "seed": 6,
+   "t0": 0.03,
+   "t1": 0.7,
+   "max": 0.5531835754342946,
+   "cls": "car-tram: car appeared",
+   "pair": "car-tram",
+   "sit": "car appeared",
+   "tags": [
+    "spawn",
+    "tram-appeared",
+    "junction",
+    "tracks"
+   ],
+   "movers": "car+tram",
+   "x": -575.1,
+   "y": -177,
+   "a": {
+    "kind": "car",
+    "id": 1000100,
+    "v": 5.77,
+    "road": "Foro Buonaparte"
+   },
+   "b": {
+    "kind": "tram",
+    "id": 16000080,
+    "v": 5.38,
+    "road": ""
+   },
+   "dHero": 450,
+   "gone": 1.0333333333333332
+  },
+  {
+   "seed": 6,
+   "t0": 0.03,
+   "t1": 3.4999999999999973,
+   "max": 0.5193824492083119,
+   "cls": "car-tram: car appeared",
+   "pair": "car-tram",
+   "sit": "car appeared",
+   "tags": [
+    "spawn",
+    "tram-appeared",
+    "tracks"
+   ],
+   "movers": "car+tram",
+   "x": -1024.8,
+   "y": 442.1,
+   "a": {
+    "kind": "car",
+    "id": 1000110,
+    "v": 5.38,
+    "road": "Corso Magenta"
+   },
+   "b": {
+    "kind": "tram",
+    "id": 16000032,
+    "v": 4.05,
+    "road": ""
+   },
+   "dHero": 365,
+   "gone": 1.0333333333333332
+  },
+  {
+   "seed": 6,
+   "t0": 0.03,
+   "t1": 4.166666666666662,
+   "max": 1.4476578876976332,
+   "cls": "car-tram: car appeared",
+   "pair": "car-tram",
+   "sit": "car appeared",
+   "tags": [
+    "spawn",
+    "tram-appeared",
+    "tracks"
+   ],
+   "movers": "car+tram",
+   "x": -1181.5,
+   "y": 372.8,
+   "a": {
+    "kind": "car",
+    "id": 1000016,
+    "v": 4.98,
+    "road": "Via Vincenzo Monti"
+   },
+   "b": {
+    "kind": "tram",
+    "id": 16000016,
+    "v": 4.83,
+    "road": ""
+   },
+   "dHero": 375,
+   "gone": 1.0333333333333332
+  },
+  {
+   "seed": 6,
+   "t0": 0.03,
+   "t1": 5.299999999999991,
+   "max": 0.41367526123752985,
+   "cls": "car-tram: car appeared",
+   "pair": "car-tram",
+   "sit": "car appeared",
+   "tags": [
+    "spawn",
+    "tram-appeared",
+    "junction",
+    "tracks"
+   ],
+   "movers": "car+tram",
+   "x": -1011.2,
+   "y": 442.2,
+   "a": {
+    "kind": "car",
+    "id": 1000082,
+    "v": 4.73,
+    "road": "Corso Magenta"
+   },
+   "b": {
+    "kind": "tram",
+    "id": 16000032,
+    "v": 4.05,
+    "road": ""
+   },
+   "dHero": 362,
+   "gone": 1.0333333333333332
+  },
+  {
+   "seed": 6,
+   "t0": 12.07,
+   "t1": 12.999999999999964,
+   "max": 0.5766596702165163,
+   "cls": "car-car: face-to-face",
+   "pair": "car-car",
+   "sit": "face-to-face",
+   "tags": [
+    "junction",
+    "tracks"
+   ],
+   "movers": "car",
+   "x": -1110.3,
+   "y": 443.2,
+   "a": {
+    "kind": "car",
+    "id": 1000027,
+    "v": 5.36,
+    "road": "Largo Paolo D'Ancona"
+   },
+   "b": {
+    "kind": "car",
+    "id": 1000052,
+    "v": 0.03,
+    "road": "Largo Paolo D'Ancona"
+   },
+   "dHero": 446,
+   "gone": 1.0333333333333332
+  },
+  {
+   "seed": 6,
+   "t0": 47.23,
+   "t1": 50.69999999999968,
+   "max": 0.4863016650491039,
+   "cls": "car-tram: tram appeared",
+   "pair": "car-tram",
+   "sit": "tram appeared",
+   "tags": [
+    "tram-appeared",
+    "tracks"
+   ],
+   "movers": "car+tram",
+   "x": -887.1,
+   "y": 475.2,
+   "a": {
+    "kind": "car",
+    "id": 1000027,
+    "v": 7.51,
+    "road": "Corso Magenta"
+   },
+   "b": {
+    "kind": "tram",
+    "id": 16000128,
+    "v": 6.74,
+    "road": ""
+   },
+   "dHero": 573,
+   "gone": 1.0333333333333332
+  },
+  {
+   "seed": 6,
+   "t0": 78.9,
+   "t1": 80.36666666666467,
+   "max": 0.6965751860182565,
+   "cls": "car-car: face-to-face",
+   "pair": "car-car",
+   "sit": "face-to-face",
+   "tags": [
+    "tracks"
+   ],
+   "movers": "car",
+   "x": -1102.3,
+   "y": 446.4,
+   "a": {
+    "kind": "car",
+    "id": 1000067,
+    "v": 4.92,
+    "road": "Largo Paolo D'Ancona"
+   },
+   "b": {
+    "kind": "car",
+    "id": 1000079,
+    "v": 0,
+    "road": "Largo Paolo D'Ancona"
+   },
+   "dHero": 632,
+   "gone": 1.0333333333333332
+  },
+  {
+   "seed": 6,
+   "t0": 82.57,
+   "t1": 85.86666666666436,
+   "max": 1.208746657892112,
+   "cls": "car-tram: across",
+   "pair": "car-tram",
+   "sit": "across",
+   "tags": [
+    "junction",
+    "tracks"
+   ],
+   "movers": "tram",
+   "x": -1273.5,
+   "y": 244.2,
+   "a": {
+    "kind": "car",
+    "id": 1000004,
+    "v": 0,
+    "road": "Piazza Virgilio"
+   },
+   "b": {
+    "kind": "tram",
+    "id": 16000048,
+    "v": 8.3,
+    "road": ""
+   },
+   "dHero": 420,
+   "gone": 1.0333333333333332
+  },
+  {
+   "seed": 6,
+   "t0": 88.63,
+   "t1": 91.19999999999739,
+   "max": 0.45411386762180905,
+   "cls": "car-car: edging aside",
+   "pair": "car-car",
+   "sit": "edging aside",
+   "tags": [
+    "aside",
+    "junction",
+    "tracks"
+   ],
+   "movers": "car+car",
+   "x": -1105.8,
+   "y": 445.2,
+   "a": {
+    "kind": "car",
+    "id": 1000079,
+    "v": 1.72,
+    "road": "Largo Paolo D'Ancona"
+   },
+   "b": {
+    "kind": "car",
+    "id": 1000118,
+    "v": 1.26,
+    "road": "Largo Paolo D'Ancona"
+   },
+   "dHero": 701,
+   "gone": 1.0333333333333332
+  },
+  {
+   "seed": 6,
+   "t0": 98.53,
+   "t1": 100.93333333333017,
+   "max": 2.74998649105118,
+   "cls": "car-car: pass (ring breaker)",
+   "pair": "car-car",
+   "sit": "pass (ring breaker)",
+   "tags": [
+    "aside",
+    "passes",
+    "junction"
+   ],
+   "movers": "car",
+   "x": -1322,
+   "y": 241.1,
+   "a": {
+    "kind": "car",
+    "id": 1000035,
+    "v": 2.56,
+    "road": "Piazza Virgilio"
+   },
+   "b": {
+    "kind": "car",
+    "id": 1000080,
+    "v": 0,
+    "road": "Via Vincenzo Monti"
+   },
+   "dHero": 546,
+   "gone": 1.0333333333333332
+  },
+  {
+   "seed": 6,
+   "t0": 104.07,
+   "t1": 108.76666666666306,
+   "max": 1.3904562482411311,
+   "cls": "car-tram: alongside, same way",
+   "pair": "car-tram",
+   "sit": "alongside, same way",
+   "tags": [
+    "junction",
+    "tracks"
+   ],
+   "movers": "car+tram",
+   "x": -1638.2,
+   "y": -121.7,
+   "a": {
+    "kind": "car",
+    "id": 1000003,
+    "v": 3.41,
+    "road": "Via Vincenzo Monti"
+   },
+   "b": {
+    "kind": "tram",
+    "id": 16000016,
+    "v": 7.71,
+    "road": ""
+   },
+   "dHero": 281,
+   "gone": 1.0333333333333332
+  },
+  {
+   "seed": 6,
+   "t0": 111.33,
+   "t1": 112.29999999999619,
+   "max": 0.5294724139378375,
+   "cls": "car-car: across",
+   "pair": "car-car",
+   "sit": "across",
+   "tags": [
+    "junction"
+   ],
+   "movers": "car",
+   "x": -1090.6,
+   "y": 72.5,
+   "a": {
+    "kind": "car",
+    "id": 1000002,
+    "v": 5.11,
+    "road": "Via Pietro Paleocapa"
+   },
+   "b": {
+    "kind": "car",
+    "id": 1000122,
+    "v": 0.22,
+    "road": "Via Stefano Jacini"
+   },
+   "dHero": 635,
+   "gone": 1.0333333333333332
+  },
+  {
+   "seed": 6,
+   "t0": 126.43,
+   "t1": 126.89999999999536,
+   "max": 0.33987796772458667,
+   "cls": "car-car: across",
+   "pair": "car-car",
+   "sit": "across",
+   "tags": [
+    "merge",
+    "junction"
+   ],
+   "movers": "car+car",
+   "x": -1494.5,
+   "y": -48.4,
+   "a": {
+    "kind": "car",
+    "id": 1000004,
+    "v": 1.14,
+    "road": "Via Venti Settembre"
+   },
+   "b": {
+    "kind": "car",
+    "id": 1000062,
+    "v": 2.87,
+    "road": "Via Venti Settembre"
+   },
+   "dHero": 372,
+   "gone": 1.0333333333333332
+  },
+  {
+   "seed": 6,
+   "t0": 156.17,
+   "t1": 156.933333333327,
+   "max": 0.06806258850708913,
+   "cls": "car-car: edging aside",
+   "pair": "car-car",
+   "sit": "edging aside",
+   "tags": [
+    "aside"
+   ],
+   "movers": "car",
+   "x": -1724.1,
+   "y": -648.1,
+   "a": {
+    "kind": "car",
+    "id": 1000010,
+    "v": 5.86,
+    "road": "Via Abbondio Sangiorgio"
+   },
+   "b": {
+    "kind": "car",
+    "id": 1000066,
+    "v": 0,
+    "road": "Via Abbondio Sangiorgio"
+   },
+   "dHero": 246,
+   "gone": 1.0333333333333332
+  },
+  {
+   "seed": 6,
+   "t0": 161.3,
+   "t1": 162.39999999999336,
+   "max": 0.4068987120356171,
+   "cls": "car-car: face-to-face",
+   "pair": "car-car",
+   "sit": "face-to-face",
+   "tags": [],
+   "movers": "car",
+   "x": -1722.4,
+   "y": -648.1,
+   "a": {
+    "kind": "car",
+    "id": 1000009,
+    "v": 5.57,
+    "road": "Via Abbondio Sangiorgio"
+   },
+   "b": {
+    "kind": "car",
+    "id": 1000066,
+    "v": 0,
+    "road": "Via Abbondio Sangiorgio"
+   },
+   "dHero": 193,
+   "gone": 1.0333333333333332
+  },
+  {
+   "seed": 6,
+   "t0": 170.9,
+   "t1": 172.66666666665944,
+   "max": 0.5356474889329985,
+   "cls": "car-car: pass (ring breaker)",
+   "pair": "car-car",
+   "sit": "pass (ring breaker)",
+   "tags": [
+    "aside",
+    "passes",
+    "junction"
+   ],
+   "movers": "car",
+   "x": -1713.4,
+   "y": -648.3,
+   "a": {
+    "kind": "car",
+    "id": 1000066,
+    "v": 2.2,
+    "road": "Via Abbondio Sangiorgio"
+   },
+   "b": {
+    "kind": "car",
+    "id": 1000094,
+    "v": 0,
+    "road": "Via Antonio Canova"
+   },
+   "dHero": 79,
+   "gone": 1.0333333333333332
+  },
+  {
+   "seed": 6,
+   "t0": 167.17,
+   "t1": 173.29999999999274,
+   "max": 1.7754109848723347,
+   "cls": "car-tram: across",
+   "pair": "car-tram",
+   "sit": "across",
+   "tags": [
+    "junction",
+    "tracks"
+   ],
+   "movers": "tram",
+   "x": -1543.1,
+   "y": -16.7,
+   "a": {
+    "kind": "car",
+    "id": 1000090,
+    "v": 0,
+    "road": "Via Venti Settembre"
+   },
+   "b": {
+    "kind": "tram",
+    "id": 16000000,
+    "v": 3.26,
+    "road": ""
+   },
+   "dHero": 545,
+   "gone": 1.0333333333333332
+  },
+  {
+   "seed": 6,
+   "t0": 149.1,
+   "t1": 177.63333333332582,
+   "max": 0.5007719094188672,
+   "cls": "car-tram: alongside, same way",
+   "pair": "car-tram",
+   "sit": "alongside, same way",
+   "tags": [
+    "junction",
+    "tracks"
+   ],
+   "movers": "car+tram",
+   "x": -1490.4,
+   "y": 37.6,
+   "a": {
+    "kind": "car",
+    "id": 1000048,
+    "v": 1.78,
+    "road": "Via Vincenzo Monti"
+   },
+   "b": {
+    "kind": "tram",
+    "id": 16000048,
+    "v": 3.68,
+    "road": ""
+   },
+   "dHero": 462,
+   "gone": 1.0333333333333332
+  },
+  {
+   "seed": 6,
+   "t0": 191.2,
+   "t1": 191.63333333332503,
+   "max": 0.5638667714862837,
+   "cls": "hero-car: side-by-side",
+   "pair": "hero-car",
+   "sit": "side-by-side",
+   "tags": [
+    "junction"
+   ],
+   "movers": "hero+car",
+   "x": -1682.1,
+   "y": -642.1,
+   "a": {
+    "kind": "hero",
+    "id": 1,
+    "v": 7,
+    "road": "Via Antonio Canova"
+   },
+   "b": {
+    "kind": "car",
+    "id": 1000117,
+    "v": 1.72,
+    "road": "Via Antonio Canova"
+   },
+   "dHero": 2,
+   "gone": 1.0333333333333332
+  },
+  {
+   "seed": 6,
+   "t0": 224.57,
+   "t1": 225.26666666665645,
+   "max": 2.19908632185403,
+   "cls": "car-car: across",
+   "pair": "car-car",
+   "sit": "across",
+   "tags": [
+    "junction"
+   ],
+   "movers": "car",
+   "x": -1557.2,
+   "y": -1055.5,
+   "a": {
+    "kind": "car",
+    "id": 1000012,
+    "v": 8.42,
+    "road": "Via Francesco Londonio"
+   },
+   "b": {
+    "kind": "car",
+    "id": 1000122,
+    "v": 0,
+    "road": "Via Pietro Moscati"
+   },
+   "dHero": 256,
+   "gone": 1.0333333333333332
+  },
+  {
+   "seed": 6,
+   "t0": 240.8,
+   "t1": 241.99999999998883,
+   "max": 0.1669897468164141,
+   "cls": "car-tram: across",
+   "pair": "car-tram",
+   "sit": "across",
+   "tags": [
+    "junction",
+    "tracks"
+   ],
+   "movers": "car",
+   "x": -1752.8,
+   "y": -243.3,
+   "a": {
+    "kind": "car",
+    "id": 1000083,
+    "v": 4.4,
+    "road": "Largo Quinto Alpini"
+   },
+   "b": {
+    "kind": "tram",
+    "id": 16000000,
+    "v": 0,
+    "road": ""
+   },
+   "dHero": 599,
+   "gone": 1.0333333333333332
+  },
+  {
+   "seed": 6,
+   "t0": 244.17,
+   "t1": 245.23333333332198,
+   "max": 0.3511947528427126,
+   "cls": "car-car: face-to-face",
+   "pair": "car-car",
+   "sit": "face-to-face",
+   "tags": [
+    "junction",
+    "tracks"
+   ],
+   "movers": "car+car",
+   "x": -1826.3,
+   "y": -209.7,
+   "a": {
+    "kind": "car",
+    "id": 1000032,
+    "v": 5.94,
+    "road": "Largo Quinto Alpini"
+   },
+   "b": {
+    "kind": "car",
+    "id": 1000073,
+    "v": 3.69,
+    "road": "Largo Quinto Alpini"
+   },
+   "dHero": 669,
+   "gone": 1.0333333333333332
+  },
+  {
+   "seed": 6,
+   "t0": 267.5,
+   "t1": 269.8666666666657,
+   "max": 2.086852464115135,
+   "cls": "car-tram: tram appeared",
+   "pair": "car-tram",
+   "sit": "tram appeared",
+   "tags": [
+    "tram-appeared",
+    "tracks"
+   ],
+   "movers": "car+tram",
+   "x": -1687.3,
+   "y": -335.2,
+   "a": {
+    "kind": "car",
+    "id": 1000089,
+    "v": 7.8,
+    "road": "Via Mario Pagano"
+   },
+   "b": {
+    "kind": "tram",
+    "id": 16000032,
+    "v": 5.02,
+    "road": ""
+   },
+   "dHero": 614,
+   "gone": 1.0333333333333332
+  },
+  {
+   "seed": 6,
+   "t0": 321.03,
+   "t1": 323.0333333333747,
+   "max": 1.5593935227565472,
+   "cls": "car-car: pass (ring breaker)",
+   "pair": "car-car",
+   "sit": "pass (ring breaker)",
+   "tags": [
+    "aside",
+    "passes",
+    "junction"
+   ],
+   "movers": "car+car",
+   "x": -1686.2,
+   "y": -647.4,
+   "a": {
+    "kind": "car",
+    "id": 1000064,
+    "v": 0.52,
+    "road": "Via Abbondio Sangiorgio"
+   },
+   "b": {
+    "kind": "car",
+    "id": 1000075,
+    "v": 0.59,
+    "road": "Via Abbondio Sangiorgio"
+   },
+   "dHero": 515,
+   "gone": 1.0333333333333332
+  },
+  {
+   "seed": 6,
+   "t0": 322.73,
+   "t1": 324.40000000004244,
+   "max": 1.1428680047625952,
+   "cls": "car-car: pass (ring breaker)",
+   "pair": "car-car",
+   "sit": "pass (ring breaker)",
+   "tags": [
+    "aside",
+    "passes",
+    "junction",
+    "tracks"
+   ],
+   "movers": "car",
+   "x": -1571.3,
+   "y": -443.5,
+   "a": {
+    "kind": "car",
+    "id": 1000074,
+    "v": 2.54,
+    "road": "Via Mario Pagano"
+   },
+   "b": {
+    "kind": "car",
+    "id": 1000089,
+    "v": 0,
+    "road": "Via Mario Pagano"
+   },
+   "dHero": 549,
+   "gone": 1.0333333333333332
+  },
+  {
+   "seed": 6,
+   "t0": 340.23,
+   "t1": 341.3666666667226,
+   "max": 0.5186920336134446,
+   "cls": "car-car: across",
+   "pair": "car-car",
+   "sit": "across",
+   "tags": [
+    "junction"
+   ],
+   "movers": "car",
+   "x": -1605.2,
+   "y": -888.1,
+   "a": {
+    "kind": "car",
+    "id": 1000033,
+    "v": 0.17,
+    "road": "Via Francesco Melzi d'Eril"
+   },
+   "b": {
+    "kind": "car",
+    "id": 1000096,
+    "v": 4.68,
+    "road": "Corso Sempione"
+   },
+   "dHero": 457,
+   "gone": 1.0333333333333332
+  },
+  {
+   "seed": 6,
+   "t0": 416.93,
+   "t1": 417.56666666678325,
+   "max": 0.3281928247322208,
+   "cls": "car-car: across",
+   "pair": "car-car",
+   "sit": "across",
+   "tags": [
+    "junction",
+    "tracks"
+   ],
+   "movers": "car",
+   "x": -779.9,
+   "y": -1016.7,
+   "a": {
+    "kind": "car",
+    "id": 1000034,
+    "v": 8.11,
+    "road": "Via Bramante"
+   },
+   "b": {
+    "kind": "car",
+    "id": 1000107,
+    "v": 0,
+    "road": "Via Pietro Giannone"
+   },
+   "dHero": 287,
+   "gone": 1.0333333333333332
+  },
+  {
+   "seed": 6,
+   "t0": 433.7,
+   "t1": 438.4666666667999,
+   "max": 2.0812589310032865,
+   "cls": "car-tram: tram appeared",
+   "pair": "car-tram",
+   "sit": "tram appeared",
+   "tags": [
+    "tram-appeared",
+    "tracks"
+   ],
+   "movers": "car+tram",
+   "x": -791,
+   "y": -1077.6,
+   "a": {
+    "kind": "car",
+    "id": 1000063,
+    "v": 6.99,
+    "road": "Via Bramante"
+   },
+   "b": {
+    "kind": "tram",
+    "id": 16000144,
+    "v": 3.28,
+    "road": ""
+   },
+   "dHero": 270,
+   "gone": 1.0333333333333332
+  },
+  {
+   "seed": 6,
+   "t0": 459.93,
+   "t1": 460.6000000001508,
+   "max": 0.6741667105559466,
+   "cls": "car-car: across",
+   "pair": "car-car",
+   "sit": "across",
+   "tags": [
+    "junction"
+   ],
+   "movers": "car",
+   "x": -1236.3,
+   "y": -885.6,
+   "a": {
+    "kind": "car",
+    "id": 1000000,
+    "v": 0,
+    "road": "Via Domenico Cirillo"
+   },
+   "b": {
+    "kind": "car",
+    "id": 1000032,
+    "v": 8.27,
+    "road": "Via Francesco Melzi d'Eril"
+   },
+   "dHero": 521,
+   "gone": 1.0333333333333332
+  },
+  {
+   "seed": 6,
+   "t0": 514.17,
+   "t1": 516.0666666668546,
+   "max": 1.1953798185122495,
+   "cls": "car-tram: behind or ahead, same way",
+   "pair": "car-tram",
+   "sit": "behind or ahead, same way",
+   "tags": [
+    "junction",
+    "tracks"
+   ],
+   "movers": "tram",
+   "x": -723.5,
+   "y": -854.6,
+   "a": {
+    "kind": "car",
+    "id": 1000076,
+    "v": 0.24,
+    "road": "Via Legnano"
+   },
+   "b": {
+    "kind": "tram",
+    "id": 16000048,
+    "v": 4.1,
+    "road": ""
+   },
+   "dHero": 182,
+   "gone": 1.0333333333333332
+  },
+  {
+   "seed": 6,
+   "t0": 527.07,
+   "t1": 528.7000000001765,
+   "max": 0.32180549282991855,
+   "cls": "car-car: face-to-face",
+   "pair": "car-car",
+   "sit": "face-to-face",
+   "tags": [
+    "junction"
+   ],
+   "movers": "car+car",
+   "x": -781.5,
+   "y": -825.8,
+   "a": {
+    "kind": "car",
+    "id": 1000030,
+    "v": 3.14,
+    "road": "unnamed"
+   },
+   "b": {
+    "kind": "car",
+    "id": 1000074,
+    "v": 1.34,
+    "road": "unnamed"
+   },
+   "dHero": 379,
+   "gone": 1.0333333333333332
+  },
+  {
+   "seed": 6,
+   "t0": 547.7,
+   "t1": 550.2000000001569,
+   "max": 1.0412340718992952,
+   "cls": "car-car: pass (ring breaker)",
+   "pair": "car-car",
+   "sit": "pass (ring breaker)",
+   "tags": [
+    "passes",
+    "junction",
+    "tracks"
+   ],
+   "movers": "car",
+   "x": -816.8,
+   "y": -1166.3,
+   "a": {
+    "kind": "car",
+    "id": 1000102,
+    "v": 1.25,
+    "road": "Via Bramante"
+   },
+   "b": {
+    "kind": "car",
+    "id": 1000120,
+    "v": 0,
+    "road": "Via Giuseppe Giusti"
+   },
+   "dHero": 321,
+   "gone": 1.0333333333333332
+  },
+  {
+   "seed": 6,
+   "t0": 566.93,
+   "t1": 567.5000000001412,
+   "max": 1.7102372010438076,
+   "cls": "car-tram: tram appeared",
+   "pair": "car-tram",
+   "sit": "tram appeared",
+   "tags": [
+    "tram-appeared",
+    "tracks"
+   ],
+   "movers": "car+tram",
+   "x": -825.7,
+   "y": -1202.1,
+   "a": {
+    "kind": "car",
+    "id": 1000001,
+    "v": 6.37,
+    "road": "Via Bramante"
+   },
+   "b": {
+    "kind": "tram",
+    "id": 16000128,
+    "v": 6.63,
+    "road": ""
+   },
+   "dHero": 545,
+   "gone": 1.0333333333333332
+  },
+  {
+   "seed": 6,
+   "t0": 569.33,
+   "t1": 569.5333333334727,
+   "max": 0.08128789142870385,
+   "cls": "car-tram: edging aside",
+   "pair": "car-tram",
+   "sit": "edging aside",
+   "tags": [
+    "aside",
+    "junction",
+    "tracks"
+   ],
+   "movers": "tram",
+   "x": -666.6,
+   "y": -1342,
+   "a": {
+    "kind": "car",
+    "id": 1000061,
+    "v": 0,
+    "road": "Piazzale Antonio Baiamonti"
+   },
+   "b": {
+    "kind": "tram",
+    "id": 16000096,
+    "v": 6.34,
+    "road": ""
+   },
+   "dHero": 446,
+   "gone": 1.0333333333333332
+  },
+  {
+   "seed": 6,
+   "t0": 566.93,
+   "t1": 570.9333333334714,
+   "max": 2.261719630573563,
+   "cls": "car-tram: tram appeared",
+   "pair": "car-tram",
+   "sit": "tram appeared",
+   "tags": [
+    "tram-appeared",
+    "tracks"
+   ],
+   "movers": "car+tram",
+   "x": -833.9,
+   "y": -1227.4,
+   "a": {
+    "kind": "car",
+    "id": 1000070,
+    "v": 6.37,
+    "road": "Via Bramante"
+   },
+   "b": {
+    "kind": "tram",
+    "id": 16000128,
+    "v": 6.63,
+    "road": ""
+   },
+   "dHero": 556,
+   "gone": 1.0333333333333332
+  },
+  {
+   "seed": 6,
+   "t0": 577.63,
+   "t1": 577.933333333465,
+   "max": 0.050931754397462115,
+   "cls": "car-tram: edging aside",
+   "pair": "car-tram",
+   "sit": "edging aside",
+   "tags": [
+    "aside",
+    "junction",
+    "tracks"
+   ],
+   "movers": "none",
+   "x": -666.8,
+   "y": -1341.6,
+   "a": {
+    "kind": "car",
+    "id": 1000061,
+    "v": 0,
+    "road": "Piazzale Antonio Baiamonti"
+   },
+   "b": {
+    "kind": "tram",
+    "id": 16000096,
+    "v": 0,
+    "road": ""
+   },
+   "dHero": 504,
+   "gone": 1.0333333333333332
+  },
+  {
+   "seed": 6,
+   "t0": 577.73,
+   "t1": 580.233333333463,
+   "max": 0.009248479617506078,
+   "cls": "car-tram: passing, other way",
+   "pair": "car-tram",
+   "sit": "passing, other way",
+   "tags": [
+    "tracks"
+   ],
+   "movers": "tram",
+   "x": -658.1,
+   "y": -1425.4,
+   "a": {
+    "kind": "car",
+    "id": 1000009,
+    "v": 0,
+    "road": "Via Carlo Farini"
+   },
+   "b": {
+    "kind": "tram",
+    "id": 16000064,
+    "v": 8.3,
+    "road": ""
+   },
+   "dHero": 536,
+   "gone": 1.0333333333333332
+  },
+  {
+   "seed": 6,
+   "t0": 596.73,
+   "t1": 600.0000000001116,
+   "max": 0.5038856387332853,
+   "cls": "car-tram: alongside, same way",
+   "pair": "car-tram",
+   "sit": "alongside, same way",
+   "tags": [
+    "tracks"
+   ],
+   "movers": "car",
+   "x": -690.1,
+   "y": -1138.9,
+   "a": {
+    "kind": "car",
+    "id": 1000059,
+    "v": 2.96,
+    "road": "Viale Montello"
+   },
+   "b": {
+    "kind": "tram",
+    "id": 16000112,
+    "v": 0,
+    "road": ""
+   },
+   "dHero": 621,
+   "gone": 0
+  }
+ ]
+}

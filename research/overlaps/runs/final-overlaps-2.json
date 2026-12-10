@@ -1,0 +1,328 @@
+{
+ "minutes": 10,
+ "seeds": [
+  2
+ ],
+ "brain": "public/brains/milano.json",
+ "depth": 0.15,
+ "carKm": 368.2348900480598,
+ "sizes": [],
+ "guarded": {
+  "tram": 338,
+  "car": 3,
+  "network car": 1
+ },
+ "guardRuns": [
+  {
+   "seed": 2,
+   "car": 1000109,
+   "by": 16000112,
+   "t0": 80.83,
+   "t1": 88.89999999999752,
+   "n": 243,
+   "x": -1640.9,
+   "y": -125.2,
+   "road": "Via Vincenzo Monti",
+   "blocker": 0,
+   "ignore": 0,
+   "ghost": false,
+   "aside": 0,
+   "dHero": 329
+  },
+  {
+   "seed": 2,
+   "car": 1000073,
+   "by": 1000034,
+   "t0": 207.13,
+   "t1": 207.1999999999908,
+   "n": 3,
+   "x": -1478,
+   "y": -530.4,
+   "road": "Via Mario Pagano",
+   "blocker": 1000034,
+   "ignore": 0,
+   "ghost": false,
+   "aside": 0.1,
+   "dHero": 198
+  },
+  {
+   "seed": 2,
+   "car": 1000049,
+   "by": 1,
+   "t0": 361.73,
+   "t1": 361.7333333334055,
+   "n": 1,
+   "x": -1233.6,
+   "y": -885.5,
+   "road": "Via Domenico Cirillo",
+   "blocker": 1,
+   "ignore": 0,
+   "ghost": false,
+   "aside": 0.11,
+   "dHero": 3
+  },
+  {
+   "seed": 2,
+   "car": 1000089,
+   "by": 16000096,
+   "t0": 570.33,
+   "t1": 573.6000000001357,
+   "n": 95,
+   "x": -660.9,
+   "y": -1382.6,
+   "road": "Piazzale Antonio Baiamonti",
+   "blocker": 0,
+   "ignore": 0,
+   "ghost": false,
+   "aside": -0.93,
+   "dHero": 314
+  }
+ ],
+ "graded": [],
+ "drawn": [
+  {
+   "seed": 2,
+   "t0": 80.83,
+   "t1": 88.89999999999752,
+   "max": 0.23852751452429732,
+   "pair": "car-tram",
+   "gone": 1.0333333333333332,
+   "x": -1639.1,
+   "y": -122.2,
+   "models": "punto/tram",
+   "sim": 0.1935275145242974
+  },
+  {
+   "seed": 2,
+   "t0": 182.97,
+   "t1": 183.79999999999214,
+   "max": 0.45250257148425854,
+   "pair": "hero-car",
+   "gone": 1.0333333333333332,
+   "x": -1569.3,
+   "y": -442.7,
+   "models": "hero/prius",
+   "sim": 0.28762975693575044
+  },
+  {
+   "seed": 2,
+   "t0": 361.5,
+   "t1": 361.9000000000723,
+   "max": 0.2779747886915658,
+   "pair": "hero-car",
+   "gone": 1.0333333333333332,
+   "x": -1235.6,
+   "y": -885.3,
+   "models": "hero/punto",
+   "sim": 0.2113914778553312
+  },
+  {
+   "seed": 2,
+   "t0": 565.33,
+   "t1": 573.6000000001357,
+   "max": 0.18862381865441424,
+   "pair": "car-tram",
+   "gone": 1.0333333333333332,
+   "x": -661.6,
+   "y": -1379.1,
+   "models": "prius/tram",
+   "sim": 0.07281845377082252
+  }
+ ],
+ "by": {
+  "car-tram: alongside, same way": {
+   "n": 1,
+   "near": 0,
+   "s": 8.163333333330856,
+   "max": 0.1935275145242974,
+   "deep05": 0
+  },
+  "hero-car: across": {
+   "n": 2,
+   "near": 2,
+   "s": 0.9266666667310555,
+   "max": 0.28762975693575044,
+   "deep05": 0
+  }
+ },
+ "spots": {
+  "-1650,-125": {
+   "n": 1,
+   "cls": {
+    "car-tram: alongside, same way": 1
+   },
+   "roads": {
+    "Via Vincenzo Monti": 1
+   }
+  },
+  "-1575,-450": {
+   "n": 1,
+   "cls": {
+    "hero-car: across": 1
+   },
+   "roads": {
+    "Viale Giovanni Milton": 1,
+    "Via Mario Pagano": 1
+   }
+  },
+  "-1225,-875": {
+   "n": 1,
+   "cls": {
+    "hero-car: across": 1
+   },
+   "roads": {
+    "Via Francesco Melzi d'Eril": 1,
+    "Via Domenico Cirillo": 1
+   }
+  }
+ },
+ "episodes": [
+  {
+   "seed": 2,
+   "t0": 80.77,
+   "t1": 88.89999999999752,
+   "max": 0.1935275145242974,
+   "cls": "car-tram: alongside, same way",
+   "pair": "car-tram",
+   "sit": "alongside, same way",
+   "tags": [
+    "junction",
+    "tracks"
+   ],
+   "movers": "car+tram",
+   "x": -1638.9,
+   "y": -122,
+   "a": {
+    "kind": "car",
+    "id": 1000109,
+    "v": 3.61,
+    "road": "Via Vincenzo Monti"
+   },
+   "b": {
+    "kind": "tram",
+    "id": 16000112,
+    "v": 5.5,
+    "road": ""
+   },
+   "dHero": 328,
+   "gone": 1.0333333333333332
+  },
+  {
+   "seed": 2,
+   "t0": 183.37,
+   "t1": 183.79999999999214,
+   "max": 0.28762975693575044,
+   "cls": "hero-car: across",
+   "pair": "hero-car",
+   "sit": "across",
+   "tags": [
+    "junction",
+    "tracks"
+   ],
+   "movers": "hero",
+   "x": -1570.2,
+   "y": -443.8,
+   "a": {
+    "kind": "hero",
+    "id": 1,
+    "v": 7.1,
+    "road": "Viale Giovanni Milton"
+   },
+   "b": {
+    "kind": "car",
+    "id": 1000107,
+    "v": 0,
+    "road": "Via Mario Pagano"
+   },
+   "dHero": 2,
+   "gone": 1.0333333333333332
+  },
+  {
+   "seed": 2,
+   "t0": 259.9,
+   "t1": 260.13333333332463,
+   "max": 0.04879240000708851,
+   "cls": "hero-car: nose-to-tail",
+   "pair": "hero-car",
+   "sit": "nose-to-tail",
+   "tags": [
+    "junction"
+   ],
+   "movers": "hero+car",
+   "x": -1619.9,
+   "y": -855.5,
+   "a": {
+    "kind": "hero",
+    "id": 1,
+    "v": 3.6,
+    "road": "Via Antonio Canova"
+   },
+   "b": {
+    "kind": "car",
+    "id": 1000067,
+    "v": 2.56,
+    "road": "Via Antonio Canova"
+   },
+   "dHero": 2,
+   "gone": 1.0333333333333332
+  },
+  {
+   "seed": 2,
+   "t0": 361.47,
+   "t1": 361.9000000000723,
+   "max": 0.2113914778553312,
+   "cls": "hero-car: across",
+   "pair": "hero-car",
+   "sit": "across",
+   "tags": [
+    "junction"
+   ],
+   "movers": "hero",
+   "x": -1235.7,
+   "y": -885.4,
+   "a": {
+    "kind": "hero",
+    "id": 1,
+    "v": 9.78,
+    "road": "Via Francesco Melzi d'Eril"
+   },
+   "b": {
+    "kind": "car",
+    "id": 1000049,
+    "v": 0,
+    "road": "Via Domenico Cirillo"
+   },
+   "dHero": 2,
+   "gone": 1.0333333333333332
+  },
+  {
+   "seed": 2,
+   "t0": 565.43,
+   "t1": 568.7666666668067,
+   "max": 0.07281845377082252,
+   "cls": "car-tram: passing, other way",
+   "pair": "car-tram",
+   "sit": "passing, other way",
+   "tags": [
+    "tracks"
+   ],
+   "movers": "tram",
+   "x": -661.6,
+   "y": -1379.2,
+   "a": {
+    "kind": "car",
+    "id": 1000089,
+    "v": 0,
+    "road": "Piazzale Antonio Baiamonti"
+   },
+   "b": {
+    "kind": "tram",
+    "id": 16000096,
+    "v": 0.89,
+    "road": ""
+   },
+   "dHero": 295,
+   "gone": 1.0333333333333332
+  }
+ ]
+}

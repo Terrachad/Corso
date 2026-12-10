@@ -1,0 +1,15 @@
+seed 1: 10 min, 0 overlaps (>= 0.15 m), hero crashes 0, steps undone (would have driven into): {}
+
+1 seeds x 10 min: traffic drove 370.7 car-km; 0 overlaps of 0.15 m or more (1 touches below), 0.000 per car-km; 0 within 160 m of the network's car
+
+class                                  n  /car-km  in view  >=0.5m  mean s  deepest
+
+by the drawn models (mirrors included): 0 overlaps of 0.15 m or more (0.000 per car-km; ), 0 of them where the simulation's outlines overlap less ()
+
+by pair: 
+
+tags: 
+
+worst spots (25 m):
+
+deepest:

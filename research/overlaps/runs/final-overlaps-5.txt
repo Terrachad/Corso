@@ -1,0 +1,33 @@
+seed 5: 10 min, 3 overlaps (>= 0.15 m), hero crashes 3, steps undone (would have driven into): {"tram":904,"car":1287}
+
+1 seeds x 10 min: traffic drove 353.4 car-km; 3 overlaps of 0.15 m or more (2 touches below), 0.008 per car-km; 2 within 160 m of the network's car
+traffic steps undone because they would have driven into something: tram 904 (2.56/car-km), car 1287 (3.64/car-km)
+  in 12 runs (a car's undone steps less than 0.5 s apart); the longest:
+    seed 5 t 284.87-299.7 car 1000011 x442 into 1000106 @-1775.5,-259.6 Largo Quinto Alpini (waits on 0, passing 1000106, aside 0) dHero 618
+    seed 5 t 285.7-299.7 car 1000106 x420 into 1000011 @-1775.5,-263.2 Via Vincenzo Monti (waits on 1000029, passing 1000011, aside 0.36) dHero 617
+    seed 5 t 374.63-388.3 car 1000028 x403 into 1000020 @-1643.5,-980.3 Corso Sempione (waits on 0, passing 1000020, aside 0) dHero 433
+    seed 5 t 546.23-554.2 car 1000099 x241 into 16000000 @-696.1,-1126.9 Via Guercino (waits on 0, passing 0, aside 0) dHero 437
+    seed 5 t 524.2-532.2 car 1000073 x239 into 16000096 @-706.1,-837.2 Piazzale Biancamano (waits on 1000122, passing 0, aside 0) dHero 248
+    seed 5 t 6.73-14.5 car 1000092 x230 into 16000080 @-1433.4,95.7 Via Aurelio Saffi (waits on 0, passing 0, aside 0) dHero 466
+    seed 5 t 48.53-54.8 car 1000005 x175 into 16000113 @-812.5,267 Foro Buonaparte (waits on 1000061, passing 0, aside 0) dHero 458
+    seed 5 t 526.6-527.3 car 1000104 x22 into 1000007 @-918.6,-788.1 unnamed (waits on 1000007, passing 0, aside 0) dHero 33
+
+class                                  n  /car-km  in view  >=0.5m  mean s  deepest
+hero-car: side-by-side                 2    0.006        2       2     1.1     0.61
+car-tram: across                       1    0.003        0       0     9.0     0.16
+
+by the drawn models (mirrors included): 2 overlaps of 0.15 m or more (0.006 per car-km; hero-car 1, car-tram 1), 1 of them where the simulation's outlines overlap less (prius/tram 1)
+
+by pair: hero-car 2 (0.006/car-km, 2 in view), car-tram 1 (0.003/car-km, 0 in view)
+
+tags: junction 2, ring 1, tracks 1
+
+worst spots (25 m):
+  -1675,-650     1  Via Antonio Canova / Via Abbondio Sangiorgio  | hero-car: side-by-side 1
+  -1675,-625     1  Via Antonio Canova  | hero-car: side-by-side 1
+  -700,-850      1  Piazzale Biancamano  | car-tram: across 1
+
+deepest:
+  seed 5 t 246.33 0.7 s depth 0.61 hero-car: side-by-side [] movers hero @-1681.1,-635.7 hero1 Via Antonio Canova / car1000031 Via Antonio Canova dHero 2
+  seed 5 t 237.87 1.5 s depth 0.60 hero-car: side-by-side [junction] movers hero+car @-1683.8,-646.7 hero1 Via Antonio Canova / car1000010 Via Abbondio Sangiorgio dHero 2
+  seed 5 t 523.23 8.9 s depth 0.16 car-tram: across [ring junction tracks] movers tram @-708.7,-837.7 car1000073 Piazzale Biancamano / tram16000096  dHero 246

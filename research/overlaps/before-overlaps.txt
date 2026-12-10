@@ -1,0 +1,69 @@
+simulated car: 4.3 x 1.85 m (the outline counted here); its body for collisions: two circles r 1.05 m at +-1.15 m, 4.40 x 2.10 m, touching below 1.89 m between circle centres (4.19 m nose to tail, 1.89 m side by side)
+  drawn cars/fiat_500.glb        3.66 x 1.89 m (h 1.85), centre off 0.00 along, 0.00 across
+  drawn cars/punto.glb           4.07 x 1.94 m (h 1.48), centre off 0.00 along, 0.00 across
+  drawn cars/prius.glb           4.50 x 2.01 m (h 1.63), centre off 0.00 along, 0.00 across  LONGER than the simulated car by 0.20 m
+  drawn cars/fiat_500.atlas.glb  3.66 x 1.89 m (h 1.84), centre off 0.00 along, 0.00 across
+  drawn cars/punto.atlas.glb     4.10 x 1.94 m (h 1.49), centre off -0.01 along, 0.00 across
+  drawn cars/prius.atlas.glb     4.59 x 2.01 m (h 1.63), centre off -0.05 along, 0.00 across  LONGER than the simulated car by 0.29 m
+  drawn hero.glb                 3.77 x 2.11 m (h 1.89), centre off -0.04 along, 0.05 across
+seed 1: 10 min, 37 overlaps (>= 0.15 m), hero crashes 1
+seed 2: 10 min, 38 overlaps (>= 0.15 m), hero crashes 1
+seed 3: 10 min, 27 overlaps (>= 0.15 m), hero crashes 1
+seed 4: 10 min, 41 overlaps (>= 0.15 m), hero crashes 0
+seed 5: 10 min, 27 overlaps (>= 0.15 m), hero crashes 0
+seed 6: 10 min, 50 overlaps (>= 0.15 m), hero crashes 0
+
+6 seeds x 10 min: traffic drove 2196.6 car-km; 220 overlaps of 0.15 m or more (36 touches below), 0.100 per car-km; 30 within 160 m of the network's car
+
+class                                  n  /car-km  in view  >=0.5m  mean s  deepest
+car-car: across                       61    0.028       12      39     1.6     3.17
+car-tram: tram appeared               36    0.016        0      32     4.6     2.73
+car-tram: across                      22    0.010        4      16    10.4     2.39
+car-car: pass (ring breaker)          22    0.010        7      17     2.3     3.16
+car-car: face-to-face                 16    0.007        2       7     2.0     0.99
+car-car: edging aside                 15    0.007        2       4     2.3     2.32
+car-tram: alongside, same way         15    0.007        0       5     9.1     1.37
+car-tram: car appeared                12    0.005        0      12     3.9     2.11
+car-tram: passing, other way           7    0.003        0       2     4.5     1.42
+car-tram: nose to nose                 5    0.002        0       1     2.9     0.51
+car-tram: behind or ahead, same way     4    0.002        0       0     6.4     0.32
+car-tram: tram turned round            1    0.000        0       1     6.5     2.51
+hero-car: nose-to-tail                 1    0.000        1       0     1.4     0.25
+hero-tram: across                      1    0.000        1       1     1.5     0.91
+car-tram: edging aside                 1    0.000        0       0     1.5     0.45
+hero-car: side-by-side                 1    0.000        1       0     0.4     0.30
+
+by pair: car-car 114 (0.052/car-km, 23 in view), car-tram 103 (0.047/car-km, 4 in view), hero-car 2 (0.001/car-km, 2 in view), hero-tram 1 (0.000/car-km, 1 in view)
+
+tags: junction 150, tracks 147, tram-appeared 48, aside 29, passes 22, spawn 12, merge 7, ring 6, tram-reversed 1, go-first 1
+
+worst spots (25 m):
+  -1575,-450    23  Viale Giovanni Milton / Via Mario Pagano / Via Antonio Canova  | car-car: face-to-face 1, car-car: across 14, car-car: edging aside 3, car-tram: edging aside 1, car-tram: across 3, car-tram: nose to nose 1
+  -1100,450     14  Largo Paolo D'Ancona  | car-car: face-to-face 6, car-car: across 3, car-car: edging aside 3, car-car: pass (ring breaker) 1, car-tram: passing, other way 1
+  -1425,100      9  Via Aurelio Saffi / Via Vincenzo Monti  | car-car: across 4, car-tram: across 2, car-car: edging aside 3
+  -1650,-125     7  Via Vincenzo Monti / Via Francesco Petrarca  | car-tram: alongside, same way 6, car-tram: across 1
+  -1075,75       5  Via Pietro Paleocapa / Via Stefano Jacini  | car-car: edging aside 1, car-car: pass (ring breaker) 2, car-car: across 2
+  -1775,-850     5  Via Andrea Massena / Via Marcello Pucci / Via Francesco Domenico Guerrazzi  | car-car: pass (ring breaker) 4, car-car: across 1
+  -1100,75       4  Via Pietro Paleocapa / Via Stefano Jacini  | car-car: across 2, car-car: face-to-face 2
+  -1525,0        4  Via Vincenzo Monti  | car-tram: nose to nose 1, car-tram: alongside, same way 2, car-car: edging aside 1
+  -1350,-200     4  Viale Molière  | car-car: face-to-face 1, car-car: edging aside 2, car-car: pass (ring breaker) 1
+  -775,-825      4  unnamed / Viale Elvezia  | car-car: face-to-face 1, car-car: pass (ring breaker) 2, car-car: across 1
+  -1475,50       4  Via Vincenzo Monti  | car-tram: alongside, same way 2, car-tram: tram appeared 2
+  -1500,-50      4  Via Venti Settembre / Via Giuseppe Revere  | car-car: across 2, car-car: pass (ring breaker) 2
+  -1675,-750     4  Via Antonio Canova / Via Giovanni Randaccio / Via Francesco Domenico Guerrazzi  | car-car: pass (ring breaker) 2, car-car: across 2
+  -1550,-1050    4  Via Francesco Londonio / Via Pietro Moscati  | car-car: across 4
+  -1600,-875     4  Via Antonio Canova / Corso Sempione / Via Francesco Melzi d'Eril  | hero-tram: across 1, car-car: edging aside 1, car-tram: across 1, car-car: across 1
+
+deepest:
+  seed 5 t 464.6 1.5 s depth 3.17 car-car: across [junction] movers car @-1644,-1153.6 car1000022 Via Giuseppe Prina / car1000033 Via Francesco Londonio dHero 274
+  seed 2 t 175.43 2.3 s depth 3.16 car-car: pass (ring breaker) [aside passes junction] movers car @-1681.7,-753.5 car1000039 Via Antonio Canova / car1000121 Via Giovanni Randaccio dHero 138
+  seed 2 t 133.93 12.5 s depth 3.15 car-car: across [junction] movers car @-1578.9,-48.3 car1000024 Via Vincenzo Monti / car1000104 Via Pietro Tamburini dHero 369
+  seed 5 t 285.93 2.9 s depth 3.07 car-car: across [junction tracks] movers car @-1574.3,-444.3 car1000075 Via Antonio Canova / car1000086 Via Mario Pagano dHero 47
+  seed 2 t 195.53 1.0 s depth 2.85 car-car: across [junction] movers car @-1657.5,-563.9 car1000018 Via Giuseppe Francesco Piermarini / car1000048 Via Antonio Canova dHero 190
+  seed 1 t 319.73 2.1 s depth 2.77 car-car: pass (ring breaker) [passes junction] movers car @-1773.7,-855.9 car1000007 Via Marcello Pucci / car1000066 Via Andrea Massena dHero 203
+  seed 1 t 337.3 18.2 s depth 2.73 car-tram: tram appeared [tram-appeared tracks] movers car+tram @-1865.9,-1185.7 car1000115 Via Giulio Cesare Procaccini / tram16000000  dHero 523
+  seed 2 t 326.13 2.6 s depth 2.70 car-car: pass (ring breaker) [aside passes junction] movers car @-1771.6,-856.9 car1000011 Via Andrea Massena / car1000019 Via Andrea Massena dHero 502
+  seed 2 t 55.23 1.8 s depth 2.64 car-car: across [junction] movers car @-1084.9,74.5 car1000051 Via Pietro Paleocapa / car1000058 Via Stefano Jacini dHero 172
+  seed 2 t 286.97 1.7 s depth 2.63 car-tram: tram appeared [tram-appeared junction tracks] movers car+tram @-1478.9,-529.8 car1000021 Via Mario Pagano / tram16000064  dHero 411
+  seed 2 t 186.23 1.9 s depth 2.51 car-car: pass (ring breaker) [aside passes junction] movers car @-1681.3,-753.6 car1000015 Via Antonio Canova / car1000121 Via Giovanni Randaccio dHero 98
+  seed 1 t 49.8 6.5 s depth 2.51 car-tram: tram turned round [tram-reversed tracks] movers car+tram @-629.2,220.3 car1000085 Largo Cairoli / tram16000112  dHero 577

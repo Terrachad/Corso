@@ -1,0 +1,842 @@
+{
+  "query": "v=next&seed=1&plans=0",
+  "started": "2026-12-10T19:49:06.413Z",
+  "headroomGB": 6.1,
+  "jobs": [
+    {
+      "name": "before milton",
+      "ms": 10742,
+      "visibilityAfter": "visible",
+      "value": {
+        "spot": "milton",
+        "simSeconds": 121.6,
+        "steps": 3648,
+        "found": {
+          "d": 0.34,
+          "t": 121.6,
+          "a": "car1000012",
+          "b": "car1000067",
+          "x": -1569.4,
+          "y": -442.9
+        },
+        "worst": {
+          "d": 0.34,
+          "t": 121.6,
+          "a": "car1000012",
+          "b": "car1000067",
+          "x": -1569.4,
+          "y": -442.9
+        },
+        "byKind": {
+          "car-car": {
+            "d": 0.34,
+            "t": 121.6,
+            "a": "car1000012",
+            "b": "car1000067",
+            "x": -1569.4,
+            "y": -442.9
+          }
+        },
+        "hero": [
+          -1678.1,
+          -623.8
+        ],
+        "shot": "ov-before-milton 1891x884 saved 523573 bytes gpu 13.4 ms look sera hero -1678,-624"
+      }
+    }
+  ],
+  "loadS": 75.6,
+  "page": {
+    "hidden": false,
+    "visibility": "visible",
+    "focus": true,
+    "w": 1891,
+    "h": 884,
+    "dpr": 1,
+    "readyAtMs": 72803,
+    "gpu": "ANGLE (NVIDIA, NVIDIA GeForce RTX 2070 (0x00001F07) Direct3D11 vs_5_0 ps_5_0, D3D11)"
+  },
+  "marks": [
+    {
+      "t": 52851,
+      "stage": "build started early",
+      "note": "three workers"
+    },
+    {
+      "t": 53420,
+      "stage": "script"
+    },
+    {
+      "t": 53513,
+      "stage": "stage built"
+    },
+    {
+      "t": 54470,
+      "stage": "look set",
+      "note": "sera"
+    },
+    {
+      "t": 54605,
+      "stage": "programs asked for: full-screen passes",
+      "note": "19 new, programs 26"
+    },
+    {
+      "t": 54606,
+      "stage": "programs asked for: house fronts, early",
+      "note": "2 new, programs 27"
+    },
+    {
+      "t": 54677,
+      "stage": "asset brain"
+    },
+    {
+      "t": 54702,
+      "stage": "asset furniture"
+    },
+    {
+      "t": 54703,
+      "stage": "asset plane tree manifest"
+    },
+    {
+      "t": 54754,
+      "stage": "asset cars"
+    },
+    {
+      "t": 55025,
+      "stage": "asset street kit"
+    },
+    {
+      "t": 55521,
+      "stage": "asset trees"
+    },
+    {
+      "t": 55952,
+      "stage": "asset hero"
+    },
+    {
+      "t": 56410,
+      "stage": "worker: Downloading map"
+    },
+    {
+      "t": 57278,
+      "stage": "worker (pavement) part: map fetched and parsed",
+      "note": "1494 ms"
+    },
+    {
+      "t": 57384,
+      "stage": "worker (ground) part: map fetched and parsed",
+      "note": "1090 ms"
+    },
+    {
+      "t": 57386,
+      "stage": "worker (ground): Paving streets"
+    },
+    {
+      "t": 57415,
+      "stage": "worker part: map fetched and parsed",
+      "note": "988 ms"
+    },
+    {
+      "t": 57429,
+      "stage": "map in"
+    },
+    {
+      "t": 57434,
+      "stage": "world",
+      "note": "seed 1"
+    },
+    {
+      "t": 58364,
+      "stage": "worker: Raising buildings"
+    },
+    {
+      "t": 58367,
+      "stage": "world: traffic, trams, parking"
+    },
+    {
+      "t": 59599,
+      "stage": "world: first trip"
+    },
+    {
+      "t": 60239,
+      "stage": "world: trip set"
+    },
+    {
+      "t": 60247,
+      "stage": "worker (ground) part: ground and skirts",
+      "note": "2867 ms"
+    },
+    {
+      "t": 60656,
+      "stage": "worker part: buildings",
+      "note": "3258 ms"
+    },
+    {
+      "t": 60656,
+      "stage": "worker: Planting trees"
+    },
+    {
+      "t": 61923,
+      "stage": "worker part: trees",
+      "note": "1268 ms"
+    },
+    {
+      "t": 62346,
+      "stage": "worker part: walls, tram points",
+      "note": "423 ms"
+    },
+    {
+      "t": 62360,
+      "stage": "worker done"
+    },
+    {
+      "t": 63238,
+      "stage": "worker (ground) part: road marks",
+      "note": "2996 ms"
+    },
+    {
+      "t": 64109,
+      "stage": "worker (ground) part: ground aux",
+      "note": "871 ms"
+    },
+    {
+      "t": 64332,
+      "stage": "worker (ground) part: tiles",
+      "note": "223 ms"
+    },
+    {
+      "t": 64334,
+      "stage": "worker (ground) done"
+    },
+    {
+      "t": 65812,
+      "stage": "worker (pavement) part: pavements and kerbs",
+      "note": "8534 ms"
+    },
+    {
+      "t": 65933,
+      "stage": "worker (pavement) part: tiles",
+      "note": "121 ms"
+    },
+    {
+      "t": 65939,
+      "stage": "worker (pavement) done"
+    },
+    {
+      "t": 65942,
+      "stage": "worker done"
+    },
+    {
+      "t": 65944,
+      "stage": "assets in"
+    },
+    {
+      "t": 65947,
+      "stage": "boot"
+    },
+    {
+      "t": 66276,
+      "stage": "boot: view"
+    },
+    {
+      "t": 66613,
+      "stage": "boot: city and road layer"
+    },
+    {
+      "t": 66664,
+      "stage": "boot: street furniture"
+    },
+    {
+      "t": 67947,
+      "stage": "boot: tree rows"
+    },
+    {
+      "t": 68447,
+      "stage": "boot: street life"
+    },
+    {
+      "t": 68735,
+      "stage": "programs asked for: the city",
+      "note": "15 new, programs 42"
+    },
+    {
+      "t": 68738,
+      "stage": "boot: camera, interface"
+    },
+    {
+      "t": 68850,
+      "stage": "boot: done, waiting for textures and models",
+      "note": "programs 42"
+    },
+    {
+      "t": 69042,
+      "stage": "frame: first",
+      "note": "frame time 68738, clock 69042, last 68849"
+    },
+    {
+      "t": 70156,
+      "stage": "programs asked for: the scene",
+      "note": "39 new, programs 82"
+    },
+    {
+      "t": 71275,
+      "stage": "assets in, reveal queued"
+    },
+    {
+      "t": 71297,
+      "stage": "programs asked for: the models",
+      "note": "12 new, programs 94"
+    },
+    {
+      "t": 71412,
+      "stage": "textures sent",
+      "note": "13"
+    },
+    {
+      "t": 71830,
+      "stage": "buffers sent",
+      "note": "1813 meshes"
+    },
+    {
+      "t": 71841,
+      "stage": "programs ready",
+      "note": "programs 94, waited 10 ms, 0 still building, 0 asked for meanwhile"
+    },
+    {
+      "t": 71973,
+      "stage": "late uploads sent",
+      "note": "0 textures, 127 meshes"
+    },
+    {
+      "t": 71992,
+      "stage": "present: overlays placed",
+      "note": "dt 0, camera -625.2981844125953, 6.111045015240763, -1176.8945777378203, distance 19.00000000000001"
+    },
+    {
+      "t": 72013,
+      "stage": "present: view taken"
+    },
+    {
+      "t": 72022,
+      "stage": "present: park trees sorted"
+    },
+    {
+      "t": 72030,
+      "stage": "present: tree rows sorted"
+    },
+    {
+      "t": 72030,
+      "stage": "present: relief asked for"
+    },
+    {
+      "t": 72255,
+      "stage": "present: cells and probe",
+      "note": "programs 94"
+    },
+    {
+      "t": 72263,
+      "stage": "present: props sorted",
+      "note": "camera -625,6,-1177 distance 19"
+    },
+    {
+      "t": 72457,
+      "stage": "present: drawn",
+      "note": "programs 94"
+    },
+    {
+      "t": 72459,
+      "stage": "first frame drawn",
+      "note": "programs 94, camera 19 m from the car"
+    },
+    {
+      "t": 72565,
+      "stage": "reveal"
+    },
+    {
+      "t": 72567,
+      "stage": "reveal: cells asked for"
+    },
+    {
+      "t": 72567,
+      "stage": "reveal: sky sera"
+    },
+    {
+      "t": 72569,
+      "stage": "reveal: sky vespro"
+    },
+    {
+      "t": 72575,
+      "stage": "reveal: warm-up frame"
+    },
+    {
+      "t": 72782,
+      "stage": "reveal: warm-up frame drawn",
+      "note": "programs 94"
+    },
+    {
+      "t": 72802,
+      "stage": "reveal: first frame drawn"
+    },
+    {
+      "t": 73696,
+      "stage": "ready",
+      "note": "programs 94; long tasks 32, over 200 ms 15, worst 1224 ms, sum 10202 ms"
+    },
+    {
+      "t": 73721,
+      "stage": "plane trees in"
+    }
+  ],
+  "load": {
+    "probe": false,
+    "programs": 0,
+    "waitedMs": 0,
+    "totals": {},
+    "byName": {},
+    "slowest": [],
+    "longestBuilds": [],
+    "list": [],
+    "slowCalls": [],
+    "stages": [
+      {
+        "at": 52851,
+        "stage": "build started early",
+        "lasts": 569,
+        "made": 0,
+        "by": {}
+      },
+      {
+        "at": 53420,
+        "stage": "script",
+        "lasts": 93,
+        "made": 0,
+        "by": {}
+      },
+      {
+        "at": 53513,
+        "stage": "stage built",
+        "lasts": 957,
+        "made": 0,
+        "by": {}
+      },
+      {
+        "at": 54470,
+        "stage": "look set",
+        "lasts": 135,
+        "made": 0,
+        "by": {}
+      },
+      {
+        "at": 54606,
+        "stage": "programs asked for: house fronts, early",
+        "lasts": 71,
+        "made": 0,
+        "by": {}
+      },
+      {
+        "at": 54703,
+        "stage": "asset plane tree manifest",
+        "lasts": 51,
+        "made": 0,
+        "by": {}
+      },
+      {
+        "at": 54754,
+        "stage": "asset cars",
+        "lasts": 271,
+        "made": 0,
+        "by": {}
+      },
+      {
+        "at": 55025,
+        "stage": "asset street kit",
+        "lasts": 496,
+        "made": 0,
+        "by": {}
+      },
+      {
+        "at": 55521,
+        "stage": "asset trees",
+        "lasts": 431,
+        "made": 0,
+        "by": {}
+      },
+      {
+        "at": 55952,
+        "stage": "asset hero",
+        "lasts": 458,
+        "made": 0,
+        "by": {}
+      },
+      {
+        "at": 56410,
+        "stage": "worker: Downloading map",
+        "lasts": 868,
+        "made": 0,
+        "by": {}
+      },
+      {
+        "at": 57278,
+        "stage": "worker (pavement) part: map fetched and parsed",
+        "lasts": 106,
+        "made": 0,
+        "by": {}
+      },
+      {
+        "at": 57434,
+        "stage": "world",
+        "lasts": 930,
+        "made": 0,
+        "by": {}
+      },
+      {
+        "at": 58367,
+        "stage": "world: traffic, trams, parking",
+        "lasts": 1232,
+        "made": 0,
+        "by": {}
+      },
+      {
+        "at": 59599,
+        "stage": "world: first trip",
+        "lasts": 640,
+        "made": 0,
+        "by": {}
+      },
+      {
+        "at": 60247,
+        "stage": "worker (ground) part: ground and skirts",
+        "lasts": 409,
+        "made": 0,
+        "by": {}
+      },
+      {
+        "at": 60656,
+        "stage": "worker: Planting trees",
+        "lasts": 1267,
+        "made": 0,
+        "by": {}
+      },
+      {
+        "at": 61923,
+        "stage": "worker part: trees",
+        "lasts": 423,
+        "made": 0,
+        "by": {}
+      },
+      {
+        "at": 62360,
+        "stage": "worker done",
+        "lasts": 878,
+        "made": 0,
+        "by": {}
+      },
+      {
+        "at": 63238,
+        "stage": "worker (ground) part: road marks",
+        "lasts": 871,
+        "made": 0,
+        "by": {}
+      },
+      {
+        "at": 64109,
+        "stage": "worker (ground) part: ground aux",
+        "lasts": 223,
+        "made": 0,
+        "by": {}
+      },
+      {
+        "at": 64334,
+        "stage": "worker (ground) done",
+        "lasts": 1478,
+        "made": 0,
+        "by": {}
+      },
+      {
+        "at": 65812,
+        "stage": "worker (pavement) part: pavements and kerbs",
+        "lasts": 121,
+        "made": 0,
+        "by": {}
+      },
+      {
+        "at": 65947,
+        "stage": "boot",
+        "lasts": 329,
+        "made": 0,
+        "by": {}
+      },
+      {
+        "at": 66276,
+        "stage": "boot: view",
+        "lasts": 337,
+        "made": 0,
+        "by": {}
+      },
+      {
+        "at": 66613,
+        "stage": "boot: city and road layer",
+        "lasts": 51,
+        "made": 0,
+        "by": {}
+      },
+      {
+        "at": 66664,
+        "stage": "boot: street furniture",
+        "lasts": 1283,
+        "made": 0,
+        "by": {}
+      },
+      {
+        "at": 67947,
+        "stage": "boot: tree rows",
+        "lasts": 500,
+        "made": 0,
+        "by": {}
+      },
+      {
+        "at": 68447,
+        "stage": "boot: street life",
+        "lasts": 288,
+        "made": 0,
+        "by": {}
+      },
+      {
+        "at": 68738,
+        "stage": "boot: camera, interface",
+        "lasts": 112,
+        "made": 0,
+        "by": {}
+      },
+      {
+        "at": 68850,
+        "stage": "boot: done, waiting for textures and models",
+        "lasts": 192,
+        "made": 0,
+        "by": {}
+      },
+      {
+        "at": 69042,
+        "stage": "frame: first",
+        "lasts": 1114,
+        "made": 0,
+        "by": {}
+      },
+      {
+        "at": 70156,
+        "stage": "programs asked for: the scene",
+        "lasts": 1119,
+        "made": 0,
+        "by": {}
+      },
+      {
+        "at": 71297,
+        "stage": "programs asked for: the models",
+        "lasts": 115,
+        "made": 0,
+        "by": {}
+      },
+      {
+        "at": 71412,
+        "stage": "textures sent",
+        "lasts": 418,
+        "made": 0,
+        "by": {}
+      },
+      {
+        "at": 71841,
+        "stage": "programs ready",
+        "lasts": 132,
+        "made": 0,
+        "by": {}
+      },
+      {
+        "at": 72030,
+        "stage": "present: relief asked for",
+        "lasts": 225,
+        "made": 0,
+        "by": {}
+      },
+      {
+        "at": 72263,
+        "stage": "present: props sorted",
+        "lasts": 194,
+        "made": 0,
+        "by": {}
+      },
+      {
+        "at": 72459,
+        "stage": "first frame drawn",
+        "lasts": 106,
+        "made": 0,
+        "by": {}
+      },
+      {
+        "at": 72575,
+        "stage": "reveal: warm-up frame",
+        "lasts": 207,
+        "made": 0,
+        "by": {}
+      },
+      {
+        "at": 72802,
+        "stage": "reveal: first frame drawn",
+        "lasts": 894,
+        "made": 0,
+        "by": {}
+      }
+    ],
+    "longTasks": {
+      "n": 36,
+      "over200": 18,
+      "worst": 2019,
+      "sum": 14393,
+      "list": [
+        {
+          "t": 53395,
+          "ms": 1220
+        },
+        {
+          "t": 54703,
+          "ms": 51
+        },
+        {
+          "t": 55263,
+          "ms": 111
+        },
+        {
+          "t": 57415,
+          "ms": 946
+        },
+        {
+          "t": 58367,
+          "ms": 1224
+        },
+        {
+          "t": 59599,
+          "ms": 641
+        },
+        {
+          "t": 65936,
+          "ms": 334
+        },
+        {
+          "t": 66275,
+          "ms": 265
+        },
+        {
+          "t": 66664,
+          "ms": 147
+        },
+        {
+          "t": 66842,
+          "ms": 394
+        },
+        {
+          "t": 67278,
+          "ms": 175
+        },
+        {
+          "t": 67524,
+          "ms": 331
+        },
+        {
+          "t": 67861,
+          "ms": 51
+        },
+        {
+          "t": 67947,
+          "ms": 419
+        },
+        {
+          "t": 68447,
+          "ms": 283
+        },
+        {
+          "t": 68738,
+          "ms": 304
+        },
+        {
+          "t": 69084,
+          "ms": 1044
+        },
+        {
+          "t": 70130,
+          "ms": 84
+        },
+        {
+          "t": 70594,
+          "ms": 50
+        },
+        {
+          "t": 70933,
+          "ms": 69
+        },
+        {
+          "t": 71274,
+          "ms": 88
+        },
+        {
+          "t": 71396,
+          "ms": 80
+        },
+        {
+          "t": 71505,
+          "ms": 61
+        },
+        {
+          "t": 71570,
+          "ms": 60
+        },
+        {
+          "t": 71647,
+          "ms": 61
+        },
+        {
+          "t": 71732,
+          "ms": 91
+        },
+        {
+          "t": 71841,
+          "ms": 86
+        },
+        {
+          "t": 71978,
+          "ms": 481
+        },
+        {
+          "t": 72565,
+          "ms": 238
+        },
+        {
+          "t": 72803,
+          "ms": 82
+        },
+        {
+          "t": 72905,
+          "ms": 671
+        },
+        {
+          "t": 73636,
+          "ms": 60
+        },
+        {
+          "t": 73747,
+          "ms": 1728
+        },
+        {
+          "t": 75523,
+          "ms": 2019
+        },
+        {
+          "t": 77572,
+          "ms": 70
+        },
+        {
+          "t": 77650,
+          "ms": 374
+        }
+      ]
+    }
+  }
+}

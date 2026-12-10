@@ -1,0 +1,19 @@
+seed 2: 10 min, 1 overlaps (>= 0.15 m), hero crashes 0, steps undone (would have driven into): {"tram":242}
+
+1 seeds x 10 min: traffic drove 357.9 car-km; 1 overlaps of 0.15 m or more (1 touches below), 0.003 per car-km; 0 within 160 m of the network's car
+traffic steps undone because they would have driven into something: tram 242 (0.68/car-km)
+  in 1 runs (a car's undone steps less than 0.5 s apart); the longest:
+    seed 2 t 108.77-117.3 car 1000124 x242 into 16000064 @-1516,-791.5 Corso Sempione (waits on 16000064, passing 0, aside 0) dHero 423
+
+class                                  n  /car-km  in view  >=0.5m  mean s  deepest
+car-tram: across                       1    0.003        0       0     8.5     0.44
+
+by pair: car-tram 1 (0.003/car-km, 0 in view)
+
+tags: junction 1, tracks 1
+
+worst spots (25 m):
+  -1525,-800     1  Corso Sempione  | car-tram: across 1
+
+deepest:
+  seed 2 t 108.8 8.5 s depth 0.44 car-tram: across [junction tracks] movers tram @-1513.5,-789.6 car1000124 Corso Sempione / tram16000064  dHero 421

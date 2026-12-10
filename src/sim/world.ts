@@ -6,7 +6,7 @@ import { Obstacles } from './obstacles';
 import { Traffic } from './traffic';
 import { Rng } from './rng';
 import { Brain } from './brain';
-import { Agent, Fate } from './agent';
+import { Agent, Fate, CRASH_OUTLINE } from './agent';
 import { CAR } from './vehicle';
 import { Route, setRouteSurface } from './route';
 import { randomTrip, type Bounds } from './trips';
@@ -113,6 +113,8 @@ export class World {
     this.seen.underAt = under;
     // (the level a car meets others on, from its road: see Obstacles.roadLevel)
     this.obstacles.roadLevel = this.seen.roadLevel = (r, s, x, y) => this.streets.levelAt(r, s, x, y);
+    // (a parked car or a tram on a bridge deck over another road meets what is on the deck, not the street below)
+    this.obstacles.pointLevel = this.seen.pointLevel = (x, y) => this.streets.pointLevel(x, y);
     setRouteSurface(this.surface);
     this.signals = new Signals(this.streets, furniture, this.surface);
     this.traffic = new Traffic(this.streets, names, this.rng, 70);
@@ -182,6 +184,8 @@ export class World {
       this.emit({ type: 'route', route });
     }
     this.obstacles.clear();
+    // (the network's car is there already: no car of traffic is put down on it)
+    if (this.hero.route) this.obstacles.add(this.hero);
     this.traffic.scatter(this.hero.x, this.hero.y, this.obstacles);
   }
 
@@ -455,7 +459,7 @@ export class World {
       }
     } else if (fate !== Fate.Driving) {
       this.stats.crashes++;
-      const collision = this.obstacles.overlaps(h.x, h.y, h.h, h.id);
+      const collision = this.obstacles.overlaps(h.x, h.y, h.h, h.id) || (CRASH_OUTLINE && this.obstacles.outlineOverlapping(h.x, h.y, h.h, h.id) !== 0);
       this.emit({ type: 'crashed', reason: fate === Fate.RanSignal ? 'signal' : fate === Fate.Stalled ? 'stalled' : collision ? 'collision' : 'off-road' });
       this.hold = 1.4;
       this.holdAction = () => this.respawn();

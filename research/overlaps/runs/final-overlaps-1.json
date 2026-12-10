@@ -1,0 +1,47 @@
+{
+ "minutes": 10,
+ "seeds": [
+  1
+ ],
+ "brain": "public/brains/milano.json",
+ "depth": 0.15,
+ "carKm": 370.67895122788184,
+ "sizes": [],
+ "guarded": {},
+ "guardRuns": [],
+ "graded": [],
+ "drawn": [],
+ "by": {},
+ "spots": {},
+ "episodes": [
+  {
+   "seed": 1,
+   "t0": 571.1,
+   "t1": 573.9000000001354,
+   "max": 0.05237588172034702,
+   "cls": "car-tram: passing, other way",
+   "pair": "car-tram",
+   "sit": "passing, other way",
+   "tags": [
+    "tracks"
+   ],
+   "movers": "tram",
+   "x": -724.6,
+   "y": -898.6,
+   "a": {
+    "kind": "car",
+    "id": 1000074,
+    "v": 0,
+    "road": "Piazza Lega Lombarda"
+   },
+   "b": {
+    "kind": "tram",
+    "id": 16000080,
+    "v": 8.3,
+    "road": ""
+   },
+   "dHero": 218,
+   "gone": 1.0333333333333332
+  }
+ ]
+}

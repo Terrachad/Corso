@@ -1,0 +1,22 @@
+  after flow seeds 21,22,23,24,25,26: {"carT":76517.27,"standT":25729.1,"long":3244.93,"dist":272524.87,"on:no blocker":4398.03,"on:car":18384.7,"on:no blocker (light / stop line / yielding)":105.57,"on:tram":1957.77,"on:the network":883.03} -> standing 33.6%, over 60 s 4.2%, 12.8 km/h
+  after incidents seeds 1,2,3,4,5,6: {"km":38,"incidents":13,"collision: ran into the car ahead":6,"collision: side/crossing":3,"stalled":4} -> 0.34 per km
+  after jam seeds 1,2,3,4: {"still30":13,"approach":24,"still75":8,"STALL":8}
+  after stalls seeds 1,2,3,4,5,6,7,8: {"LINE":39,"FREE":3,"TRAM":795,"CYCLE":1154,"HERO":327} -> total 2318
+  base flow seeds 21,22,23,24,25,26: {"carT":65353.23,"standT":15087.23,"long":9.5,"dist":273808.8,"on:no blocker":5088.4,"on:no blocker (light / stop line / yielding)":51.87,"on:car":8203.5,"on:tram":1034.13,"on:the network":709.33} -> standing 23.1%, over 60 s 0.0%, 15.1 km/h
+  base incidents seeds 1,2,3,4,5,6: {"km":40.1,"incidents":10,"collision: side/crossing":6,"collision: ran into the car ahead":1,"stalled":3} -> 0.25 per km
+  base jam seeds 1,2,3,4: {"still30":6,"approach":7}
+  base stalls seeds 1,2,3,4,5,6,7,8: {"LINE":63,"FREE":1,"TRAM":365,"HERO":45} -> total 474
+  final flow seeds 21,22,23,24,25,26: {"carT":73388.77,"standT":23517.97,"long":2122.9,"dist":260194.22,"on:no blocker":4665.97,"on:car":16983.03,"on:no blocker (light / stop line / yielding)":47.27,"on:tram":1130.03,"on:the network":691.67} -> standing 32.0%, over 60 s 2.9%, 12.8 km/h
+  final incidents seeds 1,2,3,4,5,6: {"km":40.9,"incidents":5,"collision: side/crossing":1,"collision: ran into the car ahead":3,"stalled":1} -> 0.12 per km
+  final jam seeds 1,2,3,4: {"still30":12,"approach":17,"still75":3,"STALL":2}
+  final overlaps seeds 1,2,3,4,5,6: {"carKm":2210.49,"overlaps":8,"pair:car-tram":4,"pair:hero-car":4} -> 0.0036 per car-km
+  final stalls seeds 1,2,3,4,5,6,7,8: {"LINE":12,"TRAM":70,"CYCLE":82,"HERO":59} -> total 223
+  main flow seeds 21,22,23,24,25,26: {"carT":88735,"standT":35367.73,"long":9604.9,"dist":281303.51,"on:no blocker":4886.43,"on:car":25276.5,"on:no blocker (light / stop line / yielding)":136.97,"on:tram":3734.77,"on:the network":1333.07} -> standing 39.9%, over 60 s 10.8%, 11.4 km/h
+  main incidents seeds 1,2,3,4,5,6: {"km":38,"incidents":10,"collision: side/crossing":3,"stalled":5,"collision: ran into the car ahead":2} -> 0.26 per km
+  main jam seeds 1,2,3,4: {"still30":6,"approach":11}
+  main overlaps seeds 1,2,3,4,5,6: {"carKm":2238.68,"overlaps":208,"pair:car-car":112,"pair:car-tram":92,"pair:hero-tram":1,"pair:hero-car":3} -> 0.0929 per car-km
+  main stalls seeds 1,2,3,4,5,6,7,8: {"LINE":42,"TRAM":1701,"HERO":78,"FREE":1} -> total 1822
+  nobox jam seeds 1,2,3,4: {"still30":10,"approach":19,"still75":6,"STALL":6}
+  nobox stalls seeds 1,2,3,4,5,6,7,8: {"TRAM":1054,"HERO":663,"CYCLE":97,"LINE":46,"FREE":34} -> total 1894
+  rect incidents seeds 1,2,3: {"km":19.2,"incidents":13,"collision: ran into the car ahead":4,"collision: side/crossing":6,"stalled":3} -> 0.68 per km
+  rect overlaps seeds 1,2,3: {"carKm":1059.82,"overlaps":4,"pair:hero-car":1,"pair:car-tram":3} -> 0.0038 per car-km

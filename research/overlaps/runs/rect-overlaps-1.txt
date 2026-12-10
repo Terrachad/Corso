@@ -1,0 +1,24 @@
+seed 1: 10 min, 2 overlaps (>= 0.15 m), hero crashes 2, steps undone (would have driven into): {"car":71,"tram":264}
+
+1 seeds x 10 min: traffic drove 364.4 car-km; 2 overlaps of 0.15 m or more (1 touches below), 0.005 per car-km; 2 within 160 m of the network's car
+traffic steps undone because they would have driven into something: car 71 (0.19/car-km), tram 264 (0.72/car-km)
+  in 3 runs (a car's undone steps less than 0.5 s apart); the longest:
+    seed 1 t 526-543.9 car 1000075 x263 into 16000112 @-706.8,-834.4 Piazzale Biancamano (waits on 0, passing 0, aside 0) dHero 67
+    seed 1 t 383.83-386.2 car 1000024 x71 into 1000080 @-1602.9,-882.5 Corso Sempione (waits on 1000080, passing 0, aside -1.86) dHero 419
+    seed 1 t 524.8-524.8 car 1000075 x1 into 16000112 @-706.8,-834.7 Piazzale Biancamano (waits on 16000112, passing 0, aside 0) dHero 67
+
+class                                  n  /car-km  in view  >=0.5m  mean s  deepest
+hero-car: side-by-side                 1    0.003        1       0     0.2     0.19
+car-tram: across                       1    0.003        1       1    21.4     0.90
+
+by pair: hero-car 1 (0.003/car-km, 1 in view), car-tram 1 (0.003/car-km, 1 in view)
+
+tags: junction 2, ring 1, tracks 1
+
+worst spots (25 m):
+  -1675,-650     1  Via Antonio Canova  | hero-car: side-by-side 1
+  -700,-825      1  Piazzale Biancamano  | car-tram: across 1
+
+deepest:
+  seed 1 t 524.8 21.3 s depth 0.90 car-tram: across [ring junction tracks] movers tram @-709.1,-836.5 car1000075 Piazzale Biancamano / tram16000112  dHero 67
+  seed 1 t 235.87 0.1 s depth 0.19 hero-car: side-by-side [junction] movers hero+car @-1682.1,-642.2 hero1 Via Antonio Canova / car1000096 Via Antonio Canova dHero 2

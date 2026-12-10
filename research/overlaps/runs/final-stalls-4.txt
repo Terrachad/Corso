@@ -1,0 +1,2 @@
+samples 120, car-samples 15600; stuck>45s car-samples by root: { CYCLE: 1, TRAM: 3 }
+worst roots: TRAM -700,-825×3  CYCLE -725,-850×1

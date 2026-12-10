@@ -41,7 +41,8 @@ export class FramePacer {
   skip(now: number): boolean {
     if (this.lastCb) this.measure(now - this.lastCb);
     this.lastCb = now;
-    if (!this.interval || !this.budgetMs) { this.lastDrawn = now; return false; }
+    // (no beat: every callback draws, and is counted, so the frame-gap recorders read the same either way)
+    if (!this.interval || !this.budgetMs) { this.lastDrawn = now; this.stats.drawn++; return false; }
     // (half a blank of slack: the callbacks' times are the blanks', give or take the browser's own jitter)
     if (now - this.lastDrawn < this.interval - this.vblank * 0.5) { this.stats.skipped++; return true; }
     // (a frame that ran late starts the beat again from here rather than hurrying to catch up)

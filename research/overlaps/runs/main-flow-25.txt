@@ -1,0 +1,7 @@
+{"carT":21785.499999851276,"standT":13234.733333309037,"long":5833.600000019057,"dist":44141.93447206715,"on":{"no blocker":835.5999999998974,"no blocker (light / stop line / yielding)":7.36666666666665,"car":10789.700000011284,"the network":432.7000000001286,"tram":1169.3666666662605}}
+traffic within 150 m: standing 61% of car-time, 27% stuck over 60 s; average 7.3 km/h
+   49.5%  waiting on car
+    5.4%  waiting on tram
+    3.8%  waiting on no blocker
+    2.0%  waiting on the network
+    0.0%  waiting on no blocker (light / stop line / yielding)

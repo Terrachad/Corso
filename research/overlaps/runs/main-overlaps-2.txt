@@ -1,0 +1,51 @@
+seed 2: 10 min, 26 overlaps (>= 0.15 m), hero crashes 0
+
+1 seeds x 10 min: traffic drove 384.9 car-km; 26 overlaps of 0.15 m or more (4 touches below), 0.068 per car-km; 2 within 160 m of the network's car
+
+class                                  n  /car-km  in view  >=0.5m  mean s  deepest
+car-car: across                        5    0.013        1       5     1.3     2.20
+car-car: pass (ring breaker)           5    0.013        1       5     2.4     2.26
+car-tram: tram appeared                4    0.010        0       3     2.4     2.17
+car-tram: car appeared                 3    0.008        0       3     3.1     2.16
+car-car: face-to-face                  3    0.008        0       1     1.0     0.59
+car-tram: alongside, same way          2    0.005        0       1     6.0     0.50
+car-car: edging aside                  2    0.005        0       1     1.4     1.41
+car-tram: nose to nose                 1    0.003        0       0     0.5     0.15
+car-tram: across                       1    0.003        0       1     6.2     0.68
+
+by the drawn models (mirrors included): 25 overlaps of 0.15 m or more (0.065 per car-km; car-tram 10, car-car 15), 0 of them where the simulation's outlines overlap less ()
+
+by pair: car-car 15 (0.039/car-km, 2 in view), car-tram 11 (0.029/car-km, 0 in view)
+
+tags: junction 20, tracks 16, tram-appeared 7, aside 6, passes 5, spawn 3
+
+worst spots (25 m):
+  -1075,75       3  Via Pietro Paleocapa / Via Stefano Jacini  | car-car: across 1, car-car: pass (ring breaker) 2
+  -1100,450      2  Largo Paolo D'Ancona  | car-tram: car appeared 1, car-car: face-to-face 1
+  -1575,-450     2  Via Mario Pagano / Via Antonio Canova / Viale Giovanni Milton  | car-car: across 1, car-car: pass (ring breaker) 1
+  -1775,-850     2  Via Andrea Massena / Via Marcello Pucci  | car-car: across 1, car-car: edging aside 1
+  -1125,450      1  Largo Paolo D'Ancona  | car-tram: car appeared 1
+  -675,250       1  Foro Buonaparte  | car-tram: car appeared 1
+  -1175,250      1  Via Giovanni Boccaccio  | car-tram: tram appeared 1
+  -800,275       1  Foro Buonaparte  | car-tram: nose to nose 1
+  -1300,225      1  Piazza Virgilio  | car-tram: across 1
+  -1700,-325     1  Largo Quinto Alpini  | car-tram: tram appeared 1
+  -1100,75       1  Via Stefano Jacini / Via Pietro Paleocapa  | car-car: across 1
+  -1525,0        1  Via Venti Settembre  | car-car: pass (ring breaker) 1
+  -1650,-150     1  Via Vincenzo Monti  | car-tram: alongside, same way 1
+  -1675,-150     1  Via Vincenzo Monti  | car-tram: alongside, same way 1
+  -1675,-650     1  Via Abbondio Sangiorgio  | car-car: edging aside 1
+
+deepest:
+  seed 2 t 54.33 2.0 s depth 2.26 car-car: pass (ring breaker) [aside passes junction] movers car @-1085.7,74.2 car1000012 Via Pietro Paleocapa / car1000033 Via Stefano Jacini dHero 179
+  seed 2 t 210.07 1.9 s depth 2.20 car-car: across [junction tracks] movers car @-1574.1,-444.3 car1000006 Via Antonio Canova / car1000028 Viale Giovanni Milton dHero 363
+  seed 2 t 429.67 3.6 s depth 2.17 car-tram: tram appeared [tram-appeared tracks] movers car+tram @-820.3,-1185.6 car1000066 Via Bramante / tram16000016  dHero 371
+  seed 2 t 0.03 4.5 s depth 2.16 car-tram: car appeared [spawn tram-appeared junction tracks] movers car+tram @-1112,453.4 car1000072 Largo Paolo D'Ancona / tram16000112  dHero 405
+  seed 2 t 0.03 2.2 s depth 2.11 car-tram: car appeared [spawn tram-appeared junction tracks] movers tram @-1127.3,456.2 car1000102 Largo Paolo D'Ancona / tram16000112  dHero 414
+  seed 2 t 0.03 2.3 s depth 1.99 car-tram: car appeared [spawn tram-appeared tracks] movers car+tram @-685.4,247 car1000061 Foro Buonaparte / tram16000144  dHero 299
+  seed 2 t 304.97 4.1 s depth 1.93 car-car: pass (ring breaker) [aside passes junction tracks] movers car+car @-1577.2,-442.5 car1000052 Via Mario Pagano / car1000078 Via Mario Pagano dHero 552
+  seed 2 t 18.67 2.0 s depth 1.91 car-car: pass (ring breaker) [aside passes junction] movers car @-1086.1,74.1 car1000101 Via Pietro Paleocapa / car1000115 Via Pietro Paleocapa dHero 119
+  seed 2 t 9.57 1.3 s depth 1.85 car-car: across [junction] movers car @-1086.8,74 car1000010 Via Pietro Paleocapa / car1000115 Via Pietro Paleocapa dHero 105
+  seed 2 t 222.2 2.1 s depth 1.41 car-car: edging aside [aside junction] movers car @-1686.6,-647.2 car1000021 Via Abbondio Sangiorgio / car1000039 Via Abbondio Sangiorgio dHero 173
+  seed 2 t 175.17 1.7 s depth 1.06 car-car: pass (ring breaker) [aside passes junction tracks] movers car @-1536.7,-6.9 car1000066 Via Venti Settembre / car1000103 Via Venti Settembre dHero 505
+  seed 2 t 14.83 0.4 s depth 0.80 car-tram: tram appeared [tram-appeared tracks] movers car+tram @-1182.7,245.4 car1000126 Via Giovanni Boccaccio / tram16000096  dHero 301

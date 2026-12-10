@@ -1,5 +1,6 @@
 // @ts-nocheck — how the traffic around the network's car flows in the app world: share of car-time standing within
-// 150 m of it, average speed, and what standing cars wait on (their blocker kind, stuck time)
+// 150 m of it, average speed, and what standing cars wait on (their blocker kind, stuck time). FLOW_SEEDS=21,22,23 the
+// seeds, FLOW_JSON=1 also prints the raw car-times (to add up runs)
 import { readFileSync } from 'node:fs';
 import { World, STEP } from '../../src/sim/world';
 import { Brain } from '../../src/sim/brain';
@@ -8,7 +9,7 @@ const city = JSON.parse(readFileSync('public/data/milano.json', 'utf8'));
 const bj = JSON.parse(readFileSync(process.argv[2] ?? 'public/brains/milano.json', 'utf8')).brain;
 const lm = city.landmarks.map(([label, x, y]) => ({ label, x: x / 10, y: y / 10 }));
 let carT = 0, standT = 0, dist = 0, long = 0; const on = {};
-for (const seed of [21, 22, 23]) {
+for (const seed of (process.env.FLOW_SEEDS ?? '21,22,23').split(',').map(Number)) {
   const w = new World(city.graph, city.asphalt, city.furniture, city.names, Brain.fromJSON(bj), lm, seed, city.bounds.map((v) => v / 10));
   setupLikeApp(w, city.trams);
   w.begin(lm.find((l) => l.label.includes('Castello')), lm.find((l) => l.label.includes('Duomo')));
@@ -27,5 +28,6 @@ for (const seed of [21, 22, 23]) {
     }
   }
 }
+if (process.env.FLOW_JSON === '1') console.log(JSON.stringify({ carT, standT, long, dist, on }));
 console.log(`traffic within 150 m: standing ${(100 * standT / carT).toFixed(0)}% of car-time, ${(100 * long / carT).toFixed(0)}% stuck over 60 s; average ${(3.6 * dist / carT).toFixed(1)} km/h`);
 for (const [k, v] of Object.entries(on).sort((a, b) => b[1] - a[1])) console.log(`  ${(100 * v / carT).toFixed(1).padStart(5)}%  waiting on ${k}`);

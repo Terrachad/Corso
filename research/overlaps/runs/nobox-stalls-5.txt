@@ -1,0 +1,2 @@
+samples 120, car-samples 15600; stuck>45s car-samples by root: { LINE: 1, TRAM: 20, FREE: 9, HERO: 66, CYCLE: 2 }
+worst roots: HERO -1550,-425×66  TRAM -1575,-450×14  FREE -1575,-450×9  TRAM -1600,-400×6  CYCLE -1575,-450×2  LINE -1575,-450×1

@@ -8,6 +8,7 @@ import type { Streets } from './streets';
 import { Light, type Signals } from './signals';
 import { Rng } from './rng';
 import { hyp } from './fmath';
+import { overlapDepth, outlineLength, outlineWidth, TRAM_PIECE, TRAM_WIDTH } from './outline';
 
 /** module centres behind the tram's front (m) and their lengths: CAF Urbos-style, 5 modules, 35 m */
 export const TRAM_MODULES: { back: number; len: number }[] = [
@@ -31,6 +32,12 @@ const TRAM_BOX = (globalThis as any).process?.env?.TRAM_BOX !== '0';
  *  and drove on (some still speeding up) into cars that were plainly entering it: 21 of g288's 72 tram crashes in the
  *  48 h review drives (research/driving/plan/tram-check-review-g288.md) */
 const TRAM_REACT = (globalThis as any).process?.env?.TRAM_REACT === '1';
+/** A/B switch: TRAM_OUTLINE=0: a tram looks for what is in its way along a straight line from its front, 1.75 m either
+ *  side, appears and turns round wherever it may, as before 2026-12-10 (see update, spawn and reverse) */
+const TRAM_OUTLINE = (globalThis as any).process?.env?.TRAM_OUTLINE !== '0';
+const trackP = { x: 0, y: 0, hx: 0, hy: 0 }, flankA = { x: 0, y: 0 }, flankB = { x: 0, y: 0 };
+/** A/B switch: TURN_TRAIL=0 lays a tram that turns round along the piece of track under its rear (see reverse) */
+const TURN_TRAIL = (globalThis as any).process?.env?.TURN_TRAIL !== '0';
 
 interface Line { x: Float32Array; y: Float32Array; s: Float32Array; len: number }
 interface End { line: number; atStart: boolean }
@@ -57,7 +64,11 @@ export class Tram {
   /** time spent held at a dead end in view (see advance) */
   endWait = 0;
   constructor(id: number) {
-    for (let k = 0; k < 8; k++) this.bodies.push({ x: 0, y: 0, h: 0, v: 0, id: id * 16 + k });
+    for (let k = 0; k < 8; k++) {
+      // (the module whose span holds the body's centre, 2.2 + 4.4 k m behind the front: outline.ts tests its outline)
+      const at = 2.2 + k * 4.4, i = Math.max(0, TRAM_MODULES.findIndex((m) => Math.abs(at - m.back) <= m.len / 2));
+      this.bodies.push({ x: 0, y: 0, h: 0, v: 0, id: id * 16 + k, module: this.modules[i], moduleLen: TRAM_MODULES[i].len });
+    }
   }
 }
 
@@ -469,7 +480,7 @@ export class Trams {
     out.hx = (l.x[k] - l.x[k - 1]) / d; out.hy = (l.y[k] - l.y[k - 1]) / d;
   }
 
-  private spawn(t: Tram, fx: number, fy: number) {
+  private spawn(t: Tram, fx: number, fy: number, obstacles?: Obstacles) {
     // a line near the focus, long enough to lay the whole tram behind its front
     // the OSM ways are short pieces: choose among the ones long enough, within reach of the focus
     const cands: number[] = [];
@@ -499,9 +510,74 @@ export class Trams {
       t.trail.length = 0;
       const p = { x: 0, y: 0, hx: 0, hy: 0 };
       for (let b = TRAM_LENGTH + 3; b >= 0; b -= 1) { this.point(l, t.s - b * t.dir, p); t.trail.push(p.x, p.y); }
+      // ... and never on top of anything (cars stood inside trams that appeared round them, out of sight but in the
+      // city view from above)
+      if (TRAM_OUTLINE && obstacles) { this.pose(t); if (!this.clearOf(t, obstacles, 0.5)) continue; }
       t.active = true;
       return;
     }
+  }
+
+  /**
+   * How far the tram's front piece (its first 4.4 m, its drawn width) can run on along its track before its outline,
+   * `pad` m wider each side, meets the body b (whose centre is `along` m ahead of the front, straight): 0 when it
+   * touches already, -1 when it never does within 40 m.
+   */
+  private contact(t: Tram, b: Body, along: number, pad: number) {
+    const p = trackP;
+    const l = this.lines[t.line], m = b.module ?? b, bl = b.module ? b.moduleLen! : outlineLength(b.id), bw = outlineWidth(b.id);
+    for (let d = Math.max(0, Math.floor(along - 6)); d <= Math.min(40, along + 6); d++) {
+      this.trackAt(l, t.s + (d - TRAM_PIECE / 2) * t.dir, p);
+      const h = Math.atan2(p.hy * t.dir, p.hx * t.dir);
+      if (overlapDepth(p.x, p.y, h, TRAM_PIECE, TRAM_WIDTH, m.x, m.y, m.h, bl, bw, pad) > 0) return d;
+    }
+    return -1;
+  }
+
+  /** A point on the line, carried on straight past its ends (the next piece of track is not known here). */
+  private trackAt(l: Line, s: number, out: { x: number; y: number; hx: number; hy: number }) {
+    this.point(l, s, out);
+    const over = s < 0 ? s : s > l.len ? s - l.len : 0;
+    if (over) { out.x += out.hx * over; out.y += out.hy * over; }
+  }
+
+  /** A body (not a tram) that one of the tram's modules would overlap by over 0.1 m, deeper than it does now, once the
+   *  tram has run `ds` m on (each module then between the points of the trail its ends will be at; the first module's
+   *  front end on the track ahead): its id, or 0. */
+  private flankHit(t: Tram, ds: number, obstacles: Obstacles) {
+    this.measure(t);
+    const a = flankA, b = flankB, l = this.lines[t.line];
+    let hit = 0;
+    TRAM_MODULES.forEach((m, i) => {
+      if (hit) return;
+      const front = m.back - m.len / 2 - ds, rear = m.back + m.len / 2 - ds;
+      if (front >= 0) this.behind(t, front, a); else { this.trackAt(l, t.s - front * t.dir, trackP); a.x = trackP.x; a.y = trackP.y; }
+      this.behind(t, rear, b);
+      const x = (a.x + b.x) / 2, y = (a.y + b.y) / 2, h = Math.atan2(a.y - b.y, a.x - b.x), p = t.modules[i];
+      obstacles.near(x, y, m.len / 2 + 4, (o) => {
+        if (hit || o.id >= 16_000_000) return;
+        const bl = outlineLength(o.id), bw = outlineWidth(o.id);
+        const after = overlapDepth(x, y, h, m.len, TRAM_WIDTH, o.x, o.y, o.h, bl, bw);
+        if (after > 0.1 && after > overlapDepth(p.x, p.y, p.h, m.len, TRAM_WIDTH, o.x, o.y, o.h, bl, bw) + 1e-4) hit = o.id;
+      });
+    });
+    if (hit) { if (hit !== t.waitOn) { t.waitOn = hit; t.waitFor = 0; } }
+    return hit;
+  }
+
+  /** None of the tram's five modules (its width) overlaps a body that is not its own, `pad` m each side. */
+  private clearOf(t: Tram, obstacles: Obstacles, pad: number) {
+    let clear = true;
+    t.modules.forEach((p, i) => {
+      if (!clear) return;
+      const len = TRAM_MODULES[i].len;
+      obstacles.near(p.x, p.y, len / 2 + 4, (b) => {
+        if (!clear || t.bodies.includes(b)) return;
+        const m = b.module ?? b;
+        if (overlapDepth(p.x, p.y, p.h, len, TRAM_WIDTH, m.x, m.y, m.h, b.module ? b.moduleLen! : outlineLength(b.id), outlineWidth(b.id), pad) > 0) clear = false;
+      });
+    });
+    return clear;
   }
 
   /** Front of tram moves on; at the end of a line it takes the straightest connection, or turns back. */
@@ -555,7 +631,7 @@ export class Trams {
     const p = { x: 0, y: 0, hx: 0, hy: 0 };
     this.fx = fx; this.fy = fy;
     for (const t of this.trams) {
-      if (!t.active) { this.spawn(t, fx, fy); if (!t.active) continue; }
+      if (!t.active) { this.spawn(t, fx, fy, obstacles); if (!t.active) continue; }
       if (!t.active) continue;
       const l = this.lines[t.line];
       this.point(l, t.s, p);
@@ -573,10 +649,24 @@ export class Trams {
         // an oncoming car is in the way until there is real clearance: tram 1.2 + car 0.9 m half widths (1.75
         // let a tram set off while a car edging aside for it was still 1.8 m off: they brushed). Crossing cars
         // keep 1.75: wider made trams stop across junctions for cars waiting beside the tracks, and lock them
-        if (along < -1 || along > 40 || side > (dir < -0.7 ? ONCOMING_CLEAR : 1.75)) return;
         // crossing / oncoming: they give way, but anything already standing in the path is braked for in time
         // (a stop from full speed takes ~14 m; 9 m was too late, and the tram ran into it)
-        if (!same && along > Math.max(9, (t.v * t.v) / (2 * DEC * 1.8) + 8)) return;
+        const near = Math.max(9, (t.v * t.v) / (2 * DEC * 1.8) + 8);
+        if (TRAM_OUTLINE) {
+          // what the tram's front would meet as it runs on along its track (on a curve, as the track bends), its
+          // drawn width against the other's outline: a straight line 1.75 m either side of the front missed cars
+          // standing across the track with their noses or tails, and passed oncoming cars 1.75 to 2.25 m off, through
+          // their sides (car and tram outlines were drawn inside each other 98 times in an hour of six drives)
+          if (along < -6 || along > 42 || (!same && along > near + 4)) return;
+          // (a margin only for what stands across the track: alongside, the map's lanes lie 2.2 m from a track, a car
+          // there passes a tram 0.075 m clear, and on parallel tracks two trams pass 0.6 m apart)
+          const dc = this.contact(t, b, along, same || dir < -0.7 || b.id >= 16_000_000 ? 0 : 0.15);
+          if (dc < 0 || (!same && dc > near)) return;
+          if (dc - 0.5 < gap) { gap = dc - 0.5; blocker = b.id; bx = b.x; by = b.y; bv = b.v; }
+          return;
+        }
+        if (along < -1 || along > 40 || side > (dir < -0.7 ? ONCOMING_CLEAR : 1.75)) return;
+        if (!same && along > near) return;
         if (along - 3 < gap) { gap = along - 3; blocker = b.id; bx = b.x; by = b.y; bv = b.v; }
       });
       // deadlock breaker: standing for long behind the same traffic car (not at a stop), the car goes
@@ -594,7 +684,7 @@ export class Trams {
             // the wrong-way one turns back; if neither (or both) is, the one with the lower id
             const mine = me !== them ? me > them : t.bodies[0].id < o.bodies[0].id;
             // (if the one whose turn it is can't, the other does)
-            if (mine ? this.reverse(t) || this.reverse(o) : false) { t.waitFor = 0; t.waitOn = 0; continue; }
+            if (mine ? this.reverse(t, obstacles) || this.reverse(o, obstacles) : false) { t.waitFor = 0; t.waitOn = 0; continue; }
           }
         }
       } else { t.waitOn = 0; t.waitFor = 0; }
@@ -636,6 +726,9 @@ export class Trams {
       const brake = gap < 8 || emergency ? 6 : DEC * 1.8;
       t.v = t.v < target ? Math.min(target, t.v + ACC * dt) : Math.max(target, t.v - brake * dt);
       const ds = t.v * dt;
+      // its flanks: a step that would put one of its pieces behind the front into a car it was clear of (one standing
+      // by the inside of a curve that the last modules cut, where the front had passed it) is not taken: it stands
+      if (TRAM_OUTLINE && ds > 0 && this.flankHit(t, ds, obstacles)) { t.v = 0; continue; }
       t.nextStop -= ds;
       // the approach above stops 2 m short of the stop: arriving there (or past) starts the dwell
       if (t.nextStop <= 2.2 && t.dwell <= 0) { t.dwell = this.rng.range(12, 22); t.nextStop = this.rng.range(320, 600); }
@@ -659,12 +752,18 @@ export class Trams {
    * Turns a standing tram round: its rear becomes its front (the model is the same both ways round: a cab at each
    * end, modules mirrored), and it drives back along its track. Only when its rear is on the same track piece.
    */
-  private reverse(t: Tram) {
+  private reverse(t: Tram, obstacles?: Obstacles) {
+    // (as it was, to put back if the tram turned round would stand in something: see the end)
+    const was = { line: t.line, dir: t.dir, s: t.s, trail: t.trail.slice(), v: t.v, dwell: t.dwell };
+    // where the tram stands, front to rear, a point a metre (the trail it will have, turned round: see below)
+    this.measure(t);
+    const body: number[] = [], q = { x: 0, y: 0 };
+    for (let b = 0; b <= TRAM_LENGTH; b++) { this.behind(t, b, q); body.push(q.x, q.y); }
     let l = this.lines[t.line];
     let s = t.s - TRAM_LENGTH * t.dir;
     if (s < 0 || s > l.len) {
       // the rear is on another piece of track: find the piece under it, running the way the tram will now go
-      const rx = t.trail[0], ry = t.trail[1];
+      const rx = TURN_TRAIL ? body[body.length - 2] : t.trail[0], ry = TURN_TRAIL ? body[body.length - 1] : t.trail[1];
       const f = t.bodies[0], hx = -Math.cos(f.h), hy = -Math.sin(f.h);
       let best = 1.5, bi = -1, bs = 0, bd = 1;
       this.lines.forEach((m, i) => {
@@ -682,12 +781,27 @@ export class Trams {
       t.dir = bd as 1 | -1;
     } else t.dir = -t.dir as 1 | -1;
     t.s = s;
-    // the trail, from the new rear (old front) to the new front (old rear), one point a metre along the track
+    // the trail, from the new rear (old front) to the new front (old rear), one point a metre: where the tram stood,
+    // turned round (with 3 m more past its old front). Laid anew along the piece of track under its rear, a tram whose
+    // rear stood on a short piece piled up its modules at that piece's end: 35 m of tram drawn in 5, its first module
+    // sticking out over the car that queued behind it (Corso Magenta). TURN_TRAIL=0: laid along the piece, as before.
     t.trail.length = 0;
     const p = { x: 0, y: 0, hx: 0, hy: 0 };
-    for (let b = TRAM_LENGTH + 3; b >= 0; b -= 1) { this.point(l, t.s - b * t.dir, p); t.trail.push(p.x, p.y); }
+    if (TURN_TRAIL) {
+      const f = t.bodies[0], ux = Math.cos(f.h), uy = Math.sin(f.h);
+      for (let b = 3; b >= 1; b--) t.trail.push(body[0] + ux * b, body[1] + uy * b);
+      t.trail.push(...body);
+    } else for (let b = TRAM_LENGTH + 3; b >= 0; b -= 1) { this.point(l, t.s - b * t.dir, p); t.trail.push(p.x, p.y); }
     t.v = 0; t.dwell = 0;
     this.pose(t);
+    // laid along the track from its old rear, a tram whose rear stood on a curve or another piece of track can land a
+    // little aside of where it stood, onto a car beside it: then it does not turn round (a car stood inside one at
+    // Largo Cairoli for 6 s)
+    if (TRAM_OUTLINE && obstacles && !this.clearOf(t, obstacles, 0)) {
+      t.line = was.line; t.dir = was.dir as 1 | -1; t.s = was.s; t.trail = was.trail; t.v = was.v; t.dwell = was.dwell;
+      this.pose(t);
+      return false;
+    }
     return true;
   }
 

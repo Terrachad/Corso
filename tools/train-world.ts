@@ -227,7 +227,7 @@ export function makeRunner() {
     const limit = route.length / 3 + 70;
     if (trafficSeed && TRAFFIC) {
       const obstacles = new Obstacles();
-      obstacles.underAt = (x, y) => surface.isUnder(x, y); obstacles.roadLevel = (r, s, x, y) => streets.levelAt(r, s, x, y);
+      obstacles.underAt = (x, y) => surface.isUnder(x, y); obstacles.roadLevel = (r, s, x, y) => streets.levelAt(r, s, x, y); obstacles.pointLevel = (x, y) => streets.pointLevel(x, y);
       const traffic = new Traffic(streets, city.names, new Rng(trafficSeed), TRAFFIC, pool);
       traffic.sig = signals;
       traffic.onRowBreak = () => a.noteRowBreak();
@@ -265,7 +265,7 @@ export function makeRunner() {
     } else {
       // no traffic, but the parked cars are there
       const obstacles = new Obstacles();
-      obstacles.underAt = (x, y) => surface.isUnder(x, y); obstacles.roadLevel = (r, s, x, y) => streets.levelAt(r, s, x, y);
+      obstacles.underAt = (x, y) => surface.isUnder(x, y); obstacles.roadLevel = (r, s, x, y) => streets.levelAt(r, s, x, y); obstacles.pointLevel = (x, y) => streets.pointLevel(x, y);
       while (a.alive && a.time < limit) {
         obstacles.clear(); obstacles.add(a); parked.addNear(obstacles, a.x, a.y, 140);
         callFor(a); signals.update(DT); a.step(DT, surface, obstacles);
@@ -285,7 +285,7 @@ export function makeRunner() {
     a.start(route);
     const limit = route.length / 3 + 70;
     const obstacles = new Obstacles();
-    obstacles.underAt = (x, y) => surface.isUnder(x, y); obstacles.roadLevel = (r, s, x, y) => streets.levelAt(r, s, x, y);
+    obstacles.underAt = (x, y) => surface.isUnder(x, y); obstacles.roadLevel = (r, s, x, y) => streets.levelAt(r, s, x, y); obstacles.pointLevel = (x, y) => streets.pointLevel(x, y);
     const withTraffic = !!trafficSeed && cfg.traffic > 0;
     const traffic = withTraffic ? new Traffic(streets, city.names, new Rng(trafficSeed), cfg.traffic, pool) : null;
     let trams: Trams | null = null;

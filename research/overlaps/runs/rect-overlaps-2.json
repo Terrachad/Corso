@@ -1,0 +1,114 @@
+{
+ "minutes": 10,
+ "seeds": [
+  2
+ ],
+ "brain": "public/brains/milano.json",
+ "depth": 0.15,
+ "carKm": 357.8554320997966,
+ "sizes": [],
+ "guarded": {
+  "tram": 242
+ },
+ "guardRuns": [
+  {
+   "seed": 2,
+   "car": 1000124,
+   "by": 16000064,
+   "t0": 108.77,
+   "t1": 117.26666666666257,
+   "n": 242,
+   "x": -1516,
+   "y": -791.5,
+   "road": "Corso Sempione",
+   "blocker": 16000064,
+   "ignore": 0,
+   "ghost": false,
+   "aside": 0,
+   "dHero": 423
+  }
+ ],
+ "graded": [],
+ "by": {
+  "car-tram: across": {
+   "n": 1,
+   "near": 0,
+   "s": 8.499999999995909,
+   "max": 0.4380918164956702,
+   "deep05": 0
+  }
+ },
+ "spots": {
+  "-1525,-800": {
+   "n": 1,
+   "cls": {
+    "car-tram: across": 1
+   },
+   "roads": {
+    "Corso Sempione": 1
+   }
+  }
+ },
+ "episodes": [
+  {
+   "seed": 2,
+   "t0": 108.8,
+   "t1": 117.26666666666257,
+   "max": 0.4380918164956702,
+   "cls": "car-tram: across",
+   "pair": "car-tram",
+   "sit": "across",
+   "tags": [
+    "junction",
+    "tracks"
+   ],
+   "movers": "tram",
+   "x": -1513.5,
+   "y": -789.6,
+   "a": {
+    "kind": "car",
+    "id": 1000124,
+    "v": 0,
+    "road": "Corso Sempione"
+   },
+   "b": {
+    "kind": "tram",
+    "id": 16000064,
+    "v": 2.73,
+    "road": ""
+   },
+   "dHero": 421,
+   "gone": 1.0333333333333332
+  },
+  {
+   "seed": 2,
+   "t0": 204.5,
+   "t1": 206.69999999999084,
+   "max": 0.029768991408028356,
+   "cls": "car-tram: passing, other way",
+   "pair": "car-tram",
+   "sit": "passing, other way",
+   "tags": [
+    "junction",
+    "tracks"
+   ],
+   "movers": "tram",
+   "x": -1768.4,
+   "y": -260,
+   "a": {
+    "kind": "car",
+    "id": 1000102,
+    "v": 0,
+    "road": "Largo Quinto Alpini"
+   },
+   "b": {
+    "kind": "tram",
+    "id": 16000112,
+    "v": 4.88,
+    "road": ""
+   },
+   "dHero": 339,
+   "gone": 1.0333333333333332
+  }
+ ]
+}

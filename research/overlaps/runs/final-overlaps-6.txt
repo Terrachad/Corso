@@ -1,0 +1,31 @@
+seed 6: 10 min, 2 overlaps (>= 0.15 m), hero crashes 0, steps undone (would have driven into): {"tram":233,"car":116}
+
+1 seeds x 10 min: traffic drove 379.3 car-km; 2 overlaps of 0.15 m or more (4 touches below), 0.005 per car-km; 0 within 160 m of the network's car
+traffic steps undone because they would have driven into something: tram 233 (0.61/car-km), car 116 (0.31/car-km)
+  in 12 runs (a car's undone steps less than 0.5 s apart); the longest:
+    seed 6 t 146.3-154.1 car 1000057 x169 into 16000080 @-1639.9,-124.4 Via Vincenzo Monti (waits on 0, passing 0, aside 0) dHero 438
+    seed 6 t 198.97-201.6 car 1000042 x71 into 1000036 @-1828.2,-209.9 Largo Quinto Alpini (waits on 1000002, passing 0, aside 0.25) dHero 539
+    seed 6 t 50.97-52.8 car 1000107 x55 into 16000114 @-1099.9,445.6 Largo Paolo D'Ancona (waits on 1000027, passing 0, aside 0.99) dHero 492
+    seed 6 t 205.03-206.4 car 1000042 x43 into 1000036 @-1828.3,-209.8 Largo Quinto Alpini (waits on 1000002, passing 0, aside 0.06) dHero 617
+    seed 6 t 344.93-345.8 car 1000012 x3 into 16000112 @-1690.7,-930.7 Corso Sempione (waits on 16000112, passing 0, aside 0) dHero 518
+    seed 6 t 177.17-177.2 car 1000042 x2 into 1000096 @-1826.8,-210.5 Largo Quinto Alpini (waits on 1000096, passing 1000096, aside 0.04) dHero 428
+    seed 6 t 346.3-346.3 car 1000012 x1 into 16000112 @-1690.3,-931.1 Corso Sempione (waits on 0, passing 0, aside 0) dHero 525
+    seed 6 t 346.83-346.8 car 1000012 x1 into 16000112 @-1690.1,-931.3 Corso Sempione (waits on 0, passing 0, aside 0) dHero 528
+
+class                                  n  /car-km  in view  >=0.5m  mean s  deepest
+car-tram: nose to nose                 1    0.003        0       0     1.1     0.16
+car-tram: alongside, same way          1    0.003        0       0     8.1     0.17
+
+by the drawn models (mirrors included): 2 overlaps of 0.15 m or more (0.005 per car-km; car-tram 2), 0 of them where the simulation's outlines overlap less ()
+
+by pair: car-tram 2 (0.005/car-km, 0 in view)
+
+tags: tracks 2, junction 1
+
+worst spots (25 m):
+  -1425,-575     1  Piazza Sempione  | car-tram: nose to nose 1
+  -1650,-125     1  Via Vincenzo Monti  | car-tram: alongside, same way 1
+
+deepest:
+  seed 6 t 146 8.1 s depth 0.17 car-tram: alongside, same way [junction tracks] movers car+tram @-1638.4,-121.8 car1000057 Via Vincenzo Monti / tram16000080  dHero 437
+  seed 6 t 116.23 1.1 s depth 0.16 car-tram: nose to nose [tracks] movers tram @-1429.5,-587.1 car1000082 Piazza Sempione / tram16000048  dHero 215

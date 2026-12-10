@@ -20,7 +20,7 @@ export interface CityFile {
   };
   areas: { kind: number[]; coords: number[]; rings: number[] };
   /** the street surface the app draws; `under`: the tunnels' surface, driven but not drawn */
-  asphalt: { coords: number[]; rings: number[]; under?: { coords: number[]; rings: number[] }; deck?: { coords: number[]; rings: number[] }; deckSide?: { coords: number[]; rings: number[] } };
+  asphalt: { coords: number[]; rings: number[]; under?: { coords: number[]; rings: number[] }; deck?: { coords: number[]; rings: number[] }; deckSide?: { coords: number[]; rings: number[] }; deckWalk?: { coords: number[]; rings: number[] }; deckCycle?: { coords: number[]; rings: number[] }; deckBays?: number[]; deckZebras?: number[] };
   furniture: { signals: number[]; stops: number[]; giveWays: number[]; crossings: number[]; busStops: number[] };
   sidewalk: { coords: number[]; rings: number[] };
   footways?: { coords: number[]; rings: number[] };

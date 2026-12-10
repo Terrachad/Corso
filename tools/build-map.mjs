@@ -1256,6 +1256,9 @@ const { asphalt, under, surfaces, sidewalk } = layRoadway(asphaltPaths, passageP
 // pavement behind a kerb, in aerial and street-level photographs): `asphalt.deckSide`, drawn and walked, not driven
 const deckDrivePaths = bufferedDeck.length ? offsetPaths(offsetPaths(unionPaths(bufferedDeck), KERB_RADIUS, true), -KERB_RADIUS, true) : [];
 const deckAsphalt = deckDrivePaths.length ? toPolygons(deckDrivePaths) : [];
+// the slab's parts: its footways and cycle tracks (as OSM maps them on the bridge), and the car park (the rest: asphalt
+// with its bays, `deckBays`, below)
+const deckWalkPaths = [], deckCyclePaths = [];
 const deckSide = (() => {
   if (!deckDrivePaths.length) return [];
   const raisedWay = (t) => !(t.tunnel && t.tunnel !== 'no') && ((t.bridge && t.bridge !== 'no') || num(t.layer) > 0);
@@ -1268,8 +1271,11 @@ const deckSide = (() => {
     const P = pts.map(([x, y]) => ({ X: x * CM, Y: y * CM }));
     const closed = w.nodes[0] === w.nodes[w.nodes.length - 1];
     if (t.amenity === 'parking' && closed) side.push(P);
-    else if (t.highway === 'footway' || t.highway === 'cycleway' || t.highway === 'path' || t.highway === 'pedestrian') side.push(...offsetPaths([P], 150, false));
-    else if (t.highway === 'service' && t.service === 'parking_aisle') side.push(...offsetPaths([P], 300, false));
+    else if (t.highway === 'footway' || t.highway === 'cycleway' || t.highway === 'path' || t.highway === 'pedestrian') {
+      const band = offsetPaths([P], 150, false);
+      side.push(...band);
+      (t.highway === 'cycleway' ? deckCyclePaths : deckWalkPaths).push(...band);
+    } else if (t.highway === 'service' && t.service === 'parking_aisle') side.push(...offsetPaths([P], 300, false));
   }
   if (!side.length) return [];
   // (only what touches a deck: within 3 m of its carriageway)
@@ -1292,7 +1298,104 @@ const deckSide = (() => {
   d.Execute(Clipper.ClipType.ctDifference, out, Clipper.PolyFillType.pftNonZero, Clipper.PolyFillType.pftNonZero);
   return toPolygons(out).filter((p) => Math.abs(area2(p.outer.map(([x, y]) => [x, y]))) / 200 > 4);
 })();
-console.log('deck surface:', { carriageway: deckAsphalt.length, side: deckSide.length });
+// (each part cut to the slab, the carriageway out of it)
+const clipTo = (subject, clip, type) => {
+  const c = new Clipper.Clipper();
+  c.AddPaths(subject, Clipper.PolyType.ptSubject, true);
+  c.AddPaths(clip, Clipper.PolyType.ptClip, true);
+  const out = new Clipper.Paths();
+  c.Execute(type, out, Clipper.PolyFillType.pftNonZero, Clipper.PolyFillType.pftNonZero);
+  return out;
+};
+const sidePaths = deckSide.flatMap((p) => [p.outer, ...p.holes].map((r) => r.map(([x, y]) => ({ X: x * CM, Y: y * CM }))));
+const deckCycle = deckCyclePaths.length && sidePaths.length ? toPolygons(clipTo(unionPaths(deckCyclePaths), sidePaths, Clipper.ClipType.ctIntersection)) : [];
+const deckWalk = deckWalkPaths.length && sidePaths.length ? toPolygons(clipTo(clipTo(unionPaths(deckWalkPaths), sidePaths, Clipper.ClipType.ctIntersection), unionPaths(deckCyclePaths), Clipper.ClipType.ctDifference)) : [];
+// The car park's bays, as the aerial reference of the Bussa from straight above shows them: rows along the deck beside
+// its carriageway, the bays 2.5 by 5 m square to it, a row against the carriageway's side and one along the far parapet
+// with the aisle between (below); a bay is kept where all of it lies on the car park (the slab less its footways and
+// cycle track). Full at the south end, by Via Ferrari, a few cars in the north half (below). `deckBays`: x, z (dm),
+// the bay's axis (milliradians), how often it is taken (per mille). A zebra across the carriageway a third of the way
+// from its north end (`deckZebras`: x, z, heading, half width).
+const deckBays = [], deckZebras = [];
+if (sidePaths.length) {
+  // (the car park held 0.6 m in from the slab's outer edge: clear of the parapet's kerb and railing, the lamp posts'
+  // line there; against a footway it runs to the footway's kerb)
+  const parkWhole = clipTo(sidePaths, unionPaths([...deckWalkPaths, ...deckCyclePaths]), Clipper.ClipType.ctDifference);
+  const slab = unionPaths([...sidePaths, ...deckAsphalt.flatMap((p) => [p.outer, ...p.holes].map((r) => r.map(([x, y]) => ({ X: x * CM, Y: y * CM }))))]);
+  const shrink = new Clipper.ClipperOffset(2, 25);
+  shrink.AddPaths(slab, Clipper.JoinType.jtMiter, Clipper.EndType.etClosedPolygon);
+  const slabIn = new Clipper.Paths();
+  shrink.Execute(slabIn, -60);
+  const park = clipTo(parkWhole, slabIn, Clipper.ClipType.ctIntersection);
+  const inPark = (x, y) => { let n = 0; for (const ring of park) if (Clipper.Clipper.PointInPolygon({ X: Math.round(x), Y: Math.round(y) }, ring) !== 0) n++; return (n & 1) === 1; };
+  const bays = [];
+  for (const [, w, f, , ids] of roads) {
+    if (!(f & 2048)) continue;
+    const e = (Math.max(w / 10, 4.4) / 2) * 100; // cm from the centre line to the carriageway's edge
+    for (let k = 0; k + 1 < ids.length; k++) {
+      const ax = gNodes[ids[k] * 2] * CM, ay = gNodes[ids[k] * 2 + 1] * CM, bx = gNodes[ids[k + 1] * 2] * CM, by = gNodes[ids[k + 1] * 2 + 1] * CM;
+      const L = Math.hypot(bx - ax, by - ay);
+      if (L < 500) continue;
+      const ux = (bx - ax) / L, uy = (by - ay) / L, nx = -uy, ny = ux;
+      // (the rows across the car park where it lies at each point along the deck, every 2.5 m)
+      for (const sd of [1, -1]) for (let t = 125; t + 125 <= L; t += 250) {
+        const px = ax + ux * t, py = ay + uy * t;
+        // (the car park's stretches across, past the slivers left between a footway and the carriageway)
+        const runs = [];
+        let s0 = -1;
+        for (let o = e; o <= e + 6025; o += 25) {
+          const isIn = o <= e + 6000 && inPark(px + nx * sd * o, py + ny * sd * o);
+          if (isIn && s0 < 0) s0 = o;
+          if (!isIn && s0 >= 0) { if (o - 25 - s0 >= 500) runs.push([s0, o - 25]); s0 = -1; }
+        }
+        // (as the aerial reference has them: 15.5 m across and more, a row along each side and the aisle between; 32 m
+        // and more, two rows back to back between them too, with an aisle each side of the pair; narrower, one row
+        // against the carriageway's side and the aisle beyond it)
+        const rows = [];
+        for (const [r0, r1] of runs) {
+          const W = r1 - r0, mid = (r0 + r1) / 2;
+          if (W >= 3200) rows.push(r0 + 250, mid - 250, mid + 250, r1 - 250);
+          else if (W >= 1550) rows.push(r0 + 250, r1 - 250);
+          else rows.push(r0 + 250);
+        }
+        for (const row of rows) {
+        const cx = px + nx * sd * row, cy = py + ny * sd * row;
+        let ok = true;
+        for (const [p, q] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) if (!inPark(cx + ux * 120 * p + nx * 245 * q, cy + uy * 120 * p + ny * 245 * q)) { ok = false; break; }
+        if (!ok || bays.some(([x, y]) => Math.hypot(x - cx, y - cy) < 230)) continue;
+        bays.push([cx, cy, Math.atan2(ny * sd, nx * sd)]);
+        }
+      }
+    }
+  }
+  // (south full, north sparse, as in the aerial reference: some 55 cars in the south half, fullest at its south end,
+  // and a handful, 6, in the north half; by where the bay lies between the car park's south and north ends)
+  const ys = bays.map((b) => b[1]), yS = Math.max(...ys), yN = Math.min(...ys);
+  const along = (y) => (yS - y) / (yS - yN || 1), south = bays.filter((b) => along(b[1]) < 0.5), north = bays.length - south.length;
+  const k = 55 / (south.reduce((s, b) => s + 1 - 1.2 * along(b[1]), 0) || 1);
+  for (const [x, y, h] of bays) {
+    const f = along(y), p = f < 0.5 ? Math.min(0.97, k * (1 - 1.2 * f)) : 6 / (north || 1);
+    deckBays.push(Math.round(x / CM), Math.round(y / CM), Math.round(h * 1000), Math.round(p * 1000));
+  }
+  // the zebra: on the longest deck road, a third of its length from its north end
+  let best = null;
+  roads.forEach((r) => {
+    if (!(r[2] & 2048)) return;
+    let len = 0;
+    for (let k = 0; k + 1 < r[4].length; k++) len += Math.hypot(gNodes[r[4][k + 1] * 2] - gNodes[r[4][k] * 2], gNodes[r[4][k + 1] * 2 + 1] - gNodes[r[4][k] * 2 + 1]);
+    if (!best || len > best.len) best = { r, len };
+  });
+  if (best) {
+    const ids = best.r[4], north = gNodes[ids[0] * 2 + 1] < gNodes[ids[ids.length - 1] * 2 + 1] ? ids : [...ids].reverse();
+    let want = best.len / 3;
+    for (let k = 0; k + 1 < north.length; k++) {
+      const ax = gNodes[north[k] * 2], ay = gNodes[north[k] * 2 + 1], bx = gNodes[north[k + 1] * 2], by = gNodes[north[k + 1] * 2 + 1], L = Math.hypot(bx - ax, by - ay);
+      if (want <= L) { deckZebras.push(Math.round(ax + ((bx - ax) * want) / L), Math.round(ay + ((by - ay) * want) / L), Math.round(Math.atan2(by - ay, bx - ax) * 1000), Math.round(Math.max(best.r[1], 44) / 2)); break; }
+      want -= L;
+    }
+  }
+}
+console.log('deck surface:', { carriageway: deckAsphalt.length, side: deckSide.length, walk: deckWalk.length, cycle: deckCycle.length, bays: deckBays.length / 4, carsExpected: Math.round(deckBays.reduce((s, v, i) => s + (i % 4 === 3 ? v / 1000 : 0), 0)), zebras: deckZebras.length / 4 });
 
 // ---------- serialise ----------
 const flatRing = (r) => r.flat();
@@ -1375,7 +1478,7 @@ const out = {
   buildings: { coords: bOut.c, rings: bRings, height: bOut.h, minHeight: bOut.m, wall: bOut.w, roof: bOut.r, kind: bOut.k },
   areas: { kind: aOut.k, coords: aOut.c, rings: aOut.rings },
   furniture,
-  asphalt: { ...packPolys(asphalt), under: packPolys(under), deck: packPolys(deckAsphalt), deckSide: packPolys(deckSide) },
+  asphalt: { ...packPolys(asphalt), under: packPolys(under), deck: packPolys(deckAsphalt), deckSide: packPolys(deckSide), deckWalk: packPolys(deckWalk), deckCycle: packPolys(deckCycle), deckBays, deckZebras },
   sidewalk: packPolys(sidewalk),
   footways: packPolys(footways),
   paths: pOut,

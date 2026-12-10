@@ -378,14 +378,16 @@ const hitParked = (x: number, z: number, h: number, lvl: number = LEVEL.street) 
 }
 
 // ------------------------------------------------------------------ parked cars
+const parkSf = city.asphalt.deckSide?.rings.length ? new Surface(city.asphalt.deckSide) : null;
 for (const s of spots) {
+  if (s.park) count('parked cars in a car park');
   const ux = Math.cos(s.h), uz = Math.sin(s.h);
   let off = false, inB = false, track = false;
   // (the corners 0.3 m in: the raster's cells are 0.5 m and a parked car stands 0.25 m off the kerb)
   for (const [L, W] of [[1, 1], [1, -1], [-1, 1], [-1, -1], [0, 0]]) {
     const x = s.x + ux * (PARKED_L / 2 - 0.3) * L - uz * (PARKED_W / 2 - 0.3) * W, z = s.z + uz * (PARKED_L / 2 - 0.3) * L + ux * (PARKED_W / 2 - 0.3) * W;
-    // (a car parked on a deck stands on the deck's surface, at its height)
-    if (!sf.isRoadOn(x, z, s.lvl === LEVEL.deck ? ON_DECK : ON_STREET_ONLY)) off = true;
+    // (a car parked on a deck stands on the deck's surface, at its height; one in a car park's bay, on the car park)
+    if (s.park ? !parkSf?.isRoad(x, z) : !sf.isRoadOn(x, z, s.lvl === LEVEL.deck ? ON_DECK : ON_STREET_ONLY)) off = true;
     if (fp.at(x, z, s.y ?? 0, (s.y ?? 0) + GROUND_CLEAR) >= 0) inB = true;
   }
   if (s.lvl === LEVEL.deck) count('parked cars on a deck');

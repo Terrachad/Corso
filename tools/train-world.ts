@@ -8,7 +8,7 @@ import { WEIGHTS } from './score-weights';
 import { readFileSync } from 'node:fs';
 import { Streets } from '../src/sim/streets';
 import { Surface } from '../src/sim/surface';
-import { deckMouths } from '../src/city/decks';
+import { deckMouths, Decks } from '../src/city/decks';
 import { Rng } from '../src/sim/rng';
 import { Brain, LAYOUT, useInputs } from '../src/sim/brain';
 import { Agent, Fate, FITNESS, SENSORS } from '../src/sim/agent';
@@ -20,7 +20,7 @@ import { CAR } from '../src/sim/vehicle';
 import { Route, setRouteSurface } from '../src/sim/route';
 import { Trams } from '../src/sim/trams';
 import { tramLines } from '../src/sim/appSetup';
-import { parkingSpots, ParkedBodies } from '../src/sim/parking';
+import { parkingSpots, carParkSpots, ParkedBodies } from '../src/sim/parking';
 import type { CityFile } from '../src/city/data';
 
 export const DT = 1 / 30;
@@ -209,7 +209,8 @@ export function makeRunner() {
   // parked cars along the kerbs, as in the app: standing obstacles the network must see and never hit
   const cross: number[] = [];
   for (let i = 0; i < city.furniture.crossings.length; i += 2) { const n = city.furniture.crossings[i]; cross.push(streets.x[n], streets.y[n]); }
-  const parked = new ParkedBodies(parkingSpots(streets, surface, tramPolys, cross));
+  const carDecks = new Decks(city.graph);
+  const parked = new ParkedBodies([...parkingSpots(streets, surface, tramPolys, cross), ...carParkSpots(city.asphalt.deckBays ?? [], (x, z) => carDecks.heightAt(x, z, Decks.REACH))]);
   // the routes traffic draws its cars from: planned once from a fixed seed and frozen, so a trip replays the same
   // way whatever ran before it (and in whichever worker)
   const pool = makePool(streets, city.names, 99, 2400, BOUNDS);

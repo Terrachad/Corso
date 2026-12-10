@@ -5,7 +5,7 @@
 export interface PolySet { coords: number[]; rings: number[] } // decimetres, rings = [start, outerLen, holeCount, ...holeLens]
 /** the street surface the app draws, (`under`) the surface of the tunnels, which is driven but not drawn, and (`deck`)
  *  the surface of the raised roads, bridges and ramps (tools/build-map.mjs, "raised roads"), driven on a level of its own */
-export type Asphalt = PolySet & { under?: PolySet; deck?: PolySet };
+export type Asphalt = PolySet & { under?: PolySet; deck?: PolySet; deckBays?: ArrayLike<number> };
 
 /**
  * Which ground a query reads (a mask): the street's (with the tunnels', as before decks), a deck's, or both (where a

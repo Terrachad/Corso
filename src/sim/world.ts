@@ -2,7 +2,7 @@
 // Fixed time step; no DOM or renderer dependencies.
 import { Streets, type GraphSource } from './streets';
 import { Surface, type Asphalt } from './surface';
-import { deckMouths } from '../city/decks';
+import { deckMouths, Decks } from '../city/decks';
 import { Obstacles } from './obstacles';
 import { Traffic } from './traffic';
 import { Rng } from './rng';
@@ -13,7 +13,7 @@ import { Route, setRouteSurface } from './route';
 import { randomTrip, type Bounds } from './trips';
 import { Signals, StopKind, type Furniture } from './signals';
 import { Trams } from './trams';
-import { parkingSpots, ParkedBodies, PARKED_IDS } from './parking';
+import { parkingSpots, carParkSpots, ParkedBodies, PARKED_IDS } from './parking';
 import { hyp } from './fmath';
 
 /** tightest lane-line radius (m) the cars can follow; tighter plans are re-planned */
@@ -103,6 +103,9 @@ export class World {
 
   /** the parked cars (one layout for the renderer and the simulation; see setParking) */
   parked: ParkedBodies | null = null;
+  /** the map's decks and their car park's bays (src/city/decks.ts), for the parked cars */
+  private deckGraph: GraphSource;
+  private carParkBays: ArrayLike<number>;
 
   constructor(graph: GraphSource, asphalt: Asphalt, private furniture: Furniture, readonly names: string[], pilot: Brain, readonly landmarks: Destination[], seed = Date.now() & 0xffff, readonly bounds?: Bounds) {
     this.rng = new Rng(seed);
@@ -110,6 +113,7 @@ export class World {
     this.surface = new Surface(asphalt);
     // (the decks' heights: a ramp low near its foot is the street's ground too, src/city/decks.ts)
     deckMouths(this.surface, graph);
+    this.deckGraph = graph; this.carParkBays = asphalt.deckBays ?? [];
     // two levels: the street and the tunnels (a car in a tunnel and the traffic above never meet)
     const under = (x: number, y: number) => this.surface.isUnder(x, y);
     this.obstacles.underAt = under;
@@ -137,7 +141,9 @@ export class World {
     const cross: number[] = [];
     const C = this.furniture.crossings;
     for (let i = 0; i < C.length; i += 2) { const n = C[i]; cross.push(this.streets.x[n], this.streets.y[n]); }
-    this.parked = new ParkedBodies(parkingSpots(this.streets, this.surface, tramPolylines, cross));
+    // (the kerbs' cars, then a deck's car park's: src/city/decks.ts, the map's bays)
+    const decks = new Decks(this.deckGraph);
+    this.parked = new ParkedBodies([...parkingSpots(this.streets, this.surface, tramPolylines, cross), ...carParkSpots(this.carParkBays, (x, z) => decks.heightAt(x, z, Decks.REACH))]);
   }
 
   /** Puts `count` trams on the tram lines (flat x,y polylines in metres). */

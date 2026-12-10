@@ -16,7 +16,7 @@ type Spot = ParkedSpot;
 export class ParkedCars {
   readonly group = new THREE.Group();
   private spots: Spot[] = [];
-  readonly fleet = new ModelFleet(NEAR, true, false);
+  readonly fleet: ModelFleet;
   private last = -1e9;
   private camera = new THREE.Vector3();
   /** (?v=next) what is in sight: the cars drawn are the nearest of those the view sees (or whose shadow it sees) */
@@ -25,7 +25,14 @@ export class ParkedCars {
   /** where the eye was when the cars' detail was last chosen */
   private lastEye = new THREE.Vector3(1e9, 0, 0);
 
+  /** the cars of a car park (ParkedSpot.park: the deck's): all drawn while the focus is within PARK_RADIUS, besides the
+   *  NEAR kerbside ones (the Bussa's car park full from above, as in the aerial reference) */
+  private park: Spot[] = [];
+  private static PARK_RADIUS = 900;
+  private static PARK_MAX = 320;
+
   constructor() {
+    this.fleet = new ModelFleet(NEAR + ParkedCars.PARK_MAX, true, false);
     this.group.name = 'parked-cars';
   }
 
@@ -55,7 +62,11 @@ export class ParkedCars {
   }
 
   /** The parked cars to draw: the simulation's layout (src/sim/parking.ts), so what is drawn is what cars meet. */
-  setSpots(spots: ParkedSpot[]) { this.spots = spots; this.last = -1e9; }
+  setSpots(spots: ParkedSpot[]) {
+    this.spots = spots.filter((s) => !s.park);
+    this.park = spots.filter((s) => s.park).slice(0, ParkedCars.PARK_MAX);
+    this.last = -1e9;
+  }
 
   get count() { return this.spots.length; }
   /** parked spots nearest to (x, z), for debugging and pinned shots */
@@ -83,12 +94,13 @@ export class ParkedCars {
     const types = this.fleet.types;
     // (detail by distance from the eye where one is given: a car beside the hero is no nearer the camera than the hero is)
     if (eye && view && CULL.lod) this.fleet.begin(this.camera.copy(eye)); else this.fleet.begin(this.camera.set(fx, 0, fz));
-    for (let i = 0; i < Math.min(NEAR, near.length); i++) {
-      const s = near[i].s;
+    const draw = (s: Spot, d: number) => {
       // (the same cars as ever, less those out of sight whose shadow is too; round the hero the reflection probe sees them)
-      if (view && near[i].d > 30 * 30 && !view.sees(s.x, s.z, 2.4, 1.6 + (s.y ?? 0)) && !view.shadowSeen(s.x, s.z, 2.4, 1.6 + (s.y ?? 0))) continue;
+      if (view && d > 30 * 30 && !view.sees(s.x, s.z, 2.4, 1.6 + (s.y ?? 0)) && !view.shadowSeen(s.x, s.z, 2.4, 1.6 + (s.y ?? 0))) return;
       this.fleet.add(s.x, s.z, s.h, s.c, types[Math.floor(s.t * types.length) % types.length], 0, 0, s.y ?? 0);
-    }
+    };
+    for (let i = 0; i < Math.min(NEAR, near.length); i++) draw(near[i].s, near[i].d);
+    for (const s of this.park) { const d = (s.x - fx) ** 2 + (s.z - fz) ** 2; if (d < ParkedCars.PARK_RADIUS ** 2) draw(s, d); }
     this.fleet.end();
   }
 }

@@ -261,14 +261,15 @@ for (const b of buildingPolys) {
   if (!outer) continue;
   const holes = b.holes.map(clean).filter(Boolean);
   const { h, mh, est } = heightOf(b.tags, b.id);
-  // the roof's shape (flag 64: flat): as OSM gives it; without it, flat for a large block of offices, shops, works,
-  // stores or transport (1,500 m2 and more: Porta Garibaldi's halls by the Cavalcavia Bussa read as tiled roofs where
+  // the roof's shape (flag 64: flat): as OSM gives it; without it, flat for a large block of offices, shops or
+  // transport (1,500 m2 and more: Porta Garibaldi's halls by the Cavalcavia Bussa read as tiled roofs where
   // the aerial reference shows flat ones) and for a station hall whose height is not known
   const roofShape = b.tags['roof:shape'], use = b.tags.building || b.tags['building:part'] || '';
-  // (not a historic building: a palazzo used as offices keeps its tiles)
+  // (not a historic building: a palazzo used as offices keeps its tiles; nor works or stores, whose old sheds in town,
+  // the Fabbrica del Vapore's, are pitched)
   const flatRoof = roofShape ? roofShape === 'flat'
     : !b.tags.historic && !b.tags.heritage && !b.historicPart && !b.sacredPart
-      && ((/^(office|commercial|retail|industrial|warehouse|train_station|transportation)$/.test(use) && Math.abs(area2(outer)) / 200 >= 1500) || (use === 'train_station' && est));
+      && ((/^(office|commercial|retail|train_station|transportation)$/.test(use) && Math.abs(area2(outer)) / 200 >= 1500) || (use === 'train_station' && est));
   buildings.push({
     outer: orient(outer, true),
     holes: holes.map((r) => orient(r, false)),

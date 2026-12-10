@@ -47,6 +47,9 @@ export class StreetFurniture {
     // ---- signals: one pole per measured approach (rule 3)
     const heads: { x: number; y: number; mo: Mouth; ctrl: number; group: number }[] = [];
     for (const a of sig.approaches) {
+      // (an approach along a deck: its pole would stand on the ground under it)
+      const ar = st.roadBetween(a.m, a.j);
+      if (ar >= 0 && st.roadDeck?.[ar] && st.z[a.j] > 1) continue;
       const spot = poleSpot(raster, a);
       if (!spot) continue;
       heads.push({ x: spot[0], y: spot[1], mo: a, ctrl: a.ctrl, group: a.group });
@@ -109,7 +112,7 @@ export class StreetFurniture {
       const sx = busStops[i] / 10, sz = busStops[i + 1] / 10;
       let best = -1, bd = 25 * 25, bt = 0;
       for (let k = 0; k < st.segA.length; k++) {
-        if (st.roadTunnel[st.segRoad[k]]) continue; // (a shelter stands by a street, not over a tunnel)
+        if (st.roadTunnel[st.segRoad[k]] || st.roadDeck?.[st.segRoad[k]]) continue; // (a shelter stands by a street, not over a tunnel nor under a deck)
         const a = st.segA[k], b = st.segB[k];
         const ax = st.x[a], az = st.y[a], dx = st.x[b] - ax, dz = st.y[b] - az;
         const ll = dx * dx + dz * dz;

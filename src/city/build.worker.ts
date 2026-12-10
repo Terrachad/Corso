@@ -14,6 +14,7 @@ import { buildBuildingsNext, buildDetail, type DetailMesh } from './buildingsNex
 import { buildPavement, pavementSwitches, type Pavement } from './pavement';
 import { F32 as NextF32 } from './geomUtil';
 import { buildRoadMarks, groundAux, type RoadMarks } from './roadMarks';
+import { Decks, deckTop, deckStructure, withDecks, type DeckStructure } from './decks';
 import { byCentroid, byOverlap, slabEnd, type Tiles } from './tiles';
 
 export interface BuildingChunk {
@@ -66,6 +67,12 @@ export interface CityBuild {
   walls?: Float32Array;
   /** ?v=next only: what lies on the roadway (street-aligned strips and paint), for looks alone */
   roadMarks?: RoadMarks;
+  /** the decks' structure (src/city/decks.ts): edges, undersides, embankments, piers, railings */
+  decks?: DeckStructure;
+  /** lamp posts along the outer edge of a deck's slab (src/city/decks.ts): x, z, height, heading */
+  deckLamps?: Float32Array;
+  /** the decks' top, at their heights, for the street's material (as the ground's buffers: x, y, z; colour; surface) */
+  deckTop?: { position: Float32Array; index: Uint32Array; color: Uint8Array; surf: Uint8Array };
   /** ?v=next only: every wall drawn from the ground up (ax, az, bx, bz, top in metres): what hides the city behind it */
   occluders?: Float32Array;
   /** the flat layers split into the page's tiles (src/city/tiles.ts), by layer: ground, skirt, strip, paint, pave, kerb, bed, gutter */
@@ -392,7 +399,9 @@ function buildBuildings(f: CityFile): { chunks: BuildingChunk[]; tris: number; p
       }
       continue;
     }
-    const wantPitch = !tall && !isPart && h >= 6 && style !== 2 && !(sacred && h > 30) && thickness > 2.2 && rand(bi + 41) < 0.92;
+    // (a station hall whose height OSM does not give is drawn flat-roofed, as Porta Garibaldi's in the owner's aerial;
+    // with tiles it read as a house. One with its levels keeps its roof)
+    const wantPitch = !tall && !isPart && !(kind === 2 && B.kind[bi] & 8) && h >= 6 && style !== 2 && !(sacred && h > 30) && thickness > 2.2 && rand(bi + 41) < 0.92;
     const overhang = corniceH > 0 ? 0.38 : 0;
     const eaves = rings.map((rr, ri) => offsetRing(rr, signs[ri], overhang));
     let roofDone = false;
@@ -500,6 +509,7 @@ function buildGround(f: CityFile) {
   let SURF = 0;
   const Surf: number[] = [];
   const vert = (x: number, z: number, c: [number, number, number]) => { P.p2(x, z); Col.push3(c); Surf.push(SURF); return P.n / 2 - 1; };
+  let deck: ReturnType<typeof deckTop> | null = null;
 
   const quad = (ax: number, az: number, bx: number, bz: number, w: number, c: [number, number, number], ext = 0) => {
     const dx = bx - ax, dz = bz - az, l = Math.hypot(dx, dz);
@@ -596,8 +606,8 @@ function buildGround(f: CityFile) {
     const n = R[i + 4];
     const ids = R.slice(i + 5, i + 5 + n);
     const w = R[i + 1] / 10;
-    // a road in a tunnel is driven but not drawn: no kerbs, markings or lamps over it
-    if (R[i + 2] & 32) { i += 5 + n; continue; }
+    // a road in a tunnel is driven but not drawn: no kerbs, markings or lamps over it; one on a deck is drawn with it
+    if (R[i + 2] & (32 | 2048)) { i += 5 + n; continue; }
     roads.push({ cls: R[i], w, flags: R[i + 2], ids });
     for (let k = 0; k < ids.length; k++) {
       if (k > 0 && ids[k] !== ids[k - 1]) degree[ids[k]]++;
@@ -856,10 +866,13 @@ function buildGround(f: CityFile) {
     }
   }
   void degree;
+  // the decks' top (each vertex at the deck's height): not in the ground, which is paint laid in order without depth,
+  // but handed over on its own and drawn with the street's material over everything under it
+  if (f.asphalt.deck?.rings.length) deck = deckTop(f.asphalt.deck, new Decks(f.graph), f.asphalt.deckSide);
   const xz = P.out();
   const xyz = new Float32Array((xz.length / 2) * 3);
   for (let k = 0, j = 0; k < xz.length; k += 2, j += 3) { xyz[j] = xz[k]; xyz[j + 2] = xz[k + 1]; }
-  return { ground: { position: xyz, color: Col.out(), index: I.out(), surf: Uint8Array.from(Surf) } as GroundBuffers, dashes, zebras };
+  return { ground: { position: xyz, color: Col.out(), index: I.out(), surf: Uint8Array.from(Surf) } as GroundBuffers, dashes, zebras, deck };
 }
 
 // ---------------- contact shadow skirts around every footprint ----------------
@@ -920,7 +933,7 @@ function buildSkirts(f: CityFile): SkirtBuffers {
 function buildTrees(f: CityFile): { trees: Float32Array; street: number; stats: Record<string, number> } {
   const road = new Surface({ coords: f.asphalt.coords, rings: f.asphalt.rings });
   const paths = f.footways ? new Surface(f.footways) : null;
-  const houses = new Footprints(f.buildings);
+  const houses = new Footprints(withDecks(f.buildings, f.asphalt.deck, new Decks(f.graph), f.asphalt.deckSide));
   // trunks keep off the roads, the footpaths and the houses
   const blocked = withFootprints({ isRoad: (x: number, y: number) => road.isRoad(x, y) || (paths ? paths.isRoad(x, y) : false) }, houses);
   const out = new F32();
@@ -1081,7 +1094,7 @@ self.onmessage = async (e: MessageEvent<{ url?: string; next?: boolean; detail?:
     const groundHere = does('ground') || (only === 'pavement' && next && sw.drops);
     if (groundHere) {
       if (does('ground')) post({ type: 'progress', stage: 'Paving streets', value: 0.7 });
-      const { ground, dashes, zebras } = buildGround(f);
+      const { ground, dashes, zebras, deck } = buildGround(f);
       const skirt = buildSkirts(f);
       part('ground and skirts');
       if (!only) post({ type: 'progress', stage: 'Planting trees', value: 0.88 });
@@ -1094,6 +1107,31 @@ self.onmessage = async (e: MessageEvent<{ url?: string; next?: boolean; detail?:
         part('ground aux');
         Object.assign(build, { ground, skirt, roadMarks } satisfies Partial<CityBuild>);
         Object.assign(stats, { groundTris: ground.index.length / 3, dashes, zebras });
+        // the decks' edges, undersides, embankments, piers and railings (src/city/decks.ts): piers stand clear of the
+        // street's surface and of the tram tracks under the deck
+        if (deck && f.asphalt.deck) {
+          const street = new Surface({ coords: f.asphalt.coords, rings: f.asphalt.rings });
+          const tracks = tramLinesOf(f.trams);
+          const clear = (x: number, z: number) => {
+            for (let dx = -2; dx <= 2; dx += 2) for (let dz = -2; dz <= 2; dz += 2) if (street.isRoad(x + dx, z + dz)) return false;
+            for (const l of tracks) for (let k = 0; k + 3 < l.length; k += 2) {
+              const ax = l[k], az = l[k + 1], vx = l[k + 2] - ax, vz = l[k + 3] - az, t = Math.max(0, Math.min(1, ((x - ax) * vx + (z - az) * vz) / (vx * vx + vz * vz || 1)));
+              if (Math.hypot(ax + vx * t - x, az + vz * t - z) < 4) return false;
+            }
+            return true;
+          };
+          const { stats: ds, lamps: deckLamps, ...decks } = deckStructure(f.asphalt.deck, new Decks(f.graph), deck, clear, f.asphalt.deckSide);
+          build.deckLamps = deckLamps;
+          transfer.push(deckLamps.buffer);
+          // (the carriageway in the street's asphalt, the pavement and car park beside it in the pavement's stone)
+          const n = deck.position.length / 3, color = new Uint8Array(n * 3), surf = new Uint8Array(n);
+          for (let k = 0; k < n; k++) { color.set(deck.side[k] ? G.sidewalk : G.asphalt, k * 3); surf[k] = deck.side[k] ? 3 : 1; }
+          build.decks = decks;
+          build.deckTop = { position: deck.position, index: deck.index, color, surf };
+          stats.deckTris = decks.index.length / 3 + deck.index.length / 3;
+          Object.assign(stats, { deckEdges: ds.edges, deckRailing: ds.railing, deckKerbs: ds.kerbs, deckPiers: ds.piers, deckAbutments: ds.abutments, deckSteep: ds.steep, deckSlabLamps: ds.lamps });
+          transfer.push(decks.position.buffer, decks.normal.buffer, decks.color.buffer, decks.index.buffer, deck.position.buffer, deck.index.buffer, color.buffer, surf.buffer);
+        }
         transfer.push(ground.position.buffer, ground.color.buffer, ground.index.buffer, ground.surf.buffer, skirt.position.buffer, skirt.alpha.buffer, skirt.index.buffer);
         if (roadMarks) for (const m of [roadMarks.strip, roadMarks.paint]) transfer.push(m.position.buffer, m.uv.buffer, m.a.buffer, m.b.buffer, m.c.buffer, m.index.buffer);
         if (ground.aux) transfer.push(ground.aux.buffer);

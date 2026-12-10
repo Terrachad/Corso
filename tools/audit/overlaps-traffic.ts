@@ -42,7 +42,6 @@ const TRAM_IDS = 16_000_000;
 
 const city = JSON.parse(readFileSync('public/data/milano.json', 'utf8'));
 /** per road: the map's bridge flag (bit 4), for the decks (src/sim/decks.ts) */
-const BRIDGE = (() => { const R = city.graph.roads, out = []; for (let i = 0; i < R.length; i += 5 + R[i + 4]) out.push(R[i + 2] & 4 ? 1 : 0); return out; })();
 const lm = city.landmarks.map(([label, x, y]) => ({ label, x: x / 10, y: y / 10 }));
 const bj = JSON.parse(readFileSync(BRAIN, 'utf8')).brain;
 
@@ -133,9 +132,9 @@ for (const seed of SEEDS) {
     return rd >= 0 ? city.names[st.roadName[rd]] ?? 'unnamed' : '?';
   };
   // levels, counted here whatever the simulation does: the street 0, a tunnel 1 and its mouth 2 (Streets.levelAt), a
-  // bridge deck over another road 3 and where it lands 4 (decks.ts, from the map's bridge flags). A car on the Cavalcavia
+  // deck 3 and where it is low 4 (decks.ts, from the map's raised roads and their heights). A car on the Cavalcavia
   // Eugenio Bussa and one on Via Giuseppe Ferrari under it are not inside each other
-  const decks = new Decks(st, BRIDGE);
+  const decks = new Decks(st, st.roadDeck);
   const routeLevel = (r, s, x, y) => {
     let l = st.levelAt(r, s, x, y);
     if (l !== 0) return l;
@@ -153,7 +152,7 @@ for (const seed of SEEDS) {
   const openD = new Map();    // the same for the drawn models' outlines
   const parkedGrid = new Map();
   if (w.parked) for (const [i, p] of w.parked.spots.entries()) {
-    const b = { kind: 'parked', id: PARKED_IDS + i, x: p.x, y: p.z, h: p.h, l: CAR.length, w: CAR.width, lvl: pointLevel(p.x, p.z), v: 0, dl: DRAWN[parkedModel(p.t)][0], dw: DRAWN[parkedModel(p.t)][1] };
+    const b = { kind: 'parked', id: PARKED_IDS + i, x: p.x, y: p.z, h: p.h, l: CAR.length, w: CAR.width, lvl: p.lvl ?? pointLevel(p.x, p.z), v: 0, dl: DRAWN[parkedModel(p.t)][0], dw: DRAWN[parkedModel(p.t)][1] };
     const key = (Math.floor(b.x / 12) + 4096) * 8192 + Math.floor(b.y / 12) + 4096;
     (parkedGrid.get(key) ?? parkedGrid.set(key, []).get(key)).push(b);
   }

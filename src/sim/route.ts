@@ -3,6 +3,8 @@
 import type { Streets } from './streets';
 import { hyp } from './fmath';
 import { bodyOnRoad } from './vehicle';
+import { ON_STREET, ON_DECK, ON_BOTH } from './surface';
+import { LOW_DECK } from './decks';
 
 const STEP = 2;
 
@@ -10,10 +12,12 @@ const STEP = 2;
 export const URBAN_LIMIT = 13.9;
 
 /** Drivable surface used to validate turning arcs (set once by whoever builds the world). */
-let ROAD: { isRoad(x: number, y: number): boolean } | null = null;
+let ROAD: { isRoad(x: number, y: number): boolean; isRoadOn?(x: number, y: number, on: number): boolean } | null = null;
+/** (the road of one level, for the body tests: Surface.isRoadOn through a reused view) */
+const LEVEL_VIEW = { on: 3, isRoad(x: number, y: number) { return ROAD!.isRoadOn ? ROAD!.isRoadOn(x, y, this.on) : ROAD!.isRoad(x, y); } };
 /** audits: corners whose arc was cut short or not found (tools/audit/tightplans.ts) */
 export const ROUTE_DEBUG = { on: false, corners: [] as Record<string, number | boolean>[] };
-export function setRouteSurface(r: { isRoad(x: number, y: number): boolean } | null) { ROAD = r; }
+export function setRouteSurface(r: { isRoad(x: number, y: number): boolean; isRoadOn?(x: number, y: number, on: number): boolean } | null) { ROAD = r; }
 
 /** the room a lane line keeps to the kerb where the street has it (half a car and 0.7 m), and the most it is eased for
  *  it (m); LANE_COMFORT=0 turns it off. Parked cars keep clear of the eased lanes (parking.ts) */
@@ -51,6 +55,14 @@ export class Route {
    * bend tighter than a car can follow are not; the map checker lists where (tools/world/check-map.ts)
    */
   readonly offRoadAt: number[] = [];
+  /**
+   * per sample: the ground its car reads (Surface ON_STREET, ON_DECK, ON_BOTH): a raised road's samples are on its deck,
+   * or on both grounds where it is lower than LOW_DECK (near its foot). The level a car is fitted, sensed, scored and
+   * met on (Streets.levelAt, obstacles.ts levelsMeet).
+   */
+  readonly on: Uint8Array;
+  /** per sample: the height of the road there (m): 0 on the street, a deck's height on a raised road */
+  readonly z: Float32Array;
   /** distances along the route where it enters a ring from a street that isn't one (merges) */
   readonly merges: number[] = [];
   /** half the width of the ring street at each merge: the give-way line is that far before the merge node */
@@ -87,6 +99,18 @@ export class Route {
       ux.push(dx / l); uy.push(dy / l); len.push(l);
     }
     this.streets = seen;
+    // the pieces on a deck (a raised road): the line is fitted, and its car tested, on the ground of its own level, so a
+    // lane under a deck is never fitted onto the deck's surface above it, nor a deck's onto the street below
+    const segDeck = new Uint8Array(Math.max(0, n - 1));
+    let anyDeck = false;
+    for (let k = 0; k + 1 < n; k++) { const rd = streets.roadBetween(nodes[k], nodes[k + 1]); if (rd >= 0 && streets.roadDeck?.[rd]) { segDeck[k] = 1; anyDeck = true; } }
+    /** the ground a node's neighbourhood reads: street 1, deck 2 (high), both 3 (a deck low near its foot) */
+    const nodeOn = (k: number) => {
+      if (!anyDeck) return ON_STREET;
+      let on = 0;
+      for (const sg of [k - 1, k]) if (sg >= 0 && sg + 1 < n) on |= segDeck[sg] ? (streets.z[nodes[k]] < LOW_DECK ? ON_BOTH : ON_DECK) : ON_STREET;
+      return on || ON_STREET;
+    };
     // 1) lane vertices: where consecutive offset lines meet (right-hand normal with y south is (-uy, ux))
     const vx: number[] = [], vy: number[] = [];
     for (let k = 0; k < n; k++) {
@@ -191,6 +215,12 @@ export class Route {
       let arc: number[] | null = null;
       // (first the arcs along which the car's whole body stays on the road, as the crash test has it; where none
       // does, the widest along which a band across the line does, as before)
+      if (ROAD) {
+        // (the knot's level: the nearest lane vertex's)
+        let kk = 0, bd = Infinity;
+        for (let v = 0; v < n; v++) { const d = (vx[v] - kx[k]) ** 2 + (vy[v] - ky[k]) ** 2; if (d < bd) { bd = d; kk = v; } }
+        LEVEL_VIEW.on = nodeOn(kk);
+      }
       for (const body of ROUTE_BODY && ROAD ? [true, false] : [false]) for (let R = Math.min(Rfit, Rcap); R >= 2.5 && !arc; R *= 0.8) {
         const T = R * tanH;
         const sx = kx[k] - dix * T, sy = ky[k] - diy * T;
@@ -205,8 +235,8 @@ export class Route {
           const px = cx + Math.cos(a) * R, py = cy + Math.sin(a) * R;
           if (ROAD) {
             const rx = Math.cos(a), ry = Math.sin(a); // radial = across the path
-            if (!ROAD.isRoad(px, py) || !ROAD.isRoad(px + rx * 1.0, py + ry * 1.0) || !ROAD.isRoad(px - rx * 1.0, py - ry * 1.0)) ok = false;
-            else if (body && !bodyOnRoad(ROAD, px, py, -ry * side, rx * side)) ok = false;
+            if (!LEVEL_VIEW.isRoad(px, py) || !LEVEL_VIEW.isRoad(px + rx * 1.0, py + ry * 1.0) || !LEVEL_VIEW.isRoad(px - rx * 1.0, py - ry * 1.0)) ok = false;
+            else if (body && !bodyOnRoad(LEVEL_VIEW, px, py, -ry * side, rx * side)) ok = false;
           }
           out.push(px, py);
         }
@@ -232,6 +262,8 @@ export class Route {
       this.x[q] = ptsX[seg] + (ptsX[seg + 1] - ptsX[seg]) * t;
       this.y[q] = ptsY[seg] + (ptsY[seg + 1] - ptsY[seg]) * t;
     }
+    // (each sample's level, from the nodes as the line now stands: the fitting below reads it, see segDeck)
+    const fitOn = this.levels(streets, nodes, this.mapNodes(vx, vy, n), segDeck, anyDeck).on;
     // 5) keep-on-road rule: any sample whose car-wide band touches the kerb is nudged sideways to the
     //    nearest place where it fits, then the nudges are smoothed so the line stays fluid
     if (ROAD) {
@@ -241,11 +273,11 @@ export class Route {
       // (the body at the sample and half a metre and a metre either way along the line: samples are 2 m apart, and a
       // house's corner between two of them met the body's corner as it passed)
       const bodyAround = (x: number, y: number, tx: number, ty: number) => {
-        for (const d of [0, -1, -0.5, 0.5, 1]) if (!bodyOnRoad(ROAD!, x + tx * d, y + ty * d, tx, ty)) return false;
+        for (const d of [0, -1, -0.5, 0.5, 1]) if (!bodyOnRoad(LEVEL_VIEW, x + tx * d, y + ty * d, tx, ty)) return false;
         return true;
       };
       const fits = (x: number, y: number, nx: number, ny: number) =>
-        ROAD!.isRoad(x, y) && ROAD!.isRoad(x + nx * 1.1, y + ny * 1.1) && ROAD!.isRoad(x - nx * 1.1, y - ny * 1.1) && (!ROUTE_BODY || bodyAround(x, y, ny, -nx));
+        LEVEL_VIEW.isRoad(x, y) && LEVEL_VIEW.isRoad(x + nx * 1.1, y + ny * 1.1) && LEVEL_VIEW.isRoad(x - nx * 1.1, y - ny * 1.1) && (!ROUTE_BODY || bodyAround(x, y, ny, -nx));
       // per sample: the side a tight turn bends to (1 right, -1 left, 0 none: under 12 m radius over 8 m of line)
       const turnSide = new Int8Array(m);
       for (let q = 2; q + 2 < m; q++) {
@@ -257,6 +289,7 @@ export class Route {
         if (Math.abs(Math.atan2(cr, dt)) > 4 / 12) turnSide[q] = cr > 0 ? 1 : -1; // y south: + bends right
       }
       for (let q = 0; q < m; q++) {
+        LEVEL_VIEW.on = fitOn[q];
         const a = Math.max(0, q - 1), b = Math.min(m - 1, q + 1);
         let tx = this.x[b] - this.x[a], ty = this.y[b] - this.y[a];
         const l = hyp(tx, ty) || 1; tx /= l; ty /= l;
@@ -271,16 +304,16 @@ export class Route {
           if (!COMFORT_MAX) continue;
           const x = this.x[q], y = this.y[q], ts = turnSide[q];
           const Rr = ts === 1 ? COMFORT_TURN : COMFORT_KERB, Rl = ts === -1 ? COMFORT_TURN : COMFORT_KERB;
-          const rOk = ROAD!.isRoad(x + nx * Rr, y + ny * Rr), lOk = ROAD!.isRoad(x - nx * Rl, y - ny * Rl);
+          const rOk = LEVEL_VIEW.isRoad(x + nx * Rr, y + ny * Rr), lOk = LEVEL_VIEW.isRoad(x - nx * Rl, y - ny * Rl);
           if (rOk === lOk) continue;
           const dir = rOk ? 1 : -1, Rfar = dir > 0 ? Rr : Rl, Rnear = dir > 0 ? Rl : Rr;
           const most = ts ? COMFORT_TURN_MAX : COMFORT_MAX;
           let best = 0;
           for (let d = 0.1; d <= most + 1e-9; d += 0.1) {
             const cx = x + nx * dir * d, cy = y + ny * dir * d;
-            if (!ROAD!.isRoad(cx + nx * dir * Rfar, cy + ny * dir * Rfar)) break; // the roomy side keeps its room too
+            if (!LEVEL_VIEW.isRoad(cx + nx * dir * Rfar, cy + ny * dir * Rfar)) break; // the roomy side keeps its room too
             best = d;
-            if (ROAD!.isRoad(cx - nx * dir * Rnear, cy - ny * dir * Rnear)) break;
+            if (LEVEL_VIEW.isRoad(cx - nx * dir * Rnear, cy - ny * dir * Rnear)) break;
           }
           shift[q] = dir * best;
           continue;
@@ -300,6 +333,7 @@ export class Route {
       const X0 = this.x.slice(), Y0 = this.y.slice();
       for (let q = 0; q < m; q++) {
         if (!sm[q]) continue;
+        LEVEL_VIEW.on = fitOn[q];
         const a = Math.max(0, q - 1), b = Math.min(m - 1, q + 1);
         let tx = X0[b] - X0[a], ty = Y0[b] - Y0[a];
         const l = hyp(tx, ty) || 1; tx /= l; ty /= l;
@@ -316,12 +350,13 @@ export class Route {
     if (ROAD && ROUTE_BODY && m > 1) {
       const eased = new Float64Array(m);
       const misses = (q: number, ox: number, oy: number) => {
+        LEVEL_VIEW.on = fitOn[q] | fitOn[q + 1];
         const ax = this.x[q] + ox, ay = this.y[q] + oy, bx = this.x[q + 1] + ox, by = this.y[q + 1] + oy;
         const L = hyp(bx - ax, by - ay);
         if (L < 1e-6) return 0;
         const hx = (bx - ax) / L, hy = (by - ay) / L;
         let n = 0;
-        for (let t = 0; t <= L + 1e-6; t += 0.5) if (!bodyOnRoad(ROAD!, ax + hx * t, ay + hy * t, hx, hy)) n++;
+        for (let t = 0; t <= L + 1e-6; t += 0.5) if (!bodyOnRoad(LEVEL_VIEW, ax + hx * t, ay + hy * t, hx, hy)) n++;
         return n;
       };
       for (let pass = 0; pass < 8; pass++) {
@@ -344,11 +379,6 @@ export class Route {
     this.s = new Float64Array(m);
     for (let i = 1; i < m; i++) this.s[i] = this.s[i - 1] + hyp(this.x[i] - this.x[i - 1], this.y[i] - this.y[i - 1]);
     this.length = this.s[m - 1] ?? 0;
-    if (ROAD) for (let d = 0; d <= this.length; d += 0.5) {
-      if (this.bodyAt(d)) continue;
-      const last = this.offRoadAt[this.offRoadAt.length - 1];
-      if (last === undefined || d - last >= 2) this.offRoadAt.push(d);
-    }
     // tightest bend: circle through samples two apart (≈4 m chords), so resampling noise doesn't count
     let minR = Infinity;
     for (let q = 2; q + 2 < m; q++) {
@@ -360,18 +390,7 @@ export class Route {
     }
     this.minRadius = minR;
     // each route node maps to the sample nearest its lane vertex (searching forward, in order)
-    this.nodeSample = [];
-    let from = 0;
-    for (let k = 0; k < n; k++) {
-      let best = from, bd = Infinity;
-      for (let q = from; q < m && q < from + 80; q++) {
-        const d = (this.x[q] - vx[k]) ** 2 + (this.y[q] - vy[k]) ** 2;
-        if (d < bd) { bd = d; best = q; }
-      }
-      if (k === n - 1) best = m - 1;
-      this.nodeSample.push(best);
-      from = best;
-    }
+    this.nodeSample = this.mapNodes(vx, vy, n);
     // the speed limit and one-lane roads along the way (a road's limit holds from the node where it begins)
     this.vlim = new Float32Array(m).fill(URBAN_LIMIT);
     this.oneLane = new Uint8Array(m);
@@ -380,6 +399,14 @@ export class Route {
       if (rd < 0) continue;
       this.vlim.fill(streets.roadLimit[rd], this.nodeSample[k], this.nodeSample[k + 1] + 1);
       this.oneLane.fill(streets.roadOneLane[rd], this.nodeSample[k] + (k > 0 ? 1 : 0), this.nodeSample[k + 1] + 1);
+    }
+    // the level and the height along the way (a raised road's nodes carry the deck's height)
+    ({ on: this.on, z: this.z } = this.levels(streets, nodes, this.nodeSample, segDeck, anyDeck));
+    // the body along the line, on each sample's own level (after the levels are known)
+    if (ROAD) for (let d = 0; d <= this.length; d += 0.5) {
+      if (this.bodyAt(d)) continue;
+      const last = this.offRoadAt[this.offRoadAt.length - 1];
+      if (last === undefined || d - last >= 2) this.offRoadAt.push(d);
     }
     this.ring = new Uint8Array(m);
     for (let k = 0; k + 1 < n; k++) {
@@ -395,6 +422,38 @@ export class Route {
 
   get size() { return this.x.length; }
 
+  /** each route node's sample: the one nearest its lane vertex, searching forward, in order */
+  private mapNodes(vx: number[], vy: number[], n: number) {
+    const out: number[] = [], m = this.x.length;
+    let from = 0;
+    for (let k = 0; k < n; k++) {
+      let best = from, bd = Infinity;
+      for (let q = from; q < m && q < from + 80; q++) {
+        const d = (this.x[q] - vx[k]) ** 2 + (this.y[q] - vy[k]) ** 2;
+        if (d < bd) { bd = d; best = q; }
+      }
+      if (k === n - 1) best = m - 1;
+      out.push(best);
+      from = best;
+    }
+    return out;
+  }
+
+  /**
+   * Per sample, the ground it reads and its height: a deck's samples between their two nodes' heights, on the deck
+   * where it is high and on both grounds where it is lower than LOW_DECK (near its foot: a car there meets the
+   * street's cars and reads the street's kerbs as well as its own); the street's samples on the street.
+   */
+  private levels(streets: Streets, nodes: number[], ns: number[], segDeck: Uint8Array, anyDeck: boolean) {
+    const m = this.x.length, on = new Uint8Array(m).fill(ON_STREET), z = new Float32Array(m);
+    if (anyDeck) for (let k = 0; k + 1 < nodes.length; k++) {
+      if (!segDeck[k]) continue;
+      const q0 = ns[k], q1 = ns[k + 1], za = streets.z[nodes[k]], zb = streets.z[nodes[k + 1]];
+      for (let q = q0; q <= q1; q++) { const h = za + ((zb - za) * (q - q0)) / Math.max(1, q1 - q0); z[q] = h; on[q] = h < LOW_DECK ? ON_BOTH : ON_DECK; }
+    }
+    return { on, z };
+  }
+
   private bodyHint = 0;
 
   /**
@@ -409,7 +468,9 @@ export class Route {
     if (s + 0.5 <= this.length) this.at(s + 0.5, q, i);
     else { this.at(s - 0.5, q, i); q.x = 2 * p.x - q.x; q.y = 2 * p.y - q.y; }
     const l = hyp(q.x - p.x, q.y - p.y) || 1;
-    return bodyOnRoad(ROAD, p.x, p.y, (q.x - p.x) / l, (q.y - p.y) / l);
+    // (on the sample's own level: a deck's, the street's, or both at a ramp's foot)
+    LEVEL_VIEW.on = this.on ? this.on[i] : ON_BOTH;
+    return bodyOnRoad(LEVEL_VIEW, p.x, p.y, (q.x - p.x) / l, (q.y - p.y) / l);
   }
 
   /** Does a car placed at arc length s, as Agent.start places it (facing the line 3 m on), stand wholly on the road? */
@@ -418,7 +479,16 @@ export class Route {
     const p = { x: 0, y: 0 }, q = { x: 0, y: 0 };
     this.at(s, p); this.at(s + 3, q);
     const h = Math.atan2(q.y - p.y, q.x - p.x);
-    return bodyOnRoad(ROAD, p.x, p.y, Math.cos(h), Math.sin(h));
+    LEVEL_VIEW.on = this.on ? this.on[this.sampleAt(s)] : ON_BOTH;
+    return bodyOnRoad(LEVEL_VIEW, p.x, p.y, Math.cos(h), Math.sin(h));
+  }
+
+  /** the road's height at distance s along the route (m: a deck's, 0 on the street), between samples */
+  zAt(s: number) {
+    const i = this.sampleAt(s), j = Math.min(this.size - 1, i + 1);
+    if (j === i || (!this.z[i] && !this.z[j])) return this.z[i];
+    const t = Math.max(0, Math.min(1, (s - this.s[i]) / (this.s[j] - this.s[i] || 1)));
+    return this.z[i] + (this.z[j] - this.z[i]) * t;
   }
 
   /** sample index at distance s along the route (binary search) */

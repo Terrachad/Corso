@@ -43,6 +43,9 @@ const PAINT = /livrea|pintura|color\.0|paint|body/i;
 /** the stand-ins' material: only its depth is ever drawn */
 const CASTER = new THREE.MeshBasicMaterial({ colorWrite: false });
 
+/** (a car's pitch on a ramp: about its own across axis, its nose along +x) */
+const PITCH = new THREE.Quaternion(), ACROSS = new THREE.Vector3(0, 0, 1);
+
 export class ModelFleet {
   readonly mesh = new THREE.Group();
   /** full detail within this distance of the camera, the 'mid' copy up to farFrom, the 'far' copy beyond */
@@ -235,13 +238,15 @@ export class ModelFleet {
     if (p.paint) p.mesh.setColorAt(i, color);
   }
 
-  /** `roll`: distance driven (m); `steer`: front-wheel angle (rad, + = right). */
-  add(x: number, z: number, heading: number, color: number | THREE.Color, type: string, distance = 0, steer = 0) {
+  /** `roll`: distance driven (m); `steer`: front-wheel angle (rad, + = right); `y`: the road's height (a deck's);
+   *  `pitch`: the road's slope under the car (rad, + = nose up, on a ramp) */
+  add(x: number, z: number, heading: number, color: number | THREE.Color, type: string, distance = 0, steer = 0, y = 0, pitch = 0) {
     const model = this.models.get(type) ?? this.models.values().next().value;
     if (!model) return;
     if (typeof color === 'number') this.c.setHex(color); else this.c.copy(color);
     this.q.setFromAxisAngle(this.up, -heading);
-    this.m.compose(this.p.set(x, 0, z), this.q, this.one);
+    if (pitch) this.q.multiply(PITCH.setFromAxisAngle(ACROSS, pitch));
+    this.m.compose(this.p.set(x, y, z), this.q, this.one);
     if (model.caster) model.caster.setMatrixAt(model.caster.count++, this.m);
     const d = Math.hypot(x - this.cam.x, this.cam.y, z - this.cam.z);
     const list = CULL.proof ? model.near : d > this.flatFrom && model.flat.length ? model.flat : d > this.farFrom && model.far.length ? model.far : d > this.nearFrom && model.mid.length ? model.mid : model.near;

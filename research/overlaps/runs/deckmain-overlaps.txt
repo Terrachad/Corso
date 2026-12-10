@@ -1,0 +1,60 @@
+simulated car: 4.3 x 1.85 m (the outline counted here); its body for collisions: two circles r 1.05 m at +-1.15 m, 4.40 x 2.10 m, touching below 1.89 m between circle centres (4.19 m nose to tail, 1.89 m side by side)
+  drawn cars/fiat_500.glb        3.66 x 1.89 m (h 1.85), centre off 0.00 along, 0.00 across
+  drawn cars/punto.glb           4.07 x 1.94 m (h 1.48), centre off 0.00 along, 0.00 across
+  drawn cars/prius.glb           4.50 x 2.01 m (h 1.63), centre off 0.00 along, 0.00 across  LONGER than the simulated car by 0.20 m
+  drawn cars/fiat_500.atlas.glb  3.66 x 1.89 m (h 1.84), centre off 0.00 along, 0.00 across
+  drawn cars/punto.atlas.glb     4.10 x 1.94 m (h 1.49), centre off -0.01 along, 0.00 across
+  drawn cars/prius.atlas.glb     4.59 x 2.01 m (h 1.63), centre off -0.05 along, 0.00 across  LONGER than the simulated car by 0.29 m
+  drawn hero.glb                 3.77 x 2.11 m (h 1.89), centre off -0.04 along, 0.05 across
+seed 1: 10 min, 0 overlaps (>= 0.15 m), hero crashes 0, steps undone (would have driven into): {}
+seed 2: 10 min, 3 overlaps (>= 0.15 m), hero crashes 0, steps undone (would have driven into): {"tram":338,"car":3,"network car":1}
+seed 3: 10 min, 0 overlaps (>= 0.15 m), hero crashes 0, steps undone (would have driven into): {"tram":200}
+seed 4: 10 min, 0 overlaps (>= 0.15 m), hero crashes 0, steps undone (would have driven into): {"tram":172}
+seed 5: 10 min, 3 overlaps (>= 0.15 m), hero crashes 3, steps undone (would have driven into): {"tram":904,"car":1287}
+seed 6: 10 min, 2 overlaps (>= 0.15 m), hero crashes 0, steps undone (would have driven into): {"tram":233,"car":116}
+
+6 seeds x 10 min: traffic drove 2210.5 car-km; 8 overlaps of 0.15 m or more (16 touches below), 0.004 per car-km; 4 within 160 m of the network's car
+grade-separated, not counted: 1 pairs overlapping in plan with a bridge deck between them (levels a/b; 3 a deck, 4 where it lands):
+  seed 3 t 592.13-593.2 @-353.9,-1596 levels 3/0
+traffic steps undone because they would have driven into something: tram 1847 (0.84/car-km), car 1406 (0.64/car-km), network car 1 (0.00/car-km)
+  in 31 runs (a car's undone steps less than 0.5 s apart); the longest:
+    seed 5 t 284.87-299.7 car 1000011 x442 into 1000106 @-1775.5,-259.6 Largo Quinto Alpini (waits on 0, passing 1000106, aside 0) dHero 618
+    seed 5 t 285.7-299.7 car 1000106 x420 into 1000011 @-1775.5,-263.2 Via Vincenzo Monti (waits on 1000029, passing 1000011, aside 0.36) dHero 617
+    seed 5 t 374.63-388.3 car 1000028 x403 into 1000020 @-1643.5,-980.3 Corso Sempione (waits on 0, passing 1000020, aside 0) dHero 433
+    seed 2 t 80.83-88.9 car 1000109 x243 into 16000112 @-1640.9,-125.2 Via Vincenzo Monti (waits on 0, passing 0, aside 0) dHero 329
+    seed 5 t 546.23-554.2 car 1000099 x241 into 16000000 @-696.1,-1126.9 Via Guercino (waits on 0, passing 0, aside 0) dHero 437
+    seed 5 t 524.2-532.2 car 1000073 x239 into 16000096 @-706.1,-837.2 Piazzale Biancamano (waits on 1000122, passing 0, aside 0) dHero 248
+    seed 5 t 6.73-14.5 car 1000092 x230 into 16000080 @-1433.4,95.7 Via Aurelio Saffi (waits on 0, passing 0, aside 0) dHero 466
+    seed 3 t 489.93-496.8 car 1000090 x199 into 16000064 @-706.9,-834 Piazzale Biancamano (waits on 0, passing 0, aside 0) dHero 356
+
+class                                  n  /car-km  in view  >=0.5m  mean s  deepest
+car-tram: alongside, same way          2    0.001        0       0     8.1     0.19
+hero-car: across                       2    0.001        2       0     0.5     0.29
+hero-car: side-by-side                 2    0.001        2       2     1.1     0.61
+car-tram: across                       1    0.000        0       0     9.0     0.16
+car-tram: nose to nose                 1    0.000        0       0     1.1     0.16
+
+by the drawn models (mirrors included): 10 overlaps of 0.15 m or more (0.005 per car-km; car-tram 7, hero-car 3), 4 of them where the simulation's outlines overlap less (prius/tram 3, punto/tram 1)
+
+by pair: car-tram 4 (0.002/car-km, 0 in view), hero-car 4 (0.002/car-km, 4 in view)
+
+tags: junction 6, tracks 5, ring 1
+
+worst spots (25 m):
+  -1650,-125     2  Via Vincenzo Monti  | car-tram: alongside, same way 2
+  -1575,-450     1  Viale Giovanni Milton / Via Mario Pagano  | hero-car: across 1
+  -1225,-875     1  Via Francesco Melzi d'Eril / Via Domenico Cirillo  | hero-car: across 1
+  -1675,-650     1  Via Antonio Canova / Via Abbondio Sangiorgio  | hero-car: side-by-side 1
+  -1675,-625     1  Via Antonio Canova  | hero-car: side-by-side 1
+  -700,-850      1  Piazzale Biancamano  | car-tram: across 1
+  -1425,-575     1  Piazza Sempione  | car-tram: nose to nose 1
+
+deepest:
+  seed 5 t 246.33 0.7 s depth 0.61 hero-car: side-by-side [] movers hero @-1681.1,-635.7 hero5 Via Antonio Canova / car1000031 Via Antonio Canova dHero 2
+  seed 5 t 237.87 1.5 s depth 0.60 hero-car: side-by-side [junction] movers hero+car @-1683.8,-646.7 hero5 Via Antonio Canova / car1000010 Via Abbondio Sangiorgio dHero 2
+  seed 2 t 183.37 0.4 s depth 0.29 hero-car: across [junction tracks] movers hero @-1570.2,-443.8 hero2 Viale Giovanni Milton / car1000107 Via Mario Pagano dHero 2
+  seed 2 t 361.47 0.4 s depth 0.21 hero-car: across [junction] movers hero @-1235.7,-885.4 hero2 Via Francesco Melzi d'Eril / car1000049 Via Domenico Cirillo dHero 2
+  seed 2 t 80.77 8.1 s depth 0.19 car-tram: alongside, same way [junction tracks] movers car+tram @-1638.9,-122 car1000109 Via Vincenzo Monti / tram16000112  dHero 328
+  seed 6 t 146 8.1 s depth 0.17 car-tram: alongside, same way [junction tracks] movers car+tram @-1638.4,-121.8 car1000057 Via Vincenzo Monti / tram16000080  dHero 437
+  seed 6 t 116.23 1.1 s depth 0.16 car-tram: nose to nose [tracks] movers tram @-1429.5,-587.1 car1000082 Piazza Sempione / tram16000048  dHero 215
+  seed 5 t 523.23 8.9 s depth 0.16 car-tram: across [ring junction tracks] movers tram @-708.7,-837.7 car1000073 Piazzale Biancamano / tram16000096  dHero 246

@@ -15,8 +15,10 @@ export interface Body {
   module?: { x: number; y: number; h: number };
   moduleLen?: number;
   /** the level it meets others on (set by Obstacles.add): 0 the street, 1 a tunnel, 2 both (at a tunnel's mouth),
-   *  3 a bridge deck over another road, 4 both (where a deck lands; see decks.ts) */
+   *  3 a deck (a raised road), 4 both (where a deck is low, near its foot; see decks.ts LEVEL) */
   lvl?: number;
+  /** a body that stays where it is (a parked car) keeps the level it was given here */
+  fixedLvl?: number;
 }
 
 const CELL = 16;
@@ -46,7 +48,8 @@ export class Obstacles {
   }
 
   add(b: Body) {
-    if (this.underAt) {
+    if (b.fixedLvl !== undefined) { b.under = false; b.lvl = b.fixedLvl; }
+    else if (this.underAt) {
       b.under = this.underAt(b.x, b.y);
       b.lvl = this.roadLevel && b.route ? this.roadLevel(b.route, b.progress ?? 0, b.x, b.y) : b.under ? 1 : this.pointLevel ? this.pointLevel(b.x, b.y) : 0;
     }

@@ -446,14 +446,16 @@ export class Fleet {
     if (this.wheels) { this.wheels[0].count = n; this.wheels[1].count = n; }
   }
 
-  /** `roll`: wheel rotation (rad, distance / radius); `steer`: front-wheel angle (rad, + = right). */
-  add(x: number, z: number, heading: number, color: number | THREE.Color, type: BodyType = 'hatch', scale = 1, roll = 0, steer = 0) {
+  /** `roll`: wheel rotation (rad, distance / radius); `steer`: front-wheel angle (rad, + = right); `y`: the road's height. */
+  add(x: number, z: number, heading: number, color: number | THREE.Color, type: BodyType = 'hatch', scale = 1, roll = 0, steer = 0, y = 0, pitch = 0) {
     const pair = this.meshes.get(type) ?? this.meshes.values().next().value!;
     const far = Math.hypot(x - this.cx, this.cy, z - this.cz) > this.farFrom;
     const im = pair[far ? 1 : 0];
     const i = im.count++;
     this.q.setFromAxisAngle(Fleet.UP, -heading);
-    this.p.set(x, 0, z);
+    // (on a ramp, the car pitched with the road: about its own across axis, its nose along +x)
+    if (pitch) this.q.multiply(this.wq.setFromAxisAngle(Fleet.ACROSS, pitch));
+    this.p.set(x, y, z);
     this.s.setScalar(scale);
     im.setMatrixAt(i, this.m.compose(this.p, this.q, this.s));
     if (typeof color === 'number') this.c.setHex(color); else this.c.copy(color);
@@ -469,6 +471,7 @@ export class Fleet {
     }
   }
   private static ONE = new THREE.Vector3(1, 1, 1);
+  private static ACROSS = new THREE.Vector3(0, 0, 1);
 
   end() {
     for (const pair of this.meshes.values()) for (const im of pair) {

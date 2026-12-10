@@ -54,9 +54,11 @@ export const ARM = 1.9;
  * sides, on the pavement behind the measured kerb; never inside a junction mouth, never next to a signal.
  * `houses` (src/city/placement.ts): a post whose swan neck would reach into a wall at its height is not planted.
  */
-export function streetLamps(st: Streets, uNight: { value: number }, raster: Raster, degree: Uint16Array, poles: [number, number][], kit?: StreetKitBatches, hung: number[] = [], houses?: Footprints) {
+export function streetLamps(st: Streets, uNight: { value: number }, raster: Raster, degree: Uint16Array, poles: [number, number][], kit?: StreetKitBatches, hung: number[] = [], houses?: Footprints, deckLamps?: ArrayLike<number>) {
   const spots: number[] = [];
   const heads: number[] = [];
+  /** per post: the height it stands at (a deck's) */
+  const ys: number[] = [];
   const spacing = 30;
   // junction nodes and existing poles in a coarse grid for clearance checks
   const CELL = 40;
@@ -76,7 +78,7 @@ export function streetLamps(st: Streets, uNight: { value: number }, raster: Rast
   };
   for (let i = 0; i < st.segA.length; i++) {
     const road = st.segRoad[i];
-    if (st.roadClass[road] > 4 || st.roadTunnel[road]) continue; // (no lamps over a tunnel)
+    if (st.roadClass[road] > 4 || st.roadTunnel[road] || st.roadDeck?.[road]) continue; // (no lamps over a tunnel, nor at grade under a deck)
     const a = st.segA[i], b = st.segB[i];
     const ax = st.x[a], ay = st.y[a], dx = st.x[b] - ax, dy = st.y[b] - ay;
     const len = Math.hypot(dx, dy);
@@ -95,11 +97,43 @@ export function streetLamps(st: Streets, uNight: { value: number }, raster: Rast
       // (the shaft clear of anything overhead up to the lantern, and the neck, 1.9 m back over the road at 8.2 to 9.5 m,
       // clear of the walls at that height)
       if (houses && (!houses.clear(spot[0], spot[1], 0.25, 0, 9.5) || houses.firstWall(spot[0], spot[1], spot[0] - nx * ARM, spot[1] - ny * ARM, 8.2, 9.5) >= 0)) continue;
-      spots.push(spot[0], spot[1]);
+      spots.push(spot[0], spot[1]); ys.push(0);
       // the swan neck reaches back over the road
       heads.push(Math.atan2(-ny, -nx));
       addPt(spot[0], spot[1], 12);
     }
+  }
+  // on the decks (bridges, ramps): the same posts every 30 m, alternating sides, at the deck's height, 0.6 m in from the
+  // carriageway's edge (on its kerb or the pavement beside it); a deck lower than 2.5 m is lit from the street
+  const deckZ = (a: number, b: number, t: number) => st.z[a] + (st.z[b] - st.z[a]) * t;
+  for (let i = 0; i < st.segA.length; i++) {
+    const road = st.segRoad[i];
+    if (!st.roadDeck?.[road]) continue;
+    const a = st.segA[i], b = st.segB[i];
+    const ax = st.x[a], ay = st.y[a], dx = st.x[b] - ax, dy = st.y[b] - ay;
+    const len = Math.hypot(dx, dy);
+    if (len < 4) continue;
+    const ux = dx / len, uy = dy / len;
+    for (let t = 15 - (i * 7) % 15; t < len; t += 30) {
+      const y = deckZ(a, b, t / len);
+      if (y < 2.5) continue;
+      const side = (Math.floor(t / 30) + i) % 2 ? 1 : -1;
+      const nx = -uy * side, ny = ux * side, off = st.roadWidth[road] / 2 + 0.6;
+      const x = ax + ux * t + nx * off, z = ay + uy * t + ny * off;
+      if (blocked(x, z)) continue;
+      if (houses && (!houses.clear(x, z, 0.25, y + 1.7, y + 9.5) || houses.firstWall(x, z, x - nx * ARM, z - ny * ARM, y + 8.2, y + 9.5) >= 0)) continue;
+      spots.push(x, z); ys.push(y);
+      heads.push(Math.atan2(-ny, -nx));
+      addPt(x, z, 12);
+    }
+  }
+  // and along the outer edge of a deck's slab, where the worker set them (x, z, height, heading)
+  if (deckLamps) for (let i = 0; i + 3 < deckLamps.length; i += 4) {
+    const x = deckLamps[i], z = deckLamps[i + 1], y = deckLamps[i + 2], hd = deckLamps[i + 3];
+    if (blocked(x, z)) continue;
+    if (houses && (!houses.clear(x, z, 0.25, y + 1.7, y + 9.5) || houses.firstWall(x, z, x + Math.cos(hd) * ARM, z + Math.sin(hd) * ARM, y + 8.2, y + 9.5) >= 0)) continue;
+    spots.push(x, z); ys.push(y); heads.push(hd);
+    addPt(x, z, 12);
   }
   const n = spots.length / 2, nh = hung.length / 2;
   const geo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
@@ -113,13 +147,13 @@ export function streetLamps(st: Streets, uNight: { value: number }, raster: Rast
     const lx = spots[i * 2] + Math.cos(a) * 1.9, lz = spots[i * 2 + 1] + Math.sin(a) * 1.9;
     const s = 15 + ((i * 7919) % 5);
     // just above the raised pavements (15 cm): level with them, pool and paving fought for the same depth
-    m.makeScale(s, 1, s).setPosition(lx, 0.2, lz);
+    m.makeScale(s, 1, s).setPosition(lx, ys[i] + 0.2, lz);
     pools.setMatrixAt(i, m);
     lights.push(lx, lz);
     q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), -a);
-    p.set(spots[i * 2], 0, spots[i * 2 + 1]);
+    p.set(spots[i * 2], ys[i], spots[i * 2 + 1]);
     posts.setMatrixAt(i, m.compose(p, q, one));
-    kit?.tall.add('lampione', m.compose(p.setY(KIT_Y), q, one));
+    kit?.tall.add('lampione', m.compose(p.setY(KIT_Y + ys[i]), q, one));
   }
   for (let i = 0; i < nh; i++) {
     const s = 17 + ((i * 7919) % 5);
@@ -159,11 +193,12 @@ export class Headlights {
   begin() { this.mesh.count = 0; LAMP_FIELD.hero.w = 0; }
 
   /** `hero`: the followed car, whose lamps also light what the air pass finds before them */
-  add(x: number, z: number, heading: number, hero = false) {
+  /** `y`: the road's height (a deck's) */
+  add(x: number, z: number, heading: number, hero = false, y = 0) {
     if (hero) LAMP_FIELD.hero.set(x, z, heading, 1);
     if (this.mesh.count >= this.mesh.instanceMatrix.count) return;
     this.q.setFromAxisAngle(Headlights.UP, -heading);
-    this.p.set(x + Math.cos(heading) * 2.1, 0.18, z + Math.sin(heading) * 2.1);
+    this.p.set(x + Math.cos(heading) * 2.1, y + 0.18, z + Math.sin(heading) * 2.1);
     this.mesh.setMatrixAt(this.mesh.count++, this.m.compose(this.p, this.q, this.s));
   }
 

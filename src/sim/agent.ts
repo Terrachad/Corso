@@ -1,6 +1,7 @@
 // A network-driven car: senses, thinks, acts, and keeps score along its route.
 import { Brain } from './brain';
 import { CAR, Vehicle, bodyOnRoad } from './vehicle';
+import { ON_BOTH } from './surface';
 import type { Route } from './route';
 import type { Surface } from './surface';
 import type { Obstacles } from './obstacles';
@@ -237,7 +238,7 @@ export class Agent {
     for (let k = 0; k < RAY_ANGLES.length; k++) {
       const a = c.h + RAY_ANGLES[k];
       const dx = Math.cos(a), dy = Math.sin(a);
-      let d = surface.ray(fx, fy, dx, dy, RAY_LEN);
+      let d = surface.ray(fx, fy, dx, dy, RAY_LEN, this.on);
       this.carRays[k] = RAY_LEN;
       if (obstacles) {
         const car = obstacles.ray(fx, fy, dx, dy, d, this.id, moving);
@@ -318,7 +319,7 @@ export class Agent {
         const g = Math.max(0, dist - CAR.length);
         if (g >= gap) return;
         // line of sight: a radar can't see round a corner block (the line may not leave the road on the way)
-        if (dist > 3 && surface.ray(c.x, c.y, dx / dist, dy / dist, dist) < dist - 2.5) return;
+        if (dist > 3 && surface.ray(c.x, c.y, dx / dist, dy / dist, dist, this.on) < dist - 2.5) return;
         gap = g; close = -(((Math.cos(b.h) * b.v - vx) * dx + (Math.sin(b.h) * b.v - vy) * dy) / Math.max(0.1, dist));
       });
       inp[14] = gap < LEAD_RANGE ? 1 - gap / LEAD_RANGE : 0;
@@ -505,7 +506,7 @@ export class Agent {
     const c = this.car;
     for (let k = 0; k < REAR_RAY_ANGLES.length; k++) {
       const a = c.h + REAR_RAY_ANGLES[k], dx = Math.cos(a), dy = Math.sin(a);
-      let d = surface.ray(c.x, c.y, dx, dy, RAY_LEN);
+      let d = surface.ray(c.x, c.y, dx, dy, RAY_LEN, this.on);
       if (obstacles) d = Math.min(d, obstacles.ray(c.x, c.y, dx, dy, d, this.id));
       inp[27 + k] = 1 - d / RAY_LEN;
     }
@@ -622,8 +623,14 @@ export class Agent {
 
   onRoad(surface: Surface) {
     const c = this.car;
-    return bodyOnRoad(surface, c.x, c.y, Math.cos(c.h), Math.sin(c.h));
+    this.onView.surface = surface; this.onView.on = this.on;
+    return bodyOnRoad(this.onView, c.x, c.y, Math.cos(c.h), Math.sin(c.h));
   }
+
+  /** the ground this car reads where it is on its route: the street's, a deck's or both (Route.on) */
+  get on() { const r = this.route; return r && r.on ? r.on[Math.min(r.on.length - 1, Math.max(0, this.idx))] : ON_BOTH; }
+  /** (the crash test reads the car's own level: a car on a deck is not on the street under it, nor the other way) */
+  private onView = { surface: null as Surface | null, on: ON_BOTH, isRoad(x: number, y: number) { return this.surface!.isRoadOn(x, y, this.on); } };
 
   /** Score used for selection: distance covered, minus sloppy lanes, close calls, crashes and stalls, plus a finishing bonus. */
   fitness() {

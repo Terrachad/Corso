@@ -21,6 +21,8 @@ export class CameraRig {
   ease = 6;
   /** metres added to the height the camera aims at (a low follow view lifts its gaze to show the street ahead) */
   lift = 0;
+  /** metres the whole rig stands above the ground: the road's height under the followed car (a deck), or a view's */
+  raise = 0;
   /** the far plane this rig keeps, where the held city ends (m). The stage pushes the camera's own far plane out to
    *  the far city's 40 km for the drawing alone, so the city's culling takes this one */
   farPlane = 2500;
@@ -166,10 +168,10 @@ export class CameraRig {
     const lookY = Math.min(1.2 + this.distance * 0.02, 6);
     this.camera.position.set(
       this.target.x - Math.cos(this.azimuth) * sp * this.distance,
-      Math.cos(this.polar) * this.distance + lookY,
+      Math.cos(this.polar) * this.distance + lookY + this.raise,
       this.target.z - Math.sin(this.azimuth) * sp * this.distance,
     );
-    this.camera.lookAt(this.target.x, lookY * 0.6 + this.lift, this.target.z);
+    this.camera.lookAt(this.target.x, lookY * 0.6 + this.lift + this.raise, this.target.z);
     const far = Math.max(2500, this.distance * 3 + 2000);
     const near = Math.max(0.5, this.distance * 0.02);
     this.farPlane = far;

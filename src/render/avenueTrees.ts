@@ -154,7 +154,7 @@ export function avenueTrees(inp: AvenueInputs) {
     const cls = R[i], flags = R[i + 2], name = R[i + 3], k = R[i + 4], at = i + 5;
     i += 5 + k;
     // not tunnels, not roundabouts, not service ways
-    if (flags & (32 | 8) || cls > 4 || k < 2) continue;
+    if (flags & (32 | 8 | 2048) || cls > 4 || k < 2) continue;
     const label = name >= 0 ? inp.names[name] ?? '' : '';
     const viale = /^(Viale|Bastioni)\b/.test(label);
     // Milan's corsi are shopping streets without trees, but for a few that were laid out as avenues

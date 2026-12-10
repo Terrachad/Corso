@@ -23,7 +23,7 @@ import { Brain } from '../../src/sim/brain';
 import { setupLikeApp, tramLines } from '../../src/sim/appSetup';
 import { Route } from '../../src/sim/route';
 import { Surface } from '../../src/sim/surface';
-import { CAR } from '../../src/sim/vehicle';
+import { CAR, bodyOnRoad } from '../../src/sim/vehicle';
 import { PARKED_L, PARKED_W } from '../../src/sim/parking';
 import { GroundMap } from '../../src/city/groundMap';
 import { Footprints, GROUND_CLEAR, EAVE, FOREST_CROWNS, FOREST_SPECIES, forestKind, forestTurn, forestStretch, crownDisc, TREE_FOOT, PART_FOOT, CLASSIC_REACH, type Crown } from '../../src/city/placement';
@@ -35,6 +35,9 @@ import { avenueTrees } from '../../src/render/avenueTrees';
 import { streetLife } from '../../src/render/streetLife';
 import { TALL, KERB } from '../../src/render/models/streetKit';
 import { placementRaster } from '../../src/city/placement';
+import { Decks, withDecks } from '../../src/city/decks';
+import { ON_STREET as ON_STREET_ONLY, ON_DECK, ON_BOTH } from '../../src/sim/surface';
+import { levelsMeet, LEVEL } from '../../src/sim/decks';
 
 const t0 = performance.now();
 const secs = () => ((performance.now() - t0) / 1000).toFixed(1);
@@ -66,7 +69,11 @@ setupLikeApp(world, city.trams);
 const st = world.streets, sf = world.surface;
 /** the asphalt that is drawn (the tunnels' surface is driven, not seen) */
 const seen = new Surface({ coords: city.asphalt.coords, rings: city.asphalt.rings });
+/** the houses (for the lanes: a car on a deck passes over the houses lower than it) */
 const fp = new Footprints(city.buildings);
+/** the houses and the decks as solids, as the app places its trees, lamps and poles (src/city/decks.ts withDecks) */
+const decks = new Decks(city.graph);
+const fpPlace = new Footprints(withDecks(city.buildings, city.asphalt.deck, decks, city.asphalt.deckSide));
 const groundMap = new GroundMap(ground.ground);
 const names: string[] = city.names;
 console.log(`world: ${secs()} s`);
@@ -107,12 +114,13 @@ const pk = (x: number, z: number) => (Math.floor(x / 10) + 4096) * 8192 + (Math.
 spots.forEach((s, i) => { const k = pk(s.x, s.z); let l = parkedGrid.get(k); if (!l) parkedGrid.set(k, (l = [])); l.push(i); });
 /** the parked car a car at (x, z) heading h would touch, by the simulation's own test (two circles each), or -1 */
 const R2 = 4 * 1.05 * 1.05 * 0.81, OFF = 1.15;
-const hitParked = (x: number, z: number, h: number) => {
+const hitParked = (x: number, z: number, h: number, lvl: number = LEVEL.street) => {
   const ax = Math.cos(h) * OFF, az = Math.sin(h) * OFF;
   for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
     const l = parkedGrid.get(pk(x + i * 10, z + j * 10));
     if (l) for (const n of l) {
       const b = spots[n], bx = Math.cos(b.h) * OFF, bz = Math.sin(b.h) * OFF;
+      if (!levelsMeet(b.lvl ?? LEVEL.street, lvl)) continue;
       for (let s = -1; s <= 1; s += 2) for (let t = -1; t <= 1; t += 2) { const dx = x + ax * s - (b.x + bx * t), dz = z + az * s - (b.z + bz * t); if (dx * dx + dz * dz < R2) return n; }
     }
   }
@@ -178,8 +186,11 @@ const hitParked = (x: number, z: number, h: number) => {
       let hx = q.x - p.x, hy = q.y - p.y; const l = Math.hypot(hx, hy) || 1; hx /= l; hy /= l;
       count('lane samples');
       const rd = roadAt(s), tunnel = rd >= 0 && st.roadTunnel[rd] === 1;
-      // the body in the lane raster (cells under it)
-      if (!tunnel) for (let a = -HL; a <= HL; a += RES * 0.7) for (let b = -HW; b <= HW; b += RES * 0.7) markLane(p.x + hx * a - hy * b, p.y + hy * a + hx * b);
+      // (on a deck: the body stands at the deck's height, over the ground and what is drawn on it)
+      const on = r.on[r.sampleAt(s)], deck = on === ON_DECK, base = on === ON_STREET_ONLY ? 0 : r.zAt(s);
+      if (deck) count('lane samples on a deck'); else if (on === ON_BOTH) count('lane samples at a ramp foot');
+      // the body in the lane raster (cells under it: the ground's lanes, for what stands on the ground)
+      if (!tunnel && !deck) for (let a = -HL; a <= HL; a += RES * 0.7) for (let b = -HW; b <= HW; b += RES * 0.7) markLane(p.x + hx * a - hy * b, p.y + hy * a + hx * b);
       // (1) a corner off the asphalt: Agent.onRoad
       if (!off && !r.bodyAt(s)) {
         {
@@ -205,11 +216,11 @@ const hitParked = (x: number, z: number, h: number) => {
       // (2) the body in a building (nine points), not in a tunnel
       if (!tunnel && (!inB || !raised)) for (const [L, W] of [[0, 0], [1, 1], [1, -1], [-1, 1], [-1, -1], [1, 0], [-1, 0], [0, 1], [0, -1]]) {
         const x = p.x + hx * HL * L - hy * HW * W, z = p.y + hy * HL * L + hx * HW * W;
-        if (!inB && fp.at(x, z) >= 0 && !sf.isUnder(x, z)) { inB = true; flag('lane.building', p.x, p.y, undefined, label); }
-        if (!raised && fp.at(x, z, GROUND_CLEAR, 1e4) >= 0) { raised = true; flag('lane.underRaised', p.x, p.y, undefined, label); }
+        if (!inB && fp.at(x, z, base, base + GROUND_CLEAR) >= 0 && !sf.isUnder(x, z)) { inB = true; flag('lane.building', p.x, p.y, undefined, label); }
+        if (!raised && fp.at(x, z, base + GROUND_CLEAR, 1e4) >= 0) { raised = true; flag('lane.underRaised', p.x, p.y, undefined, label); }
       }
       // (3) asphalt the city draws as something else (a lawn, a footpath, a square) under the car's corners
-      if (!drawn && !tunnel) for (const [L, W] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+      if (!drawn && !tunnel && !deck) for (const [L, W] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
         const x = p.x + hx * hl * L - hy * hw * W, z = p.y + hy * hl * L + hx * hw * W;
         // (what is drawn there: the ground's surface id, src/city/build.worker.ts. 0 on the asphalt is paint, the lane
         // lines and zebras, and counts as road; 2 lawn, 3 square or pavement, 5 footpath do not)
@@ -221,7 +232,7 @@ const hitParked = (x: number, z: number, h: number) => {
         }
       }
       // (4) a parked car in the way: the simulation's collision test
-      if (!park && !tunnel) { const n = hitParked(p.x, p.y, Math.atan2(hy, hx)); if (n >= 0) { park = true; flag('lane.parkedCar', spots[n].x, spots[n].z, undefined, label); } }
+      if (!park && !tunnel) { const n = hitParked(p.x, p.y, Math.atan2(hy, hx), deck ? LEVEL.deck : on === ON_BOTH ? LEVEL.ramp : LEVEL.street); if (n >= 0) { park = true; flag('lane.parkedCar', spots[n].x, spots[n].z, undefined, label); } }
     }
     count('lanes swept');
     if (untaken) { count('lanes no trip drives (bends under 3.5 m, into dead ends)'); return; }
@@ -285,7 +296,7 @@ const hitParked = (x: number, z: number, h: number) => {
     const area = cells * RES * RES;
     if (area >= 1) flag('building.onAsphalt', sx / cells, sz / cells, area);
   }
-  // a road's centre line drawn through a ground-standing house (not a tunnel)
+  // a road's centre line drawn through a ground-standing house (not a tunnel; a deck's at its height, over the house)
   for (let i = 0; i < st.segA.length; i++) {
     const rd = st.segRoad[i];
     if (st.roadTunnel[rd]) continue;
@@ -293,11 +304,77 @@ const hitParked = (x: number, z: number, h: number) => {
     let run = 0, sx = 0, sz = 0;
     for (let d = 0.25; d < L; d += 0.5) {
       const x = st.x[a] + ((st.x[b] - st.x[a]) * d) / L, z = st.y[a] + ((st.y[b] - st.y[a]) * d) / L;
-      if (fp.at(x, z) >= 0) { run += 0.5; sx += x; sz += z; }
+      const y = st.roadDeck[rd] ? st.z[a] + ((st.z[b] - st.z[a]) * d) / L : 0;
+      if (fp.at(x, z, Math.max(0, y - 1), y + GROUND_CLEAR) >= 0) { run += 0.5; sx += x; sz += z; }
     }
     if (run >= 1) flag('building.roadThrough', sx / (run / 0.5), sz / (run / 0.5), run, names[st.roadName[rd]] ?? '');
   }
   console.log(`buildings: ${secs()} s`);
+}
+
+// ------------------------------------------------------------------ decks: what is raised, and where a deck meets a street
+// (a node of a deck road that a street road shares is where the deck comes down to it: its height there must be ~0;
+// any higher and a car would turn off the deck into thin air, or the two would cross at grade under it)
+{
+  const R = city.graph.roads, N2 = city.graph.nodes;
+  const deckAt = new Uint8Array(N2.length / 2), streetAt = new Uint8Array(N2.length / 2);
+  const list: string[] = [];
+  for (let i = 0, ri = 0; i < R.length; ri++) {
+    const f = R[i + 2], k = R[i + 4], ids = R.slice(i + 5, i + 5 + k);
+    for (const id of ids) (f & 2048 ? deckAt : streetAt)[id] = 1;
+    if (f & 2048) {
+      let top = 0, len = 0;
+      for (let j = 0; j < k; j++) { top = Math.max(top, st.z[ids[j]]); if (j) len += Math.hypot(N2[ids[j] * 2] - N2[ids[j - 1] * 2], N2[ids[j] * 2 + 1] - N2[ids[j - 1] * 2 + 1]) / 10; }
+      list.push(`${names[R[i + 3]] ?? '-'} (road ${ri}): ${len.toFixed(0)} m, up to ${top.toFixed(1)} m, at ${(N2[ids[0] * 2] / 10).toFixed(0)},${(N2[ids[0] * 2 + 1] / 10).toFixed(0)}`);
+      count('deck roads'); count('deck road metres', Math.round(len));
+    }
+    i += 5 + k;
+  }
+  for (let v = 0; v < deckAt.length; v++) if (deckAt[v] && streetAt[v] && st.z[v] > 0.3) flag('deck.joinsStreetHigh', st.x[v], st.y[v], st.z[v]);
+  // no crossing at grade: two drivable pieces whose centre lines cross with no node in common must be on levels that
+  // never meet (obstacles.ts levelsMeet): a deck over a street, a street over a tunnel. Each piece's level: a tunnel's
+  // 1; a deck's 3 where both its ends are high, 4 (the ramp: both grounds) where one is under LOW_DECK; else 0
+  const lvlOf = (i: number) => { const r = st.segRoad[i]; if (st.roadTunnel[r]) return LEVEL.tunnel; if (st.roadDeck[r]) return Math.min(st.z[st.segA[i]], st.z[st.segB[i]]) >= 2.5 ? LEVEL.deck : LEVEL.ramp; return LEVEL.street; };
+  const G = 30, cells = new Map<number, number[]>();
+  for (let i = 0; i < st.segA.length; i++) {
+    const a = st.segA[i], b = st.segB[i];
+    for (let gx = Math.floor(Math.min(st.x[a], st.x[b]) / G); gx <= Math.floor(Math.max(st.x[a], st.x[b]) / G); gx++) for (let gz = Math.floor(Math.min(st.y[a], st.y[b]) / G); gz <= Math.floor(Math.max(st.y[a], st.y[b]) / G); gz++) {
+      const k = (gx + 4096) * 8192 + gz + 4096; let l = cells.get(k); if (!l) cells.set(k, (l = [])); l.push(i);
+    }
+  }
+  const side = (ax: number, ay: number, bx: number, by: number, px: number, py: number) => Math.sign((bx - ax) * (py - ay) - (by - ay) * (px - ax));
+  const seenPair = new Set<number>();
+  let crossings = 0;
+  for (const l of cells.values()) for (let p = 0; p < l.length; p++) for (let q = p + 1; q < l.length; q++) {
+    const i = Math.min(l[p], l[q]), j = Math.max(l[p], l[q]), key = i * 65536 + j;
+    if (seenPair.has(key)) continue;
+    seenPair.add(key);
+    const a1 = st.segA[i], b1 = st.segB[i], a2 = st.segA[j], b2 = st.segB[j];
+    if (a1 === a2 || a1 === b2 || b1 === a2 || b1 === b2) continue;
+    if (side(st.x[a1], st.y[a1], st.x[b1], st.y[b1], st.x[a2], st.y[a2]) === side(st.x[a1], st.y[a1], st.x[b1], st.y[b1], st.x[b2], st.y[b2])) continue;
+    if (side(st.x[a2], st.y[a2], st.x[b2], st.y[b2], st.x[a1], st.y[a1]) === side(st.x[a2], st.y[a2], st.x[b2], st.y[b2], st.x[b1], st.y[b1])) continue;
+    crossings++;
+    const li = lvlOf(i), lj = lvlOf(j);
+    const t = ((st.x[a2] - st.x[a1]) * (st.y[b2] - st.y[a2]) - (st.y[a2] - st.y[a1]) * (st.x[b2] - st.x[a2])) / ((st.x[b1] - st.x[a1]) * (st.y[b2] - st.y[a2]) - (st.y[b1] - st.y[a1]) * (st.x[b2] - st.x[a2]) || 1);
+    const x = st.x[a1] + (st.x[b1] - st.x[a1]) * t, z = st.y[a1] + (st.y[b1] - st.y[a1]) * t;
+    if (levelsMeet(li, lj)) flag('cross.atGrade', x, z, undefined, `${names[st.roadName[st.segRoad[i]]] ?? '-'} x ${names[st.roadName[st.segRoad[j]]] ?? '-'} (levels ${li}, ${lj})`);
+    else {
+      count(`crossings apart: levels ${Math.min(li, lj)} and ${Math.max(li, lj)}`);
+      // the crash test where one passes over the other: a car's body along each piece, 12 m either side of the crossing,
+      // on its own ground (Agent.onRoad), is on the road; the other's outline must not cut it
+      for (const [q, lv] of [[i, li], [j, lj]] as [number, number][]) {
+        const a = st.segA[q], b = st.segB[q], L = Math.hypot(st.x[b] - st.x[a], st.y[b] - st.y[a]) || 1, ux = (st.x[b] - st.x[a]) / L, uy = (st.y[b] - st.y[a]) / L;
+        const tx = (x - st.x[a]) * ux + (z - st.y[a]) * uy;
+        const view = { isRoad: (px: number, py: number) => sf.isRoadOn(px, py, lv === LEVEL.deck ? ON_DECK : lv === LEVEL.ramp ? ON_BOTH : ON_STREET_ONLY) };
+        for (let d = Math.max(0, tx - 12); d <= Math.min(L, tx + 12); d += 0.5) {
+          count('crossing body tests');
+          if (!bodyOnRoad(view, st.x[a] + ux * d, st.y[a] + uy * d, ux, uy)) { flag('cross.offRoad', st.x[a] + ux * d, st.y[a] + uy * d, lv, `${names[st.roadName[st.segRoad[q]]] ?? '-'} (level ${lv})`); break; }
+        }
+      }
+    }
+  }
+  count('drivable pieces crossing with no node in common', crossings);
+  console.log(['decks:', ...list].join('\n  '));
 }
 
 // ------------------------------------------------------------------ parked cars
@@ -307,9 +384,11 @@ for (const s of spots) {
   // (the corners 0.3 m in: the raster's cells are 0.5 m and a parked car stands 0.25 m off the kerb)
   for (const [L, W] of [[1, 1], [1, -1], [-1, 1], [-1, -1], [0, 0]]) {
     const x = s.x + ux * (PARKED_L / 2 - 0.3) * L - uz * (PARKED_W / 2 - 0.3) * W, z = s.z + uz * (PARKED_L / 2 - 0.3) * L + ux * (PARKED_W / 2 - 0.3) * W;
-    if (!sf.isRoad(x, z)) off = true;
-    if (fp.at(x, z) >= 0) inB = true;
+    // (a car parked on a deck stands on the deck's surface, at its height)
+    if (!sf.isRoadOn(x, z, s.lvl === LEVEL.deck ? ON_DECK : ON_STREET_ONLY)) off = true;
+    if (fp.at(x, z, s.y ?? 0, (s.y ?? 0) + GROUND_CLEAR) >= 0) inB = true;
   }
+  if (s.lvl === LEVEL.deck) count('parked cars on a deck');
   if (off) flag('parked.offAsphalt', s.x, s.z);
   if (inB) flag('parked.building', s.x, s.z);
   void track;
@@ -361,7 +440,7 @@ const crownInto = (crowns: Crown[], x: number, z: number, scale: number, turn: n
   for (const cr of crowns) {
     const d = crownDisc(cr, x, z, scale, turn, stretch);
     // (into the walls themselves: the placement keeps EAVE more)
-    const room = Math.abs(d.rz - d.r) < 0.01 ? fp.wallDist(d.x, d.z, d.r + 0.01, d.from, d.to) : fp.ellipseRoom(d.x, d.z, d.r, d.rz, d.turn, d.from, d.to);
+    const room = Math.abs(d.rz - d.r) < 0.01 ? fpPlace.wallDist(d.x, d.z, d.r + 0.01, d.from, d.to) : fpPlace.ellipseRoom(d.x, d.z, d.r, d.rz, d.turn, d.from, d.to);
     worst = Math.max(worst, d.r - room);
   }
   return worst;
@@ -369,7 +448,7 @@ const crownInto = (crowns: Crown[], x: number, z: number, scale: number, turn: n
 for (const tr of trees) {
   const kind = forestKind(tr.park, tr.t), crowns = FOREST_CROWNS[kind], turn = forestTurn(tr.t), stretch = forestStretch(tr.t);
   const tag = tr.park ? 'park' : 'mapped';
-  if (!fp.clear(tr.x, tr.z, TREE_FOOT * tr.s)) flag(`tree.foot`, tr.x, tr.z, undefined, tag);
+  if (!fpPlace.clear(tr.x, tr.z, TREE_FOOT * tr.s)) flag(`tree.foot`, tr.x, tr.z, undefined, tag);
   const into = crownInto(crowns, tr.x, tr.z, tr.s, turn, stretch);
   if (into > 0.05) flag('tree.crown', tr.x, tr.z, into, `${tag} ${FOREST_SPECIES[kind >> 1]}`);
   if (discOnLane(tr.x, tr.z, TREE_FOOT * tr.s)) flag('tree.onLane', tr.x, tr.z, undefined, tag);
@@ -390,12 +469,12 @@ const batch = (list: string[]) => ({
 });
 const kit: any = { tall: batch(TALL), kerb: batch(KERB), kit: { parts: new Map() }, uNight: { value: 0 } };
 // (BARE=1: the raster without the houses, as the placers had it before the foot rule)
-const placeOn = process.env.BARE === '1' ? groundMap.raster(sf) : placementRaster(groundMap.raster(sf), fp);
+const placeOn = process.env.BARE === '1' ? groundMap.raster(sf) : placementRaster(groundMap.raster(sf), fpPlace);
 const crossingPts: number[] = [];
 for (let i = 0; i < city.furniture.crossings.length; i += 2) { const n = city.furniture.crossings[i]; crossingPts.push(st.x[n], st.y[n]); }
 const furniture = new StreetFurniture(st, world.signals, placeOn, city.furniture.busStops ?? [], kit, built.walls);
-const overhead = tramOverhead(tramLines(city.trams), placeOn, furniture.poles, kit, fp);
-const lampsOut = streetLamps(st, { value: 0 }, placeOn, world.signals.degree, furniture.poles, kit, overhead.lamps, fp);
+const overhead = tramOverhead(tramLines(city.trams), placeOn, furniture.poles, kit, fpPlace);
+const lampsOut = streetLamps(st, { value: 0 }, placeOn, world.signals.degree, furniture.poles, kit, overhead.lamps, fpPlace, ground.deckLamps);
 const xz = (mesh: THREE.InstancedMesh, out: number[]) => { const a = mesh.instanceMatrix.array; for (let i = 0; i < mesh.count; i++) out.push(a[i * 16 + 12], a[i * 16 + 14]); };
 const tall: number[] = [];
 xz(lampsOut.posts as THREE.InstancedMesh, tall);
@@ -408,7 +487,7 @@ const extents = [0, 1, 2].map((h) => { const vs = pv.filter((v: any) => v.habit 
 const rows = avenueTrees({
   roads: city.graph.roads, nodeX: st.x, nodeY: st.y, degree: world.signals.degree, names,
   raster: placeOn, surfAt: (x, z) => groundMap.surfAt(x, z), walls: built.walls, mapped, poles: furniture.poles.flat(), lamps: tall, crossings: crossingPts,
-  extents, foot: Math.max(...pv.map((v: any) => v.footRadius)), footprints: fp,
+  extents, foot: Math.max(...pv.map((v: any) => v.footRadius)), footprints: fpPlace,
 });
 const trunks: number[] = [];
 for (const t of rows.trees) trunks.push(t.x, t.z);
@@ -430,7 +509,7 @@ count('tram spans not hung (a wall in the way)', overhead.stats.noSpan ?? 0);
     const crowns: Crown[] = [grownOf(v), { c: (card.front - card.back) / 2, r: (card.front + card.back) / 2, rz: card.side, base: card.bottom, top: 30 }];
     // (AvenueRows: x scale `scale` along the habit's axis, the height at least 0.95)
     const stretch = Math.max(0.95, t.scale * (0.94 + ((t.seed * 7.1) % 1) * 0.12)) / t.scale;
-    if (!fp.clear(t.x, t.z, 0.68 * t.scale)) flag('avenue.foot', t.x, t.z);
+    if (!fpPlace.clear(t.x, t.z, 0.68 * t.scale)) flag('avenue.foot', t.x, t.z);
     const into = crownInto(crowns, t.x, t.z, t.scale, t.rot, stretch);
     if (into > 0.05) flag('avenue.crown', t.x, t.z, into, `habit ${t.habit}`);
     if (discOnLane(t.x, t.z, 0.68 * t.scale)) flag('avenue.onLane', t.x, t.z);
@@ -446,12 +525,15 @@ for (const [part, list] of Object.entries(rec)) {
   count(`${part}s`, list.length / 4);
   for (let i = 0; i < list.length; i += 4) {
     const x = list[i], z = list[i + 1];
-    if (!fp.clear(x, z, r)) flag(`pole.foot`, x, z, undefined, part);
-    if (discOnLane(x, z, r)) flag('pole.onLane', x, z, undefined, part);
+    // (a post on a deck, its matrix half a metre above the kit's ground: tested from above the deck's railing)
+    const y = Math.max(0, list[i + 2] - 0.15), up = y > 0.5;
+    if (up) count(`${part}s on a deck`);
+    if (!fpPlace.clear(x, z, r, up ? y + 1.7 : 0, up ? y + 4.5 : GROUND_CLEAR)) flag(`pole.foot`, x, z, undefined, part);
+    if (!up && discOnLane(x, z, r)) flag('pole.onLane', x, z, undefined, part);
     // the lampione's swan neck reaches 1.9 m over the street at 8.2 to 9.5 m
     if (part === 'lampione') {
       const ex = x + Math.cos(list[i + 3]) * 1.9, ez = z + Math.sin(list[i + 3]) * 1.9;
-      if (fp.firstWall(x, z, ex, ez, 8.2, 9.5) >= 0) flag('pole.arm', x, z, undefined, part);
+      if (fpPlace.firstWall(x, z, ex, ez, y + 8.2, y + 9.5) >= 0) flag('pole.arm', x, z, undefined, part);
     }
   }
 }
@@ -462,7 +544,7 @@ for (const mesh of furniture.instanced) {
   for (let i = 0; i < mesh.count; i++) {
     m.fromArray(a, i * 16);
     let inB = false, road = false;
-    for (const [px, pz] of [[0, 0], [-1.8, -0.75], [1.8, -0.75], [-1.8, 0.75], [1.8, 0.75]]) { v.set(px, 0, pz).applyMatrix4(m); if (fp.at(v.x, v.z) >= 0) inB = true; if (sf.isRoad(v.x, v.z) && !sf.isUnder(v.x, v.z)) road = true; }
+    for (const [px, pz] of [[0, 0], [-1.8, -0.75], [1.8, -0.75], [-1.8, 0.75], [1.8, 0.75]]) { v.set(px, 0, pz).applyMatrix4(m); if (fpPlace.at(v.x, v.z) >= 0) inB = true; if (sf.isRoad(v.x, v.z) && !sf.isUnder(v.x, v.z)) road = true; }
     count('shelters');
     if (inB) flag('pole.foot', a[i * 16 + 12], a[i * 16 + 14], undefined, 'shelter');
     if (road) flag('pole.onRoad', a[i * 16 + 12], a[i * 16 + 14], undefined, 'shelter');
@@ -474,11 +556,11 @@ for (const mesh of furniture.instanced) {
   let spans = 0;
   for (let i = 0; i < P.length; i += 6) {
     const y = Math.min(P[i + 1], P[i + 4]), y1 = Math.max(P[i + 1], P[i + 4]);
-    if (fp.firstWall(P[i], P[i + 2], P[i + 3], P[i + 5], y, y1 + 0.01) >= 0) { flag('pole.span', (P[i] + P[i + 3]) / 2, (P[i + 2] + P[i + 5]) / 2, y, P[i + 1] === P[i + 4] ? 'contact wire' : 'span'); spans++; }
+    if (fpPlace.firstWall(P[i], P[i + 2], P[i + 3], P[i + 5], y, y1 + 0.01) >= 0) { flag('pole.span', (P[i] + P[i + 3]) / 2, (P[i + 2] + P[i + 5]) / 2, y, P[i + 1] === P[i + 4] ? 'contact wire' : 'span'); spans++; }
   }
   count('wire pieces', P.length / 6);
   const H = rec.hung_lamp ?? [];
-  for (let i = 0; i < H.length; i += 4) if (fp.at(H[i], H[i + 1], H[i + 2] - 0.5, H[i + 2] + 0.5) >= 0) flag('pole.foot', H[i], H[i + 1], undefined, 'hung_lamp');
+  for (let i = 0; i < H.length; i += 4) if (fpPlace.at(H[i], H[i + 1], H[i + 2] - 0.5, H[i + 2] + 0.5) >= 0) flag('pole.foot', H[i], H[i + 1], undefined, 'hung_lamp');
   count('hung_lamps', H.length / 4);
 }
 void life; void EAVE;

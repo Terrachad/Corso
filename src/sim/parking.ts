@@ -9,13 +9,15 @@ import type { Streets } from './streets';
 import type { Surface } from './surface';
 import type { Body, Obstacles } from './obstacles';
 import { laneOffset, Route, COMFORT_KERB, COMFORT_MAX } from './route';
+import { ON_STREET, ON_DECK } from './surface';
 import { hyp } from './fmath';
 
 export const PARKED_IDS = 8_000_000;
 export const PARKED_W = 1.78, PARKED_L = 3.66;
 const GAP = 1.4;
 
-export interface ParkedSpot { x: number; z: number; h: number; c: number; t: number }
+/** y: the height it stands at (a deck's, on a raised road); lvl: the level it meets others on (obstacles.ts LEVEL) */
+export interface ParkedSpot { x: number; z: number; h: number; c: number; t: number; y?: number; lvl?: number }
 
 // Italian street colours: lots of white, greys and black, some city-car pastels and a few reds
 export const PARKED_PAINT = [0xf2f0eb, 0xe9e7e2, 0xb9bcbf, 0x8d9196, 0x55595e, 0x1f2124, 0x24324f, 0x8e1f22, 0xc9b79a, 0x6f8a95, 0xb04a2c, 0xd8d0bd];
@@ -82,6 +84,8 @@ export function parkingSpots(st: Streets, sf: Surface, tram: ArrayLike<number>[]
     for (let gx = cx - 1; gx <= cx + 1; gx++) for (let gz = cz - 1; gz <= cz + 1; gz++) {
       for (const q of segGrid.get((gx + 2000) * 4000 + gz + 2000) ?? []) {
         if (q === own) continue;
+        // (a street on the other level, a deck over this one or the street under it, is not in its way)
+        if (!!st.roadDeck?.[st.segRoad[q]] !== !!st.roadDeck?.[st.segRoad[own]]) continue;
         const a = st.segA[q], b = st.segB[q];
         // (pieces sharing a node count too: a continuation of my own street only reaches me at that node, at least
         // 6 m away, while the twin carriageway of a divided road can meet mine at a node and run right alongside)
@@ -109,9 +113,13 @@ export function parkingSpots(st: Streets, sf: Surface, tram: ArrayLike<number>[]
   for (let i = 0; i < st.segA.length; i++) {
     const a = st.segA[i], b = st.segB[i], r = st.segRoad[i];
     if (st.roadTunnel[r]) continue; // nobody parks in a tunnel
+    // (on a deck the kerb is the deck's own, and the car stands at its height)
+    const deck = !!st.roadDeck?.[r], on = deck ? ON_DECK : ON_STREET;
     const ax = st.x[a], az = st.y[a], bx = st.x[b], bz = st.y[b];
     const len = hyp(bx - ax, bz - az);
     if (len < PARKED_L + 4) continue;
+    // (nobody parks on a ramp: only where a deck runs level)
+    if (deck && Math.abs(st.z[b] - st.z[a]) > 0.015 * len) continue;
     const w = st.roadWidth[r], two = st.roadTwoWay[r];
     // the lane rule of routes: two-way streets and divided-road carriageways keep right, other one-ways the centre
     const twin = !two && (st.keepsRight(a, b) || st.keepsRight(b, a));
@@ -127,14 +135,21 @@ export function parkingSpots(st: Streets, sf: Surface, tram: ArrayLike<number>[]
       for (let s = 6; s + PARKED_L < len - 6; s += PARKED_L + GAP) {
         const t = s + PARKED_L / 2;
         const cx = ax + ux * t, cz = az + uz * t;
-        const kerb = sf.ray(cx, cz, px * side, pz * side, 12);
+        const kerb = sf.ray(cx, cz, px * side, pz * side, 12, on);
         // (a lane closer than COMFORT_KERB to the other kerb is eased this way, up to COMFORT_MAX: see Route)
-        const ease = COMFORT_MAX && sf.ray(cx, cz, -px * side, -pz * side, 12) + centre < COMFORT_KERB ? COMFORT_MAX : 0;
+        const ease = COMFORT_MAX && sf.ray(cx, cz, -px * side, -pz * side, 12, on) + centre < COMFORT_KERB ? COMFORT_MAX : 0;
         if (kerb - 0.25 - PARKED_W < reach + ease || kerb > 9) continue;
         const off = kerb - 0.25 - PARKED_W / 2;
         const x = cx + px * side * off, z = cz + pz * side * off;
-        // the whole car on asphalt, away from tracks, crossings and junction boxes
-        if (!sf.isRoad(x + ux * 1.9, z + uz * 1.9) || !sf.isRoad(x - ux * 1.9, z - uz * 1.9)) continue;
+        // the whole car on asphalt, its ends and its four corners (0.3 m in: a corner over the kerb or into a house's
+        // wall was a parked car standing half on the pavement), away from tracks, crossings and junction boxes
+        if (!sf.isRoadOn(x + ux * 1.9, z + uz * 1.9, on) || !sf.isRoadOn(x - ux * 1.9, z - uz * 1.9, on)) continue;
+        let corners = true;
+        for (const [L, W] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+          const qx = x + ux * (PARKED_L / 2 - 0.3) * L - uz * (PARKED_W / 2 - 0.3) * W, qz = z + uz * (PARKED_L / 2 - 0.3) * L + ux * (PARKED_W / 2 - 0.3) * W;
+          if (!sf.isRoadOn(qx, qz, on)) { corners = false; break; }
+        }
+        if (!corners) continue;
         if (near(x, z, grid, 4.5) || near(x, z, cross, 14)) continue;
         if (rnd() < 0.3) continue; // gaps, as on a real street
         if (inOtherStreet(x, z, i)) continue;
@@ -151,7 +166,9 @@ export function parkingSpots(st: Streets, sf: Surface, tram: ArrayLike<number>[]
         // facing the traffic on its side of the road
         const flip = two ? side < 0 : twinDir < 0; // a carriageway's cars all face its one direction
         const h = Math.atan2(uz, ux) + (flip ? Math.PI : 0) + (rnd() - 0.5) * 0.04;
-        spots.push({ x, z, h, c: paint[Math.floor(rnd() * paint.length)], t: rnd() });
+        const spot: ParkedSpot = { x, z, h, c: paint[Math.floor(rnd() * paint.length)], t: rnd() };
+        if (deck) { spot.y = st.z[a] + ((st.z[b] - st.z[a]) * t) / len; spot.lvl = 3; }
+        spots.push(spot);
       }
     }
   }
@@ -164,7 +181,7 @@ export class ParkedBodies {
   private grid = new Map<number, number[]>();
   private static CELL = 40;
   constructor(readonly spots: ParkedSpot[]) {
-    this.bodies = spots.map((s, i) => ({ x: s.x, y: s.z, h: s.h, v: 0, id: PARKED_IDS + i }));
+    this.bodies = spots.map((s, i) => ({ x: s.x, y: s.z, h: s.h, v: 0, id: PARKED_IDS + i, fixedLvl: s.lvl ?? 0 }));
     spots.forEach((s, i) => {
       const k = this.key(s.x, s.z);
       let list = this.grid.get(k);

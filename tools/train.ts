@@ -4,6 +4,7 @@
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import { Streets } from '../src/sim/streets';
 import { Surface } from '../src/sim/surface';
+import { deckMouths } from '../src/city/decks';
 import { Rng } from '../src/sim/rng';
 import { Brain } from '../src/sim/brain';
 import { Agent, Fate } from '../src/sim/agent';
@@ -27,6 +28,7 @@ const DT = 1 / 30;
 const city: CityFile = JSON.parse(readFileSync('public/data/milano.json', 'utf8'));
 const streets = new Streets(city.graph);
 const surface = new Surface(city.asphalt);
+deckMouths(surface, city.graph);
 const signals = new Signals(streets, city.furniture, surface);
 const rng = new Rng(SEED);
 

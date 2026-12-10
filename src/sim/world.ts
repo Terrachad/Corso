@@ -2,6 +2,7 @@
 // Fixed time step; no DOM or renderer dependencies.
 import { Streets, type GraphSource } from './streets';
 import { Surface, type Asphalt } from './surface';
+import { deckMouths } from '../city/decks';
 import { Obstacles } from './obstacles';
 import { Traffic } from './traffic';
 import { Rng } from './rng';
@@ -107,6 +108,8 @@ export class World {
     this.rng = new Rng(seed);
     this.streets = new Streets(graph);
     this.surface = new Surface(asphalt);
+    // (the decks' heights: a ramp low near its foot is the street's ground too, src/city/decks.ts)
+    deckMouths(this.surface, graph);
     // two levels: the street and the tunnels (a car in a tunnel and the traffic above never meet)
     const under = (x: number, y: number) => this.surface.isUnder(x, y);
     this.obstacles.underAt = under;

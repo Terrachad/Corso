@@ -361,6 +361,34 @@ export function createCity(build: CityBuild, u: Uniforms, atlas: { albedo: THREE
     view?.add(ground, rect.x, rect.y, rect.z, rect.w, 0.3);
   }
 
+  // the decks (src/city/decks.ts): their top in the street's own material, at their heights, written into depth (the
+  // ground is paint laid in order and does not), and their edges, undersides, piers and railings; both cast shadows
+  if (build.deckTop && build.deckTop.index.length) {
+    const T = build.deckTop, g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(T.position, 3));
+    g.setAttribute('color', new THREE.BufferAttribute(T.color, 3, true));
+    g.setAttribute('surf', new THREE.BufferAttribute(T.surf, 1));
+    if (aux) g.setAttribute('aux', new THREE.BufferAttribute(new Uint8Array(T.surf.length), 1));
+    g.setIndex(new THREE.BufferAttribute(T.index, 1));
+    g.computeBoundingSphere();
+    const m = groundMat(u.uTime, { value: new THREE.Vector4(-1e9, -1e9, 1e9, 1e9) });
+    m.depthWrite = true;
+    const top = new THREE.Mesh(g, m);
+    top.receiveShadow = true; top.castShadow = true; top.matrixAutoUpdate = false;
+    group.add(top);
+  }
+  if (build.decks && build.decks.index.length) {
+    const D = build.decks, g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(D.position, 3));
+    g.setAttribute('normal', new THREE.BufferAttribute(D.normal, 3));
+    g.setAttribute('color', new THREE.BufferAttribute(D.color, 3, true));
+    g.setIndex(new THREE.BufferAttribute(D.index, 1));
+    g.computeBoundingSphere();
+    const deck = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0.05, side: THREE.DoubleSide }));
+    deck.receiveShadow = true; deck.castShadow = true; deck.matrixAutoUpdate = false;
+    group.add(deck);
+  }
+
   // contact shadows: dark falloff where walls meet the pavement. In tiles like the ground (each strip goes to the
   // tile of its centre; soft darkening doesn't depend on draw order), so what is off screen is skipped
   const SP = build.skirt.position, SI = build.skirt.index;

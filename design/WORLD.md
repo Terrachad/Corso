@@ -386,7 +386,9 @@ live harness on port 5198), plans of spots as `wf-plan-*`, `wf-spot-*`.
 
 ### What was wrong, and where it is fixed
 
-1. **The owner's frame is the Cavalcavia Eugenio Bussa** (a bridge, layer 2) where it crosses the tram on Via
+1. *(Taken back in the ninth sitting: the owner, "Nope, it's a ramp on top of tracks". The Cavalcavia is now raised
+   over the tracks on its ramps and the house cut below is gone.)*
+   **The owner's frame is the Cavalcavia Eugenio Bussa** (a bridge, layer 2) where it crosses the tram on Via
    Giuseppe Ferrari, at about (-330, -1630), not (-600, -1740). In a flat city its deck runs at grade, straight
    through Porta Garibaldi's station building (OSM 251066029) and on with its parked cars (`wf-b-ferrari.jpg`,
    `wf-b-bridge.jpg`, plan `wf-plan-bussa-before.png`). **Fix (`tools/build-map.mjs`, new step "the roadway yields to
@@ -529,3 +531,458 @@ ac9b54f2, index 34325acb, surf 902ea5ec, color c5ca6917, outline 283304a2. Pavem
 One load each, not controlled (my own node jobs ran beside the two before): the worker's trees part 0.97 s and
 2.57 s before, 1.37 s after; the boot from the street furniture to the tree rows (where the houses' index is built
 on the page) 1.16 s and 0.99 s before, 1.28 s after. A timed pair on a quiet machine is owed.
+
+## Ninth sitting (2026-12-10): the Cavalcavia Bussa raised over the tracks, and every other bridge looked at
+
+Branch `world-fit`, on `main` at 3cef06c (the perf lead's render path, the traffic lead's levels), built in a worktree of its own. The owner, on the eighth sitting's fix
+(the station building cut so that the Cavalcavia ran through it at grade): "Nope, it's a ramp on top of tracks", with
+his aerial (`review/owner-bussa-google.jpg`: the deck crossing the platform canopies diagonally, a car park on it,
+the station's low flat-roofed hall beside it) and his street view from the deck (`review/owner-bussa-street.jpg`:
+wide asphalt, a concrete kerb, a pavement, a railing of wavy vertical bars on posts with a mesh behind, the yard
+below). Frames are in `review/` (`br-b-*`, `br-b2-*` before, on `world-fit` as it was; `br-a-*` after; 1891 x 884,
+look `afternoon`, by day and with `?night`), plans as `br-plan-*`.
+
+### The rule: a raised road keeps its height (`tools/build-map.mjs`, "raised roads")
+
+A road is raised when OSM says so (a bridge, an embankment, a layer above the street, or a ramp with an incline that
+meets one). Its height comes from what passes under it: a rail yard's platforms or canopies 6.8 m, a tram 6.8 m, a
+street 5.6 m (a street or tram running along it, within 30 degrees, is beside it, not under it); a bridge with nothing
+known under it clears what its layer says it spans (layer 1 a street, 5.6 m; layer 2 rails, 6.8 m). From each such
+need the deck falls at 6 % and from each end where it meets a street it climbs at no more than 12 %, so its ramps are
+as long as the climb needs (the heights are per graph node; deck ways get a node every 8 m). It stays at grade when:
+
+- **nothing passes under it**, or **it never comes down to a street** (nowhere to climb from);
+- **it is a cutting**: its approaches cannot lift it to three quarters of what it must clear (what it crosses is
+  below the street, as the Ferrovie Nord's trench under Via Andrea Massena, Via Abbondio Sangiorgio and Viale Curie);
+- **it carries the tram** along it (Via Carlo Farini over the Farini yard, Via Mario Pagano, one way of Viale
+  Gorizia): its tracks, wires and trams are drawn at grade, and lifting them with it is a job of its own (below);
+- **it crosses a canal**: the Navigli's bridges are all but level (water needs no height).
+
+Each deck road carries flag 2048, its nodes' heights are `graph.lift` ([node, decimetres, ...]), its carriageway is
+`asphalt.deck` (driven, whole, not in tiles) and what lies on it beside the carriageway is `asphalt.deckSide` (the car
+park on the Bussa, its aisles, the footways and cycleways on the bridge, and every gap under 12 m between them: one
+slab from parapet to parapet, as in the aerial). The ground's roadway leaves the decks, and gives way to a deck where
+it is too low for a car to pass under it, above its mouth (0.6 to 4.5 m: its embankment, its low span).
+
+**Porta Garibaldi's hall (OSM 251066029)** is kept, by the owner's frames: a long low station block stands under
+and beside the deck there, flat-roofed, not a house. Its height in OSM is not given; the tag's default made it a
+22 m six-storey house. A station's default is now 10 m (three rows of windows, as the halls in his street view), a
+station hall with no height in OSM has a flat roof (Garibaldi's two; Porta Genova's and the one by Centrale give
+their levels and keep theirs), and a house whose height is only a guess and that a deck passes over is lowered to stand
+under the deck's underside (251066029: 5.4 m under the 6.8 m deck). A house with a known height that reaches a deck
+would give way to it (none in this map). The eighth sitting's cut is gone.
+
+### Every bridge, embankment and raised way, and what became of it
+
+The extract has 91 drivable ways that are bridges, embankments, on a layer above the street or tagged with an incline.
+24 of them are driven and raised by their tags (or are a ramp joined to one); the other 67 are inclines alone (garage
+ramps and driveways going down, 59), car park aisles and driveways on bridges, not in the driven graph, or ways in
+the graph with only an incline and no deck to meet: all at grade, as before. The 24, with what the pipeline decided
+(its log, `raised roads`), and the frames (`br-a-day-*`):
+
+| Way (OSM) | Name | Tags | Under it | Became |
+|---|---|---|---|---|
+| 233508508 | Cavalcavia Eugenio Bussa | bridge, layer 2, 202 m | Via Giuseppe Ferrari (three ways) and its tram, the platform canopies | **deck, 6.8 m** (`overview`, `parapet`, `under`, `under2`, `hero`) |
+| 29230222 | Cavalcavia Eugenio Bussa | embankment, layer 1 | its west approach | **deck, up to 6.8 m** |
+| 4969362 | Cavalcavia Eugenio Bussa | embankment, incline | the ramp up from Via Maurizio Quadrio | **ramp, 0 to 5.3 m** |
+| 267037338 | Cavalcavia Eugenio Bussa | bridge, layer 1 | the yard east of the span | **deck, 6.8 m** |
+| 172815651 | Cavalcavia Eugenio Bussa | bridge, layer 1 | the yard | **deck, 5.6 m** |
+| 4969361 | Cavalcavia Eugenio Bussa | incline, joined to the bridge | the ramp down to Via Guglielmo Pepe, Via Borsieri, Via De Castillia | **ramp, 5.6 to 0 m** |
+| 28116598, 28116599, 28116600, 266640546 | Via Carlo Farini | bridge, layer 1 | the Farini yard (not in the map) | at grade: carries the tram (`farini`) |
+| 1121696516 | Via Mario Pagano | bridge, layer 1 | the Ferrovie Nord trench (not in the map) | at grade: carries the tram (`pagano`) |
+| 183860224 | Viale Gorizia | bridge | the Naviglio | at grade: carries the tram (`gorizia`) |
+| 297207166 | Viale Gorizia | bridge | the Naviglio | at grade: a canal bridge, level |
+| 436804988, 436804993 | Via Andrea Massena, Via Abbondio Sangiorgio | bridge, layer 1 | the Ferrovie Nord trench | at grade: a cutting (`massena`) |
+| 28099609, 373801293 | Viale Pietro e Maria Curie | bridge, layer 1 | a footway (Viale Emilio Zola) | at grade: a cutting (`curie`) |
+| 278540727 | Via Melchiorre Gioia | layer 1 | the covered Naviglio di San Marco | at grade: a cutting (`bastioni`) |
+| 8432333, 160520504, 160520509, 278540726 | Bastioni di Porta Nuova | layer 1 | the covered Naviglio, a cycle underpass | at grade: nothing to clear (`bastioni`) |
+| 367884332 | (service) | bridge | nothing | at grade: nothing to clear |
+| 1333449103 | (service) | bridge, layer 1 | a service way | at grade: it meets only a tunnel, never a street |
+
+### What is drawn (`src/city/decks.ts`, built in the city's worker)
+
+- The top: the carriageway and the slab beside it in 4 m squares, every vertex at the deck's height there (the
+  carriageway at its own centre line's height, what lies beside it blended from the centre lines near it), in the
+  street's own material and colours (asphalt, pavement), written into depth.
+- Along the outer edge, where the deck stands above the ground: a fascia 1 m deep (down to the ground where it is
+  an embankment, under 2.2 m), a concrete kerb 0.45 m wide and 0.15 m high, and the railing of his street view:
+  posts every 2.4 m, a top and a bottom rail, vertical bars every 0.15 m pressed wide and narrow by turns, a mesh
+  behind on taller posts. A kerb where the carriageway meets the pavement or car park beside it.
+- The underside, abutments where the deck leaves its embankment, piers every 24 m over open ground (not in a street
+  nor on a tram line).
+- Lamp posts at the deck's height every 30 m along its carriageway, and along the outer edge of the slab beside
+  it where that is more than 6 m from a carriageway (23 on the Bussa); nothing of the street (lamps, signals, shelters, bins, row
+  trees) stands on the ground under a deck's edge or reaches into it: the placement rules read the decks as slabs
+  from their underside to above their railings, from the ground where they are embankments.
+- The network's car, the traffic and the parked cars at the height of the road under them, their beams too; the
+  following camera rises with the car, its reflection probe and contact shadow too; a view may give its own height
+  (`cam: [x, z, distance, polar, azimuth, height]`).
+
+On the Cavalcavia (`tools/world/deck-report.ts`): its top 2,071 triangles, its structure 32,106 (two meshes, two draws),
+838 m of railing, 538 m of kerb between the carriageway and the slab, 14 piers, 2 abutments, 23 lamp posts; one top
+triangle steeper than 15 % (where the east ramp leaves the level deck beside it, their heights blended). The deck is
+built before the programs are warmed, so it is in the warm pass with its shadow casters (the governor changes no
+program after the hand-over), and it is no flat layer's tile: it is drawn from every height, as it is in the views
+from 300, 1,200 and 2,500 m.
+
+### The simulation: no crossing at grade, one layer for all
+
+The traffic lead had given bridge decks a level of their own (`src/sim/decks.ts`, `Streets.decks`, `levelAt`,
+`pointLevel`, on `main`), from the map's bridge flag where a bridge crossed another road. It now reads the map's own
+layer instead, so the simulation, the cars' drawn height, the placement rules and the checks all read one thing:
+`Streets.roadDeck` (road flag 2048) and `Streets.z` (`graph.lift`, the deck's height per node).
+
+- **Levels** (`src/sim/decks.ts`): `LEVEL` (street 0, tunnel 1, a tunnel's mouth 2, deck 3, ramp 4), `LEVEL_MASK`
+  and `levelsMeet(a, b)`: two levels meet when they share a ground (street with street, mouth and ramp; deck with
+  deck and ramp; never deck with street). `Decks.onRoad` gives 3 on a deck and 4 where it is lower than 2.5 m
+  (`LOW_DECK`, near its foot), from the heights; `pointLevel` the same for a body off the graph (a tram); a parked car
+  keeps its own (`Body.fixedLvl`, 3 on the deck). `Streets.levelAt(route, s, x, y)` and `Obstacles.add` stamp each
+  body; every query that senses, blocks or collides filters by `levelsMeet`. Traffic, trams, parked cars, the
+  network's car and the trainers all go through it.
+- **Surface** (`src/sim/surface.ts`): the street's ground (with the tunnels', as before) and the decks' are two
+  rasters with their own kerb edges. `isRoadOn(x, y, on)` and `ray(x, y, dx, dy, max, on)` read one of them:
+  `ON_STREET` 1, `ON_DECK` 2, `ON_BOTH` 3. Below 0.6 m (`DECK_MOUTH`, where a ramp meets the street) a deck is the
+  street's ground too (`deckMouths`, called by the app's world and both trainers).
+- **Route** (`src/sim/route.ts`): `on` and `z` per sample, `zAt(s)`. A deck road's samples are `ON_DECK`, or
+  `ON_BOTH` under 2.5 m; the street's `ON_STREET`. The line is fitted, nudged, eased and tested (`offRoadAt`,
+  `bodyAt`, `fitsAt`) on each sample's own ground, so a lane under the Bussa is never fitted onto its deck, nor the
+  deck's onto Via Ferrari.
+- **The crash test** (`Agent.onRoad`, `bodyOnRoad`): on the car's own ground where it is on its route, so neither
+  car is scored off the road where the other's outline crosses its own; the rays and the radar's line of sight too.
+  `check-map` proves it where it matters: at every pair of drivable pieces that cross with no node in common on
+  levels apart, a car's body along each, 12 m either side of the crossing, on its own ground (422 bodies): none off
+  the road at the Bussa (`cross.offRoad`: 1, a garage ramp's loop by Piazza Sigmund Freud, way 1333449103 over its
+  own tunnel, whose surface ends at the building it goes down into; no deck).
+- **Parking** (`src/sim/parking.ts`): a spot on a deck measures its kerb on the deck and stands at its height
+  (`ParkedSpot.y`, `lvl`); none on a ramp (a deck road sloping more than 1.5 %); every spot tests its four corners
+  on the road; a spot by one street is not kept out by a street on the other level.
+
+**For the traffic code:** two cars may overlap only when `levelsMeet(streets.levelAt(ra, sa, xa, ya),
+streets.levelAt(rb, sb, xb, yb))` (per sample without tunnels: `(ra.on[ia] & rb.on[ib]) !== 0`). The map's side:
+road flag 2048, `graph.lift`, `asphalt.deck`, `asphalt.deckSide`. The overlaps audit (`tools/audit/overlaps-traffic.ts`)
+now counts its levels from the same layer, a parked car by its own: six seeds of ten minutes (`research/overlaps/runs/deck-overlaps.*`; `main` at 3cef06c without
+the decks, `deckmain-overlaps.*`):
+
+| | `main` | with the decks |
+|---|---|---|
+| car-km | 2,210.5 | 2,225.2 |
+| overlaps of 0.15 m or more | 8 (0.004 per car-km), 4 in view | 11 (0.005 per car-km), 6 in view |
+| by pair | car-tram 4, the network's car with a car 4 | car-tram 5, the network's car with a car 6 |
+| at a deck, counted | 0 | 0 |
+| grade-separated, not counted (levels 3/0: the deck over Via Ferrari) | 1 pair | 13 pairs |
+| touches under 0.15 m | 16 | 13 |
+| the network's car's crashes | 3 | 6 |
+
+None of the 11 is at a deck or its ramps (the worst spots: Bastioni di Porta Nuova, Via Francesco Melzi d'Eril, Via
+Antonio Canova, Piazzale Antonio Baiamonti, all at grade); the 13 pairs at the Bussa are cars on the deck over cars
+on Via Ferrari, now that the whole Cavalcavia and its ramps are driven on the deck's level, kept apart. The rise (8 to
+11 overlaps, 3 to 6 of the network car's crashes) is not attributed: one run each, and any change to the lanes or the
+parked cars (the corner test moved them city-wide) sends the seeds' traffic elsewhere.
+
+The checker (`tools/world/check-map.ts`) sweeps every lane on its own level (on a deck its body at the deck's height
+over the houses, its parked cars by level), lists the decks, flags a deck node that a street shares above 0.3 m
+(`deck.joinsStreetHigh`: none), and tests the whole map for crossings at grade (`cross.atGrade`).
+
+### Counts, the same checker on both (before: HEAD's sources and map; after: `world-fit`)
+
+| finding | before (items / spots) | after |
+|---|---|---|
+| houses on the drawn asphalt | 1,569 / 1,343 | 0 |
+| centre lines through a ground-standing house | 4 / 4 | 7 / 7, now passages (driven out of sight) |
+| lane pieces off the asphalt where trips drive | 48 (35 in the trips' area, 23 spots) | 65 (63, 44 spots), all refused by trips and the planner |
+| lane pieces with the body through a house | 286 (270, 130 spots) | 24 (24, 19 spots), the same places as above |
+| parked cars in a house | 597 / 205 | 3 / 3 |
+| feet in a house: lamp posts, bins, bollards, panettoni, tram poles, signals, signs | 3,209 / 1,698 (538, 1,155, 814, 336, 220, 83, 63) | 1 (a panettone, Via Fieno) |
+| lamp necks into a wall | 420 | 0 |
+| tram spans through a wall | 181 | 0 (+ 2 contact-wire pieces, below) |
+| single trees: foot in a house / crown into a wall | 350 / 2,034 | 0 / 0 |
+| row trees: crown into a wall | 81 | 0 |
+
+What stands now (before, after): single trees 12,397, 11,418: of the 5,955 mapped street trees 5,287 were planted,
+now 4,929; the parks' scatter 7,267, now 6,643 (the worker moved 865 trees, shrank 426, did not plant 1,652
+candidates: 1,026 mapped, 626 in parks; 124 of all those for the lighter tier's wider planes); row trees 2,414, 2,300
+(166 found no room among the walls); tram poles 3,355, 3,133 (+444 facade anchors); lamp posts 3,205, 2,809; signals 1,004, 930; bins 6,101,
+4,821; bollards 6,603, 5,205; panettoni 2,257, 1,924; shelters 237, 238; parked cars 15,491, 15,838. Turns with a bend under 3.5 m (no
+trip takes them) 403, 450. Route construction 0.71 to 1.00 ms a km of route, warm (+40 %); 200 random trips 2.0 to 2.3 s,
+all found.
+
+### Seen (`review/wf-a-*` against `wf-b-*`)
+
+- `wf-a-ferrari.jpg` against `wf-b-ferrari.jpg` (the owner's view, shot after every fix): Via Giuseppe Ferrari is
+  drawn under the Cavalcavia from the tram to the station building, kerbed along its sides with cars parked on both,
+  where before the pavement and its kerb ran across it and the street was a paved square. The long roof still seems
+  to cross the Cavalcavia's street from this height: its gap is drawn higher up the frame than the street by the
+  roof's height (the cut facade shows in it); the plan and the low frames agree.
+- `wf-a-bridge.jpg`, `wf-a-bridge-low.jpg`: the Cavalcavia's street runs between the station building's two pieces
+  and on; before (`wf-b-bridge.jpg`) it ended in its wall with a parked car against it.
+- `wf-a-trees-sempione.jpg` (the curved one-storey pavilion in Parco Sempione, the owner's second frame): no stem on
+  its roof, no crown through it; one pine's crown, its lowest leaves above the 5 m roof, overhangs the eave, as the
+  rule allows.
+- `wf-a-colombo.jpg`: the tram pole that stood in the wall corner on Corso Cristoforo Colombo, and its span into the
+  wall, are gone.
+- `wf-a-spiga.jpg`: Via della Spiga, its facades as before (a first build spliced the bridge's extra piece into the
+  list of houses and every later house took another's looks; the pieces now keep their places), its lamps and bins
+  out of the walls. `wf-a-trees-arco.jpg`, `wf-a-ciovassino.jpg`, `wf-a-view-a.jpg` as checks of nothing else
+  moved; the page loaded in 14.8 s with no failure in its marks.
+
+- The other tiers load this code (the houses' message, their index on the page, the lighter tier's crowns):
+  `?v=next&lite=1` ready in 12.8 s, `wf-a-lite-sempione.jpg` and `wf-a-lite-bridge.jpg` (no tree on the pavilion,
+  the street between the station's pieces); its audit found 3 bus shelters with a corner in a house, as that tier
+  gives the furniture no wall list: the shelter's corners now ask the placement raster, which carries the houses on
+  every tier (under node, the same call: 266 shelters, none in a house). The plain app, ready in 10.7 s,
+  `wf-a-plain-*.jpg`: its audit finds only the 3 parked cars below.
+
+### Left, with the reason
+
+- **44 spots (63 lane pieces) where a turn is refused** because the body does not fit on the roadway as cut: junction
+  corners where a house corner now meets the turn (Via Luigi Settembrini, Via Francesco Viganò, Via Bagnera), side
+  streets' mouths, 4 passages narrower than a car (Passaggio Mario Achille Severgnini). Listed in
+  `review/map-check-after.json` (`lane.offAsphalt`). Trips and plans go round them; a street left with no fitting
+  turn is not driven that way. The cure at source, where it matters, is the street's width or centre line in the
+  pipeline, spot by spot.
+- 2 contact-wire pieces through the Porta Ticinese gate (the tram runs through its arches, mapped as a solid house).
+- 3 parked cars in a house (Via Filippo Sassetti, Via Sant'Eufemia, Corso di Porta Romana): `parking.ts` tests the
+  car's centre-line ends and its kerb side only; a house corner can still touch a far corner.
+- **1 spot where a lane runs into a parked car** (Viale Umbria, (1896, 1924), 2 lane pieces, before and after): a
+  collision for a car on its line, which `offRoadAt` does not see. `parking.ts` checks the lanes along the street,
+  not a turn's arc at its end; the spot should go.
+- 1 panettone foot touching a facade (Via Fieno): the disc test samples nine points.
+- 224 parked cars with a corner over the kerb by more than 5 cm (a kerb that is not parallel to the street there):
+  seen only, not a crash.
+- 17 low crowns (under 2 m) over a lane, Viale Francesco Crispi, Corso di Porta Vittoria: a car's roof is lower.
+- A house cut whole by a bridge would still shift the indices after it (none in this map).
+- **For training:** the drivable surface and the lane lines changed, and trips through the refused turns are no
+  longer drawn; the trip sets of a seed differ from before. The shipped brain has not been driven on this map.
+
+### Ground hashes (`check-pavement.ts`)
+
+Before: position d74760a1, index eaa162e0, surf a3712e06, color 2bc6fcb5, outline 9b68628c. After: position
+ac9b54f2, index 34325acb, surf 902ea5ec, color c5ca6917, outline 283304a2. Pavement, kerb and bed meshes sound.
+
+### Load, not timed
+
+One load each, not controlled (my own node jobs ran beside the two before): the worker's trees part 0.97 s and
+2.57 s before, 1.37 s after; the boot from the street furniture to the tree rows (where the houses' index is built
+on the page) 1.16 s and 0.99 s before, 1.28 s after. A timed pair on a quiet machine is owed.
+
+## Ninth sitting (2026-12-10): the Cavalcavia Bussa raised over the tracks, and every other bridge looked at
+
+Branch `world-fit`, on `main` at 3cef06c (the perf lead's render path, the traffic lead's levels), built in a worktree of its own. The owner, on the eighth sitting's fix
+(the station building cut so that the Cavalcavia ran through it at grade): "Nope, it's a ramp on top of tracks", with
+his aerial (`review/owner-bussa-google.jpg`: the deck crossing the platform canopies diagonally, a car park on it,
+the station's low flat-roofed hall beside it) and his street view from the deck (`review/owner-bussa-street.jpg`:
+wide asphalt, a concrete kerb, a pavement, a railing of wavy vertical bars on posts with a mesh behind, the yard
+below). Frames are in `review/` (`br-b-*`, `br-b2-*` before, on `world-fit` as it was; `br-a-*` after; 1891 x 884,
+look `afternoon`, by day and with `?night`), plans as `br-plan-*`.
+
+### The rule: a raised road keeps its height (`tools/build-map.mjs`, "raised roads")
+
+A road is raised when OSM says so (a bridge, an embankment, a layer above the street, or a ramp with an incline that
+meets one). Its height comes from what passes under it: a rail yard's platforms or canopies 6.8 m, a tram 6.8 m, a
+street 5.6 m (a street or tram running along it, within 30 degrees, is beside it, not under it); a bridge with nothing
+known under it clears what its layer says it spans (layer 1 a street, 5.6 m; layer 2 rails, 6.8 m). From each such
+need the deck falls at 6 % and from each end where it meets a street it climbs at no more than 12 %, so its ramps are
+as long as the climb needs (the heights are per graph node; deck ways get a node every 8 m). It stays at grade when:
+
+- **nothing passes under it**, or **it never comes down to a street** (nowhere to climb from);
+- **it is a cutting**: its approaches cannot lift it to three quarters of what it must clear (what it crosses is
+  below the street, as the Ferrovie Nord's trench under Via Andrea Massena, Via Abbondio Sangiorgio and Viale Curie);
+- **it carries the tram** along it (Via Carlo Farini over the Farini yard, Via Mario Pagano, one way of Viale
+  Gorizia): its tracks, wires and trams are drawn at grade, and lifting them with it is a job of its own (below);
+- **it crosses a canal**: the Navigli's bridges are all but level (water needs no height).
+
+Each deck road carries flag 2048, its nodes' heights are `graph.lift` ([node, decimetres, ...]), its carriageway is
+`asphalt.deck` (driven, whole, not in tiles) and what lies on it beside the carriageway is `asphalt.deckSide` (the car
+park on the Bussa, its aisles, the footways and cycleways on the bridge, and every gap under 12 m between them: one
+slab from parapet to parapet, as in the aerial). The ground's roadway leaves the decks, and gives way to a deck where
+it is too low for a car to pass under it, above its mouth (0.6 to 4.5 m: its embankment, its low span).
+
+**Porta Garibaldi's hall (OSM 251066029)** is kept, by the owner's frames: a long low station block stands under
+and beside the deck there, flat-roofed, not a house. Its height in OSM is not given; the tag's default made it a
+22 m six-storey house. A station's default is now 10 m (three rows of windows, as the halls in his street view), a
+station hall with no height in OSM has a flat roof (Garibaldi's two; Porta Genova's and the one by Centrale give
+their levels and keep theirs), and a house whose height is only a guess and that a deck passes over is lowered to stand
+under the deck's underside (251066029: 5.4 m under the 6.8 m deck). A house with a known height that reaches a deck
+would give way to it (none in this map). The eighth sitting's cut is gone.
+
+### Every bridge, embankment and raised way, and what became of it
+
+The extract has 91 drivable ways that are bridges, embankments, on a layer above the street or tagged with an incline.
+24 of them are driven and raised by their tags (or are a ramp joined to one); the other 67 are inclines alone (garage
+ramps and driveways going down, 59), car park aisles and driveways on bridges, not in the driven graph, or ways in
+the graph with only an incline and no deck to meet: all at grade, as before. The 24, with what the pipeline decided
+(its log, `raised roads`), and the frames (`br-a-day-*`):
+
+| Way (OSM) | Name | Tags | Under it | Became |
+|---|---|---|---|---|
+| 233508508 | Cavalcavia Eugenio Bussa | bridge, layer 2, 202 m | Via Giuseppe Ferrari (three ways) and its tram, the platform canopies | **deck, 6.8 m** (`overview`, `parapet`, `under`, `under2`, `hero`) |
+| 29230222 | Cavalcavia Eugenio Bussa | embankment, layer 1 | its west approach | **deck, up to 6.8 m** |
+| 4969362 | Cavalcavia Eugenio Bussa | embankment, incline | the ramp up from Via Maurizio Quadrio | **ramp, 0 to 5.3 m** |
+| 267037338 | Cavalcavia Eugenio Bussa | bridge, layer 1 | the yard east of the span | **deck, 6.8 m** |
+| 172815651 | Cavalcavia Eugenio Bussa | bridge, layer 1 | the yard | **deck, 5.6 m** |
+| 4969361 | Cavalcavia Eugenio Bussa | incline, joined to the bridge | the ramp down to Via Guglielmo Pepe, Via Borsieri, Via De Castillia | **ramp, 5.6 to 0 m** |
+| 28116598, 28116599, 28116600, 266640546 | Via Carlo Farini | bridge, layer 1 | the Farini yard (not in the map) | at grade: carries the tram (`farini`) |
+| 1121696516 | Via Mario Pagano | bridge, layer 1 | the Ferrovie Nord trench (not in the map) | at grade: carries the tram (`pagano`) |
+| 183860224 | Viale Gorizia | bridge | the Naviglio | at grade: carries the tram (`gorizia`) |
+| 297207166 | Viale Gorizia | bridge | the Naviglio | at grade: a canal bridge, level |
+| 436804988, 436804993 | Via Andrea Massena, Via Abbondio Sangiorgio | bridge, layer 1 | the Ferrovie Nord trench | at grade: a cutting (`massena`) |
+| 28099609, 373801293 | Viale Pietro e Maria Curie | bridge, layer 1 | a footway (Viale Emilio Zola) | at grade: a cutting (`curie`) |
+| 278540727 | Via Melchiorre Gioia | layer 1 | the covered Naviglio di San Marco | at grade: a cutting (`bastioni`) |
+| 8432333, 160520504, 160520509, 278540726 | Bastioni di Porta Nuova | layer 1 | the covered Naviglio, a cycle underpass | at grade: nothing to clear (`bastioni`) |
+| 367884332 | (service) | bridge | nothing | at grade: nothing to clear |
+| 1333449103 | (service) | bridge, layer 1 | a service way | at grade: it meets only a tunnel, never a street |
+
+### What is drawn (`src/city/decks.ts`, built in the city's worker)
+
+- The top: the carriageway and the slab beside it in 4 m squares, every vertex at the deck's height there (the
+  carriageway at its own centre line's height, what lies beside it blended from the centre lines near it), in the
+  street's own material and colours (asphalt, pavement), written into depth.
+- Along the outer edge, where the deck stands above the ground: a fascia 1 m deep (down to the ground where it is
+  an embankment, under 2.2 m), a concrete kerb 0.45 m wide and 0.15 m high, and the railing of his street view:
+  posts every 2.4 m, a top and a bottom rail, vertical bars every 0.15 m pressed wide and narrow by turns, a mesh
+  behind on taller posts. A kerb where the carriageway meets the pavement or car park beside it.
+- The underside, abutments where the deck leaves its embankment, piers every 24 m over open ground (not in a street
+  nor on a tram line).
+- Lamp posts at the deck's height every 30 m along its carriageway, and along the outer edge of the slab beside
+  it where that is more than 6 m from a carriageway (23 on the Bussa); nothing of the street (lamps, signals, shelters, bins, row
+  trees) stands on the ground under a deck's edge or reaches into it: the placement rules read the decks as slabs
+  from their underside to above their railings, from the ground where they are embankments.
+- The network's car, the traffic and the parked cars at the height of the road under them, their beams too; the
+  following camera rises with the car, its reflection probe and contact shadow too; a view may give its own height
+  (`cam: [x, z, distance, polar, azimuth, height]`).
+
+On the Cavalcavia (`tools/world/deck-report.ts`): its top 2,071 triangles, its structure 32,106 (two meshes, two draws),
+838 m of railing, 538 m of kerb between the carriageway and the slab, 14 piers, 2 abutments, 23 lamp posts; one top
+triangle steeper than 15 % (where the east ramp leaves the level deck beside it, their heights blended). The deck is
+built before the programs are warmed, so it is in the warm pass with its shadow casters (the governor changes no
+program after the hand-over), and it is no flat layer's tile: it is drawn from every height, as it is in the views
+from 300, 1,200 and 2,500 m.
+
+### The simulation: no crossing at grade (the layer the traffic code reads)
+
+Where one road passes over another, a car on one is never scored, sensed or blocked by the other:
+
+- **Surface** (`src/sim/surface.ts`): the street's ground (with the tunnels', as before) and the decks' are two
+  rasters with their own kerb edges. `isRoadOn(x, y, on)` and `ray(x, y, dx, dy, max, on)` read one of them:
+  `ON_STREET` 1, `ON_DECK` 2, `ON_BOTH` 3 (masks). `isRoad` and `ray` without a level read both, as before. A deck
+  lower than 0.6 m (`DECK_MOUTH`, a ramp where it meets the street) is the street's ground too: a car on the street
+  sees the ramp's mouth open, not a kerb.
+- **Route** (`src/sim/route.ts`): `on: Uint8Array` and `z: Float32Array` per sample, `zAt(s)` between them. A deck
+  road's samples are `ON_DECK`, or `ON_BOTH` where the deck is under 2.5 m (`LOW_DECK`, near its foot); the street's
+  are `ON_STREET`. The line is fitted, nudged, eased and tested (`offRoadAt`, `bodyAt`, `fitsAt`) on each sample's
+  own ground, so a lane under the Bussa is never fitted onto its deck, nor the deck's onto Via Ferrari.
+- **Agent** (`src/sim/agent.ts`): the crash test (`onRoad`), the rays and the radar's line of sight read the car's
+  own ground where it is on its route.
+- **Streets** (`src/sim/streets.ts`): `roadDeck: Uint8Array` per road, `z: Float32Array` per node; `levelAt(route,
+  s, x, y)` gives `LEVEL.deck` 3 on a deck and `LEVEL.ramp` 4 at its foot, besides street 0, tunnel 1 and a
+  tunnel's mouth 2.
+- **Obstacles** (`src/sim/obstacles.ts`): `LEVEL` and `levelsMeet(a, b)` (two levels meet when they share a ground:
+  street with street, mouth and ramp; deck with deck and ramp; never deck with street). `Obstacles.add` stamps each
+  body's `lvl` from `levelAt`; `Body.fixedLvl` keeps a parked car's (3 on a deck). The near-query filter, so every
+  sensing, blocking and collision, goes through `levelsMeet`. Trams are on level 0.
+- **Parking** (`src/sim/parking.ts`): a spot on a deck measures its kerb on the deck, stands at its height
+  (`ParkedSpot.y`, `lvl`), and none is laid on a ramp (a deck road sloping more than 1.5 %). Every spot now also
+  tests its four corners on the road (the checker's own test), and a spot by one street is not kept out by a street
+  on the other level.
+
+**For the traffic lead (branch `traffic-fit`):** two cars are on the same ground, and may overlap, only when
+`levelsMeet(streets.levelAt(ra, sa, xa, ya), streets.levelAt(rb, sb, xb, yb))`; per sample without tunnels,
+`(ra.on[ia] & rb.on[ib]) !== 0`. A car on the Bussa (level 3) and one on Via Ferrari under it (level 0) never
+overlap. The map's side: road flag 2048, `graph.lift`, `asphalt.deck`, `asphalt.deckSide`.
+
+The checker (`tools/world/check-map.ts`) sweeps every lane on its own level (on a deck its body at the deck's height
+over the houses, its parked cars by level), lists the decks, flags a deck node that a street shares above 0.3 m
+(`deck.joinsStreetHigh`), and tests the whole map for crossings at grade: every two drivable pieces whose centre
+lines cross with no node in common must be on levels that never meet (`cross.atGrade`).
+
+### Counts, the same checker on both (before: `world-fit` as it was, its map; after: `world-deck`)
+
+`tools/world/check-map.ts` on `world-fit`'s map (before) and on this branch's (after), the same checker
+(`review/map-check-base.json`, `review/map-check-deck.json`):
+
+| Finding | Before | After |
+|---|---|---|
+| `cross.atGrade`: drivable pieces crossing with no node on levels that meet | 6 (3 at the Bussa) | **3** (none at a deck) |
+| `building.roadThrough` | 7 | 7 |
+| `lane.building` | 24 | 24 |
+| `lane.offAsphalt` (spots) | 63 (44) | **65 (45)**: +2 on Via Maurizio Quadrio |
+| `lane.parkedCar` | 2 | 2 |
+| `lane.underRaised` | 190 | 190 |
+| `parked.building` | 3 | **1** |
+| `parked.offAsphalt` | 224 | **70** |
+| `pole.foot` | 1 | 1 |
+| `pole.span` | 2 | 2 |
+| `tree.lowCrownOverLane` | 17 | 17 |
+| page audit, `__milano.audit()` (`?v=next`) | 6 | **4** (a parked car in a house 3 to 1) |
+
+The 9 pairs of drivable pieces that cross with no node in common: 3 are Via Giuseppe Ferrari under the deck (levels 0
+and 3, apart), 3 a street over a tunnel (0 and 1, apart), and 3 at grade, two streets that cross themselves in OSM
+(Piazza Luigi di Savoia, Via San Marco), as before. What moved with the decks, all within 260 m of the Bussa (their
+positions diffed): 13 row trees (2,300 to 2,287), the lamp posts under the deck and its ramps (2,809 to 2,823 with the
+deck's 23), 7 bins, 1 tram pole under the deck, and 4 more tram spans not hung (5 to 9; not diffed by position). Parked cars 15,853 to 15,632: every spot now tests its
+four corners as the checker does (with a corner over the kerb 224 to 70, in a house 3 to 1; the spots after the
+first change are laid anew, the gaps between them being drawn at random), 17 of them on the deck.
+
+### Seen
+
+Before on `world-fit` as it was (`br-b-*`, `br-b2-*`), after on this branch (`br-a-*`), day and `?night`, the
+same cameras; the plans `br-plan-bussa-a1.png` (the deck in ribbons, first build) and `br-plan-bussa-a2.png` (one
+slab).
+
+- `overview` (his aerial's angle, 260 m): before, the Cavalcavia ran at grade between the canopies into the cut
+  station building, a six-storey house with a tiled roof; after, the deck crosses over the canopies and Via Ferrari
+  diagonally on its ramps, one slab with its car park, railings and lamps, the low station hall under it.
+- `parapet`, `deck` (on the deck, as his street view): a carriageway with its kerbs, the slab's pavement, the railing
+  of posts, rails and pressed bars with the mesh's wires behind, the canopies of the yard below; parked cars along
+  the level deck at its height (`deck`). Before, the same cameras stood in a street between houses at grade.
+- `ferrari`, `under`, `under2` (on Via Giuseppe Ferrari): the street and its tram pass under the deck, a pier on the
+  pavement, its fascia, railing and the cars parked on it above; a tram under it in `under2`. Before, the deck's
+  street crossed Via Ferrari at grade (`under2`: a crossing with the tram).
+- `hero`: the network's car on the deck, drawn at its height, the chase camera raised with it.
+- `up300`, `up1200`, `up2500`: the deck shows over the canopies from the flat layers' and the districts' views.
+- `westfoot`, `eastfoot`: the ramps rising out of Via Maurizio Quadrio and down to Via Pepe's junction, walled
+  where they are low, an abutment where the deck leaves the embankment, piers beyond; `pitch-w`, `pitch-e`: the
+  network's car on each ramp, pitched with it; `traffic`: a car of the traffic on the deck at 5.6 m, on its level
+  (3), the network car's route drawn on the deck.
+- `farini`, `pagano`, `massena`, `curie`, `bastioni`, `gorizia`: the bridges left at grade, as before.
+- At night (`br-a-night-*`): the deck lit warm along its carriageway and the slab's edge, the railing and the parked
+  cars in its light (`parapet`); from Via Ferrari under it (`under`) the fascia and the underside face away from every
+  lamp and read cool blue: a possible miss of the warm look, left (no lamp stands under the deck).
+- The other tiers load it (`br-a-lite-*`, `?v=next&lite=1`; `br-a-plain-*`, the plain app): the deck, its railings,
+  lamps and the cars at its height; their audits find 1 each, the parked car in a house on Via Anselmo Ronchetti.
+- Programs (`renderer.info.programs`, the same 16 views, by day): 103 at ready against 102 on `main` without the
+  decks (the deck's structure material, warmed with the scene), 118 after the views against 116. The city already
+  compiles 14 programs late in these views (the looks, the reflection probe); the decks add one more of the same kind,
+  a standard material's variant for another target. The lighter tier 48 before and after, the plain app 71 and 71.
+
+### Left, with the reason
+
+- **Via Maurizio Quadrio beside the west ramp** (-447, -1546): OSM draws the ramp and the street leaving one node
+  4 m apart; where the ramp's embankment rises the street's roadway gives way to it, and 2 lane pieces along
+  Quadrio no longer fit (refused by trips and the planner, as every `lane.offAsphalt`). The cure is the two centre
+  lines' true spacing in the pipeline.
+- **Bridges that carry the tram stay at grade** (Via Carlo Farini over the Farini yard, Via Mario Pagano, one way of
+  Viale Gorizia): raising them means lifting the tracks, the overhead's poles and wires, the trams and their level in
+  the simulation with the deck. Neither the Farini yard nor the Ferrovie Nord trench is in the map, so nothing passes
+  through them at grade.
+- **The yard under the Bussa** is the canopies and platforms OSM has; the main-line tracks are not in the extract.
+- **195142669** (`building=office`, no height), beside the deck's south-east end, draws with a tiled hip roof; the
+  owner's aerial shows Porta Garibaldi's flat roofs there. OSM gives no roof shape; a station-area pass.
+- **At night** the slab beside the carriageway (the car park) is lit only by the lamps along the carriageway; its far
+  railing takes the night's sky light. The lamps' light field is a picture of the plan: a lamp on the deck also
+  lights the street under it, and the network's car's headlights light Via Ferrari when it crosses over.
+- **Lane paint** is not laid on decks (their lines would need the deck's height): the Bussa's carriageway is plain.
+- **`DECKS=0`** (the traffic lead's switch in `streets.ts`) now puts every car on the street's level while the
+  surfaces stay split: an A/B for the levels only.
+- **One late program**: the deck's standard material compiles one variant after ready in the 16 views, besides the
+  14 the city already compiles there; the warm pass takes the scene's own, not each target's.
+- **`cross.offRoad` 1**: a garage ramp's loop by Piazza Sigmund Freud (way 1333449103 over its own tunnel); its
+  surface ends at the building it goes down into. No deck.
+- **For training:** the Cavalcavia is now driven on its own level with its ramps; the trip sets of a seed differ from
+  before near it. The brain has not been driven on this map. Nothing here was timed.
+
+### Ground hashes (`check-pavement.ts`)
+
+Before (eighth sitting): position ac9b54f2, index 34325acb, surf 902ea5ec, color c5ca6917, outline 283304a2. After:
+position b0b66d31, index bad07e75, surf 7d487513, color b931ef57, outline ec67cbd3 (the deck roads' surface is no
+longer the ground's). Pavement, kerb and bed meshes sound, none in a ramp.

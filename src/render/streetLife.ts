@@ -41,7 +41,7 @@ export function streetLife(st: Streets, raster: Raster, trunks: number[] = [], k
   if (useKit) return kitLife(st, raster, kit!, atStem, wallList, surfAt, busStops);
   for (let i = 0; i < st.segA.length; i++) {
     const road = st.segRoad[i];
-    if (st.roadClass[road] > 4 || st.roadTunnel[road]) continue;
+    if (st.roadClass[road] > 4 || st.roadTunnel[road] || st.roadDeck?.[road]) continue;
     const a = st.segA[i], b = st.segB[i];
     const ax = st.x[a], ay = st.y[a], dx = st.x[b] - ax, dy = st.y[b] - ay;
     const len = Math.hypot(dx, dy);
@@ -110,7 +110,7 @@ function kitLife(st: Streets, raster: Raster, kit: StreetKitBatches, atStem: (x:
   };
   for (let i = 0; i < st.segA.length; i++) {
     const road = st.segRoad[i], cls = st.roadClass[road];
-    if (cls > 4 || st.roadTunnel[road]) continue;
+    if (cls > 4 || st.roadTunnel[road] || st.roadDeck?.[road]) continue;
     const a = st.segA[i], b = st.segB[i];
     const ax = st.x[a], ay = st.y[a], dx = st.x[b] - ax, dy = st.y[b] - ay;
     const len = Math.hypot(dx, dy);

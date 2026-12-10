@@ -152,7 +152,9 @@ const heightOf = (t, id) => {
       const b = t.building || t['building:part'];
       const base = {
         church: 24, cathedral: 45, garage: 4, garages: 3.5, shed: 3, roof: 5, kiosk: 3, hut: 3, service: 5, transformer_tower: 6,
-        train_station: 22, house: 10, retail: 12, construction: 14,
+        // (a station hall: a long low block, three rows of windows at most, as Porta Garibaldi's in the owner's street
+        // view of 2026-12-10; 22 m drew a six-storey house there)
+        train_station: 10, house: 10, retail: 12, construction: 14,
       }[b];
       h = base ?? 17 + hash(id) * 7;
     }
@@ -341,6 +343,7 @@ const roadMeta = [];
 const surfKind = (v) => (v === 'sett' ? 1 : /cobblestone/.test(v || '') ? 2 : /^(paving_stones|stone|granite)$/.test(v || '') ? 3 : 0);
 const paths = [];
 const trams = [];
+const platforms = [];
 const areas = []; // {kind, outer, holes}
 const AREA = { plaza: 0, park: 1, water: 2, parking: 3, pitch: 4, garden: 5 };
 
@@ -374,13 +377,19 @@ for (const w of ways.values()) {
     roads.push([cls, Math.round(width * 10), flags, nameId(t.name), w.nodes.map(gi)]);
     roadWay.push(w.id);
     roadSurf.push(surfKind(t.surface));
-    roadMeta.push({ tagged: num(t.width) > 2 && num(t.width) < 40, lanes, sidewalk: t.sidewalk || '', highway: t.highway, tunnel, bridge: !!(t.bridge && t.bridge !== 'no') });
+    roadMeta.push({ tagged: num(t.width) > 2 && num(t.width) < 40, lanes, sidewalk: t.sidewalk || '', highway: t.highway, tunnel, bridge: !!(t.bridge && t.bridge !== 'no'),
+      raised: !tunnel && ((t.bridge && t.bridge !== 'no') || t.embankment === 'yes' || num(t.layer) > 0), incline: !!t.incline, layer: num(t.layer) || 0 });
   } else if (t.highway && PATH[t.highway] && t.area !== 'yes') {
     if (tunnel || t.indoor === 'yes') continue;
     const pts = w.nodes.map(pt);
     if (pts.some((p) => !p)) continue;
     const width = num(t.width) > 0 && num(t.width) < 30 ? num(t.width) : PATH[t.highway];
     paths.push([Math.round(width * 10), pts.flat()]);
+  }
+  // railway platforms: where a rail yard lies (the extract has no main-line tracks), for the clearance over it
+  if (t.railway === 'platform' && !tunnel) {
+    const pts = w.nodes.map(pt);
+    if (!pts.some((p) => !p)) platforms.push(pts.flat());
   }
   // running track only: depot sidings and yards are not where trams run in service
   if (t.railway === 'tram' && !tunnel && !t.service) {
@@ -428,6 +437,166 @@ for (const rel of rels) {
     areas.push({ kind, outer: orient(c, true), holes: holes.map((h) => orient(h, false)) });
   }
 }
+
+// ---------- raised roads: bridges, their ramps, the decks over the rail yards and the streets ----------
+// A flat city drew every bridge at grade: the Cavalcavia Eugenio Bussa, a deck over Porta Garibaldi's tracks, ran into
+// the station and across Via Giuseppe Ferrari, which passes under it (the owner's frames of 2026-12-10). Now a raised
+// road keeps its height: a bridge, an embankment or a way on a layer above the street, and a ramp joined to one, is a
+// deck. Its height comes from what passes under it (a rail yard, a street, a tram line, water: the clearance each
+// needs), held over that and falling toward where it meets the street at no more than DECK_GRADE; one with nothing
+// under it is a street again. The heights are per graph node (the ways' own), `graph.lift`;
+// deck roads carry flag 2048; their surface is `asphalt.deck`, driven on its own level (src/sim/surface.ts).
+// DECKS=0: as before.
+// (a ramp climbs at no more than RAMP_GRADE; between two things that need height the deck eases at DECK_GRADE)
+const RAMP_GRADE = 0.12, DECK_GRADE = 0.06, DECK_MIN = 0.8; // rise a metre run, m
+// m: the deck's top over each. A bridge with nothing known under it (the extract has no main-line tracks: the
+// Cavalcavia Bussa's yard, Via Carlo Farini's) clears what a bridge of its layer spans: a street at layer 1, rails above.
+// A bridge over a canal stays level, as the Navigli's are (water needs no height). A building under a deck does not
+// lift it: the deck spans the yard, and a station hall whose height is a guess is lowered to stand under it (see
+// "the roadway yields to the houses")
+const CLEAR = { rail: 6.8, tram: 6.8, street: 5.6, water: 0, layer1: 5.6, layer2: 6.8 };
+const deckRoad = new Uint8Array(roads.length);
+const lift = new Map(); // graph node -> height (m)
+const deckLog = { roads: 0, flat: 0, maxLift: 0 };
+if (process.env.DECKS !== '0') {
+  const roadsAt = new Map();
+  roads.forEach((r, i) => { for (const id of r[4]) { let l = roadsAt.get(id); if (!l) roadsAt.set(id, (l = [])); if (!l.includes(i)) l.push(i); } });
+  roads.forEach((r, i) => { if (roadMeta[i].raised) deckRoad[i] = 1; });
+  // (a ramp: a way tagged with an incline that meets a deck; garage driveways going down are not)
+  for (let grew = true; grew; ) {
+    grew = false;
+    roads.forEach((r, i) => {
+      if (deckRoad[i] || !roadMeta[i].incline || roadMeta[i].tunnel) return;
+      if (r[4].some((id) => (roadsAt.get(id) ?? []).some((j) => deckRoad[j]))) { deckRoad[i] = 1; grew = true; }
+    });
+  }
+  // (the heights stay on the ways' own nodes, straight between them, as a ramp climbs: a node added along a deck
+  // renumbered every street piece after it, and the lamps, which alternate sides by that number, moved city-wide)
+  // where a deck meets the street: its height there is 0
+  const onStreet = (id) => (roadsAt.get(id) ?? []).some((j) => !deckRoad[j] && !(roads[j][2] & 32));
+  // what passes under, in a grid of 20 m: street segments (not decks, not tunnels), tram and platform segments, water
+  const G = 200, grid = new Map();
+  const put = (x0, y0, x1, y1, item) => { for (let gx = Math.floor(Math.min(x0, x1) / G); gx <= Math.floor(Math.max(x0, x1) / G); gx++) for (let gy = Math.floor(Math.min(y0, y1) / G); gy <= Math.floor(Math.max(y0, y1) / G); gy++) { const k = gx * 100000 + gy; let l = grid.get(k); if (!l) grid.set(k, (l = [])); l.push(item); } };
+  roads.forEach((r, i) => {
+    if (deckRoad[i] || r[2] & 32) return;
+    const ids = r[4];
+    for (let k = 0; k + 1 < ids.length; k++) put(gNodes[ids[k] * 2], gNodes[ids[k] * 2 + 1], gNodes[ids[k + 1] * 2], gNodes[ids[k + 1] * 2 + 1], { kind: 'street', a: ids[k], b: ids[k + 1], hw: Math.max(r[1], 44) / 2 });
+  });
+  for (const [kind, lines, hw] of [['tram', trams, 15], ['rail', platforms, 40]]) for (const l of lines) for (let k = 0; k + 3 < l.length; k += 2) put(l[k], l[k + 1], l[k + 2], l[k + 3], { kind, ax: l[k], ay: l[k + 1], bx: l[k + 2], by: l[k + 3], hw });
+  for (const [w, pts] of paths) if (w < 0) for (let k = 0; k + 3 < pts.length; k += 2) put(pts[k], pts[k + 1], pts[k + 2], pts[k + 3], { kind: 'water', ax: pts[k], ay: pts[k + 1], bx: pts[k + 2], by: pts[k + 3], hw: -w / 2 });
+  const polys = [];
+  for (const b of buildingPolys) if ((b.tags.building || b.tags['building:part']) === 'roof') polys.push({ kind: 'rail', ring: b.outer });
+  for (const a of areas) if (a.kind === AREA.water) polys.push({ kind: 'water', ring: a.outer });
+  for (const p of polys) { const bb = bboxOf(p.ring); p.bb = bb; put(bb[0], bb[1], bb[2], bb[3], p); }
+  const segDist = (x, y, ax, ay, bx, by) => { const dx = bx - ax, dy = by - ay, t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1))); return Math.hypot(ax + dx * t - x, ay + dy * t - y); };
+  // metres of a way's centre line with a tram line along it (within its half width, within 30 degrees)
+  const tramAlong = (ids, hw) => {
+    let run = 0;
+    for (let k = 0; k + 1 < ids.length; k++) {
+      const ax = gNodes[ids[k] * 2], ay = gNodes[ids[k] * 2 + 1], bx = gNodes[ids[k + 1] * 2], by = gNodes[ids[k + 1] * 2 + 1];
+      const L = Math.hypot(bx - ax, by - ay);
+      for (let d = 10; d < L; d += 20) {
+        const x = ax + ((bx - ax) * d) / L, y = ay + ((by - ay) * d) / L;
+        const on = (grid.get(Math.floor(x / G) * 100000 + Math.floor(y / G)) ?? []).some((it) => it.kind === 'tram' && segDist(x, y, it.ax, it.ay, it.bx, it.by) < hw &&
+          Math.abs(((it.bx - it.ax) * (bx - ax) + (it.by - it.ay) * (by - ay)) / ((Math.hypot(it.bx - it.ax, it.by - it.ay) * L) || 1)) >= 0.87);
+        if (on) run += 2;
+      }
+    }
+    return run;
+  };
+  // the clearance each deck node must have: the most any sample of its ways near it needs
+  const need = new Map(), wet = new Uint8Array(roads.length), kinds = [];
+  roads.forEach((r, i) => {
+    if (!deckRoad[i]) return;
+    const ids = r[4], hw = Math.max(r[1], 44) / 2;
+    for (let k = 0; k + 1 < ids.length; k++) {
+      const ax = gNodes[ids[k] * 2], ay = gNodes[ids[k] * 2 + 1], bx = gNodes[ids[k + 1] * 2], by = gNodes[ids[k + 1] * 2 + 1];
+      const L = Math.hypot(bx - ax, by - ay);
+      for (let d = 0; d <= L; d += 20) {
+        const x = ax + ((bx - ax) * d) / (L || 1), y = ay + ((by - ay) * d) / (L || 1);
+        let h = 0;
+        for (const it of grid.get(Math.floor(x / G) * 100000 + Math.floor(y / G)) ?? []) {
+          let under = false;
+          if (it.kind === 'street') {
+            // (a street the deck itself meets is not under it, nor one running along it, within 30 degrees)
+            if (ids.includes(it.a) || ids.includes(it.b) || onStreet(it.a) && (roadsAt.get(it.a) ?? []).some((j) => deckRoad[j]) || onStreet(it.b) && (roadsAt.get(it.b) ?? []).some((j) => deckRoad[j])) continue;
+            const sx = gNodes[it.b * 2] - gNodes[it.a * 2], sy = gNodes[it.b * 2 + 1] - gNodes[it.a * 2 + 1];
+            if (Math.abs((sx * (bx - ax) + sy * (by - ay)) / ((Math.hypot(sx, sy) * L) || 1)) >= 0.87) continue;
+            under = segDist(x, y, gNodes[it.a * 2], gNodes[it.a * 2 + 1], gNodes[it.b * 2], gNodes[it.b * 2 + 1]) < it.hw;
+          } else if (it.ring) under = x >= it.bb[0] && x <= it.bb[2] && y >= it.bb[1] && y <= it.bb[3] && inside([x, y], it.ring);
+          else {
+            // (a tram or a platform running along the deck, within 30 degrees of it, is on or beside it, not under it)
+            const vx = it.bx - it.ax, vy = it.by - it.ay, cos = Math.abs((vx * (bx - ax) + vy * (by - ay)) / ((Math.hypot(vx, vy) * L) || 1));
+            under = cos < 0.87 && segDist(x, y, it.ax, it.ay, it.bx, it.by) < it.hw + hw * 0.5;
+          }
+          if (under) { h = Math.max(h, it.clear ?? CLEAR[it.kind]); if (it.kind === 'water') wet[i] = 1; (kinds[i] ??= new Set()).add(it.kind); }
+        }
+        if (!h) continue;
+        const id = d < L / 2 ? ids[k] : ids[k + 1];
+        need.set(id, Math.max(need.get(id) ?? 0, h));
+      }
+    }
+  });
+  // a bridge with nothing known under it but water: what a bridge of its layer spans
+  roads.forEach((r, i) => {
+    if (!deckRoad[i] || !roadMeta[i].bridge || wet[i]) return;
+    const h = roadMeta[i].layer >= 2 ? CLEAR.layer2 : CLEAR.layer1;
+    for (const id of r[4]) need.set(id, Math.max(need.get(id) ?? 0, h));
+  });
+  // along the decks: the height falls from each need at DECK_GRADE, and rises from each street end at no more
+  for (let round = 0; round < 6; round++) {
+  lift.clear();
+  const adj = new Map();
+  const link = (a, b) => { const l = Math.hypot(gNodes[a * 2] - gNodes[b * 2], gNodes[a * 2 + 1] - gNodes[b * 2 + 1]) / 10; for (const [u, v] of [[a, b], [b, a]]) { let x = adj.get(u); if (!x) adj.set(u, (x = [])); x.push([v, l]); } };
+  roads.forEach((r, i) => { if (deckRoad[i]) for (let k = 0; k + 1 < r[4].length; k++) link(r[4][k], r[4][k + 1]); });
+  const spread = (seed, better) => {
+    // (a label-correcting walk: few hundred nodes)
+    const val = new Map(seed), queue = [...seed.keys()];
+    while (queue.length) {
+      const u = queue.pop(), vu = val.get(u);
+      for (const [v, l] of adj.get(u) ?? []) { const c = better(vu, l); const cur = val.get(v); if (cur === undefined || (better === up ? c < cur : c > cur)) { val.set(v, c); queue.push(v); } }
+    }
+    return val;
+  };
+  const up = (h, l) => h + RAMP_GRADE * l, down = (h, l) => h - DECK_GRADE * l;
+  const ends = new Map();
+  for (const u of adj.keys()) if (onStreet(u)) ends.set(u, 0);
+  const cap = spread(ends, up), peak = spread(need, down);
+  for (const u of adj.keys()) {
+    // (a deck that never comes down to a street has nowhere to climb from: it stays at grade)
+    const h = Math.max(0, Math.min(cap.get(u) ?? 0, peak.get(u) ?? 0));
+    if (h > 0.05) lift.set(u, h);
+  }
+  // a deck nothing passes under is a street again; so is one whose approaches cannot lift it to three quarters of what
+  // it must clear (what it crosses lies in a cutting: a flat city keeps the road at grade over it). Then again, as the
+  // decks that leaned on it have lost their height
+  deckLog.list = [];
+  let demoted = 0;
+  roads.forEach((r, i) => {
+    if (!deckRoad[i]) return;
+    const top = Math.max(...r[4].map((id) => lift.get(id) ?? 0)), want = Math.max(...r[4].map((id) => need.get(id) ?? 0));
+    const cut = want > 0 && top < 0.75 * want;
+    // (a bridge that carries a tram line, along it, stays at grade with its tracks, wires and trams: Via Carlo Farini
+    // over the Farini yard, which is not in the map, so nothing passes under it there)
+    // (within 4 m of its edge: a tram in the middle of a divided road runs between its two carriageways)
+    const tram = tramAlong(r[4], Math.max(r[1], 44) / 2 + 40) > 20;
+    const line = `${names[r[3]] ?? '-'} (road ${i}, way ${roadWay[i]}): top ${top.toFixed(1)} m, needs ${want.toFixed(1)} over ${[...(kinds[i] ?? [])].join('+') || (roadMeta[i].bridge ? (wet[i] ? 'water' : 'a span') : 'nothing')}`;
+    if (top < DECK_MIN || cut || tram) {
+      demoted++; deckRoad[i] = 0; deckLog.flat++;
+      (deckLog.atGrade ??= []).push(`${line}: at grade (${tram ? 'carries the tram' : cut ? 'a cutting' : wet[i] ? 'a canal bridge, level' : 'nothing to clear'})`);
+      for (const id of r[4]) if (!(roadsAt.get(id) ?? []).some((j) => j !== i && deckRoad[j])) { lift.delete(id); need.delete(id); }
+      return;
+    }
+    deckLog.list.push(line);
+  });
+  if (!demoted) break;
+  }
+  roads.forEach((r, i) => { if (!deckRoad[i]) return; deckLog.roads++; r[2] |= 2048; roadSurf[i] = 0; });
+  for (const h of lift.values()) deckLog.maxLift = Math.max(deckLog.maxLift, Math.round(h * 10) / 10);
+}
+console.log('raised roads:', { ...deckLog, list: undefined, atGrade: undefined });
+for (const l of deckLog.list ?? []) console.log('  deck', l);
+for (const l of deckLog.atGrade ?? []) console.log('  bridge', l);
 
 // ---------- trees ----------
 const trees = [];
@@ -570,7 +739,8 @@ if (process.env.WIDTHS !== '0') {
   const samples = roads.map(() => null);
   roads.forEach((r, i) => {
     const m = roadMeta[i];
-    if (m.tagged || m.tunnel || m.bridge || m.highway === 'service') return;
+    // (nor a deck: the facades across a ramp are those of the street beside it, not its own)
+    if (m.tagged || m.tunnel || m.bridge || r[2] & 2048 || m.highway === 'service') return;
     const ids = r[4], P = ids.map((id) => [gNodes[id * 2], gNodes[id * 2 + 1]]);
     const junction = ids.map((id, k) => k === 0 || k === ids.length - 1 || (uses.get(id) ?? 0) > 1);
     const vals = [];
@@ -638,9 +808,16 @@ console.log('street widths:', widthLog);
 
 const buffered = [];
 const bufferedTunnel = [];
+const bufferedDeck = [];
 {
-  const byWidth = new Map(), byWidthT = new Map();
+  const byWidth = new Map(), byWidthT = new Map(), byWidthD = new Map();
   for (const [, w, f, , ids] of roads) {
+    if (f & 2048) {
+      const key = Math.round(Math.max(w / 10, 4.4) * 2) / 2;
+      if (!byWidthD.has(key)) byWidthD.set(key, []);
+      byWidthD.get(key).push(ids.map((id) => ({ X: gNodes[id * 2] * CM, Y: gNodes[id * 2 + 1] * CM })));
+      continue;
+    }
     if (f & 32) {
       const key = Math.round(Math.max(w / 10, 4.4) * 2) / 2;
       if (!byWidthT.has(key)) byWidthT.set(key, []);
@@ -654,6 +831,7 @@ const bufferedTunnel = [];
   }
   for (const [w, paths] of byWidth) buffered.push(...offsetPaths(paths, (w / 2) * 100, false));
   for (const [w, paths] of byWidthT) bufferedTunnel.push(...offsetPaths(paths, (w / 2) * 100, false));
+  for (const [w, paths] of byWidthD) bufferedDeck.push(...offsetPaths(paths, (w / 2) * 100, false));
 }
 const KERB_RADIUS = 350; // cm: rounded inside corners at junctions, like real kerbs
 // (the roadway as the buffered streets give it; the houses cut it later, once they are final: see `layRoadway`)
@@ -865,14 +1043,17 @@ const furniture = { signals: [], stops: [], giveWays: [], crossings: [], busStop
 // or guessed, and on 1,574 houses it ran into their walls: parked cars, lamps, bins and kerbs stood inside them, and
 // lanes clipped their corners. So the houses that stand on the ground cut the roadway, with HOUSE_MARGIN to spare
 // (the car drives on a 0.5 m raster that reads a cell by its centre). Two exceptions:
-//  - a bridge: in a flat city its deck runs at grade, so the house under it is cut instead (the Cavalcavia Eugenio
-//    Bussa ran into Porta Garibaldi's station building, the owner's frame of 2026-12-10);
+//  - a deck (see "raised roads"): it is not on the ground and nothing cuts it; a house standing where it passes gives
+//    way to it (Porta Garibaldi's station hall under the Cavalcavia Eugenio Bussa);
 //  - a passage: where a street's centre line itself runs inside a house, that piece of street is driven out of sight,
 //    like a tunnel (a gateway into a courtyard, a street under a building).
 // HOUSES=0: as before.
 const GROUND_CLEAR = 4.5; // m: a building whose underside is lower stands on the ground (src/city/placement.ts)
 const HOUSE_MARGIN = 40, BRIDGE_MARGIN = 50; // cm
-const houseLog = { bridgeCut: 0, bridgePieces: 0, passages: 0, asphaltBefore: 0, asphaltAfter: 0 };
+const houseLog = { bridgeCut: 0, bridgePieces: 0, lowered: [], cut: [], lowDeck: 0, passages: 0, asphaltBefore: 0, asphaltAfter: 0 };
+const DECK_DEPTH_M = 1.0; // the deck's depth under its top (src/city/decks.ts DECK_DEPTH)
+// m: below DECK_MOUTH a deck is its street's ground (src/city/decks.ts); a car needs CAR_CLEAR under a deck's underside
+const DECK_MOUTH = 0.6, CAR_CLEAR = 3.5;
 let asphaltPaths = roadwayPaths, passagePaths = [];
 if (process.env.HOUSES !== '0') {
   const toP = (r) => r.map(([x, y]) => ({ X: x * CM, Y: y * CM }));
@@ -889,19 +1070,30 @@ if (process.env.HOUSES !== '0') {
     walk(tree);
     return out.map((p) => ({ outer: clean(p.outer), holes: p.holes.map(clean).filter(Boolean) })).filter((p) => p.outer);
   };
-  // 1) the houses under a bridge's deck give way to it
+  // 1) the houses standing where a deck passes give way to it
   const deck = [];
-  for (const [, w, f, , ids] of roads) if (f & 4 && !(f & 32)) deck.push(...offsetPaths([ids.map((id) => ({ X: gNodes[id * 2] * CM, Y: gNodes[id * 2 + 1] * CM }))], (Math.max(w / 10, 4.4) / 2) * 100 + BRIDGE_MARGIN, false));
+  for (const [, w, f, , ids] of roads) if (f & 2048) deck.push(...offsetPaths([ids.map((id) => ({ X: gNodes[id * 2] * CM, Y: gNodes[id * 2 + 1] * CM }))], (Math.max(w / 10, 4.4) / 2) * 100 + BRIDGE_MARGIN, false));
   const decks = unionPaths(deck), deckBox = decks.map((d) => boxP([d]));
   // (a house cut in two keeps its place in the list, so every other house keeps its own and the looks seeded by it;
   // the further pieces go at the end)
   const extra = [];
+  // (the deck's height near a point: its nearest deck node's)
+  const deckNodes = [];
+  for (const [, , f, , ids] of roads) if (f & 2048) for (const id of ids) deckNodes.push(id);
+  // (the deck's lowest height over a box: its nodes within 12 m of it)
+  const deckOver = (bb) => { let h = Infinity; for (const id of deckNodes) { const x = gNodes[id * 2] * CM, y = gNodes[id * 2 + 1] * CM; if (x > bb[0] - 1200 && x < bb[2] + 1200 && y > bb[1] - 1200 && y < bb[3] + 1200) h = Math.min(h, lift.get(id) ?? 0); } return h === Infinity ? 0 : h; };
   for (let i = buildings.length - 1; i >= 0; i--) {
     const b = buildings[i];
     if (!ground(b)) continue;
     const rs = rings(b), bb = boxP(rs);
     const hit = decks.filter((_, j) => meet(bb, deckBox[j]));
     if (!hit.length) continue;
+    // a house lower than the deck's underside over it stands under the deck: kept whole; one whose height is a guess
+    // (no height in OSM) is lowered to stand under it, as the deck says it must (Porta Garibaldi's hall 251066029,
+    // under the Cavalcavia Bussa); one whose height is known and reaches the deck gives way to it
+    const under = deckOver(bb) - DECK_DEPTH_M - 0.4;
+    if (b.h <= under) continue;
+    if (b.est && under >= 3) { houseLog.lowered.push(`${b.id} ${b.kind} ${b.h} m -> ${under.toFixed(1)} m`); b.h = Math.round(under * 10) / 10; continue; }
     const c = new Clipper.Clipper();
     c.AddPaths(rs, Clipper.PolyType.ptSubject, true);
     c.AddPaths(hit, Clipper.PolyType.ptClip, true);
@@ -910,7 +1102,7 @@ if (process.env.HOUSES !== '0') {
     const rest = polysOf(tree).filter((p) => Math.abs(area2(p.outer)) / 200 > 2);
     const after = rest.reduce((t, p) => t + Math.abs(area2(p.outer)) / 200 - p.holes.reduce((u, h) => u + Math.abs(area2(h)) / 200, 0), 0);
     if (after > areaP(rs) - 0.5) continue;
-    houseLog.bridgeCut++; houseLog.bridgePieces += rest.length;
+    houseLog.bridgeCut++; houseLog.bridgePieces += rest.length; houseLog.cut.push(`${b.id} ${b.kind} ${b.h} m${b.est ? ' (guessed)' : ''}`);
     const pieces = rest.map((p) => ({ ...b, outer: orient(p.outer, true), holes: p.holes.map((h) => orient(h, false)) }));
     if (pieces.length) { buildings[i] = pieces[0]; extra.push(...pieces.slice(1)); } else buildings.splice(i, 1);
   }
@@ -920,6 +1112,26 @@ if (process.env.HOUSES !== '0') {
   for (const b of buildings) if (ground(b)) own.push(...rings(b));
   const houses = unionPaths(own);
   const grown = offsetPaths(houses, HOUSE_MARGIN, true);
+  // ... and so does a deck where it is too low for a car to pass under it, above its foot: its embankment or its low
+  // span stands there (Via Maurizio Quadrio runs beside the Cavalcavia Bussa's west ramp, their centre lines 4 m apart:
+  // its kerbside cars stood in the embankment). Where the deck meets the street at grade it is the street's ground.
+  const lowDeck = [];
+  for (const [, w, f, , ids] of roads) {
+    if (!(f & 2048)) continue;
+    const hw = (Math.max(w / 10, 4.4) / 2) * 100 + HOUSE_MARGIN;
+    for (let k = 0; k + 1 < ids.length; k++) {
+      const ax = gNodes[ids[k] * 2] * CM, ay = gNodes[ids[k] * 2 + 1] * CM, bx = gNodes[ids[k + 1] * 2] * CM, by = gNodes[ids[k + 1] * 2 + 1] * CM;
+      const ha = lift.get(ids[k]) ?? 0, hb = lift.get(ids[k + 1]) ?? 0, n = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / 100));
+      let run = null;
+      for (let q = 0; q <= n; q++) {
+        const t = q / n, h = ha + (hb - ha) * t, P = { X: Math.round(ax + (bx - ax) * t), Y: Math.round(ay + (by - ay) * t) };
+        if (h >= DECK_MOUTH && h < CAR_CLEAR + DECK_DEPTH_M) (run ??= []).push(P);
+        else if (run) { if (run.length > 1) lowDeck.push(...offsetPaths([run], hw, false)); run = null; }
+      }
+      if (run && run.length > 1) lowDeck.push(...offsetPaths([run], hw, false));
+    }
+  }
+  if (lowDeck.length) { grown.push(...unionPaths(lowDeck)); houseLog.lowDeck = Math.round(areaP(unionPaths(lowDeck))); }
   {
     const c = new Clipper.Clipper();
     c.AddPaths(roadwayPaths, Clipper.PolyType.ptSubject, true);
@@ -933,7 +1145,7 @@ if (process.env.HOUSES !== '0') {
   // the grown house (so it meets the cut roadway at the facade)
   const byW = new Map();
   for (const [, w, f, , ids] of roads) {
-    if (f & 32) continue;
+    if (f & (32 | 2048)) continue;
     const key = Math.round(Math.max(w / 10, 4.4) * 2) / 2;
     if (!byW.has(key)) byW.set(key, []);
     byW.get(key).push(ids.map((id) => ({ X: gNodes[id * 2] * CM, Y: gNodes[id * 2 + 1] * CM })));
@@ -960,6 +1172,50 @@ if (process.env.HOUSES !== '0') {
 }
 console.log('houses and the roadway:', houseLog);
 const { asphalt, under, surfaces, sidewalk } = layRoadway(asphaltPaths, passagePaths);
+// the decks' surface: their buffers, with rounded inside corners like the street's, whole (not in tiles: its edges are
+// the deck's edges). Where a deck comes down to the street it lies over the street's own surface at its foot, at the
+// street's height there, and is drawn over it. Beside it, what OSM puts on the deck that is not driven: a car park on
+// the bridge, its aisles, the footways and cycleways along it (the Cavalcavia Bussa is one wide slab with parking and a
+// pavement behind a kerb, the owner's aerial and street view): `asphalt.deckSide`, drawn and walked, not driven
+const deckDrivePaths = bufferedDeck.length ? offsetPaths(offsetPaths(unionPaths(bufferedDeck), KERB_RADIUS, true), -KERB_RADIUS, true) : [];
+const deckAsphalt = deckDrivePaths.length ? toPolygons(deckDrivePaths) : [];
+const deckSide = (() => {
+  if (!deckDrivePaths.length) return [];
+  const raisedWay = (t) => !(t.tunnel && t.tunnel !== 'no') && ((t.bridge && t.bridge !== 'no') || num(t.layer) > 0);
+  const side = [];
+  for (const w of ways.values()) {
+    const t = w.tags;
+    if (!t || !raisedWay(t)) continue;
+    const pts = w.nodes.map(pt);
+    if (pts.some((q) => !q)) continue;
+    const P = pts.map(([x, y]) => ({ X: x * CM, Y: y * CM }));
+    const closed = w.nodes[0] === w.nodes[w.nodes.length - 1];
+    if (t.amenity === 'parking' && closed) side.push(P);
+    else if (t.highway === 'footway' || t.highway === 'cycleway' || t.highway === 'path' || t.highway === 'pedestrian') side.push(...offsetPaths([P], 150, false));
+    else if (t.highway === 'service' && t.service === 'parking_aisle') side.push(...offsetPaths([P], 300, false));
+  }
+  if (!side.length) return [];
+  // (only what touches a deck: within 3 m of its carriageway)
+  const near = offsetPaths(deckDrivePaths, 300, true);
+  const c = new Clipper.Clipper();
+  c.AddPaths(unionPaths(side), Clipper.PolyType.ptSubject, true);
+  c.AddPaths(near, Clipper.PolyType.ptClip, true);
+  const touching = new Clipper.Paths();
+  c.Execute(Clipper.ClipType.ctIntersection, touching, Clipper.PolyFillType.pftNonZero, Clipper.PolyFillType.pftNonZero);
+  if (!touching.length) return [];
+  // the whole pieces that touch, rounded like the street, less the carriageway
+  const keep = unionPaths(side).filter((ring) => touching.some((q) => q.some((pq) => Clipper.Clipper.PointInPolygon(pq, ring) !== 0)));
+  // (one slab: the gaps narrower than DECK_GAP between its pieces, the carriageway included, are deck too, as the
+  // Bussa is one wide deck from parapet to parapet, not ribbons with the yard showing between them)
+  const DECK_GAP = 1200; // cm
+  const d = new Clipper.Clipper();
+  d.AddPaths(offsetPaths(offsetPaths(unionPaths([...keep, ...deckDrivePaths]), DECK_GAP / 2, true), -DECK_GAP / 2, true), Clipper.PolyType.ptSubject, true);
+  d.AddPaths(deckDrivePaths, Clipper.PolyType.ptClip, true);
+  const out = new Clipper.Paths();
+  d.Execute(Clipper.ClipType.ctDifference, out, Clipper.PolyFillType.pftNonZero, Clipper.PolyFillType.pftNonZero);
+  return toPolygons(out).filter((p) => Math.abs(area2(p.outer.map(([x, y]) => [x, y]))) / 200 > 4);
+})();
+console.log('deck surface:', { carriageway: deckAsphalt.length, side: deckSide.length });
 
 // ---------- serialise ----------
 const flatRing = (r) => r.flat();
@@ -1038,11 +1294,11 @@ const out = {
   origin: [LAT0, LON0],
   bounds: [minX, minY, maxX, maxY],
   names,
-  graph: RULES ? { nodes: gNodes, roads: rOut, bans } : { nodes: gNodes, roads: rOut },
+  graph: { ...(RULES ? { nodes: gNodes, roads: rOut, bans } : { nodes: gNodes, roads: rOut }), lift: [...lift].flatMap(([id, h]) => [id, Math.round(h * 10)]) },
   buildings: { coords: bOut.c, rings: bRings, height: bOut.h, minHeight: bOut.m, wall: bOut.w, roof: bOut.r, kind: bOut.k },
   areas: { kind: aOut.k, coords: aOut.c, rings: aOut.rings },
   furniture,
-  asphalt: { ...packPolys(asphalt), under: packPolys(under) },
+  asphalt: { ...packPolys(asphalt), under: packPolys(under), deck: packPolys(deckAsphalt), deckSide: packPolys(deckSide) },
   sidewalk: packPolys(sidewalk),
   footways: packPolys(footways),
   paths: pOut,

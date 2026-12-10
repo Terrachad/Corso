@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { FOREST_CROWNS, PART_FOOT, TREE_FOOT, crownClash, type Crown, type Footprints } from '../../city/placement';
-import { TALL, KERB } from '../models/streetKit';
+import { FOREST_CROWNS, PART_FOOT, TREE_FOOT, GROUND_CLEAR, crownClash, type Crown, type Footprints } from '../../city/placement';
+import { TALL, KERB, KIT_Y } from '../models/streetKit';
 import { ARM } from '../nightLights';
 
 /**
@@ -24,7 +24,9 @@ export interface AuditInput {
   /** plain instanced placements not drawn from the kit (a hidden mesh is skipped: the kit draws its part) */
   meshes?: { part: string; mesh: THREE.InstancedMesh | null | undefined; foot: number; box?: [number, number] }[];
   wires?: THREE.LineSegments | null;
-  parked?: readonly { x: number; z: number; h: number }[];
+  parked?: readonly { x: number; z: number; h: number; y?: number }[];
+  /** the houses alone, for the parked cars (a car parked on a deck stands over the houses under it, at its height) */
+  parkedHouses?: Footprints;
   /** every instance of a mesh as built, where a distance culler draws only the near ones (InstanceCuller.all) */
   all?: (mesh: THREE.InstancedMesh) => { mats: Float32Array; cols: Float32Array | null } | null;
 }
@@ -43,11 +45,14 @@ export function auditPlacements(a: AuditInput) {
     return false;
   };
   const H = a.houses;
-  const foot = (part: string, x: number, z: number, r: number, turn = 0) => {
+  // (a foot higher than half a metre stands on a deck: tested from above the deck's railing, src/city/decks.ts withDecks;
+  // the deck's own surface is its ground, not a roadway it stands on)
+  const foot = (part: string, x: number, z: number, r: number, turn = 0, y = 0) => {
     placed[part] = (placed[part] ?? 0) + 1;
-    if (!H.clear(x, z, r)) hit('in a house', part, x, z);
-    if (onRoad(x, z, r)) hit('on the roadway', part, x, z);
-    if (part === 'lampione' && H.firstWall(x, z, x + Math.cos(turn) * ARM, z + Math.sin(turn) * ARM, 8.2, 9.5) >= 0) hit('arm in a wall', part, x, z);
+    const up = y > 0.5 ? y + 1.7 : 0;
+    if (!H.clear(x, z, r, up, up + (up ? 2.8 : 4.5))) hit('in a house', part, x, z);
+    if (!up && onRoad(x, z, r)) hit('on the roadway', part, x, z);
+    if (part === 'lampione' && H.firstWall(x, z, x + Math.cos(turn) * ARM, z + Math.sin(turn) * ARM, y + 8.2, y + 9.5) >= 0) hit('arm in a wall', part, x, z);
   };
   // (a matrix's turn about the up axis, its widths and its stretch)
   const pose = (m: ArrayLike<number>, i: number) => {
@@ -68,7 +73,7 @@ export function auditPlacements(a: AuditInput) {
       const p = pose(m, i * 16);
       // (a hung lamp hangs on its span: the span is tested below)
       if (part === 'hung_lamp') { placed[part] = (placed[part] ?? 0) + 1; continue; }
-      foot(part, p.x, p.z, PART_FOOT[part] ?? 0.2, Math.atan2(m[i * 16 + 2], m[i * 16]));
+      foot(part, p.x, p.z, PART_FOOT[part] ?? 0.2, Math.atan2(m[i * 16 + 2], m[i * 16]), m[i * 16 + 13] - KIT_Y);
     }
   }
   // plain meshes: posts, poles, bollards, bins, shelters
@@ -77,7 +82,7 @@ export function auditPlacements(a: AuditInput) {
     if (!mesh || !mesh.visible) continue;
     const { m, n } = every(mesh);
     for (let i = 0; i < n; i++) {
-      if (!box) { const p = pose(m, i * 16); foot(part, p.x, p.z, r, Math.atan2(m[i * 16 + 2], m[i * 16])); continue; }
+      if (!box) { const p = pose(m, i * 16); foot(part, p.x, p.z, r, Math.atan2(m[i * 16 + 2], m[i * 16]), m[i * 16 + 13]); continue; }
       // (a shelter: its corners, in its own frame)
       placed[part] = (placed[part] ?? 0) + 1;
       mm.fromArray(m, i * 16);
@@ -122,11 +127,12 @@ export function auditPlacements(a: AuditInput) {
     }
   }
   // the parked cars: their corners (a little in)
+  const PH = a.parkedHouses ?? H;
   for (const s of a.parked ?? []) {
     placed.parkedCar = (placed.parkedCar ?? 0) + 1;
-    const ux = Math.cos(s.h), uz = Math.sin(s.h);
+    const ux = Math.cos(s.h), uz = Math.sin(s.h), y = s.y ?? 0;
     for (const [l, w] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
-      if (H.at(s.x + ux * 1.53 * l - uz * 0.59 * w, s.z + uz * 1.53 * l + ux * 0.59 * w) >= 0) { hit('in a house', 'parkedCar', s.x, s.z); break; }
+      if (PH.at(s.x + ux * 1.53 * l - uz * 0.59 * w, s.z + uz * 1.53 * l + ux * 0.59 * w, y, y + GROUND_CLEAR) >= 0) { hit('in a house', 'parkedCar', s.x, s.z); break; }
     }
   }
   const total = Object.values(found).reduce((t, n) => t + n, 0);

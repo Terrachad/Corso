@@ -40,6 +40,8 @@ import { LOOKS } from './render/looks';
 import { tramOverhead } from './render/tramWires';
 import { avenueTrees, AvenueRows, treeFeet } from './render/avenueTrees';
 import { Footprints, placementRaster, type Crown } from './city/placement';
+import { Decks, withDecks } from './city/decks';
+import { ON_STREET } from './sim/surface';
 import { auditPlacements } from './render/world/placementAudit';
 import { dressPits } from './render/world/treePits';
 import { loadPlaneTrees, type PlaneTrees } from './render/planeTrees';
@@ -67,6 +69,9 @@ import { standIns } from './render/perf/cellUpload';
 import { HouseDistricts } from './render/perf/districts';
 import { CAR_FAR_FROM } from './render/parkedCars';
 
+/** the slope of the road under a car on its route (rad, + = climbing): on a ramp, the car is drawn pitched with it */
+const rampPitch = (r: { zAt(s: number): number; length: number } | null | undefined, s: number) =>
+  r ? Math.atan((r.zAt(Math.min(r.length, s + 1)) - r.zAt(Math.max(0, s - 1))) / 2) : 0;
 const ACCENT = 0xff5b14;
 // bump whenever network inputs or the road surface change, so an old saved brain can't override a retrain
 const SAVED_KEY = 'milano-autopilot:brain:v4';
@@ -348,7 +353,8 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
   await breathe();
   mark('boot: street furniture');
   if (world.parked) parked.setSpots(world.parked.spots);
-  if (roadLayer && world.parked) roadLayer.setBays(world.parked.spots, (x, z, dx, dz, max) => world.surface.ray(x, z, dx, dz, max));
+  // (bays are painted on the street's ground: a car parked on a deck has none drawn under it)
+  if (roadLayer && world.parked) roadLayer.setBays(world.parked.spots.filter((s) => !s.lvl), (x, z, dx, dz, max) => world.surface.ray(x, z, dx, dz, max, ON_STREET));
   // (?v=next: from above, one draw a flat layer in place of one a tile, src/render/perf/flatBatches.ts; ?batches=0 as before)
   const batches = nextCity && params.get('batches') !== '0' ? new FlatBatches([city.group, roadLayer?.group], build.ground.index) : null;
   PERF.batches = batches;
@@ -389,7 +395,8 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
   stage.scene.add(halo.mesh);
   // (the placement rules, src/city/placement.ts: every foot off the roadway and out of the houses; crowns, arms and
   // spans clear of the walls at their height)
-  const houses = new Footprints(build.houses);
+  // (the houses, and the decks as solids from the ground to above their railings: nothing stands under a deck's edge)
+  const houses = new Footprints(withDecks(build.houses, build.asphalt.deck, new Decks(build.graph), build.asphalt.deckSide, build.deckTop));
   const placeOn = placementRaster(groundMap.raster(world.surface), houses);
   const kit = nextCity && streetKit() ? kitBatches(streetKit()!, stage.uniforms.uNight) : undefined;
   await breathe();
@@ -400,7 +407,7 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
   // (?v=next) the tram overhead: wires over every track, poles on the pavements beside them, lanterns on the spans
   const overhead = nextCity ? tramOverhead(tramLines(build.trams), placeOn, furniture.poles, kit, houses) : null;
   await breathe();
-  const { pools: lamps, posts: lampPosts } = streetLamps(world.streets, stage.uniforms.uNight, placeOn, world.signals.degree, furniture.poles, kit, overhead?.lamps, houses);
+  const { pools: lamps, posts: lampPosts } = streetLamps(world.streets, stage.uniforms.uNight, placeOn, world.signals.degree, furniture.poles, kit, overhead?.lamps, houses, build.deckLamps);
   stage.scene.add(lamps, lampPosts);
   // static instanced props are drawn only near the camera (three.js culls an InstancedMesh as one block)
   const culler = new InstanceCuller();
@@ -482,7 +489,7 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
       }
     });
   }
-  const probe = { x: 1e9, z: 1e9, force: true };
+  const probe = { x: 1e9, y: 0, z: 1e9, force: true };
   // (the reflection probe draws the street: house fronts, ground, trees and sky. Its furniture is too small to
   // read in a reflection and is left out of it)
   const probeSkips: THREE.Object3D[] = [parked.group, modelTraffic.mesh, traffic.mesh, tramView.group, furniture.group, lampPosts, lamps];
@@ -920,8 +927,12 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
     const f = world.focus;
     const c = f.car;
     const x = c.px + (c.x - c.px) * alpha, z = c.py + (c.y - c.py) * alpha, h = lerpAngle(c.ph, c.h, alpha);
-    hero.position.set(x, 0, z);
-    hero.rotation.y = -h;
+    // (on a deck: at its height, and the camera that follows the car stands that much higher)
+    const hy = f.route ? f.route.zAt(f.progress) : 0;
+    if (rig.following) rig.raise += (hy - rig.raise) * 0.2;
+    hero.position.set(x, hy, z);
+    // (pitched with the road on a ramp: about its own across axis, after its heading)
+    hero.rotation.set(0, -h, rampPitch(f.route, f.progress));
     poseWheels(hero, c.odo, c.wheel);
     // in a tunnel the car is out of sight: only a faint outline shows where it is under the street
     const underground = !!f.under;
@@ -932,7 +943,7 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
     lamps.visible = lit;
     beams.mesh.visible = lit;
     beams.begin();
-    if (lit && !underground) beams.add(x, z, h, true);
+    if (lit && !underground) beams.add(x, z, h, true, hy);
     const real = modelTraffic.ready;
     traffic.begin(stage.camera.position);
     modelTraffic.begin(stage.camera.position);
@@ -942,11 +953,12 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
         if (!t.active || t.under) continue;
         const k = t.car;
         const tx = k.px + (k.x - k.px) * alpha, tz = k.py + (k.y - k.py) * alpha, th = lerpAngle(k.ph, k.h, alpha);
+        const ty = t.route ? t.route.zAt(t.progress) : 0, tp = rampPitch(t.route, t.progress);
         // (out of sight, and its shadow too: not drawn; round the hero the reflection probe still sees it)
-        if (view && (tx - x) ** 2 + (tz - z) ** 2 > 900 && !view.sees(tx, tz, 2.6, 1.7) && !view.shadowSeen(tx, tz, 2.6, 1.7)) continue;
-        if (real) modelTraffic.add(tx, tz, th, colourOf(t.tint), modelOf(t.tint), k.odo, k.wheel);
-        else traffic.add(tx, tz, th, Fleet.colorFor(t.tint), Fleet.typeFor(t.tint), 1, k.odo / WHEEL_R, k.wheel);
-        if (lit) beams.add(tx, tz, th);
+        if (view && (tx - x) ** 2 + (tz - z) ** 2 > 900 && !view.sees(tx, tz, 2.6, 1.7 + ty) && !view.shadowSeen(tx, tz, 2.6, 1.7 + ty)) continue;
+        if (real) modelTraffic.add(tx, tz, th, colourOf(t.tint), modelOf(t.tint), k.odo, k.wheel, ty, tp);
+        else traffic.add(tx, tz, th, Fleet.colorFor(t.tint), Fleet.typeFor(t.tint), 1, k.odo / WHEEL_R, k.wheel, ty, tp);
+        if (lit) beams.add(tx, tz, th, false, ty);
       }
     }
     traffic.end();
@@ -959,13 +971,13 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
       for (const a of world.population) {
         if (a === f) continue;
         const k = a.car;
-        ghosts.add(k.px + (k.x - k.px) * alpha, k.py + (k.y - k.py) * alpha, lerpAngle(k.ph, k.h, alpha), a.alive ? ghostCol : a.fate === Fate.Arrived ? arrivedCol : deadCol);
+        ghosts.add(k.px + (k.x - k.px) * alpha, k.py + (k.y - k.py) * alpha, lerpAngle(k.ph, k.h, alpha), a.alive ? ghostCol : a.fate === Fate.Arrived ? arrivedCol : deadCol, 'hatch', 1, 0, 0, a.route ? a.route.zAt(a.progress) : 0);
       }
     }
     ghosts.end();
 
     rays.lines.visible = showSensors && f.alive && !underground && rig.distance < 400;
-    if (rays.lines.visible) rays.update(x, z, h, RAY_ANGLES, f.rays, RAY_LEN);
+    if (rays.lines.visible) rays.update(x, z, h, RAY_ANGLES, f.rays, RAY_LEN, hy);
     routeLine.progress(f.progress);
     return { x, z, h };
   }
@@ -1205,17 +1217,18 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
     districts?.update(!!city.stream && city.stream.stats.shown === city.stream.stats.cells, rig.distance > 600);
     if (tramFar && !tramsTaken && tramView.group.children.length) { tramsTaken = true; tramFar.take(tramView.group, (o) => /^caf_urbos_100_interior/.test((o.material as THREE.Material).name)); }
     heroFar?.update(rig.distance); tramFar?.update(rig.distance);
-    if (contact) { contact.position.set(hero.position.x, 0.014, hero.position.z); contact.rotation.y = hero.rotation.y; contact.visible = rig.distance < 400; }
+    if (contact) { contact.position.set(hero.position.x, hero.position.y + 0.014, hero.position.z); contact.rotation.y = hero.rotation.y; contact.visible = rig.distance < 400; }
     // (?v=next) reflections: the street around the car, re-rendered every 12 m of travel
     // (a face a frame, and never in a frame that sorts the view or one of its followers)
     // (the first frame of a load and a change of look take it at once, from however high: until the street has been
     // captured the ground is lit by the bare sky, which is cooler, and the opening descent showed a blue street)
     if (nextCity && (probe.force || (rig.distance < 400 && calm)) && (probe.force || stage.probeBusy || hyp(hero.position.x - probe.x, hero.position.z - probe.z) > 12)) {
-      if (probe.force || !stage.probeBusy) { probe.x = hero.position.x; probe.z = hero.position.z; }
+      if (probe.force || !stage.probeBusy) { probe.x = hero.position.x; probe.y = hero.position.y; probe.z = hero.position.z; }
       // (the car and the interface's own marks are not part of the street)
       // (it looks all round the car: every cell held is in it, in sight of the camera or not)
       view?.all();
-      stage.updateProbe(probe.x, 1.6, probe.z, probeHides, probe.force);
+      // (over the road the car is on: a deck's height on a bridge)
+      stage.updateProbe(probe.x, probe.y + 1.6, probe.z, probeHides, probe.force);
       view?.show(false);
       probe.force = false;
       if (st) lap('probe');
@@ -1407,9 +1420,12 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
     if (v.at) world.placeHero(v.at[0], v.at[1], v.at[2] ?? 1, v.at[3] ?? 0);
     const h = world.hero;
     if (v.cam) {
-      const [px, pz, pd = 120, pp = 0.3, pa = -90] = v.cam;
+      // (a sixth value: the height the view stands at, a deck's)
+      const [px, pz, pd = 120, pp = 0.3, pa = -90, py = 0] = v.cam;
       rig.following = false; rig.jumpTo(px, pz); rig.distance = pd; rig.polar = pp; rig.frame(pd, pp); rig.setAzimuth((pa * Math.PI) / 180);
+      rig.raise = py;
     } else {
+      rig.raise = h.route ? h.route.zAt(h.progress) : 0;
       const f = v.follow ?? CHASE;
       rig.follow(); rig.jumpTo(h.x, h.y); rig.distance = f.d; rig.polar = f.p; rig.frame(f.d, f.p); rig.setAzimuth(h.h + (v.follow?.az ?? 0)); rig.follow();
       // (a view from the side holds its own azimuth: the follow camera swings back behind the car)
@@ -1752,7 +1768,7 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
         ...(life?.meshes ?? []).map((m, i) => ({ part: i ? 'bin' : 'bollard', mesh: m, foot: i ? 0.3 : 0.12 })),
         ...plain.map((m) => (box(m) > 2.5 ? { part: 'shelter', mesh: m, foot: 0, box: [3.7, 1.6] as [number, number] } : { part: 'signal or sign', mesh: m, foot: 0.2 })),
       ],
-      wires: overhead?.wires ?? null, parked: world.parked?.spots,
+      wires: overhead?.wires ?? null, parked: world.parked?.spots, parkedHouses: new Footprints(build.houses),
     });
   };
   (window as any).__milano = { draws, flat, flatLayers, cull: CULL, view, world, stage, rig, city, build, perf, setMode, ui, advance, hold, capture, shot, place, bench, census, ab, abDrive, trial, worstFrames, spreadOf, audit, avenueRows: avenue, hero, THREE_: THREE, VIEWS, ROAD, roadLayer, LOOKS, overhead, life, parked, modelTraffic, tramView, groundMap, furniture, lampPosts, culler, avenue, avenueStats };

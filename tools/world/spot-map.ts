@@ -1,12 +1,13 @@
 // A plan of one spot of the map, from the city file alone: the drawn asphalt, the tunnels' surface, the houses
-// (ground-standing darker than raised), the road centre lines with their widths, the tram tracks, and the checker's
-// findings there.   node node_modules/tsx/dist/cli.mjs tools/world/spot-map.ts <x> <z> [half-size m] [out.png] [findings.json]
+// (ground-standing darker than raised), the decks (their carriageway blue-green, what lies beside them paler, both
+// lighter the higher), the road centre lines with their widths, the tram tracks, and the checker's findings there.   node node_modules/tsx/dist/cli.mjs tools/world/spot-map.ts <x> <z> [half-size m] [out.png] [findings.json]
 import { readFileSync, writeFileSync } from 'node:fs';
 import { deflateSync } from 'node:zlib';
 import { Surface } from '../../src/sim/surface';
 import { Streets } from '../../src/sim/streets';
 import { Footprints } from '../../src/city/placement';
 import { rawTramLines } from '../../src/sim/appSetup';
+import { Decks } from '../../src/city/decks';
 
 const [X, Z, HALF = 120] = process.argv.slice(2, 5).map(Number);
 const out = process.argv[5] ?? 'review/spot.png', findings = process.argv[6];
@@ -15,6 +16,9 @@ const seen = new Surface({ coords: city.asphalt.coords, rings: city.asphalt.ring
 const under = city.asphalt.under?.rings.length ? new Surface(city.asphalt.under) : null;
 const foot = city.footways ? new Surface(city.footways) : null;
 const fp = new Footprints(city.buildings);
+const deck = city.asphalt.deck?.rings.length ? new Surface(city.asphalt.deck) : null;
+const deckSide = city.asphalt.deckSide?.rings.length ? new Surface(city.asphalt.deckSide) : null;
+const decks = new Decks(city.graph);
 const st = new Streets(city.graph);
 const PX = Number(process.env.PX ?? 0.25), W = Math.round((HALF * 2) / PX), H = W;
 const img = new Uint8Array(W * H * 3).fill(238);
@@ -29,6 +33,12 @@ for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
   else if (under?.isRoad(x, z)) c = [200, 190, 225];
   if (r >= 0) c = road ? [120, 130, 200] : [150, 160, 210];
   if (g >= 0) c = road ? [200, 60, 50] : [110, 104, 98];
+  const onDeck = deck?.isRoad(x, z), beside = !onDeck && deckSide?.isRoad(x, z);
+  if (onDeck || beside) {
+    const h = Math.max(0, decks.heightAt(x, z, Decks.REACH)) / 8;
+    c = onDeck ? [40 + 120 * h, 130 + 80 * h, 140 + 80 * h] : [150 + 80 * h, 200 + 40 * h, 205 + 40 * h];
+    if (g >= 0) c = [c[0] * 0.7, c[1] * 0.6, c[2] * 0.6];
+  }
   set(i, j, c);
 }
 const line = (ax: number, az: number, bx: number, bz: number, c: number[], w = 0) => {

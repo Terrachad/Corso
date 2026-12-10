@@ -72,7 +72,9 @@ export class RouteLine {
       let tx = route.x[b] - route.x[a], ty = route.y[b] - route.y[a];
       const l = Math.hypot(tx, ty) || 1;
       tx /= l; ty /= l;
-      pos.set([route.x[i], 0.06, route.y[i], route.x[i], 0.06, route.y[i]], i * 6);
+      // (over the road the route is on: a deck's height on a bridge)
+      const y = (route.z?.[i] ?? 0) + 0.06;
+      pos.set([route.x[i], y, route.y[i], route.x[i], y, route.y[i]], i * 6);
       rib.set([route.s[i], 1, route.s[i], -1], i * 4);
       across.set([-ty, tx, -ty, tx], i * 4);
       if (i < n - 1) idx.set([i * 2, i * 2 + 2, i * 2 + 1, i * 2 + 1, i * 2 + 2, i * 2 + 3], i * 6);
@@ -155,7 +157,9 @@ export class Rays {
     this.lines.renderOrder = 2;
   }
 
-  update(x: number, z: number, h: number, angles: number[], lengths: Float32Array, maxLen: number) {
+  /** `y`: the road's height under the car (a deck's) */
+  update(x: number, z: number, h: number, angles: number[], lengths: Float32Array, maxLen: number, y = 0) {
+    this.lines.position.y = y;
     const fx = x + Math.cos(h) * 1.9, fz = z + Math.sin(h) * 1.9;
     const P = this.pos, A = this.aux;
     let v = 0;

@@ -155,7 +155,7 @@ export function buildRoadMarks(f: CityFile, ground: GroundBuffers, tramLines: nu
   const maxW = new Float32Array(st.count);
   for (let i = 0; i < R.length; ) {
     const n = R[i + 4], w = R[i + 1] / 10;
-    if (!(R[i + 2] & 32)) for (let k = 0; k < n; k++) { const id = R[i + 5 + k]; if (w > maxW[id]) maxW[id] = w; }
+    if (!(R[i + 2] & (32 | 2048))) for (let k = 0; k < n; k++) { const id = R[i + 5 + k]; if (w > maxW[id]) maxW[id] = w; }
     i += 5 + n;
   }
   const JG = new Map<number, number[]>();
@@ -181,7 +181,8 @@ export function buildRoadMarks(f: CityFile, ground: GroundBuffers, tramLines: nu
     const cls = R[i], w = R[i + 1] / 10, flags = R[i + 2], n = R[i + 4];
     const ids = R.slice(i + 5, i + 5 + n);
     i += 5 + n;
-    if (flags & 32 || cls > 5 || n < 2) continue;
+    // (not in a tunnel, nor on a deck: its paint would lie on the ground under it)
+    if (flags & (32 | 2048) || cls > 5 || n < 2) continue;
     const two = !(flags & 3), dir = flags & 2 ? -1 : 1;
 
     // stations

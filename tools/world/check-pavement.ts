@@ -11,7 +11,7 @@ const fnv = (b: ArrayBufferView) => {
   return (h >>> 0).toString(16).padStart(8, '0');
 };
 // (since 2026-12-10 the houses cut the roadway, tools/build-map.mjs: before, d74760a1 eaa162e0 a3712e06 2bc6fcb5 9b68628c)
-const WANT = { position: 'ac9b54f2', index: '34325acb', surf: '902ea5ec', color: 'c5ca6917', outline: '283304a2' };
+const WANT = { position: 'b0b66d31', index: 'bad07e75', surf: '7d487513', color: 'b931ef57', outline: 'ec67cbd3' };
 
 const g = globalThis as any;
 const t0 = performance.now();

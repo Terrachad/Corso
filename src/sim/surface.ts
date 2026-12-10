@@ -3,8 +3,16 @@
 // so what the car senses is exactly what you see.
 
 export interface PolySet { coords: number[]; rings: number[] } // decimetres, rings = [start, outerLen, holeCount, ...holeLens]
-/** the street surface the app draws, and (`under`) the surface of the tunnels, which is driven but not drawn */
-export type Asphalt = PolySet & { under?: PolySet };
+/** the street surface the app draws, (`under`) the surface of the tunnels, which is driven but not drawn, and (`deck`)
+ *  the surface of the raised roads, bridges and ramps (tools/build-map.mjs, "raised roads"), driven on a level of its own */
+export type Asphalt = PolySet & { under?: PolySet; deck?: PolySet };
+
+/**
+ * Which ground a query reads (a mask): the street's (with the tunnels', as before decks), a deck's, or both (where a
+ * ramp comes down to the street). A car on a deck and one on the street under it each read their own: neither is
+ * scored off the road, nor senses a kerb, where the other's surface ends. Route.on gives it per sample.
+ */
+export const ON_STREET = 1, ON_DECK = 2, ON_BOTH = 3;
 
 const RES = 0.5;
 const EG = 4;
@@ -24,10 +32,15 @@ export class Surface {
 
   /** the tunnels' surface alone (where a car is out of sight underground) */
   private underBits: Uint32Array | null = null;
+  /** the decks' surface, and its kerb edges (null: no decks) */
+  private deckBits: Uint32Array | null = null;
+  private deckEdges: { ex: Float32Array; gOff: Uint32Array; gIdx: Uint32Array } | null = null;
+  /** the decks' surface where it is low (a ramp near its foot): the street's ground too (setDeckHeights) */
+  private lowBits: Uint32Array | null = null;
 
   constructor(asphalt: Asphalt) {
     // the bounds of both, so the tunnels fit in the same grid
-    const C = asphalt.under ? asphalt.coords.concat(asphalt.under.coords) : asphalt.coords;
+    const C = asphalt.coords.concat(asphalt.under?.coords ?? [], asphalt.deck?.coords ?? []);
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
     for (let i = 0; i < C.length; i += 2) {
       const x = C[i] / 10, y = C[i + 1] / 10;
@@ -51,6 +64,51 @@ export class Surface {
       this.bits = all;
     }
     this.buildEdges(asphalt.under ? { coords: asphalt.coords.concat(asphalt.under.coords), rings: asphalt.rings.concat(shiftRings(asphalt.under.rings, asphalt.coords.length / 2)) } : asphalt);
+    if (asphalt.deck && asphalt.deck.rings.length) {
+      const street = this.bits, edges = { ex: this.ex, gOff: this.gOff, gIdx: this.gIdx };
+      this.bits = new Uint32Array(street.length);
+      this.rasterise(asphalt.deck);
+      this.deckBits = this.bits;
+      this.buildEdges(asphalt.deck);
+      this.deckEdges = { ex: this.ex, gOff: this.gOff, gIdx: this.gIdx };
+      this.bits = street; this.ex = edges.ex; this.gOff = edges.gOff; this.gIdx = edges.gIdx;
+    }
+  }
+
+  /**
+   * Where a deck is lower than `low` (a ramp where it meets the street, src/city/decks.ts DECK_MOUTH) it is the
+   * street's ground as well: a car on the street reads it as road (the mouth of a ramp is open, not a kerb).
+   */
+  setDeckHeights(height: (x: number, y: number) => number, low: number) {
+    if (!this.deckBits) return;
+    const D = this.deckBits, L = new Uint32Array(D.length);
+    for (let w = 0; w < D.length; w++) {
+      if (!D[w]) continue;
+      for (let b = 0; b < 32; b++) {
+        if (!(D[w] & (1 << b))) continue;
+        const i = w * 32 + b, c = i % this.w, r = (i - c) / this.w;
+        const h = height(this.x0 + (c + 0.5) * RES, this.y0 + (r + 0.5) * RES);
+        if (h >= 0 && h < low) L[w] |= 1 << b;
+      }
+    }
+    this.lowBits = L;
+  }
+
+  private low(x: number, y: number) {
+    if (!this.lowBits) return false;
+    const c = Math.floor((x - this.x0) / RES), r = Math.floor((y - this.y0) / RES);
+    if (c < 0 || r < 0 || c >= this.w || r >= this.h) return false;
+    const i = r * this.w + c;
+    return (this.lowBits[i >>> 5] & (1 << (i & 31))) !== 0;
+  }
+
+  /** True on a deck's surface (a raised road, a bridge, a ramp). */
+  isDeck(x: number, y: number): boolean {
+    if (!this.deckBits) return false;
+    const c = Math.floor((x - this.x0) / RES), r = Math.floor((y - this.y0) / RES);
+    if (c < 0 || r < 0 || c >= this.w || r >= this.h) return false;
+    const i = r * this.w + c;
+    return (this.deckBits[i >>> 5] & (1 << (i & 31))) !== 0;
   }
 
   /** True on the surface of a tunnel (or its ramp, below street level), where a car is out of sight. */
@@ -136,19 +194,29 @@ export class Surface {
     for (let e = 0; e < this.ex.length; e += 4) each(e, (c) => { this.gIdx[fillAt[c]++] = e; });
   }
 
-  /** Nearest kerb crossing of the ray within [t0, t1], or -1 (the window is short: at most two cells). */
-  private kerb(x: number, y: number, dx: number, dy: number, t0: number, t1: number): number {
+  /** Nearest kerb crossing of the ray within [t0, t1], or -1 (the window is short: at most two cells). `on`: whose kerbs. */
+  private kerb(x: number, y: number, dx: number, dy: number, t0: number, t1: number, on = ON_BOTH): number {
+    let best = -1;
+    if (on & ON_STREET) best = this.kerbIn(this.ex, this.gOff, this.gIdx, x, y, dx, dy, t0, t1);
+    if (this.deckEdges && (on & ON_DECK || this.lowBits)) {
+      const d = this.kerbIn(this.deckEdges.ex, this.deckEdges.gOff, this.deckEdges.gIdx, x, y, dx, dy, t0, t1);
+      // (for the street's ground, a deck's edge only where the deck is low there)
+      if (d >= 0 && (best < 0 || d < best) && (on & ON_DECK || this.low(x + dx * (d - 0.05), y + dy * (d - 0.05)))) best = d;
+    }
+    return best;
+  }
+
+  private kerbIn(E: Float32Array, gOff: Uint32Array, gIdx: Uint32Array, x: number, y: number, dx: number, dy: number, t0: number, t1: number): number {
     let best = -1;
     const c0 = Math.floor((x + dx * t0 - this.x0) / EG), r0 = Math.floor((y + dy * t0 - this.y0) / EG);
     const c1 = Math.floor((x + dx * t1 - this.x0) / EG), r1 = Math.floor((y + dy * t1 - this.y0) / EG);
-    const E = this.ex;
     for (let r = Math.min(r0, r1); r <= Math.max(r0, r1); r++) {
       if (r < 0 || r >= this.gh) continue;
       for (let c = Math.min(c0, c1); c <= Math.max(c0, c1); c++) {
         if (c < 0 || c >= this.gw) continue;
         const cell = r * this.gw + c;
-        for (let k = this.gOff[cell]; k < this.gOff[cell + 1]; k++) {
-          const e = this.gIdx[k];
+        for (let k = gOff[cell]; k < gOff[cell + 1]; k++) {
+          const e = gIdx[k];
           const ax = E[e], ay = E[e + 1], ux = E[e + 2] - ax, uy = E[e + 3] - ay;
           const den = dx * uy - dy * ux;
           if (Math.abs(den) < 1e-9) continue;
@@ -170,21 +238,32 @@ export class Surface {
     }
   }
 
+  /** On any road: the street's, a tunnel's or a deck's. */
   isRoad(x: number, y: number): boolean {
     const c = Math.floor((x - this.x0) / RES), r = Math.floor((y - this.y0) / RES);
     if (c < 0 || r < 0 || c >= this.w || r >= this.h) return false;
     const i = r * this.w + c;
-    return (this.bits[i >>> 5] & (1 << (i & 31))) !== 0;
+    return (this.bits[i >>> 5] & (1 << (i & 31))) !== 0 || (!!this.deckBits && (this.deckBits[i >>> 5] & (1 << (i & 31))) !== 0);
   }
 
-  /** Distance along the ray until it leaves the road, capped at maxLen. */
-  ray(x: number, y: number, dx: number, dy: number, maxLen: number): number {
+  /** On the road of a level (ON_STREET: the street's and the tunnels'; ON_DECK: a deck's; ON_BOTH: either). */
+  isRoadOn(x: number, y: number, on: number): boolean {
+    const c = Math.floor((x - this.x0) / RES), r = Math.floor((y - this.y0) / RES);
+    if (c < 0 || r < 0 || c >= this.w || r >= this.h) return false;
+    const i = r * this.w + c;
+    const bit = 1 << (i & 31), k = i >>> 5;
+    if (on & ON_STREET && ((this.bits[k] & bit) !== 0 || (!!this.lowBits && (this.lowBits[k] & bit) !== 0))) return true;
+    return (on & ON_DECK) !== 0 && !!this.deckBits && (this.deckBits[k] & bit) !== 0;
+  }
+
+  /** Distance along the ray until it leaves the road (of the level `on`: all of them by default), capped at maxLen. */
+  ray(x: number, y: number, dx: number, dy: number, maxLen: number, on = ON_BOTH): number {
     for (let d = RES; d <= maxLen; d += RES) {
-      if (this.isRoad(x + dx * d, y + dy * d)) continue;
+      if (this.isRoadOn(x + dx * d, y + dy * d, on)) continue;
       // the bitmap says the kerb is in the last step: find where the ray really crosses it, so the
       // distance glides as the car moves instead of jumping 0.5 m at a time (the network steered at
       // every jump)
-      const t = this.kerb(x, y, dx, dy, Math.max(0, d - RES * 2), Math.min(maxLen, d + RES));
+      const t = this.kerb(x, y, dx, dy, Math.max(0, d - RES * 2), Math.min(maxLen, d + RES), on);
       // + half a step: the bitmap march overshot the kerb by that much on average, and the trained
       // network expects distances measured that way
       return Math.min(maxLen, (t >= 0 ? t : d - RES * 0.5) + RES * 0.5);

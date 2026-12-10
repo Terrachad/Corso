@@ -86,8 +86,8 @@ export class ParkedCars {
     for (let i = 0; i < Math.min(NEAR, near.length); i++) {
       const s = near[i].s;
       // (the same cars as ever, less those out of sight whose shadow is too; round the hero the reflection probe sees them)
-      if (view && near[i].d > 30 * 30 && !view.sees(s.x, s.z, 2.4, 1.6) && !view.shadowSeen(s.x, s.z, 2.4, 1.6)) continue;
-      this.fleet.add(s.x, s.z, s.h, s.c, types[Math.floor(s.t * types.length) % types.length]);
+      if (view && near[i].d > 30 * 30 && !view.sees(s.x, s.z, 2.4, 1.6 + (s.y ?? 0)) && !view.shadowSeen(s.x, s.z, 2.4, 1.6 + (s.y ?? 0))) continue;
+      this.fleet.add(s.x, s.z, s.h, s.c, types[Math.floor(s.t * types.length) % types.length], 0, 0, s.y ?? 0);
     }
     this.fleet.end();
   }

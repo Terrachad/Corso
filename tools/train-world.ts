@@ -8,6 +8,7 @@ import { WEIGHTS } from './score-weights';
 import { readFileSync } from 'node:fs';
 import { Streets } from '../src/sim/streets';
 import { Surface } from '../src/sim/surface';
+import { deckMouths } from '../src/city/decks';
 import { Rng } from '../src/sim/rng';
 import { Brain, LAYOUT, useInputs } from '../src/sim/brain';
 import { Agent, Fate, FITNESS, SENSORS } from '../src/sim/agent';
@@ -74,6 +75,7 @@ export const BOUNDS = city.bounds.map((v) => v / 10) as [number, number, number,
 // road with it, so a route planned here (the trips of a generation, the validation set) is the same route a worker
 // or the app plans from the same nodes
 export const surface = new Surface(city.asphalt);
+deckMouths(surface, city.graph);
 setRouteSurface(surface);
 
 export type Result = { f: number; arrived: number; crashed: number; time: number; red: number; risk: number; /** steering work */ steer: number; /** metres driven */ metres: number };

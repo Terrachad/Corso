@@ -3,6 +3,7 @@ import { TABLE, bayTable } from '../city/facadeRules';
 import type { PhotoSet } from './textures';
 import { LOOK, LOOK_TEX } from './look/lookKit';
 import { WALLS_PARS, WALLS_COLOR } from './look/wallsGlsl';
+import { STREAM_FADE } from './cityStream';
 
 type Uniforms = { uNight: { value: number }; uTime: { value: number }; uFocus: { value: THREE.Vector3 }; uCut: { value: number } };
 
@@ -96,6 +97,7 @@ export function facadeMaterial(u: Uniforms, inp: FacadeInputs) {
     s.uniforms.uFocus = u.uFocus;
     s.uniforms.uCut = u.uCut;
     s.uniforms.uSunDir = inp.sunDir;
+    s.uniforms.uStreamFade = STREAM_FADE.uniform;
     s.uniforms.uBays = { value: bayTexture() };
     if (LOOK.walls) { s.uniforms.uBuildC = LOOK_TEX.buildingC; s.uniforms.uBuildN = LOOK_TEX.buildingN; s.uniforms.uGrime = LOOK_TEX.grime; if (LOOK.blind) s.uniforms.uSigns = inp.signs; }
     else {
@@ -114,6 +116,7 @@ export function facadeMaterial(u: Uniforms, inp: FacadeInputs) {
         varying vec4 vFac2;
         varying vec3 vWorld;
         varying vec3 vNw;
+        ${STREAM_FADE.glsl}
         // louvres of a shutter leaf: a shade factor and a tilt of the normal; fades out before it can shimmer
         float louvres(float y, float aa, out float tilt) {
           float q = y / 0.075;
@@ -122,6 +125,8 @@ export function facadeMaterial(u: Uniforms, inp: FacadeInputs) {
           tilt = (f - 0.5) * keep;
           return mix(0.82, 0.62 + 0.5 * f, keep);
         }`)
+      // (the blocks thin out pixel by pixel at the stream's edge)
+      .replace('void main() {', 'void main() { if (streamGone(vWorld.xz)) discard;')
       .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>\n${CUTAWAY}`)
       .replace('#include <color_fragment>', LOOK.walls ? WALLS_COLOR : /* glsl */ `#include <color_fragment>
         diffuseColor.rgb = pow(diffuseColor.rgb, vec3(2.2)); // sRGB palette -> linear
@@ -523,6 +528,7 @@ export function detailMaterial(u: Uniforms, inp: FacadeInputs) {
     s.uniforms.uFocus = u.uFocus;
     s.uniforms.uCut = u.uCut;
     s.uniforms.uSunDir = inp.sunDir;
+    s.uniforms.uStreamFade = STREAM_FADE.uniform;
     if (LOOK.walls) s.uniforms.uBuildC = LOOK_TEX.buildingC; else s.uniforms.uPlaster = inp.plaster.diff;
     s.uniforms.uSigns = inp.signs;
     s.vertexShader = s.vertexShader
@@ -536,7 +542,10 @@ export function detailMaterial(u: Uniforms, inp: FacadeInputs) {
         varying vec4 vMatl;
         varying vec2 vDuv;
         varying vec3 vWorld;
-        varying vec3 vNw;`)
+        varying vec3 vNw;
+        ${STREAM_FADE.glsl}`)
+      // (the blocks thin out pixel by pixel at the stream's edge)
+      .replace('void main() {', 'void main() { if (streamGone(vWorld.xz)) discard;')
       .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>\n${CUTAWAY}`)
       .replace('#include <color_fragment>', /* glsl */ `#include <color_fragment>
         diffuseColor.rgb = pow(diffuseColor.rgb, vec3(2.2));

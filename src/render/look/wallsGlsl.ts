@@ -1,6 +1,6 @@
 import { LOOK_GLSL } from './lookGlsl';
 import { LOOK } from './lookKit';
-import { BARE_PARS, BARE_WALL } from './bareGlsl';
+import { BARE_PARS, BARE_WALL, TOWER_WALL } from './bareGlsl';
 
 /**
  * The house fronts of the look work (?lw=walls): the wall shader of src/render/facadeMaterial.ts written again on
@@ -398,7 +398,13 @@ export const WALLS_COLOR = /* glsl */ `#include <color_fragment>
             vec3 paint = h1 < 0.3 ? vec3(0.78, 0.74, 0.66) : h1 < 0.55 ? vec3(0.74, 0.66, 0.48) : h1 < 0.8 ? vec3(0.62, 0.66, 0.68) : vec3(0.66, 0.46, 0.36);
             if (shop) paint = vec3(0.44, 0.42, 0.39) + 0.12 * paint;
             vec3 room;
+            // (night) how a shop's own lamps reach the point seen: downlights in the ceiling's grid of 1.5 x 1.7 m, each
+            // a pool on the floor and a scallop down the wall behind it; by day the street's light fills the room evenly
+            float lit = 1.0;
+            vec2 lampAt = (fract(vec2(hp.x / 1.5, hp.z / 1.7)) - 0.5) * vec2(1.5, 1.7);
             if (tr >= rdep - 1e-3) {
+              float drop = H - hp.y;
+              lit = 0.22 + 1.5 * exp(-pow(lampAt.x / (0.2 + 0.42 * drop), 2.0)) * exp(-drop * 0.5);
               room = paint * 0.8;
               if (shop) {
                 // shelving along the back wall: uprights, boards 40 cm apart, and on each board the stock of one
@@ -421,13 +427,15 @@ export const WALLS_COLOR = /* glsl */ `#include <color_fragment>
               } else room *= 0.8 + 0.2 * step(0.5, hash12(floor(hp.xy * vec2(0.9, 0.7)) + C.rg));     // a door, a picture, a cupboard
             } else if (tY < tX) {
               if (rd.y > 0.0) room = shop ? vec3(0.62) + 5.0 * smoothstep(0.2, 0.08, length((fract(vec2(hp.x / 1.5, hp.z / 1.7)) - 0.5) * vec2(1.5, 1.7))) : vec3(0.8);
-              else room = shop ? vec3(0.34, 0.32, 0.3) * (0.8 + 0.2 * step(0.5, fract(hp.x * 1.6 + 0.5 * floor(hp.z * 1.6)))) : vec3(0.3, 0.22, 0.15);
-            } else room = paint * 0.62;
+              else { room = shop ? vec3(0.34, 0.32, 0.3) * (0.8 + 0.2 * step(0.5, fract(hp.x * 1.6 + 0.5 * floor(hp.z * 1.6)))) : vec3(0.3, 0.22, 0.15); lit = 0.2 + 1.3 * exp(-dot(lampAt, lampAt) / 0.3); }
+            } else { room = paint * 0.62; lit = 0.25 + 0.9 * exp(-pow(lampAt.y / (0.2 + 0.42 * (H - hp.y)), 2.0)) * exp(-(H - hp.y) * 0.5); }
             if (shop) {
               float tc = rd.z > 0.0 ? 1.1 : 1e6;
               vec3 cpnt = ro + rd * tc;
-              if (tc < tr && cpnt.y < 1.0 && abs(cpnt.x) > oh.x * 0.36) { room = mix(vec3(0.2, 0.15, 0.1), paint * 0.9, step(0.92, cpnt.y) + 0.4 * step(0.5, hash12(floor(cpnt.xy * vec2(2.0, 3.0)) + C.gb))); tr = tc; }
+              // (at night its front is in its own shade, its top under the lamps: a dark shape against the lit wall)
+              if (tc < tr && cpnt.y < 1.0 && abs(cpnt.x) > oh.x * 0.36) { room = mix(vec3(0.2, 0.15, 0.1), paint * 0.9, step(0.92, cpnt.y) + 0.4 * step(0.5, hash12(floor(cpnt.xy * vec2(2.0, 3.0)) + C.gb))); tr = tc; lit = 0.16 + 0.9 * step(0.92, cpnt.y); }
             }
+            if (shop) room *= mix(1.0, lit, uNight);
             float fall = exp(-tr * (shop ? 0.16 : 0.42));
             // what hangs behind the glass, by the bay's own byte: lace across it all, drapes drawn part way in
             // from both sides, a blind part way down, or nothing
@@ -443,7 +451,7 @@ export const WALLS_COLOR = /* glsl */ `#include <color_fragment>
             // by day a room is far darker than the street; a shop has its lights on; at night some rooms are lit
             float litRoom = step(0.55, hash12(vec2(bay, s) + seedRow * 1.7));
             float day = shop ? 0.24 : 0.12;
-            float lamp = shop ? 0.16 : litRoom * (0.9 + 0.8 * h2);   // (a shop lit at night keeps its shelves: brighter and the pane is a white sheet)
+            float lamp = shop ? 0.3 : litRoom * (0.9 + 0.8 * h2);    // (a shop's light is laid by its lamps above: evenly lit, the pane is a white sheet)
             vec3 inside = room * fall * (day * (1.0 - uNight) + lamp * uNight * 1.6) * mix(vec3(1.0), vec3(1.0, 0.82, 0.6), shop ? mix(0.12, 0.6, uNight) : uNight);
             // (lit cloth glows from the room at night)
             // (what the glass mirrors it does not let through: the room fades as the pane is seen more along itself)
@@ -495,6 +503,8 @@ export const WALLS_COLOR = /* glsl */ `#include <color_fragment>
         float bareLen = kind < 2.5 ? mod(pk, 2048.0) / 8.0 : vFac2.w;
         float bareFrom = kind < 2.5 ? floor(pk / 2048.0) / 4.0 : 0.0;
         ${BARE_WALL}
+      } else if (kind > 2.5 && kind < 3.5 && abs(Nw.y) < 0.5) {
+        ${TOWER_WALL}
       } else` : ''}
       if (kind > 29.5 && vFacade.z < 0.5 && vFacade.y > 0.0 && abs(Nw.y) < 0.5) {
         float yy = vFacade.y;
@@ -537,8 +547,13 @@ export const WALLS_COLOR = /* glsl */ `#include <color_fragment>
       // one. Before that the picture is read two levels coarser, which keeps its tone and its drifts and lets
       // the rows go)
       float fwT = max(fwidth(ruv.x), fwidth(ruv.y));
-      float coarse = 2.5 * smoothstep(0.03, 0.075, fwT * 1.4 / rm);
-      LookSample t = lookUnpack(texture(uBuildC, vec3(tuv, lay), coarse), texture(uBuildN, vec3(tuv, lay), coarse));
+      float far = smoothstep(0.03, 0.075, fwT * 1.4 / rm);
+      // (seen along the roof the filter stretches and keeps the rows sharp across the short way: they beat as
+      // soft bands. So the coarser read is taken round, as wide every way as the pixel is long on the roof)
+      vec2 tgx = dFdx(tuv), tgy = dFdy(tuv);
+      float wide = max(length(tgx), length(tgy)) * 5.66;
+      tgx = mix(tgx, vec2(wide, 0.0), far); tgy = mix(tgy, vec2(0.0, wide), far);
+      LookSample t = lookUnpack(textureGrad(uBuildC, vec3(tuv, lay), tgx, tgy), textureGrad(uBuildN, vec3(tuv, lay), tgx, tgy));
       vec3 rel = clamp(t.color / mix(vec3(0.3108, 0.0864, 0.0269), vec3(0.2556, 0.1873, 0.1307), old), 0.35, 2.0);
       float nearT = 1.0 - smoothstep(0.02, 0.09, fwT);
       vec3 clay = diffuseColor.rgb * (0.78 + 0.34 * fract(bseed * 11.7));

@@ -415,3 +415,15 @@ What was built and seen is DIRECTION.md 9.4s. What it changes in this plan:
 - Offline tools: `_milano-look-tools/scan/walls.ts` and `blind.ts` (a census of wall quads by class, run on the map
   with `npx tsx`), `mk.js` gained `wallAt` (which wall a pixel shows), `lids`, `cam`, `face`.
 - Open: the style 3 towers (flat slabs); the Castello's roofs and court windows; far roofs banding seen obliquely.
+
+## 11. Phase B, sixth sitting (2026-12-10)
+
+What was built and seen is DIRECTION.md 9.4u. What it changes in this plan:
+
+- The style 3 towers have a curtain wall (`TOWER_WALL`, under `blind`): storeys, spandrels, mullions, mirror glass,
+  a few blinds, a few offices lit at night. Open: crowns, entrance storeys, the Pirelli's own plan.
+- The patch of the fifth sitting is in: shops lit by their lamps at night (a small change), far roofs read round
+  (banding softer, not gone), round lids at worn iron's tone (they read from the car).
+- Walls, roofs and relief take the stream's edge fade (`STREAM_FADE`). Its motion is not yet seen.
+- Open: strips on tram streets (no wear or covers there), the `blue` look's ground (load `?look=blue`; `shot`
+  does not hold a look for a view that places the car), grime close up, the fans and tram bed in motion, the setts.

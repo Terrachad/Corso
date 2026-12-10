@@ -131,9 +131,10 @@ const HEAD: [number, number] = [0.04, 2.6], TAIL: [number, number] = [0.0, 3.0];
 export function carPaint(tex: CarTextures, o: PaintOptions) {
   const m = new THREE.MeshPhysicalMaterial({
     map: tex.base, roughnessMap: tex.fx, metalnessMap: tex.fx, aoMap: tex.fx, roughness: 1, metalness: 1,
-    // (a mirror-sharp coat shows every facet of these coarse panels as a streak of tree and sky: seen on a dark
-    // Prius in traffic, review/m2-traffic-coat-compare.png. A softer, thinner coat keeps the lacquer and reads clean)
-    clearcoat: o.coat ? 0.6 : 0, clearcoatRoughness: 0.22, side: THREE.FrontSide,
+    // (the coat was softened to 0.6 at roughness 0.22 while the bake's bent normals streaked every panel; with the
+    // source's normals carried through (design/MODELS.md 11.1) a full coat at 0.08 reads lacquered and clean:
+    // review/md1-cars-v1.jpg, md1-cars-v3.jpg)
+    clearcoat: o.coat ? 1 : 0, clearcoatRoughness: 0.08, side: THREE.FrontSide,
     // (the baked occlusion at part strength: in open shade everything is ambient light, and at full strength the
     // bake's grain shows as blotches on a dark car)
     aoMapIntensity: 0.35,
@@ -174,10 +175,25 @@ export function carPaint(tex: CarTextures, o: PaintOptions) {
         #ifdef USE_COLOR
           diffuseColor.rgb *= mix(vec3(1.0), vColor, carMaskTexel.r);
         #endif`)
+      // the paint's base layer: smoother under the coat than the bake's 0.42 (dark paint read satin); the far copy,
+      // which has no coat, at about the coat's look from 45 m
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-        #ifndef USE_CLEARCOAT
-          roughnessFactor = mix(roughnessFactor, 0.22, carMaskTexel.r);
+        #ifdef USE_CLEARCOAT
+          roughnessFactor = mix(roughnessFactor, 0.3, carMaskTexel.r);
+        #else
+          roughnessFactor = mix(roughnessFactor, 0.16, carMaskTexel.r);
         #endif`)
+      // rims: baked as polished metal (metalness 0.9, roughness 0.3: the only texels so; chrome is 0.08, the discs 0.7,
+      // lamp housings 0.16), which is only as bright as the street it mirrors, so they read near black in shade. An
+      // alloy wheel is silver paint under lacquer: mostly what it is lit by, a little of what it mirrors
+      // (review/md1-cars-v1.jpg; review/md1-rims-a.jpg shows where this lands)
+      .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
+        {
+          float carRim = (1.0 - carMaskTexel.r) * smoothstep(0.76, 0.84, metalnessFactor) * smoothstep(0.17, 0.22, roughnessFactor) * (1.0 - smoothstep(0.38, 0.44, roughnessFactor));
+          metalnessFactor = mix(metalnessFactor, 0.25, carRim);
+          roughnessFactor = mix(roughnessFactor, 0.4, carRim);
+          diffuseColor.rgb *= 1.0 + 0.1 * carRim;
+        }`)
       // flakes under the lacquer: the base layer's normal scattered grain by grain, the coat left smooth
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         #ifdef CAR_FLAKES
@@ -202,7 +218,7 @@ export function carPaint(tex: CarTextures, o: PaintOptions) {
         #endif`);
   };
   m.defines = { ...(m.defines ?? {}), ...(o.roll ? { CAR_ROLL: '' } : {}), ...(o.coat ? { CAR_FLAKES: '' } : {}) };
-  m.customProgramCacheKey = () => `car-atlas-v1-${o.roll ? 'r' : ''}${o.coat ? 'c' : ''}`;
+  m.customProgramCacheKey = () => `car-atlas-v2-${o.roll ? 'r' : ''}${o.coat ? 'c' : ''}`;
   return m;
 }
 

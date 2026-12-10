@@ -2175,6 +2175,100 @@ jogs over 30 cm. (4) The fade: the look lead's three lines, then a climb and a d
 (5) Shimmer. Each load needs the desk lock; wait 30 s after a load before the first frame (the look's arrays
 arrive late and a frame before them is flat tones).
 
+### 9.4u The look, sixth sitting (2026-12-10): the towers, the lids, the edge's fade taken up
+
+Four loads of plain `?v=next` at 1891 x 884, each shot A first, the look held to `sera`, every program linked in
+each (`broken()` empty; 89 programs counted in the first; the console was not read). Load 1 was the tree before the patch (with the fade's lines), load 2 the
+patch as written, load 3 the towers retuned and the lids left out (their before from new cameras), load 4 all of
+it. Frames are `review/u1-*` to `u4-*`; before | after sheets are named below and were all opened.
+
+**1. The patch of 9.4s, seen and committed in four parts.**
+- The towers (`TOWER_WALL` in `bareGlsl.ts`, under `blind`). Before, a style 3 wall was a pale slab with the
+  grime mask tiled across it as a wallpaper (`u-pair-towers2.jpg`, left column: the Pirelli from 330 m, a
+  64 m slab at -1896, -1080 from 170 m, the skyline from 900 m, the last two at night). As written the patch
+  read wrong: the glass gave back a fifth of the sky and stood black, the blinds were white, and the two made a
+  bar code; at night a fifth of the storeys were white bars (`u-pair-towers.jpg`, right column). Changed: the
+  glass is a mirror of half the sky with a share of the tower's own colour, each pane a shade apart; a blind is
+  on one pane in six and is seen through the tinted glass; one storey in eight is lit and one pane in ten,
+  at a third of the strength, lamp light or a warmer tube light by storey. After: `u-pair-towers2.jpg`, right
+  column (load 3: the tube light was still a cool white there) and `u4-n5c.jpg` (the skyline at night as
+  committed, full size). Storeys, spandrels and mullions read from 170 m
+  and go to their mean from 900 m with no pattern.
+- A shop at night lit by its own lamps: `u-pair-shops.jpg` (three shop fronts from 12 m, full size). The change
+  is small: the room is darker toward the floor and the counter is a shape against the back wall; pools under
+  the lamps do not read at this size. Kept as written. It is not yet "rooms, not panes".
+- Far roofs with a round footprint: `u-pair-roofs.jpg` (roofs 120 m off, seen along) and `u-pair-roofs2.jpg`
+  (a roof at 60 m: unchanged near the eye, as meant). The bands of `u1-rf3` are softer, not gone; no line
+  shows where the wider read comes in. What still bands is not established: at that width the tile rows
+  cannot be it, so look at the roof's own noise in world metres and at the zone between the two reads. A modest gain; the view of `s4-sheet.jpg` that banded worst was not retaken.
+- The round lids: see 3.
+
+**2. The edge's fade (`STREAM_FADE`).** `facadeMaterial` and `detailMaterial` (walls, roofs, relief) take the
+uniform, the function and the discard as the first statement of `main()`. With the uniform as it stands before
+a stream sets it (the classic app, the lite tier) nothing is discarded. In the app the uniform read
+-634, -1160, 1220, 1440 at A. That is all that is shown: the lines link and the stream sets the uniform. Stills
+with the fade on and off from 290 m up (`u1-fade.jpg`, three views) show no difference that is the fade's: the
+two sets differ by 1 to 3 of 255 all over the city (`_milano-look-tools/fdiff.mjs`: moving cars, the sky), with
+nothing gathered at the far band, and a full-size crop of the far tower is the same in both. So no thinned
+block has been seen yet, still or moving. To see one, hold the edge near: replace `city.stream.fade` by a
+function that sets the uniform to about x, z, 150, 400 (the module is `/src/render/cityStream.ts`), shoot from
+the roofs' height with it and without, and look at walls, roofs and relief together, at what stands behind,
+and at the shadows the thinned blocks still throw.
+The climb and the drive need the live harness, and another lead's bench was queued under the harness's own
+name the whole sitting (a second `acquire bench` is the failure 9.4s names). The jobs are written:
+`_milano-look-tools/jobs-climb.json` (a climb from 19 m to 1 700 m over five seconds, eight frames to
+`review/u5-climb-*.jpg`, then the stream's state): `node tools/perf/live-bench.mjs "v=next" ../_milano-look-tools/jobs-climb.json review/live-climb.json`.
+The rig's `distance` and `polar` are set from the page each frame; whether the rig takes them so was not tried.
+Also not checked: a block discarded in colour still stands in the shadow pass (the default depth material), so
+at the edge a faded block throws a shadow until its cell leaves; the edge is 1.2 km off in a street view.
+
+**3. Covers and breaks.**
+- `lids()` of `mk.js` gives the places; of nine round lids it named near A, seven were found there and two lay
+  under parked cars. Before: the concrete-filled round lid showed (pale), its ring blue; the cast one was a
+  dark rust disc at the tarmac's value, lost from the driving height (`u-pair-lids-drive.jpg`, first and third
+  crop; `u-pair-lids-close.jpg`). After: both read from the chase camera's height (19 m off, polar 1.15) as a
+  small ellipse in the lane, the filled one pale, the cast one worn iron; the blue ring is iron; the cast
+  lid's rust, an orange disc in this light, is taken half way to the same iron (this last is new this sitting).
+- Density: 102 covers and breaks at full wear within 400 m of A, 35 of them round lids; on the two streets shot
+  from the driving height one lid is in view at a time. That is natural; no rate was changed.
+- Lettering: from 4 m straight above (`u-pair-lids-close.jpg`, full size) the foundry letters are a ring of
+  marks and no word can be read; from the car they are under a pixel. No cover was swapped.
+- Breaks appear: one at -728, -1132 beside a parked car (`u1-lids.jpg`, second tile), grey gravel in a ragged
+  hole, right in size and tone.
+- NOT done: tram streets. A station within half the street's width plus 1.2 m of a track carries no strip at
+  all (`roadMarks.ts`, `ok[k]`), so H's tarmac lane has no wear, patch, lid or drain (`u4-rest.jpg`, first
+  tile: a clean grey lane beside the bed). `lids()` names seven covers and breaks within 120 m of H; where they lie was not looked at.
+  A way in, for the coordinator to rule on (`src/city/roadMarks.ts` is on no lead's list): lay the strip there with lines and wheel tracks off (a flag), and keep everything off the bed,
+  which needs the bed's place across the street at each station (free in `mb.x`, `mb.y` where a street has no
+  lane lines). A tile whose only streets are tram streets would gain a draw call: count them first.
+
+**Cost, counted, none timed.** Draw calls: none. Samplers, texture memory, download: none. The fade: one
+uniform, a distance and a compare on every wall, roof and relief fragment, a hash on those in the last 220 m.
+A tower fragment: three hashes and no fetch of its own, in place of the flat tint. A shop's room at night: four
+exponentials. A far roof: the same two fetches, now with explicit gradients and a round footprint (fewer taps
+than the stretched one). A round lid: no new fetch.
+
+**Still wrong, or not known.**
+- The fade in motion; the walls under `?lw=-blind` and `?lw=-walls` with the fade's lines: neither was
+  loaded (`-blind` compiles offline with `check.mts -blind`; `-walls` and the classic app were not compiled at all).
+- `shot(name, view, scale, 'blue')` does not hold the look for a view that places the car: both frames taken
+  that way came back `sera` and `vespro` (`u4-rest.jpg`, lower row). Load `?v=next&look=blue` instead: a look
+  in the query is never changed by the director.
+- The towers have no crown, no plant floor and no entrance storey; every tower has the same 3.6 m storey and
+  1.5 m mullion. The Pirelli is one of them and deserves its own tapering plan.
+- Shops at night: see above. Roofs: banding softer, not gone.
+
+**Hand-off, in order.** (1) The fade held near, as in 2, and `?lw=-walls` loaded for `broken()`; the climb on the live harness when no
+other bench waits (try `rig.distance = 900; advance(0)` in a tab first and read the uniform: if it does not
+grow, the jobs' expression is dead); then a drive of 20 s from
+A and from M watching the far end of each street. (2) Tram streets' strips as above. (3) `blue` from
+`?look=blue` at A, Z and F3: its ground. (4) The grime mask close up, the fans at S and the tram bed in motion,
+the setts in sun (`u4-rest.jpg`, second tile, is S now: the setts are a red brown beside grey tarmac).
+Views used this sitting, as `{ cam: [x, z, distance, polar, azimuth] }`: towers 529, -1710, 330, 1.3, 40.5 and
+-1896, -1080, 170, 1.3, -132.6; skyline 529, -1710, 900, 1.25, 40.5; roofs -446, -858, 120, 1.2, 200 and
+-600, -1120, 90, 1.15, 30; lids -562.9, -1076.5 and -576.1, -1009.4 with 19, 1.15, 90 (driving height) or
+4, 0.4, 0 (close); shops `{ at: A, follow: { d: 12, p: 1.45, az: 1.25 } }` at night. `mk.js` gained `night(on)`.
+
 ### 9.5 Revised plan
 
 | # | Step | Files | Accept on |

@@ -34,8 +34,15 @@ case "$cmd" in
       sleep 15; waited=$((waited + 15))
     done
     rm -f "$QDIR/$ticket"
-    # the keeper: touch every 5 minutes while the lock is still ours
-    ( while grep -q "^$who " "$LOCK" 2>/dev/null; do touch "$LOCK"; sleep 300; done ) >/dev/null 2>&1 &
+    # the keeper: touch every 5 minutes while the lock is still ours. With a third argument (the Windows pid of the
+    # program that holds the lock, as the live bench passes it) it also gives the lock back once that program is gone,
+    # so a run that dies without releasing does not hold the desktop for good.
+    owner="$3"
+    alive() { [ -z "$owner" ] || tasklist //FI "PID eq $owner" //NH 2>/dev/null | grep -q " $owner "; }
+    ( while grep -q "^$who " "$LOCK" 2>/dev/null; do
+        if ! alive; then grep -q "^$who " "$LOCK" 2>/dev/null && rm -f "$LOCK"; break; fi
+        touch "$LOCK"; sleep 60
+      done ) >/dev/null 2>&1 &
     disown 2>/dev/null
     echo "lock held by $who"
     ;;

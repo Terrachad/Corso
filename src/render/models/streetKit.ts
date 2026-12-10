@@ -56,8 +56,6 @@ const PICK_VERTEX = `
 export function kitMaterial(kit: StreetKit, uNight: { value: number }, o: { pick?: boolean; glass?: boolean } = {}) {
   const m = new THREE.MeshStandardMaterial({
     map: kit.base, aoMap: kit.fx, roughnessMap: kit.fx, metalnessMap: kit.fx, roughness: 1, metalness: 1, aoMapIntensity: 0.6,
-    // (the street iron's own dark green read as black in the street's shade: lifted a third, the pictures with it)
-    color: new THREE.Color(1.35, 1.35, 1.3),
     transparent: !!o.glass, alphaMap: o.glass ? kit.mask : null,
   });
   m.name = 'street-kit';
@@ -72,10 +70,21 @@ export function kitMaterial(kit: StreetKit, uNight: { value: number }, o: { pick
       .replace('#include <project_vertex>', '#include <project_vertex>' + PICK_VERTEX);
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', '#include <common>\nuniform sampler2D kitMask;\nuniform float uNight;')
+      // painted iron is paint, not metal: the bake gave paint on iron a metalness of 0.2 to 0.6, by which it read
+      // black in shade (half its colour taken away, the rest only as bright as the street it mirrors). Lifted a
+      // third and no darker than 0.04 (a black-grey paint), so cast iron keeps its form in shade. Galvanised steel
+      // (0.75, 0.8) stays metal; faces, concrete and glass (0) are as baked (review/md1-kit-k1z.jpg, md1-kit-k2.jpg)
+      .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
+        {
+          float kitPaint = smoothstep(0.12, 0.17, metalnessFactor) * (1.0 - smoothstep(0.66, 0.71, metalnessFactor));
+          metalnessFactor *= 1.0 - kitPaint;
+          float kitLum = max(dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722)), 1e-3);
+          diffuseColor.rgb *= mix(1.0, max(1.3, 0.04 / kitLum), kitPaint);
+        }`)
       // lamp bowls: pale glass by day, lit at night
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance += diffuseColor.rgb * texture2D( kitMask, vMapUv ).r * mix( 0.12, 3.2, uNight );');
   };
-  m.customProgramCacheKey = () => `street-kit-v1-${o.pick ? 'p' : ''}${o.glass ? 'g' : ''}`;
+  m.customProgramCacheKey = () => `street-kit-v2-${o.pick ? 'p' : ''}${o.glass ? 'g' : ''}`;
   return m;
 }
 

@@ -967,3 +967,58 @@ In order:
   parts of a batch rests on no frame showing a wrong shadow, not on one showing a right one; nothing floating
   at a ramp rests on the 12 cm root, not on a frame.
 - The kiosks are held back (`EDICOLE` in `streetLife.ts`) until their rule tests what they stand on.
+
+---
+
+## 12. Build record (2026-12-10, third models sitting): materials in the shader, the kit's rules, park trees, trams
+
+Continues section 11 on branch `models`. No Blender work in this sitting: everything below is shader, placement
+rule or runtime code. Frames are in `review/` (`md1` to `md4`); each one named here was looked at unless it says
+otherwise. Loads at 1891 x 884, `?v=next&look=sera&still`, a new tab each.
+
+### 12.1 Materials (milestone 1)
+
+Three loads: the tree as section 11 left it with the new code behind uniforms (tuned on held frames), the classic
+cars (`&cars=classic`), and the new code with the chosen values. The same six views in each (`md1-before-*`,
+`md1-classic-*`, `md1-after-*`; the views are `{ cam: [x, z, distance, polar, azimuth] }`: v1 -627.6, -1176, 7,
+1.45, 205; v2 -609, -1156, 7, 1.45, 25; v3 1270.5, 1329, 6.5, 1.4, 232; k0 -627.5, -1184.5, 4.5, 1.38, 170;
+k1 -615.1, -1172.9, 9, 1.3, 200; k2 -681, -1171, 12, 1.25, 20). Every program linked in each load.
+
+**Atlas cars' rims** (`atlasCar.ts`). The bake gives rims metalness 0.9 at roughness 0.3: a metal is only as
+bright as what it mirrors, and in a street in shade that is the street, so the rims read near black where the
+classic ones (grey paint, metalness 0, roughness 0.85) read silver. No re-bake: the shader finds rim texels by
+their baked finish (metalness 0.76 to 0.84 and up, roughness 0.17 to 0.44, not paint), which no other part has
+(chrome is 0.08, the discs 0.7, lamp housings 0.16), and draws them as silver paint under lacquer: metalness 0.25,
+roughness 0.4, colour x1.1. Where the selector lands, painted red: `md1-rims-a.jpg` (the Fiat's and the Punto's
+wheels, nothing else in the crop); measured on the atlases offline, it takes the wheel faces and the rim barrels
+at all three levels. Result: `md1-cars-v1.jpg` (classic / atlas as built / after): the rims now read silver in
+shade, as classic's do.
+
+**Dark paint** (`atlasCar.ts`). Section 10.6 softened the coat to 0.6 at roughness 0.22 when the bake's bent
+normals streaked every panel; section 11.1 fixed the normals, so the coat goes back to full strength at roughness
+0.08, the base layer under it from 0.42 to 0.3, and the far copy (no coat) from 0.22 to 0.16. Tried on held
+frames at 0.12, 0.07 and 0.035 (`md1-paint-a.jpg`); 0.08 chosen. After: `md1-cars-v1.jpg` (the dark Punto now
+mirrors the canopy and sky on its bonnet and roof; classic's Punto is matte black: its source paint is roughness
+1), `md1-cars-v3.jpg` (a blue Punto at H: metallic and lacquered where as built read as matte plastic and classic
+as flat navy), `md1-cars-v2.jpg` (a dark Fiat and a red Prius). What a sharper coat shows: a canopy's dapple on
+roofs and bonnets under the plane trees (`md1-kit-k0.jpg`, the orange roof in the foreground) and a mottled
+reflection on the grey Fiat's livery door; read as reflection, not dirt, at these sizes. Night (`md1-night.jpg`):
+nothing wrong; the reflections are dimmer with the environment. Across the 20 and 45 m switches
+(`md1-lods-a.jpg`, still): no step in gloss between near, mid and far seen; not watched in motion.
+
+**The kit's iron** (`streetKit.ts`). The bake gave paint on iron a metalness of 0.2 to 0.6 (iron 0.55, cast iron
+0.5, the bin's green 0.25), so half its colour went and the rest mirrored the street: black in shade even with
+every colour lifted by 1.35 (`n5-kit-sheet.jpg`). Now painted texels (metalness 0.12 to 0.7) are dielectric,
+lifted by 1.3 and kept at a luminance of 0.04 or more (a black-grey paint; cast iron's bake is about 0.013);
+galvanised steel (0.75, 0.8) stays metal, and the 1.35 on everything is gone, so sign faces, concrete and glass
+are as baked (a white face at 1.35 was an albedo over 1). Where it lands: the selector in red in `md1-kit-1.jpg`
+(lamp post and bollard). After: `md1-kit-k1z.jpg` (a lampione and a bollard in shade, 1.5x: dark green paint with
+its form, where as built was a black cut-out) and `md1-kit-k2.jpg` (a tram pole and a bollard in sun: olive-grey
+paint, not black-brown). `md1-kit-k0.jpg` missed its bollard (a parked car in front).
+
+**Cost.** Draw calls, textures, downloads: none. Programs: the same count (keys `car-atlas-v2`, `street-kit-v2`).
+Per fragment: a few compares and multiplies.
+
+**Not shown:** cars in open sun close up (every car view this sitting was in shade or half shade: the low sun
+leaves the streets' floors in shade); the traffic cars' materials were not set to the "as built" values in the
+before frames (only the parked ones), so a moving car in those frames is already "after".

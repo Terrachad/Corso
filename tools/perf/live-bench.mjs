@@ -26,10 +26,12 @@ const jobs = JSON.parse(readFileSync(jobsFile, 'utf8'));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 
+// (each run its own name in the queue: two runs under one name would both think they hold it)
+const LOCK_NAME = `bench-${process.pid}`;
 // ---- the desktop's browser lock, shared with the other project on this PC (tools/perf/desk-lock.sh): wait in line
-const release = () => spawnSync('bash', ['tools/perf/desk-lock.sh', 'release', 'bench'], { cwd: ROOT, stdio: 'inherit' });
+const release = () => spawnSync('bash', ['tools/perf/desk-lock.sh', 'release', LOCK_NAME], { cwd: ROOT, stdio: 'inherit' });
 log('taking the desktop browser lock');
-spawnSync('bash', ['tools/perf/desk-lock.sh', 'acquire', 'bench'], { cwd: ROOT, stdio: 'inherit' });
+spawnSync('bash', ['tools/perf/desk-lock.sh', 'acquire', LOCK_NAME, String(process.pid)], { cwd: ROOT, stdio: 'inherit' });
 
 // ---- guards, with the lock held (no other browser of ours loads meanwhile): commit headroom may wait up to 30 min
 const ps = (cmd) => spawnSync('powershell', ['-NoProfile', '-Command', cmd], { encoding: 'utf8' }).stdout.trim();
@@ -69,7 +71,7 @@ const finish = async (code) => {
   await sleep(1500);
   spawnSync('taskkill', ['/PID', String(chrome.pid), '/T', '/F'], { stdio: 'ignore' });
   if (vite) vite.kill();
-  spawnSync('bash', ['tools/perf/desk-lock.sh', 'release', 'bench'], { cwd: ROOT, stdio: 'inherit' });
+  spawnSync('bash', ['tools/perf/desk-lock.sh', 'release', LOCK_NAME], { cwd: ROOT, stdio: 'inherit' });
   log(`wrote ${outFile}`);
   process.exit(code);
 };

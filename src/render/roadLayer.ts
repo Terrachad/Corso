@@ -171,8 +171,15 @@ const STRIP = /* glsl */ `
       // asphalt, a square one filled with concrete, a double one
       float kind = h.x < 0.2 ? 0.0 : h.x < 0.36 ? 1.0 : h.x < 0.5 ? 2.0 : 3.0;
       vec2 lidSize = kind < 1.5 ? vec2(0.68) : kind < 2.5 ? vec2(0.74) : vec2(1.2, 0.84);
-      if (kind < 1.5) lay(base * 0.7 * grain, 0.5 * cover(d.x, 0.55, aaU) * cover(d.y, 0.55, aaV) * wearK, 0.8);
-      layDecal(decal(d, lidSize, kind), 0.5, wearK, 0.55);   // (at 0.85 a concrete-filled lid lay on the tarmac like a pale card)
+      if (kind < 1.5) lay(base * 0.62 * grain, 0.62 * cover(d.x, 0.55, aaU) * cover(d.y, 0.55, aaV) * wearK, 0.8);
+      vec4 lidC = decal(d, lidSize, kind);
+      // (the second round lid's ring is painted blue in its photograph: here it is iron like the first)
+      if (kind > 0.5 && kind < 1.5) lidC.rgb = mix(vec3(dot(lidC.rgb, vec3(0.3, 0.59, 0.11))) * vec3(1.08, 0.97, 0.86), lidC.rgb, 0.15);
+      // (and the first one's rust, an orange disc in this light, is taken half way to the same iron)
+      else if (kind < 0.5) lidC.rgb = mix(vec3(dot(lidC.rgb, vec3(0.3, 0.59, 0.11))) * vec3(1.08, 0.97, 0.86), lidC.rgb, 0.5);
+      // cast iron worn by tyres is paler than tarmac and shines; at the concrete lids' tone (0.5: at 0.85 one lay on
+      // the tarmac like a pale card) a round lid was the tarmac's own value and could not be found from the car
+      layDecal(lidC, kind < 1.5 ? 0.82 : 0.5, wearK, kind < 0.5 ? 0.32 : kind < 1.5 ? 0.4 : 0.55);
       #else
       if (h.x < 0.44) {
         float lid = cover(r, 0.305, px), collar = cover(d.x, 0.55, aaU) * cover(d.y, 0.55, aaV);

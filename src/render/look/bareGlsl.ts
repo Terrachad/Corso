@@ -234,3 +234,40 @@ export const BARE_WALL = /* glsl */ `
       // the coping keeps the sky off the top of the wall
       wallAo *= 0.7 + 0.3 * smoothstep(0.0, 0.9, underB);
 `;
+
+/**
+ * A tower's wall (style 3; under the same switch). It was a flat tint. Now a curtain wall: storeys of 3.6 m, a
+ * spandrel panel in the tower's own colour under each band of glass, mullions every 1.5 m, the glass a mirror with
+ * blinds down on some panes and offices lit at night; a parapet at the top. Mullions give way to their mean before
+ * they near two pixels, the storeys before a storey does (a tower is mostly seen from a kilometre off).
+ * Writes wallCol, wallRough and the opening's values (openCol, openRough, openMetal, openEmit, cov).
+ */
+export const TOWER_WALL = /* glsl */ `
+      float yT3 = vFacade.y, flT = floor(yT3 / 3.6), fyT = yT3 - flT * 3.6;
+      float bxT = um / 1.5, mxT = (0.5 - abs(fract(bxT) - 0.5)) * 1.5;
+      float keepM = 1.0 - smoothstep(0.05, 0.2, aaW), keepF = 1.0 - smoothstep(0.7, 1.8, aaW);
+      float parapet = 1.0 - smoothstep(1.1 - aaW, 1.1 + aaW, vFacade.z - yT3);
+      float span = max(1.0 - smoothstep(1.05 - aaW, 1.05 + aaW, fyT), parapet);
+      float aaT = max(aaW, 1e-4);
+      float frameT = max(1.0 - clamp((mxT - 0.03) / aaT + 0.5, 0.0, 1.0), 1.0 - clamp((abs(fyT - 1.08) - 0.03) / aaT + 0.5, 0.0, 1.0)) * keepM;
+      float glassT = (1.0 - span) * (1.0 - frameT);
+      vec2 pidT = vec2(floor(bxT), flT) + seedRow;
+      float hT1 = hash12(pidT), hT2 = hash12(pidT + 7.0), hT3 = hash12(vec2(flT, seedRow + 3.0));
+      // the panel: enamelled or stone, each storey's a shade apart, rain's dirt under each sill line
+      vec3 panelT = tint * (0.74 + 0.12 * hT3) * (0.92 + 0.08 * grain);
+      panelT = mix(panelT, panelT * 0.7 + dirt * 0.05, (0.2 + 0.3 * age) * (1.0 - smoothstep(0.0, 0.5, 1.05 - fyT)) * (0.4 + 0.6 * blot) * (1.0 - parapet));
+      wallCol = mix(panelT, tint * 0.3, frameT * (1.0 - span * 0.6));
+      wallRough = 0.5;
+      // a blind part way down on one pane in six, seen through the tinted glass (white, it made the wall a bar code)
+      float shade = step(0.84, hT1) * step(3.6 - (0.4 + 1.6 * hT2), fyT);
+      // (a mirror that gives back half the sky: at a fifth the towers stood black in the evening)
+      openCol = mix(mix(vec3(0.5, 0.52, 0.54), tint * 0.6, 0.35) * (0.92 + 0.16 * hT2), vec3(0.3, 0.285, 0.25) * (0.85 + 0.3 * hT2), shade);
+      openRough = mix(mix(0.07, 0.4, smoothstep(0.08, 1.0, aaW)), 0.5, shade);
+      openMetal = 1.0 - 0.7 * shade;
+      // offices lit at night: whole storeys, and panes here and there
+      float litT = max(step(0.88, hT3) * step(0.3, hT1), step(0.9, hT2));
+      // (tube light or lamp light, storey by storey; kept under the street's own windows so no tower is a lantern)
+      openEmit = mix(vec3(1.0, 0.8, 0.52), vec3(0.94, 0.9, 0.76), step(0.5, fract(hT3 * 7.3))) * (0.1 + 0.12 * hT1) * litT * uNight * (1.0 - 0.6 * shade);
+      // (seen from far a storey is under a pixel: the wall is its mean, six tenths glass)
+      cov = mix(0.6 * (1.0 - parapet), glassT, keepF);
+`;

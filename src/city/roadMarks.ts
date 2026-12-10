@@ -21,7 +21,8 @@ import { GroundMap } from './groundMap';
 import { F32, U32, rand } from './geomUtil';
 
 export interface MarkBuffers { position: Float32Array; uv: Float32Array; a: Float32Array; b: Float32Array; c: Float32Array; index: Uint32Array }
-export interface RoadMarks { strip: MarkBuffers; paint: MarkBuffers; stats: Record<string, number> }
+/** `crossings`: where each zebra meets its two kerbs, five numbers an end: x, z, the kerb's direction (x, z), and which side the pavement lies on (+1: to the right of that direction) */
+export interface RoadMarks { strip: MarkBuffers; paint: MarkBuffers; crossings: number[]; stats: Record<string, number> }
 
 /** kinds of paint quad (attribute a.x) */
 export const PAINT = { zebra: 1, stop: 2, arrow: 3, bay: 4, bus: 5, teeth: 6 } as const;
@@ -286,6 +287,7 @@ export function buildRoadMarks(f: CityFile, ground: GroundBuffers, tramLines: nu
   let seedN = 1;
   /** (in steps of 1/1024: the shader rounds it back after interpolation) */
   const seedOf = () => Math.floor(rand(seedN++ * 31) * 1024) / 1024;
+  const crossings: number[] = [];
   const zebra = (x: number, y: number, dx: number, dy: number, nominal: number, why: 'signal' | 'crossing') => {
     if (!road.isRoad(x, y)) return false;
     const s = section(x, y, dx, dy, nominal);
@@ -294,6 +296,7 @@ export function buildRoadMarks(f: CityFile, ground: GroundBuffers, tramLines: nu
     if (!clear(x, y, 6.5)) { if (why === 'crossing') stats.crossingTaken++; return false; }
     const rx = -dy, ry = dx, mid = (s.right - s.left) / 2, hw = (s.right + s.left) / 2 - 0.2;
     paint.quad(x + rx * mid, y + ry * mid, dx, dy, hw, -1.5, 1.5, [PAINT.zebra, hw, 1.5, seedOf()]);
+    crossings.push(x + rx * s.right, y + ry * s.right, dx, dy, 1, x - rx * s.left, y - ry * s.left, dx, dy, -1);
     take(x, y);
     stats.zebras++;
     return true;
@@ -434,5 +437,5 @@ export function buildRoadMarks(f: CityFile, ground: GroundBuffers, tramLines: nu
     boxes.push(x, z);
     stats.busBoxes++;
   }
-  return { strip: strip.out(), paint: paint.out(), stats };
+  return { strip: strip.out(), paint: paint.out(), crossings, stats };
 }

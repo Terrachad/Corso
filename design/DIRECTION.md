@@ -1399,6 +1399,94 @@ the full-screen grade pass that was already there: three vector powers and a smo
 - A load that hangs at "downloading the map 0%" on the review server is the dependency cache gone stale
   after another worker added a package: restart the server.
 
+### 9.4n The world, first sitting (2026-12-10): kerb stones and dropped kerbs; a hand-off for sky, bounds, air, lights
+
+The owner: "Fix the world too so everything is flawless (curbs, walkways, lights ecc) current world is too fake
+still ... fix sky dome, bounds, fog ecc." Five milestones were set (kerbs and walkways, sky, bounds, air,
+lights). This sitting did part of the first and stopped, its context long. Behind `?v=next` only; the dropped
+kerbs also behind `?world=drops` (off by default: their worker time and one unexplained strip, below).
+
+**Built (`src/city/pavement.ts`, two lines each in `roadMarks.ts` and `build.worker.ts`).**
+- A kerb stone in section: a face that leans back 1 cm, an arris rounded over 3 cm (one bevel with the normals
+  turning from the face to the top), a level top 30 cm deep. Along a curve neighbouring lengths share their
+  normals (under 44 degrees between them), so a corner reads as turned stone, not as facets.
+- Dropped kerbs: at each end of every zebra (7,448 ends; `RoadMarks.crossings`, written where the zebra is
+  laid) the stone sinks to 4 cm over the 3 m of the crossing with a metre of flare each side, and the pavement
+  behind it ramps to full height over 1.45 m. One function of the plan (`dropField`) gives the drop; kerb,
+  pavement top and edge faces all read their heights from it. The ramps are cut out of the pavement polygon and
+  split only along the folds.
+- Kinds and UVs are as they were (0 pavement top, 1 its edge face, 2 kerb face, 3 kerb top, 5 tram bed; `puv.x`
+  metres along the kerb), so the look lead's material is untouched.
+- `tools/world/check-pavement.ts` runs the city worker under node on the map and checks the hand-over: the five
+  ground hashes (position `d74760a1`, index `eaa162e0`, surface ids `a3712e06`, colour `2bc6fcb5`, asphalt outline
+  `9b68628c`: all the same), nothing not finite, no index out of range, tops facing up.
+
+**Frames** (1891 x 884, `review/` of the `corso-world` worktree, own server on port 5197). Opened at full size:
+`w0-k1`, `w0-f2`, `w0-f3` (before), `w1-k1`, `w1-k4`, `w1-r1`, `w1-r2` (after), `w2-zc`, the crops `w1-z-crop` and
+`w2-z-crop`, the sheet `w1-kerb-compare.jpg` (before left, after right: K1, K2, Z, T) and `w1-drive-sheet.jpg`
+(twelve moments of a drive from A, 1.5 s apart, a third size). Saved and not opened: `w0-*` and `w1-*` for a, t,
+s, h, m, z, d, `w1-views-compare.jpg`, `w1-k2`, `w1-k3`, `w1-k5`, `w1-r3`, `w0-f1`. The sheets compare the first build
+(dropped kerb at 2.5 cm); the last commit holds it at 4 cm and only `w2-z`, `w2-zc` are of that build.
+
+**The views** (for `__milano.shot(name, view)`; every frame from `?v=next&lw=hot,setts,tarmac,paving,decals&still`):
+K1 `{ at: [-446, -858, 0.96, 0.27], follow: { d: 7, p: 1.47, az: 1.25 } }`, K2 the same with `{ d: 10, p: 1.45, az: -0.9 }`,
+K3 `{ at: [-470, -864, 0.96, 0.27], follow: { d: 6, p: 1.5, az: 0.5 } }`, K4 `{ cam: [-452, -868, 5, 1.42, 20] }`,
+K5 `{ cam: [-441, -866, 3.2, 1.3, 200] }`, F1 `{ cam: [-936, 96, 700, 1.25, -19] }`, F2 `{ cam: [-400, -800, 1500, 1.32, 160] }`,
+F3 `{ cam: [0, 0, 2600, 1.0, 0] }`, `w2-zc` `{ at: [-446, -858, 0.96, 0.27], follow: { d: 5, p: 1.0 } }`. R1 to R3 were aimed at
+the zebra ends nearest Z (`build.roadMarks.crossings`: -434.4, -855.8 and -436.5, -849), R1 `{ cam: [-434.4, -855.8, 4.5, 1.25, 320.7] }`,
+R2 `{ cam: [-434.4, -855.8, 3.5, 1.4, 25.7] }`. Every `w1-*` and `w2-*` frame was taken with the drops on (they were
+not yet behind the switch).
+
+**Cost, counted, none of it timed on screen.**
+- Draw calls: none added by construction (the same buffers in the same tiles); `__milano.census` was not read.
+- Without `?world=drops` (run headless): pavement 426 thousand triangles as before, kerbs 514 thousand (were
+  385 thousand: the bevel), the pavement build 3.4 s. The figures below are with the drops.
+- The start task on the main thread walks every triangle of these buffers into tiles (`tiled`, a string key
+  each): 0.94 million before, 2.25 million with the drops. Not timed.
+- Triangles in the whole city: pavement 426 thousand to 993 thousand, kerbs 385 thousand to 1,007 thousand,
+  gutter 128 thousand to 252 thousand. Vertices 1.48 million to 2.82 million: about 44 MB more on the card and in
+  memory (33 bytes a vertex; the attribute buffers are shared by all tiles and uploaded whole).
+- The worker: the pavement build went from about 3.4 s to about 8 s under node (the two clips of the whole
+  pavement against the ramps are 4.5 s of it). In the browser it was not timed. This is the cost to cut first:
+  clip per map tile, or move the pass into the map build (9.5 step 9).
+- No texture, sampler, fetch or download.
+
+**Still wrong, not done, not verified.**
+- Not done of milestone 1: gutters as built form (still the soft dark band), tree pits and grates (the rows are
+  placed on the main thread in `avenueTrees.ts`, the models lead's file: a hook is needed), tactile paving,
+  joints of the pavement field, kerb and pavement in one buffer (it would halve their draws; the two tops must
+  then come from one partition of the polygon, they are coplanar today and held apart by polygon offset).
+- The drop is laid out in the zebra's straight frame, not along the kerb's arc: where a zebra ends beside a
+  rounded corner the stone round the corner stays high. Seen so at Z's left island.
+- At Z's left island a pale strip with a dark crack lies in the ramp behind the bollard (`w2-z-crop.jpg`). It is
+  there at 2.5 and at 4 cm. A kerb stub ends beside it in the before frame too, so a sliver of roadway runs
+  into the pavement there; what the strip is was not proven. To settle it: at Z hide in turn the road layer,
+  the gutter tiles, the kerb tiles and the pavement tiles and take the crop again, or cast a ray down at the
+  strip and list what it meets. A hole in the ramp, something on the road a full pavement used to cover, or a
+  second kerb ring dropped by the same field (then the field must drop only the ring the zebra meets).
+- Bollards, bins and signal poles stand at 15 cm (`avenueTrees.ts` plants at 0.15 too): inside a ramp they
+  float by up to 11 cm. None was seen floating in the frames; not searched for. The models lead's files.
+- The first before frames are lighter than the after frames throughout (tarmac too). Not explained (the look's
+  arrays or the probe not settled on that first load are candidates). The sheet is good for form, not for tone.
+- Motion was seen only as stills 1.5 s apart: shimmer on the arris and the joints at speed is untested.
+- Night, `fog`, `afternoon`, `blue` not looked at.
+
+**What the baseline frames say about milestones 2 to 5** (nothing built):
+- Bounds (`w0-f2`, `w0-f3`): from high up the map ends in a flat white bank on every side (`edgeFade.ts`), with
+  towers standing half in it. From the street the far end of a long street is a pale grey slab under the sky
+  (`w1-k4`, `w2-zc`, centre): `AirEffect`'s `uEdge` forces the air closed over the last quarter of the stream's
+  reach, whatever the sky behind it is. A far ring has to be drawn where depth is written and has to be let
+  through that closing, or the closing has to take the sky's own colour at that bearing and height.
+- Sky: the panorama (`skyBake.ts`) is baked once a look and cached by the look's name, so clouds cannot drift
+  and a look tuned in one tab does not re-bake. The dome, the air and the reflection probes all read it.
+- Port 5191 belongs to the look lead's server and 5193, 5196 were taken: start the review server with
+  `--port <free> --strictPort`.
+
+Hand-off, in order: (1) the worker's cost above; (2) tree pits (ask the coordinator for the hook), gutters, the
+drop along the kerb's arc; (3) sky: cloud drift as a second layer drawn in the dome over a clear-air bake,
+horizon matched to the air; (4) bounds: a far ring in one or two draws, skyline and Alps in the dome, the white
+bank replaced; (5) air; (6) lights and night.
+
 ### 9.5 Revised plan
 
 | # | Step | Files | Accept on |

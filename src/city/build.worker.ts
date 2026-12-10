@@ -972,7 +972,7 @@ function wallSegments(f: CityFile) {
 
 // ?v=next keeps the worker (and the city file) alive after the build, to stream facade relief cell by cell
 let kept: CityFile | null = null;
-self.onmessage = async (e: MessageEvent<{ url?: string; next?: boolean; detail?: string; chunk?: number }>) => {
+self.onmessage = async (e: MessageEvent<{ url?: string; next?: boolean; detail?: string; chunk?: number; drops?: boolean }>) => {
   if (e.data.detail !== undefined) {
     if (!kept) return;
     const mesh = buildDetail(kept, e.data.detail);
@@ -1003,9 +1003,10 @@ self.onmessage = async (e: MessageEvent<{ url?: string; next?: boolean; detail?:
     post({ type: 'progress', stage: 'Planting trees', value: 0.88 });
     const { trees, street: streetTrees } = buildTrees(f);
     const chimneys = nextChimneys ? nextChimneys.out() : CHIM.out();
-    const pavement = next ? buildPavement(f, tramLinesOf(f.trams)) : undefined;
     // (the ground buffers themselves are finished above and not written again: these read them)
     const roadMarks = next ? buildRoadMarks(f, ground, tramLinesOf(f.trams)) : undefined;
+    // (after the markings: the kerb drops where a zebra meets it)
+    const pavement = next ? buildPavement(f, tramLinesOf(f.trams), e.data.drops ? roadMarks!.crossings : []) : undefined;
     if (next) ground.aux = groundAux(ground);
     const tp: number[] = [];
     for (const p of tramLinesOf(f.trams)) {

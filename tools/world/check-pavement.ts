@@ -1,0 +1,52 @@
+// Headless check of the redesign's pavement build: runs the city worker under node on the map file and reads
+// what it hands over. The drivable ground must be what it was (hashes, DIRECTION.md 9.4j); the pavement and kerb
+// meshes must be sound (finite, indexed in range, no triangle without area, every top facing up).
+//   node node_modules/tsx/dist/cli.mjs tools/world/check-pavement.ts
+import { readFileSync } from 'node:fs';
+
+const fnv = (b: ArrayBufferView) => {
+  const u = new Uint8Array(b.buffer, b.byteOffset, b.byteLength);
+  let h = 0x811c9dc5;
+  for (let i = 0; i < u.length; i++) { h ^= u[i]; h = Math.imul(h, 0x01000193); }
+  return (h >>> 0).toString(16).padStart(8, '0');
+};
+const WANT = { position: 'd74760a1', index: 'eaa162e0', surf: 'a3712e06', color: '2bc6fcb5', outline: '9b68628c' };
+
+const g = globalThis as any;
+const t0 = performance.now();
+g.self = {
+  postMessage(m: any) {
+    if (m.type === 'error') { console.error('worker error', m); process.exit(1); }
+    if (m.type !== 'done' && !m.build && !m.ground) return;
+    const b = m.build ?? m;
+    const got = { position: fnv(b.ground.position), index: fnv(b.ground.index), surf: fnv(b.ground.surf), color: fnv(b.ground.color), outline: fnv(Int32Array.from(b.asphalt.coords)) };
+    let bad = 0;
+    for (const k of Object.keys(WANT) as (keyof typeof WANT)[]) { const ok = got[k] === WANT[k]; if (!ok) bad++; console.log(`${ok ? 'same   ' : 'CHANGED'} ground ${k} ${got[k]}`); }
+    const pv = b.pavement;
+    for (const name of ['pave', 'kerb', 'bed'] as const) {
+      const M = pv[name], P = M.position as Float32Array, I = M.index as Uint32Array, K = M.kind as Uint8Array, N = M.normal as Float32Array;
+      let nan = 0, range = 0, thin = 0, down = 0, low = 0, minY = 1e9, maxY = -1e9;
+      for (let i = 0; i < P.length; i++) if (!Number.isFinite(P[i]) || !Number.isFinite(N[i])) nan++;
+      for (let i = 1; i < P.length; i += 3) { minY = Math.min(minY, P[i]); maxY = Math.max(maxY, P[i]); if (P[i] < 0.118 && P[i] > 0.008) low++; }
+      for (let t = 0; t < I.length; t += 3) {
+        const a = I[t] * 3, c = I[t + 1] * 3, d = I[t + 2] * 3;
+        if (a >= P.length || c >= P.length || d >= P.length) { range++; continue; }
+        const e1 = [P[c] - P[a], P[c + 1] - P[a + 1], P[c + 2] - P[a + 2]], e2 = [P[d] - P[a], P[d + 1] - P[a + 1], P[d + 2] - P[a + 2]];
+        const n = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]];
+        const area = Math.hypot(n[0], n[1], n[2]) / 2;
+        if (area < 1e-8) thin++;
+        // (tops: kinds 0, 3 and 5 with all three corners of that kind)
+        const top = (k: number) => k === 0 || k === 3 || k === 5;
+        if (top(K[I[t]]) && top(K[I[t + 1]]) && top(K[I[t + 2]]) && n[1] <= 0 && area >= 1e-8) down++;
+      }
+      console.log(`${name}: ${P.length / 3} vertices, ${I.length / 3} triangles, y ${minY.toFixed(3)} to ${maxY.toFixed(3)}, ${low} vertices in a ramp; not finite ${nan}, out of range ${range}, no area ${thin}, tops facing down ${down}`);
+      if (nan || range || down) bad++;
+    }
+    console.log(`gutter: ${pv.gutter.index.length / 3} triangles; zebra ends ${(b.roadMarks.crossings?.length ?? 0) / 5}; ${((performance.now() - t0) / 1000).toFixed(1)} s`);
+    process.exit(bad ? 1 : 0);
+  },
+};
+g.fetch = async () => ({ ok: true, json: async () => JSON.parse(readFileSync('public/data/milano.json', 'utf8')) });
+await import('../../src/city/build.worker' as string);
+// (`drops` as an argument: with the dropped kerbs of ?world=drops)
+g.self.onmessage({ data: { url: 'milano.json', next: true, drops: process.argv.includes('drops') } });

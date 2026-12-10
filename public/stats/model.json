@@ -1,12 +1,12 @@
 {
- "written": "2026-11-25T21:12:37.326Z",
+ "written": "2026-12-10T06:20:43.992Z",
  "network": {
   "layout": [
-   17,
+   27,
    24,
    2
   ],
-  "weights": 482,
+  "weights": 722,
   "inputs": [
    "ray −75°",
    "ray −45°",
@@ -24,33 +24,43 @@
    "brake need",
    "lead car",
    "closing",
-   "bend ahead"
+   "bend ahead",
+   "corridor car",
+   "corridor closing",
+   "car −75°",
+   "car −45°",
+   "car −20°",
+   "car 0°",
+   "car +20°",
+   "car +45°",
+   "car +75°",
+   "crossing"
   ],
-  "trainedGeneration": 288,
+  "trainedGeneration": 24,
   "population": 320
  },
  "testTrips": {
   "trained": {
    "trips": 48,
-   "arrived": 47,
+   "arrived": 27,
    "crashed": 1,
    "ranRed": 0,
-   "stalled": 0,
+   "stalled": 20,
    "offRoute": 0,
-   "tightArrived": 23,
+   "tightArrived": 21,
    "tightTrips": 24,
-   "otherArrived": 24,
+   "otherArrived": 6,
    "otherTrips": 24,
-   "meanTripSeconds": 137.6,
-   "meanKmh": 28.8
+   "meanTripSeconds": 152.1,
+   "meanKmh": 26.1
   },
   "untrained": {
    "trips": 48,
    "arrived": 0,
-   "crashed": 0,
+   "crashed": 42,
    "ranRed": 0,
-   "stalled": 48,
-   "offRoute": 0,
+   "stalled": 2,
+   "offRoute": 4,
    "tightArrived": 0,
    "tightTrips": 24,
    "otherArrived": 0,
@@ -63,123 +73,169 @@
  "city": {
   "seeds": 12,
   "minutesEach": 30,
-  "km": 151.9,
-  "incidents": 7,
-  "perKm": 0.046,
+  "km": 112.8,
+  "incidents": 33,
+  "perKm": 0.293,
   "byCause": [
    {
     "cause": "collision: side/crossing",
-    "n": 3
+    "n": 13
    },
    {
-    "cause": "off-road: bend taken too fast",
-    "n": 2
+    "cause": "stalled",
+    "n": 12
    },
    {
     "cause": "collision: ran into the car ahead",
-    "n": 1
-   },
-   {
-    "cause": "signal: did not react",
-    "n": 1
+    "n": 8
    }
   ],
-  "repeatSpots": 0
+  "repeatSpots": 7
  },
  "importance": [
   {
    "input": "ray −75°",
-   "steer": 0.0204,
-   "throttle": 0.0138
+   "steer": 0.0661,
+   "throttle": 0.0303
   },
   {
    "input": "ray −45°",
-   "steer": 0.0535,
-   "throttle": 0.0581
+   "steer": 0.0316,
+   "throttle": 0.0387
   },
   {
    "input": "ray −20°",
-   "steer": 0.0256,
-   "throttle": 0.0217
+   "steer": 0.0442,
+   "throttle": 0.0579
   },
   {
    "input": "ray 0°",
-   "steer": 0.0539,
-   "throttle": 0.0486
+   "steer": 0.0335,
+   "throttle": 0.0252
   },
   {
    "input": "ray +20°",
-   "steer": 0.0302,
-   "throttle": 0.0288
+   "steer": 0.0564,
+   "throttle": 0.0624
   },
   {
    "input": "ray +45°",
-   "steer": 0.0451,
-   "throttle": 0.0368
+   "steer": 0.0332,
+   "throttle": 0.0524
   },
   {
    "input": "ray +75°",
-   "steer": 0.0457,
-   "throttle": 0.03
-  },
-  {
-   "input": "speed",
-   "steer": 0.1106,
-   "throttle": 0.0982
-  },
-  {
-   "input": "aim near",
-   "steer": 0.1164,
-   "throttle": 0.0434
-  },
-  {
-   "input": "aim far",
-   "steer": 0.0373,
+   "steer": 0.093,
    "throttle": 0.0228
   },
   {
+   "input": "speed",
+   "steer": 0.1413,
+   "throttle": 0.1265
+  },
+  {
+   "input": "aim near",
+   "steer": 0.1006,
+   "throttle": 0.0397
+  },
+  {
+   "input": "aim far",
+   "steer": 0.0292,
+   "throttle": 0.0205
+  },
+  {
    "input": "lane offset",
-   "steer": 0.109,
-   "throttle": 0.0309
+   "steer": 0.117,
+   "throttle": 0.0435
   },
   {
    "input": "arrival",
-   "steer": 0.0071,
-   "throttle": 0.0029
+   "steer": 0.0034,
+   "throttle": 0.0025
   },
   {
    "input": "stop ahead",
-   "steer": 0.0798,
-   "throttle": 0.2809
+   "steer": 0.0756,
+   "throttle": 0.1966
   },
   {
    "input": "brake need",
-   "steer": 0.0311,
-   "throttle": 0.0251
+   "steer": 0.007,
+   "throttle": 0.0169
   },
   {
    "input": "lead car",
-   "steer": 0.1274,
-   "throttle": 0.1594
+   "steer": 0.1031,
+   "throttle": 0.1523
   },
   {
    "input": "closing",
-   "steer": 0.0661,
-   "throttle": 0.0496
+   "steer": 0.0274,
+   "throttle": 0.0369
   },
   {
    "input": "bend ahead",
-   "steer": 0.0409,
-   "throttle": 0.0492
+   "steer": 0.021,
+   "throttle": 0.033
+  },
+  {
+   "input": "corridor car",
+   "steer": 0.0112,
+   "throttle": 0.014
+  },
+  {
+   "input": "corridor closing",
+   "steer": 0.0052,
+   "throttle": 0.0279
+  },
+  {
+   "input": "car −75°",
+   "steer": 0,
+   "throttle": 0
+  },
+  {
+   "input": "car −45°",
+   "steer": 0,
+   "throttle": 0
+  },
+  {
+   "input": "car −20°",
+   "steer": 0,
+   "throttle": 0
+  },
+  {
+   "input": "car 0°",
+   "steer": 0,
+   "throttle": 0
+  },
+  {
+   "input": "car +20°",
+   "steer": 0,
+   "throttle": 0
+  },
+  {
+   "input": "car +45°",
+   "steer": 0,
+   "throttle": 0
+  },
+  {
+   "input": "car +75°",
+   "steer": 0,
+   "throttle": 0
+  },
+  {
+   "input": "crossing",
+   "steer": 0,
+   "throttle": 0
   }
  ],
  "style": {
   "minutes": 40,
-  "km": 17.13,
-  "movingKmh": 32.2,
-  "shareStanding": 0.197,
-  "laneOffsetRms": 0.26,
-  "swervesPerKm": 62.1,
-  "samples": 4773
+  "km": 17.44,
+  "movingKmh": 29.9,
+  "shareStanding": 0.126,
+  "laneOffsetRms": 0.27,
+  "swervesPerKm": 66,
+  "samples": 4797
  }
 }

@@ -106,7 +106,9 @@ const planeManifestPromise = nextCity
   ? awaited('plane tree manifest', fetch(new URL('models/trees-next/trees.json', document.baseURI).href).then((r) => r.json() as Promise<PlaneManifest>).then((j) => { planeManifest = j; }).catch(() => {}))
   : Promise.resolve();
 let onDetail: ((mesh: DetailMesh) => void) | null = null;
-worker.postMessage({ url: new URL('data/milano.json', document.baseURI).href, next: nextCity, chunk: CULL.cells ? Math.min(400, CULL.cellSize) : 400 });
+worker.postMessage({ url: new URL('data/milano.json', document.baseURI).href, next: nextCity, chunk: CULL.cells ? Math.min(400, CULL.cellSize) : 400,
+  // (?world=drops: kerb and pavement come down at every zebra. Off until its worker time is cut: DIRECTION.md 9.4n)
+  drops: (new URLSearchParams(location.search).get('world') ?? '').split(',').includes('drops') });
 worker.onmessage = async (e: MessageEvent<WorkerMsg>) => {
   const m = e.data;
   if (m.type === 'progress') { mark(`worker: ${m.stage}`); setLoad(m.stage, m.value); }

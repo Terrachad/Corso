@@ -1,4 +1,5 @@
-// A frame rate that holds: frames drawn on a fixed beat of the display, and the cost of a frame kept inside it.
+// A frame rate that holds: the cost of a frame kept inside a budget, and (opt-in, ?pace=16) frames drawn on a fixed
+// beat of the display. The beat is off by default: the owner wants no cap on the frame rate (2026-12-10).
 //
 // The pacer. The display's refresh is read from the browser's own frame callbacks (they come on its vertical blank:
 // 6.06 ms apart on the 165 Hz desktop). A frame is drawn on every n-th of them, n the fewest blanks that hold the
@@ -193,9 +194,9 @@ export class FrameGovernor {
 }
 
 /**
- * ?pace=<ms>: what a frame may take, from which the beat is chosen (0: no beat). 16 ms: the street drive's 95th
- * percentile of the page's own time on the desktop (design/PERF-LOG.md), so 18.18 ms on a 165 Hz display (three
- * blanks), 16.67 at 60 and 120 Hz, 20.8 at 144 Hz. ?govern=0: no governor
+ * ?pace=<ms>: what a frame may take, from which the beat is chosen. Off by default (the owner, 2026-12-10: no cap on
+ * the frame rate): every blank draws, and the governor keeps a frame's cost under 16.7 ms. ?pace=16 brings the beat
+ * back: 18.18 ms on a 165 Hz display (three blanks), 16.67 at 60 and 120 Hz, 20.8 at 144 Hz. ?govern=0: no governor
  */
-export const PACE_MS = params.has('pace') ? Number(params.get('pace')) || 0 : 16;
+export const PACE_MS = params.has('pace') ? Number(params.get('pace')) || 0 : 0;
 export const GOVERN = params.get('govern') !== '0';

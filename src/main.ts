@@ -1245,8 +1245,8 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
   let stepping = false;
   /** frames are drawn (with the programs warmed ahead, none is drawn behind the loader before they are ready) */
   let live = !warmer;
-  // (?v=next, desktop tier: frames on a fixed beat of the display and a governor that keeps their cost inside it,
-  // src/render/perf/governor.ts; ?pace=0 draws on every blank, ?govern=0 keeps the old step-down)
+  // (?v=next, desktop tier: a frame on every blank of the display and a governor that keeps their cost under 16.7 ms,
+  // src/render/perf/governor.ts; ?pace=16 draws on a fixed beat instead, ?govern=0 keeps the old step-down)
   const pacer = stage.stats ? new FramePacer(PACE_MS) : null;
   let governor: FrameGovernor | null = null;
   if (stage.stats && GOVERN) {

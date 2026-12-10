@@ -311,12 +311,59 @@ export function buildPavement(f: CityFile, tramLines: number[][], crossings: num
     // (winding by the face's own geometry: a triangle a, b, c must look along `want`)
     const P = kerb.p;
     const quadTo = (i0: number, i1: number, i2: number, i3: number, wx: number, wy: number, wz: number) => {
-      const a = P.a, o0 = i0 * 3, o1 = i1 * 3, o2 = i2 * 3, o3 = i3 * 3;
-      // (the quad's diagonal vectors: sound even where one of its sides has closed to a point)
-      const e1x = a[o2] - a[o0], e1y = a[o2 + 1] - a[o0 + 1], e1z = a[o2 + 2] - a[o0 + 2];
-      const e2x = a[o3] - a[o1], e2y = a[o3 + 1] - a[o1 + 1], e2z = a[o3 + 2] - a[o1 + 2];
-      const d = (e1y * e2z - e1z * e2y) * wx + (e1z * e2x - e1x * e2z) * wy + (e1x * e2y - e1y * e2x) * wz;
-      if (d > 0) kerb.idx.quad(i0, i1, i2, i3); else kerb.idx.quad(i0, i3, i2, i1);
+      const a = P.a, o = [i0 * 3, i1 * 3, i2 * 3, i3 * 3], ix = [i0, i1, i2, i3];
+      const side = (p: number, q: number, r: number) => {
+        const ux = a[q] - a[p], uy = a[q + 1] - a[p + 1], uz = a[q + 2] - a[p + 2], vx = a[r] - a[p], vy = a[r + 1] - a[p + 1], vz = a[r + 2] - a[p + 2];
+        return (uy * vz - uz * vy) * wx + (uz * vx - ux * vz) * wy + (ux * vy - uy * vx) * wz;
+      };
+      const same = (p: number, q: number) => a[p] === a[q] && a[p + 1] === a[q + 1] && a[p + 2] === a[q + 2];
+      // (cut from 0 to 2 unless that turns one half over and the cut from 1 to 3 does not: a quad bent inward at
+      // a corner. The two halves together say which way round: sound even where a side has closed to a point.)
+      const a1 = side(o[0], o[1], o[2]), a2 = side(o[0], o[2], o[3]), b1 = side(o[0], o[1], o[3]), b2 = side(o[1], o[2], o[3]);
+      const other = a1 * a2 < 0 && b1 * b2 >= 0;
+      const up = other ? b1 + b2 > 0 : a1 + a2 > 0;
+      for (const [p, q, r] of other ? [[0, 1, 3], [1, 2, 3]] : [[0, 1, 2], [0, 2, 3]]) {
+        // (a half without area is not written, nor one that three points on a line leave turned over by their rounding,
+        // nor a top with no area in plan: in a ramp such a one would stand on edge)
+        if (same(o[p], o[q]) || same(o[q], o[r]) || same(o[r], o[p])) continue;
+        const s = side(o[p], o[q], o[r]);
+        if ((s > 0 !== up && Math.abs(s) < 1e-4) || (wy === 1 && wx === 0 && wz === 0 && Math.abs(s) < 1e-6)) continue;
+        if (up) kerb.idx.p3(ix[p], ix[q], ix[r]); else kerb.idx.p3(ix[p], ix[r], ix[q]);
+      }
+    };
+    // An offset line passes itself on a length shorter than the offset's reach round a tight inside turn: the
+    // strip between it and the line in front of it (`f`) is then folded over that length, one half face down.
+    // Such a length's two offset points are brought together, and their neighbours after them while any strip is
+    // still folded, so the strip closes to a point there. `sign`: the ring's turn, as the offsets take it.
+    const unfold = (f: Ring, o: Ring, sign: number) => {
+      const n = f.x.length, g = new Int32Array(n).map((_, i) => i), pin = new Uint8Array(n);
+      const root = (i: number) => { while (g[i] !== i) i = g[i] = g[g[i]]; return i; };
+      const turn = (ax: number, az: number, bx: number, bz: number, cx: number, cz: number) => ((bx - ax) * (cz - az) - (bz - az) * (cx - ax)) * -sign;
+      for (let pass = 0; pass < 12; pass++) {
+        let moved = false;
+        for (let k = 0; k < n; k++) {
+          const j = (k + 1) % n, rk = root(k), rj = root(j);
+          if (rk === rj || (pin[k] && pin[j])) continue;
+          // (sound if one of its two cuts leaves both halves the right way up)
+          const s1 = turn(f.x[k], f.z[k], f.x[j], f.z[j], o.x[j], o.z[j]), s2 = turn(f.x[k], f.z[k], o.x[j], o.z[j], o.x[k], o.z[k]);
+          const s3 = turn(f.x[k], f.z[k], f.x[j], f.z[j], o.x[k], o.z[k]), s4 = turn(f.x[j], f.z[j], o.x[j], o.z[j], o.x[k], o.z[k]);
+          const E = -1e-9;
+          if ((s1 >= E && s2 >= E) || (s3 >= E && s4 >= E)) continue;
+          moved = true;
+          const x = (o.x[k] + o.x[j]) / 2, z = (o.z[k] + o.z[j]) / 2;
+          // (where gathering would carry a point far from its own place, the strip is closed onto the line in front instead)
+          let far = pin[rk] === 1 || pin[rj] === 1;
+          for (let q = 0; q < n && !far; q++) { const r = root(q); if ((r === rk || r === rj) && Math.hypot(x - f.x[q], z - f.z[q]) > 1) far = true; }
+          if (far) {
+            for (let q = 0; q < n; q++) { const r = root(q); if (r === rk || r === rj) { o.x[q] = f.x[q]; o.z[q] = f.z[q]; g[q] = q; pin[q] = 1; } }
+            continue;
+          }
+          g[rj] = rk;
+          for (let q = 0; q < n; q++) if (root(q) === rk) { o.x[q] = x; o.z[q] = z; }
+        }
+        if (!moved) break;
+      }
+      return o;
     };
     for (let i = 0; i < A.rings.length; ) {
       let st = A.rings[i];
@@ -325,18 +372,41 @@ export function buildPavement(f: CityFile, tramLines: number[][], crossings: num
       for (let li = 0; li < lens.length; li++) {
         const len0 = lens[li];
         const r: Ring = { x: [], z: [] };
-        for (let k = 0; k < len0; k++) { r.x.push(Cc[(st + k) * 2] / 10); r.z.push(Cc[(st + k) * 2 + 1] / 10); }
+        // (which point of the outline each of the kerb's is)
+        const oi: number[] = [];
+        for (let k = 0; k < len0; k++) { r.x.push(Cc[(st + k) * 2] / 10); r.z.push(Cc[(st + k) * 2 + 1] / 10); oi.push(k); }
         const seam = (k: number, j: number) => {
-          const a = (st + k) * 2, b = (st + j) * 2;
+          const a = (st + oi[k]) * 2, b = (st + oi[j]) * 2;
           return (Cc[a] === Cc[b] && Cc[a] % 2500 === 0) || (Cc[a + 1] === Cc[b + 1] && Cc[a + 1] % 2500 === 0);
         };
+        // The outline is a union of road shapes and carries jogs where two of them meet: a step of a few
+        // centimetres taken in a length not much longer than the stone is deep. A kerb laid along one stands out as a
+        // barb each side of the line. The kerb passes them by (the roadway keeps them: nothing that is driven on moves).
+        for (let pass = 0; pass < 6; pass++) {
+          let cut = false;
+          for (let k = 0; k < r.x.length && r.x.length > 4; k++) {
+            const n = r.x.length, p = (k + n - 1) % n, q = (k + 1) % n;
+            const ax = r.x[k] - r.x[p], az = r.z[k] - r.z[p], bx = r.x[q] - r.x[k], bz = r.z[q] - r.z[k];
+            const la = Math.hypot(ax, az), lb = Math.hypot(bx, bz);
+            // (a point on a map tile's seam stays: the lengths along a seam carry no kerb, and must go on being told apart)
+            if (Math.min(la, lb) >= 0.45 || seam(p, k) || seam(k, q)) continue;
+            // (a tight turn, not a step of an arc; and the line moves less than 30 cm by leaving the point out)
+            if (la > 0 && lb > 0 && (ax * bx + az * bz) / (la * lb) > 0.35) continue;
+            const cx = r.x[q] - r.x[p], cz = r.z[q] - r.z[p], lc = Math.hypot(cx, cz);
+            const dev = lc > 1e-6 ? Math.abs(ax * cz - az * cx) / lc : la;
+            if (dev > 0.3) continue;
+            r.x.splice(k, 1); r.z.splice(k, 1); oi.splice(k, 1); k--; cut = true;
+          }
+          if (!cut) break;
+        }
+        const len1 = r.x.length;
         let sign = signedArea(r) > 0 ? 1 : -1;
         if (li > 0) sign = -sign;
         // the outline with points added where the kerb sinks (on its own segments, never off them)
         const d: Ring = { x: [], z: [] };
         const skip: boolean[] = [];
-        for (let k = 0; k < len0; k++) {
-          const j = (k + 1) % len0;
+        for (let k = 0; k < len1; k++) {
+          const j = (k + 1) % len1;
           const dx = r.x[j] - r.x[k], dz = r.z[j] - r.z[k], len = Math.hypot(dx, dz);
           if (len < 0.02) continue;
           const off = seam(k, j) || onTrack((r.x[k] + r.x[j]) / 2, (r.z[k] + r.z[j]) / 2);
@@ -345,7 +415,7 @@ export function buildPavement(f: CityFile, tramLines: number[][], crossings: num
         }
         const n = d.x.length;
         if (n < 3) { st += len0; continue; }
-        const lean = offsetRing(d, sign, KERB_LEAN), arris = offsetRing(d, sign, KERB_ARRIS), back = offsetRing(d, sign, KERB_W), inner = offsetRing(d, sign, -0.5);
+        const lean = unfold(d, offsetRing(d, sign, KERB_LEAN), sign), arris = unfold(lean, offsetRing(d, sign, KERB_ARRIS), sign), back = unfold(arris, offsetRing(d, sign, KERB_W), sign), inner = offsetRing(d, sign, -0.5);
         // each length's normal toward the pavement, and at each point the one it shares with its neighbour on a curve
         const ex = new Float32Array(n), ez = new Float32Array(n), el = new Float32Array(n);
         for (let k = 0; k < n; k++) {

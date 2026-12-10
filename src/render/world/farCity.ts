@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import type { FarCity as FarBuffers } from './farCityBuild';
 import { FAR } from './farCityBuild';
 
+const ONE = new THREE.Vector3(1, 1, 1);
+
 /**
  * The far city (?v=next): one draw for everything that stands where the detailed city is not held. The mapped
  * buildings as plain prisms beyond the stream's reach, the unmapped blocks beyond the map's edge, and the ground
@@ -14,6 +16,7 @@ export class FarCity {
   /** x, z of the camera and the radius inside which the mapped prisms are not drawn (where the roofs are cut away round the car) */
   private hole = new THREE.Vector3(0, 0, 0);
   private tone = new THREE.Vector3(1, 1, 1);
+  private shade = new THREE.Vector3(0.25, 0.27, 0.32);
   counts: FarBuffers['counts'] | null = null;
 
   /** `sun`: the unit vector toward the sun, as the stage keeps it (the far city's shadows are laid along it) */
@@ -40,6 +43,16 @@ export class FarCity {
     worker.postMessage({ url: new URL('data/milano.json', document.baseURI).href });
   }
 
+  /**
+   * What a shadow leaves of the ground's light, colour by colour: the sky's light alone over the sky's and the
+   * sun's together, as the stage has them now. Deep and cool under a hard sun, pale under a closed deck, gone at night.
+   */
+  setShade(sun: THREE.DirectionalLight, hemi: THREE.HemisphereLight, night: number) {
+    const up = Math.max(this.sun.y, 0.05);
+    const a = [hemi.color.r, hemi.color.g, hemi.color.b].map((c) => c * hemi.intensity), d = [sun.color.r, sun.color.g, sun.color.b].map((c) => c * sun.intensity * up);
+    this.shade.set(a[0] / (a[0] + d[0]), a[1] / (a[1] + d[1]), a[2] / (a[2] + d[2])).lerp(ONE, night);
+  }
+
   /** where the camera is, and how far from it the mapped prisms are left out */
   setHole(x: number, z: number, r: number) { this.hole.set(x, z, r); }
 
@@ -48,6 +61,7 @@ export class FarCity {
     m.onBeforeCompile = (sh) => {
       sh.uniforms.uFarHole = { value: this.hole };
       sh.uniforms.uFarTone = { value: this.tone };
+      sh.uniforms.uFarShade = { value: this.shade };
       sh.uniforms.uFarSun = { value: this.sun };
       sh.uniforms.uFarBounds = { value: new THREE.Vector4(...bounds) };
       sh.vertexShader = sh.vertexShader
@@ -73,7 +87,8 @@ export class FarCity {
             } else if (kind < 0.44) {
               // (a shadow: the ground with the sun taken off it; never over the mapped city, which has its own)
               if (vFarW.x > uFarBounds.x && vFarW.x < uFarBounds.z && vFarW.z > uFarBounds.y && vFarW.z < uFarBounds.w) discard;
-              alb = vec3(0.026, 0.025, 0.027);
+              // (the same ground it lies on, by what the sky alone leaves of its light: it follows the look)
+              alb = farGround(vFarW.xz) * uFarShade;
             } else if (kind < 0.6) alb = farGround(vFarW.xz);
             // (crowns: broken into leaf and gap)
             else if (kind < 0.9) {
@@ -104,7 +119,7 @@ export class FarCity {
 // shed, a park), thinning into fields further out; each pattern gives way to its mean tone before it is too
 // fine for the screen.
 const paint = /* glsl */ `
-uniform vec3 uFarHole; uniform vec3 uFarTone; uniform vec4 uFarBounds; uniform vec3 uFarSun;
+uniform vec3 uFarHole; uniform vec3 uFarTone; uniform vec4 uFarBounds; uniform vec3 uFarSun; uniform vec3 uFarShade;
 varying vec3 vFarW; varying vec3 vFarN;
 float farRand(int n) {
   uint h = uint(n);
@@ -178,11 +193,11 @@ vec3 farGround(vec2 p) {
   vec2 sl = vec2(ca * uFarSun.x + sa * uFarSun.z, -sa * uFarSun.x + ca * uFarSun.z) * (17.0 / max(uFarSun.y, 0.26));
   vec2 fs = mod(f + sl, pitch), ds = min(fs, pitch - fs) - STREET * 0.5;
   float shade = (what == 0 || what == 2 ? 1.0 : 0.0) * smoothstep(2.2 - px, 2.2 + px, min(ds.x, ds.y)) * ringK * step(AVE * 0.5 + 1.5, bd);
-  vec3 town = mix(street * mix(1.0, 0.45, shade), mix(lotNear, lotFar, ringK), smoothstep(-px, px, d));
+  vec3 town = mix(street * mix(vec3(1.0), min(uFarShade * 1.5, vec3(1.0)), shade), mix(lotNear, lotFar, ringK), smoothstep(-px, px, d));
   // plane trees along most avenues: their crowns as paint out here, the ground in their shade where they stand
   if (farRand(min(h1, h2) * 31 + max(h1, h2)) < 0.62) {
     float row = 1.0 - smoothstep(4.0 - px, 4.0 + px, abs(bd - 7.5));
-    town = mix(town, mix(vec3(0.024, 0.024, 0.02), vec3(0.075, 0.09, 0.03) * (0.6 + 0.8 * farNoise(p / 5.0)), ringK), row);
+    town = mix(town, mix(street * min(uFarShade * 1.5, vec3(1.0)), vec3(0.075, 0.09, 0.03) * (0.6 + 0.8 * farNoise(p / 5.0)), ringK), row);
   }
   vec3 townMean = mix(street, vec3(0.19, 0.135, 0.095), 0.6);
   town = mix(town, townMean, smoothstep(14.0, 50.0, px));

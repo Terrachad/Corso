@@ -15,6 +15,9 @@ import { SkyPanorama, panoramaSky } from './skyBake';
 import { atmosphereOf } from './world/atmosphere';
 import { FarCity } from './world/farCity';
 
+/** ?world=noshafts: the sun's glow on the air is not cut by shadows (review) */
+const SHAFTS = !(new URLSearchParams(location.search).get('world') ?? '').split(',').includes('noshafts');
+
 /**
  * Renderer + the "maquette" look: soft ambient occlusion, tilt-shift focus,
  * AgX tone mapping, a little grain and vignette. Quality adapts to the GPU.
@@ -253,6 +256,7 @@ export class Stage {
       const atm = atmosphereOf(this.lookName, this.look);
       this.skyU.uAlps.value = atm.alps;
       if (this.far?.mesh) this.air?.setFar(atm.high);
+      this.air?.setLayers(atm.fall, atm.mist, atm.dust);
     }
     this.reflectSky(this.look.reflect ?? 0);
     this.skyU.uHorizon.value.setRGB(...this.look.horizon, THREE.LinearSRGBColorSpace);
@@ -384,6 +388,13 @@ export class Stage {
     this.bloom.intensity = this.bloomAllowed ? Math.max(t, L.name === 'Ora blu' ? 0.6 : 0, L.glare ?? 0) * 1.4 : 0;
     this.ao.configuration.intensity = L.aoIntensity * d + 1.2 * t;
     this.grade.set(L.grade, t, this.next);
+    if (this.pano && this.air) {
+      // (the sun's glow on the air is the sun's colour deepened: warm, and gone with the day)
+      const atm = atmosphereOf(this.lookName, L), c = new THREE.Color(L.sun);
+      this.air.setSunAir(c.lerp(c.clone().multiply(c), 0.5), atm.sunAir * d * L.sunIntensity / 7);
+      this.shafts = atm.shafts && t < 0.5;
+      this.far?.setShade(this.sun, this.hemi, t);
+    }
     if (this.scene.environment) this.scene.environmentIntensity = (L.reflect ?? 0) * this.fill * (1 - 0.85 * t);
   }
 
@@ -418,6 +429,7 @@ export class Stage {
       this.far = new FarCity(this.scene, b, this.sunDir, () => {
         this.skyU.uGroundAir.value = 1;
         this.air!.setFar(atmosphereOf(this.lookName, this.look).high);
+        this.far!.setShade(this.sun, this.hemi, this.uniforms.uNight.value as number);
         if (this.streamEdge) this.setStreamEdge(this.streamEdge);
       });
       return;
@@ -468,9 +480,13 @@ export class Stage {
     // not arrived yet stood as bare ground)
     const cut = this.uniforms.uCut.value ? Math.min(this.streamEdge * 0.8, Math.hypot(this.camera.position.x - this.uniforms.uFocus.value.x, this.camera.position.z - this.uniforms.uFocus.value.z) + 60) : 0;
     this.far?.setHole(this.camera.position.x, this.camera.position.z, cut);
+    // (shafts only where the shadow map is the fine one of the street views: from high up a ray never stays in it)
+    this.air?.setShadow(this.shafts && street && SHAFTS ? this.sun : null);
   }
 
   private tmp = new THREE.Vector3();
+  /** (?v=next) the look lays shafts: the air reads the sun's shadow map in street views */
+  private shafts = false;
   private resizePending = false;
   private frameNo = 0;
 

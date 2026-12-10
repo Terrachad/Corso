@@ -15,6 +15,28 @@ import type { View, Entry } from './cull';
  *
  * Nothing here is known to the simulation.
  */
+/**
+ * The stream's edge without a pop: a house block is not drawn whole out to where its cell ends, but thinned out
+ * pixel by pixel over the last stretch before the edge, so the plain prism inside it (./world/farCity.ts) shows
+ * through more and more and a cell that arrives or leaves does so where nothing of it is drawn any more.
+ * One uniform for every cell: x, z of the view's centre, and the two distances between which the blocks thin out.
+ * A material of the streamed blocks takes it in three lines (the look lead's files):
+ *
+ *   s.uniforms.uStreamFade = STREAM_FADE.uniform;                                   // in onBeforeCompile
+ *   fragment, with the declarations:  STREAM_FADE.glsl
+ *   fragment, first line of main():   if (streamGone(<world position>.xz)) discard;
+ */
+export const STREAM_FADE = {
+  uniform: { value: new THREE.Vector4(0, 0, 1e9, 2e9) },
+  glsl: /* glsl */ `
+uniform vec4 uStreamFade;
+bool streamGone(vec2 xz) {
+  float d = distance(xz, uStreamFade.xy);
+  if (d < uStreamFade.z) return false;
+  return (d - uStreamFade.z) / (uStreamFade.w - uStreamFade.z) > fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+}`,
+};
+
 export class CityStream {
   /** how far from the view's centre a street view holds the city (m) */
   reach = 1500;
@@ -24,6 +46,8 @@ export class CityStream {
   private queue: number[] = [];
   private lastX = Infinity; private lastZ = Infinity; private lastReach = -1; private lastDist = 0;
   stats = { cells: 0, shown: 0, held: 0, freed: 0 };
+  /** how far out the blocks are drawn whole or thinned (m from the view's centre): never past a cell that is not in yet */
+  private edge = 0; private edgeAt = 0;
 
   /** `view`: what is in sight; a cell held here is then drawn only if the view sees it */
   constructor(meshes: THREE.Mesh[], private view?: View) {
@@ -80,6 +104,22 @@ export class CityStream {
       c.on = true; this.stats.shown++;
       if (c.e) { c.e.held = true; this.view?.test(c.e); c.mesh.visible = c.e.seen || c.e.fresh > 0; } else c.mesh.visible = true;
     }
+    this.fade(x, z, reach, this.perFrame === Infinity);
+  }
+
+  /**
+   * Where the blocks thin out: 60 m inside the reach (the list of cells is taken afresh only every 25 m of
+   * travel), and never past the nearest cell still waiting for the graphics card. It comes in at once and goes
+   * out at 400 m a second, so a climb to the city view unrolls the city instead of flashing it in.
+   */
+  private fade(x: number, z: number, reach: number, now: boolean) {
+    let to = reach - 60;
+    if (this.queue.length) { const c = this.cells[this.queue[0]]; to = Math.min(to, Math.hypot(c.x - x, c.z - z) - c.r - 20); }
+    const t = performance.now(), dt = Math.min(0.1, (t - this.edgeAt) / 1000);
+    this.edgeAt = t;
+    this.edge = now || to < this.edge ? to : Math.min(to, this.edge + 400 * dt);
+    const e = Math.max(this.edge, 120);
+    STREAM_FADE.uniform.value.set(x, z, e - Math.min(220, e * 0.18), e);
   }
 
   /** review and first frame: everything asked for, now */

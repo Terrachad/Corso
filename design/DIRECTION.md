@@ -2092,6 +2092,89 @@ divides its picture by the layer's mean, so a mid-grey stand-in read three times
 - The desk lock: never start `acquire` twice for one name (a second waiter re-makes the ticket and takes the lock
   again after a release).
 
+### 9.4t The world, fourth sitting (2026-12-10): the kerbs' barbs, a first pass at the air; a hand-off
+
+The owner's words stand as in 9.4n. Six milestones were set: the 599 kerb tops, the air, lights and night, the
+rest of the kerbs, the edge's last pop, shimmer. This sitting finished the first, built a first pass of the
+second that is not yet good enough, and wrote the hook for the fifth. Most of the sitting was spent waiting for
+the desk lock; the context ran out before the air could be tuned. Lights, kerbs and shimmer are not started.
+
+**1. The kerb tops (`src/city/pavement.ts`).** `check-pavement` exits 0, plain and with `drops`; the five ground
+hashes are the same.
+- What the 599 were: every one was half of a folded top (its other half faced up). Where the road outline takes
+  a jog shorter than the stone is deep, the lines offset from it (1, 3.5 and 30 cm) pass themselves, and the
+  quad over that length is a bow. The kerb material draws front faces only, so the half was missing, not dark;
+  but that was the small part of it. In the app each such place stood out as a barb of granite each side of the
+  kerb line (`t1-kerb-before.jpg`: eight places from straight above, at Z, H, S, D among them).
+- Three changes. The kerb passes by a point of the outline where a length under 45 cm turns by more than about
+  70 degrees and leaving it out moves the line less than 30 cm (never a point on a map tile's seam); the
+  roadway keeps every point. An offset line that still passes itself is gathered to a point over that length
+  (or closed onto the line in front where gathering would carry it more than a metre). The quad writer cuts a
+  quad bent inward from its bent corner and writes no half without area.
+- Counts: kerb 770,256 vertices and 513,504 triangles before, 754,236 and 502,607 now (995,895 triangles with
+  drops); gutter 128,376 to 125,706. No draw call, texture or fetch. The worker's time is as it was (about 9 s
+  under node, 15 s with drops).
+- Frames: `t1-kerb-before.jpg` against `t1-kerb-after.jpg` (the same eight views; in the after sheet the tile
+  `x` shows a kerb across a pavement, a seam the first rule lost, which the seam clause then fixed:
+  `t1-kerb-after2.jpg`), `t1-kerb-after3.jpg` (H, the largest, and the one nearest Z from 2.2 m),
+  `t1-kerb-street.jpg` (K1 at Z, T, kerbs at A and S from the street, after only).
+- Still there: at H a tick of a few centimetres, at -168, 1305 a step of about 40 cm that is in the outline
+  itself and reads as a stepped kerb, the same smaller near Z. Nothing nearer than 115 m to Z or 60 m to S was
+  among the 599; the nearest to A was not computed.
+
+**2. The air, first pass (`sky.ts`, `stage.ts`, `world/atmosphere.ts`, `world/farCity.ts`).** No draw added.
+- The sun's glow on the air: in the air pass, the sun's colour (half way to its square, so it is amber, not
+  white) added toward the sun, building along the sunlit length of the ray at `dust` a metre and gone past
+  20 km, where the sky's own glow stands. By look in `atmosphere.ts` (`sunAir`, `dust`): none in `fog`.
+- Shafts: in street views the first 130 m of each ray are read against the sun's own shadow map, twelve reads
+  a pixel at a start that differs from pixel to pixel, and the glow builds only where the air is lit.
+  `?world=noshafts` leaves it whole.
+- A low mist by look (`mist`: extinction at the ground and the height it thins over), and the haze's fall with
+  height as a setting (`fall`). `fog` has a deep one, `blue` a thin one, the others next to none.
+- The far city's shadows are no longer one fixed colour: a shadow is the ground it lies on times the sky's
+  share of the light, colour by colour, from the stage's own sun and hemisphere lights (so it follows a look
+  and night, where it goes to none). The painted shadows and the shade under painted rows take the same.
+- Frames: `t2-air-sera-1.jpg` (first strength: nothing to see), `t2-air-sera-2.jpg` (A, A and S toward the sun,
+  off left and on right), `t2-air-looks.jpg` (F3 in `fog`, `afternoon`, `blue`, air off and on; its A columns
+  are all `sera`, see below).
+- Cost, counted: the air pass reads the shadow map twelve times a pixel in street views wherever the view is
+  within about 75 degrees of the sun (4096 squared, nearest), plus two exponentials; the far shadows' pixels
+  now run the ground's paint (eighteen district seeds) where they ran a constant. Not timed.
+
+**What is wrong with it, and not verified.**
+- It is too little to carry the milestone. At A in `sera` the end of the avenue is warmer and the crowns stand
+  in a gold haze (`t2-air-looks.jpg`, top right pair); in the other pairs the change is hard to find. No shaft
+  was seen in any frame: the views named "to sun" were not checked to face it, and A's air may simply be too
+  thin over 130 m at `dust` 0.0028. No noise from the twelve reads was seen at half size; full size and motion
+  were not looked at.
+- The far shadows were not seen by look. The stage's `far.shade` read 0.13, 0.22, 0.39 after each look, because
+  by then the director had put the street back to `sera`; from F3 the shadows of `fog` and `afternoon` look no
+  different from before at 0.4 size. `sera`'s value is very blue; judge it at F3 at full size.
+- `blue` from F3 is a dark orange field with or without this sitting's air (`t2-air-looks.jpg`, bottom left):
+  older than this sitting, not looked into.
+- Night was not shot: `setNight` from the console is undone by the next frame of the director. A review hook to
+  hold night is needed before milestone 3.
+- A look named in a loop does not hold for street views: only `__milano.shot(name, view, scale, look)` holds it,
+  and a `W.settle()` after it at a street view was seen to return `sera`. Use `shot` for the frame itself.
+- Nothing was watched in motion; the live harness was not run (its server and port were not read).
+
+**5. The edge's fade, as a hook (`cityStream.ts`).** `STREAM_FADE`: one uniform for all cells (the view's
+centre and two distances) and a GLSL function `streamGone(xz)` that thins the blocks out pixel by pixel over
+the last 18 % (220 m at most) before the edge, 60 m inside the reach and never past the nearest cell still
+waiting for the card; the edge goes out at 400 m a second, so a climb unrolls. The stream sets it every
+update. It does nothing until a material reads it. For each material drawn on the streamed block meshes
+(`facadeMaterial`, `detailMaterial`, the roofs): `s.uniforms.uStreamFade = STREAM_FADE.uniform;` in
+`onBeforeCompile`, `STREAM_FADE.glsl` with the fragment's declarations, and `if (streamGone(vWorld.xz)) discard;`
+as the first line of `main()`. Type-checked; never run with a material.
+
+**Hand-off, in order.** (1) The air again: a view that does face the sun under a row (take the bearing from
+`stage.sunUniform`, check it in the frame), shafts made to read or taken out, the glow's strength by look at
+full size, `fog` and `blue` from the street with the look held, the far shadows at F3 by look. (2) A hook to
+hold night, then lights and night as in 9.4p's hand-off. (3) Kerbs as in 9.4p's hand-off; the steps left at
+jogs over 30 cm. (4) The fade: the look lead's three lines, then a climb and a drive on the live harness.
+(5) Shimmer. Each load needs the desk lock; wait 30 s after a load before the first frame (the look's arrays
+arrive late and a frame before them is flat tones).
+
 ### 9.5 Revised plan
 
 | # | Step | Files | Accept on |

@@ -4,8 +4,15 @@
 #
 #   "C:\Program Files\Blender Foundation\Blender 4.5\4.5\python\bin\python.exe" tools/blender/plane_trees.py [tex] [trees] [--only NAME]
 #
-#   tex    paints the bark and the leaf atlases                 -> public/models/trees-next/*.png
+#   tex    paints the bark and the leaf atlases                 -> public/models/trees-next/*.png   (--kinds bark,plane,lime)
 #   trees  grows every variant, builds three levels of detail  -> trees-near.glb, trees-mid.glb, trees-far.glb, trees.json
+#          (--only NAME,NAME writes only-near.glb ... instead, for a look at one tree: delete them after)
+#   preview DIR    the skeletons drawn flat, with the clearance line: limbs, lean and clearance judged without a render
+#   lodcheck       how much of each level's wood outline the next level keeps at the distance it comes in
+#   barkcheck DIR  the bark's seam measured, and two sheets of it tiled (as painted, as the app's softening shows it)
+#   merge NAME N   joins the N bands plane_trees_render.py --strip wrote
+#   impostor       packs the two baked frames (impostor-a, impostor-n, merged) into the atlases and the manifest;
+#                  `trees` carries the block forward, so bake again after any change to a near level
 #
 # Stage 2 is plane_trees_render.py (Blender, Cycles on the CPU): it re-imports the glb files written here,
 # renders the review frames and bakes the impostors.
@@ -115,8 +122,8 @@ BARK_W = 1.6   # metres of bark across the plane texture's width; its height is 
 # The app lays the plane's bark twice over its uv (planeTrees.ts: repeat 2, 2), so the picture painted here is
 # seen BARK_W / 2 = 0.8 m across and 1.6 m high: its flakes are sized for that.
 BARK_PAL = [  # how long ago the bark under a point was bared (0 = this year, 1 = the oldest plates) -> colour
-    (0.00, (0.730, 0.705, 0.610)), (0.20, (0.700, 0.670, 0.545)), (0.40, (0.635, 0.620, 0.495)), (0.58, (0.555, 0.555, 0.460)),
-    (0.72, (0.480, 0.470, 0.395)), (0.83, (0.425, 0.405, 0.340)), (0.93, (0.375, 0.345, 0.290)), (1.00, (0.335, 0.305, 0.260))]
+    (0.00, (0.730, 0.705, 0.610)), (0.20, (0.700, 0.670, 0.545)), (0.40, (0.625, 0.630, 0.480)), (0.58, (0.530, 0.555, 0.455)),
+    (0.72, (0.465, 0.475, 0.395)), (0.83, (0.425, 0.405, 0.340)), (0.93, (0.375, 0.345, 0.290)), (1.00, (0.335, 0.305, 0.260))]
 
 def bark_plane(rng, h=2048, w=1024):
     """Plane bark. The outer bark cannot stretch, so it comes away in flakes, and each flake bares a younger,
@@ -211,21 +218,29 @@ def bark_check(path_a, dest):
         write_png(os.path.join(dest, nm + '.png'), u8(t))
 
 def bark_rough(rng, h=1024, w=1024):
-    """The foot of an old stem, and the bark of the lime: grey, ridged, fissured along the grain."""
-    size = (BARK_W, BARK_W)
-    r1 = band_noise(rng, h, w, size, 2.5, 26, 1.2, (4.5, 1.0))
-    r2 = band_noise(rng, h, w, size, 2.0, 14, 1.0, (1.0, 2.6))
-    fine = band_noise(rng, h, w, size, 25, 260, 1.1)
-    mid = band_noise(rng, h, w, size, 8, 80, 1.2, (2.0, 1.0))
-    fiss = np.exp(-(r1 / 0.30) ** 2)
-    cross = np.exp(-(r2 / 0.16) ** 2)
-    hgt = -1.5 * fiss - 0.55 * cross * (1 - fiss) + 0.32 * mid + 0.12 * fine
-    low = band_noise(rng, h, w, size, 0.6, 3.0, 1.0)
-    col = np.array([0.345, 0.325, 0.285], np.float32) * (1 + 0.10 * low + 0.07 * fine + 0.06 * mid)[..., None]
-    col += low[..., None] * np.array([0.0, 0.012, -0.008], np.float32)
-    depth = np.clip(1.5 * fiss + 0.5 * cross * (1 - fiss), 0, 1.5) / 1.5
-    col *= (1 - 0.62 * depth ** 0.8)[..., None]
-    cav = np.clip(1 + 0.35 * (hgt - gblur(hgt, 5.0)), 0.55, 1.15)
+    """The foot of an old stem, and the bark of the lime: grey, in narrow plates between fissures that run with
+    the grain. (Seen 0.8 m across, as the plane's: the app lays it twice over the uv.)"""
+    size = (BARK_W / 2, BARK_W / 2)
+    hgt = np.zeros((h, w), np.float32); depth = np.zeros((h, w), np.float32); tone = np.zeros((h, w), np.float32)
+    for ny, nx, wgt, wd in ((6, 17, 1.0, 0.22), (13, 31, 0.40, 0.24)):
+        f_lo = ny / size[0] * 0.5
+        wx = band_noise(rng, h, w, size, f_lo, f_lo * 3, 1.3) * 0.11
+        wy = band_noise(rng, h, w, size, f_lo, f_lo * 3, 1.3) * 0.10
+        f1, f2, ids, _ = voronoi(rng, h, w, ny, nx, (wx, wy))
+        edge = np.clip((f2 - f1) / wd, 0, 1)                 # 0 in the fissure, 1 on the plate
+        crown = edge * edge * (3 - 2 * edge)
+        hgt += wgt * (crown + 0.25 * np.clip(f2 - f1, 0, 1))
+        depth += wgt * (1 - crown)
+        tone += wgt * (rng.random(ny * nx).astype(np.float32)[ids] - 0.5)
+    depth = np.clip(depth / 1.45, 0, 1)
+    fine = band_noise(rng, h, w, size, 40, 520, 1.1)
+    grain_ = band_noise(rng, h, w, size, 12, 160, 1.2, (5.0, 1.0))
+    hgt = 1.6 * hgt + 0.22 * grain_ + 0.10 * fine
+    low = band_noise(rng, h, w, size, 1.2, 6.0, 1.0)
+    col = np.array([0.375, 0.350, 0.305], np.float32) * (1 + 0.08 * low + 0.06 * fine + 0.05 * grain_ + 0.13 * tone)[..., None]
+    col += low[..., None] * np.array([0.0, 0.004, -0.003], np.float32)
+    col *= (1 - 0.60 * np.clip(gblur(depth, 0.8), 0, 1) ** 0.9)[..., None]
+    cav = np.clip(1 + 0.25 * (0.22 * grain_ + 0.10 * fine), 0.7, 1.12)
     col *= cav[..., None]
     return np.clip(col, 0, 1), normal_from_height(hgt, 2.6)
 
@@ -541,17 +556,18 @@ def stage_tex(kinds):
 # back / front / side: how far the crown's envelope reaches toward the wall, over the road, along the street (m);
 # base: the crown's underside at the stem; lean: how far the stem has moved toward the road at the fork (a
 # plane's stem stands close to plumb: the crown reaches over the street by its limbs);
-# bias: how strongly the limbs turn toward the road; dbh: the stem's diameter at chest height.
+# bias: how strongly the limbs turn toward the road; dbh: the stem's diameter at chest height (the rows draw a
+# tree at 0.96 to 1.16 of its size, so 0.62 to 0.70 here stands 0.60 to 0.81 m through in the street).
 # No leaf of a row tree (habits 0 to 2) hangs lower than CLEAR: trams and their wire pass under the crowns.
 CLEAR = 5.8
 CLEAR_YOUNG = 4.5       # the young plane of the squares and parks, as it was
 VARIANTS = [
-    dict(name='plane_free_a', species='plane', habit=0, seed=11, H=20.5, fork=4.3, dbh=0.76, back=5.4, front=8.0, side=6.9, base=6.9, lean=0.06, bias=0.10, limbs=4),
-    dict(name='plane_free_b', species='plane', habit=0, seed=23, H=19.2, fork=3.9, dbh=0.70, back=5.2, front=8.2, side=6.6, base=6.8, lean=0.10, bias=0.14, limbs=3),
-    dict(name='plane_lean_a', species='plane', habit=1, seed=37, H=19.8, fork=4.5, dbh=0.73, back=3.0, front=8.8, side=6.8, base=6.9, lean=0.12, bias=0.40, limbs=4),
-    dict(name='plane_lean_b', species='plane', habit=1, seed=41, H=18.6, fork=4.0, dbh=0.67, back=2.8, front=8.6, side=6.5, base=6.8, lean=0.15, bias=0.46, limbs=3),
-    dict(name='plane_over_a', species='plane', habit=2, seed=53, H=19.2, fork=4.6, dbh=0.71, back=1.4, front=9.4, side=6.7, base=7.0, lean=0.20, bias=0.70, limbs=3),
-    dict(name='plane_over_b', species='plane', habit=2, seed=67, H=18.2, fork=4.1, dbh=0.65, back=1.3, front=9.2, side=6.4, base=6.9, lean=0.22, bias=0.76, limbs=3),
+    dict(name='plane_free_a', species='plane', habit=0, seed=11, H=20.5, fork=4.3, dbh=0.70, back=5.4, front=8.0, side=6.9, base=6.9, lean=0.06, bias=0.10, limbs=4),
+    dict(name='plane_free_b', species='plane', habit=0, seed=23, H=19.2, fork=3.9, dbh=0.66, back=5.2, front=8.2, side=6.6, base=6.8, lean=0.10, bias=0.14, limbs=3),
+    dict(name='plane_lean_a', species='plane', habit=1, seed=37, H=19.8, fork=4.5, dbh=0.68, back=3.0, front=8.8, side=6.8, base=6.9, lean=0.12, bias=0.40, limbs=4),
+    dict(name='plane_lean_b', species='plane', habit=1, seed=41, H=18.6, fork=4.0, dbh=0.64, back=2.8, front=8.6, side=6.5, base=6.8, lean=0.15, bias=0.46, limbs=3),
+    dict(name='plane_over_a', species='plane', habit=2, seed=53, H=19.2, fork=4.6, dbh=0.66, back=1.4, front=9.4, side=6.7, base=7.0, lean=0.20, bias=0.70, limbs=3),
+    dict(name='plane_over_b', species='plane', habit=2, seed=67, H=18.2, fork=4.1, dbh=0.62, back=1.3, front=9.2, side=6.4, base=6.9, lean=0.22, bias=0.76, limbs=3),
     dict(name='plane_young', species='plane', habit=3, seed=71, H=12.4, fork=3.1, dbh=0.36, back=2.9, front=3.6, side=3.3, base=5.2, lean=0.06, bias=0.08, limbs=3, cards=(1900, 300, 70)),
 ]
 LIMES = [
@@ -826,7 +842,7 @@ def grow(V, rng):
         y = max(0.0, P[i, 1])
         if plane:
             # (the roots' buttresses are added ring by ring in build_wood; here the round stem under them)
-            r[i] = r_dbh * (1.0 + 0.20 * math.exp(-y / 0.24) + 0.10 * math.exp(-y / 1.1) - 0.03) * (1.0 - 0.06 * min(1.0, y / max(fork, 1.3))) * (1.0 + 0.20 * max(0.0, (y - fork + 1.0) / 1.0) ** 1.5)
+            r[i] = r_dbh * (1.0 + 0.20 * math.exp(-y / 0.24) + 0.10 * math.exp(-y / 1.1) - 0.03) * (1.0 - 0.06 * min(1.0, y / max(fork, 1.3))) * (1.0 + 0.08 * max(0.0, (y - fork + 1.4) / 1.4))
         else:
             r[i] = r_dbh * (1.0 + 0.50 * math.exp(-y / 0.42)) * (1.0 - 0.07 * min(1.0, y / max(fork, 1.3))) * (1.0 + 0.10 * max(0.0, (y - fork + 0.9) / 0.9))
     # main child = the thickest: the chain continues through it
@@ -835,10 +851,17 @@ def grow(V, rng):
         if kids[i]: main[i] = max(kids[i], key=lambda c: r[c])
     kink = np.zeros(n, bool); stubs = []
     if plane:
+        # the stem runs on into its strongest limb: it thins to that limb over a metre and more, with no shelf
+        # under the fork
+        i = main[n_trunk - 1]; d_ = 0.0; top = r[n_trunk - 1]; reach = 1.5 if big else 0.9
+        while i >= 0 and d_ < reach:
+            d_ += np.linalg.norm(P[i] - P[par[i]])
+            r[i] = max(r[i], top * 0.92 * max(0.0, 1 - d_ / reach) ** 1.3)
+            i = main[i]
         kink[list(kinks)] = True
         # A plane's limbs run in straight lengths between the points where a leader was lost or cut. The thick
         # wood colonisation grew is drawn straight between a few turning points; only the twigs keep their curves.
-        THICK = 0.036
+        THICK = 0.055        # (wood under 11 cm through bends as it grows: elbows in it read as bent wire)
         starts = [main[0]] + [c for i in range(n) for c in kids[i] if c != main[i]]
         for s0 in starts:
             ch = [par[s0], s0]
@@ -861,13 +884,14 @@ def grow(V, rng):
                     for q in keep[1:-1]: kink[run[q]] = True
                 k = j
         thin = r < THICK
+        kink &= ~thin           # (a thin arm of the scaffold bends like the twigs; its elbows are let go)
     else:
         thin = np.ones(n, bool)
     # smooth the kinks colonisation leaves in the thin wood; the stem and the forks' feet stay
     for _ in range(2):
         Q = P.copy()
         for i in range(n_trunk, n):
-            if main[i] >= 0 and par[i] >= n_trunk - 1 and thin[i] and not kink[i] and (not plane or i >= n_scaf):
+            if main[i] >= 0 and par[i] >= n_trunk - 1 and thin[i] and not kink[i]:
                 Q[i] = 0.5 * P[i] + 0.25 * (P[par[i]] + P[main[i]])
         P = Q
     if plane:
@@ -987,7 +1011,9 @@ def build_wood(T, lod, rng):
             # rings where the limb turns, thickens or thins: straight lengths need none between
             forced = {k for k in range(1, len(ids) - 1) if kink[ids[k]]} if lod < 2 else set()
             if is_trunk: forced |= {k for k in range(len(ids)) if pts[k][1] < (1.3, 0.5, 0.2)[lod] and (lod == 0 or k % 2 == 0)}
-            keep = dp_keep(np.concatenate([pts, rad[:, None] * 1.3], 1), tol, forced)
+            # (thin wood is followed more closely: its curve is all the shape it has)
+            tol_c = min(tol, max(0.010, 0.45 * float(rad[min(1, len(rad) - 1)]))) if lod == 0 else tol
+            keep = dp_keep(np.concatenate([pts, rad[:, None] * 1.3], 1), tol_c, forced)
             pts, rad = pts[keep], rad[keep]; nid = [ids[k] for k in keep]
             isk = [kink[i] for i in nid]; isk[0] = isk[-1] = False
             # an elbow is turned inside about a diameter, and stands a little proud; a limb leaves its parent through a collar
@@ -1055,7 +1081,9 @@ def build_wood(T, lod, rng):
                 rr = rr * (1 + 0.06 * np.sin(2 * th + 0.9 * sl + fph[2]) + 0.04 * np.sin(3 * th - 1.3 * sl + 1.0) + 0.03 * np.sin(5 * th + 2.1 * sl + fph[1]) + 0.035 * math.sin(2.3 * sl + fph[0]))
             return rr
         def want_sides(k):
-            if plane and is_trunk and pts[k][1] < 0.75: return SIDES_LOD_PLANE[lod][20]
+            # (the stem keeps one count of sides from the roots to the fork: a change of count is a seam, and the
+            # stem is what is seen from two metres)
+            if plane and is_trunk and nid[k] < T['n_trunk']: return SIDES_LOD_PLANE[lod][20]
             return sides_for(rad[k], lod, plane)
         cur_s = want_sides(0)
         prev_base = None
@@ -1163,6 +1191,7 @@ def build_leaves(T, lod, rng):
     metres = np.array(json.load(open(os.path.join(OUT, 'leaf-cells.json')))[V['species']])[ci]
     size = metres * [rng.uniform(0.92, 1.22, total), rng.uniform(0.95, 1.22, total), rng.uniform(1.55, 1.95, total)][lod]
     if V['H'] < 16: size = size * (1.0 if lod == 0 else 0.8)
+    elif V['species'] == 'plane': size = size * (1.0, 0.86, 0.82)[lod]     # (the bays between the leaf masses stay open at a distance)
     back_ = np.array([0.0, 0.34, 0.40][lod])
     roll = rng.uniform(-1.25, 1.25, total)
     fold = rng.uniform(0.22, 0.42, total)[:, None]
@@ -1304,6 +1333,7 @@ def stage_trees(only):
                 over_road = lp[lp[:, 0] > 2.0]
                 ext = dict(back=float(-lp[:, 0].min()), front=float(lp[:, 0].max()), side=float(np.abs(lp[:, 2]).max()),
                            bottom=float(np.percentile(over_road[:, 1], 1.0)), bottomMin=float(lp[:, 1].min()), top=float(max(lp[:, 1].max(), wood['pos'][:, 1].max())))
+                ext['radius'] = float(np.hypot(lp[:, 0], lp[:, 2]).max())       # the crown's reach from the stem, any way
                 info['extent'] = {k: round(v, 2) for k, v in ext.items()}
                 info['crownRadius'] = round((ext['back'] + ext['front']) / 2, 2)
                 info['lean'] = round((ext['front'] - ext['back']) / 2, 2)
@@ -1405,13 +1435,11 @@ def stage_lodcheck(only):
         if only and V['name'] not in only: continue
         T = grow(V, np.random.default_rng(V['seed']))
         W = [build_wood(T, lod, np.random.default_rng(V['seed'] * 7 + lod)) for lod in range(3)]
-        Lf = [build_leaves(T, lod, np.random.default_rng(V['seed'] * 13 + lod)) for lod in range(3)]
         out = [V['name']]
         for a_, b_, dist in ((0, 1, 35.0), (1, 2, 100.0)):
             px = 2 * dist * math.tan(math.radians(25)) / 884
             for view in range(2):
                 A = mask(W[a_], px, view, True); B = mask(W[b_], px, view)
-                # what the leaves of the coarser level leave to be seen (cards are not solid: half of each counts)
                 out.append('%s at %d m %s: outline kept %.0f%%, added %.0f%%' % (('near>mid', 'mid>far')[a_], dist, ('side', 'along')[view],
                            100.0 * (A & B).sum() / max(1, A.sum()), 100.0 * (B & ~A).sum() / max(1, A.sum())))
         print(' | '.join(out), flush=True)
@@ -1451,7 +1479,7 @@ def stage_impostor():
     man = json.load(open(os.path.join(OUT, 'trees.json')))
     man['impostor'] = dict(files=['impostor.png', 'impostor-n.png'], size=[W * FR, Hh * FR], frame=FR, frameU=1 / W, frameV=1 / Hh,
                            metres=lay['metres'], centreHeight=lay['centreHeight'], elevationDeg=12,
-                           note="frames 0..7: seen from azimuth k*45 deg, the camera standing at (cos, ., -sin) of the tree in the tree's own space; frame 8: from above, image right = +x, image up = -z. Normals in the tree's own space, y up.",
+                           note="colour: the tree's own colours under an even sky (no sun), 2.2 times the sky's light so a crown's face stands near its leaves' colour; frames 0..7: seen from azimuth k*45 deg, the camera standing at (cos, ., -sin) of the tree in the tree's own space; frame 8: from above, image right = +x, image up = -z. Normals in the tree's own space, y up.",
                            variants=lay['variants'])
     json.dump(man, open(os.path.join(OUT, 'trees.json'), 'w'), indent=1)
     print('impostor atlas', W * FR, Hh * FR, flush=True)

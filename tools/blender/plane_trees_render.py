@@ -2,7 +2,7 @@
 #
 #   "C:\Program Files\Blender Foundation\Blender 4.5\blender.exe" -b --factory-startup --python tools/blender/plane_trees_render.py -- SHOT [--fast] [--only]
 #
-#   SHOT: single | fork | bark | row | lods | species | impostor-a | impostor-n | webp      [--strip k/n]
+#   SHOT: single | fork | bark | limbs | row | lods | species | impostor-a | impostor-n | webp      [--strip k/n]
 #
 # The frames are rendered from the glb files plane_trees.py wrote, re-imported, with the same textures the app
 # loads and the leaves cut out by an alpha test as the app cuts them: what is judged is the asset.
@@ -196,9 +196,9 @@ def load(lod):
     LIB[lod] = got
     return got
 
-def place(lod, variant, x, y, rot=0.0, scale=1.0, matrix=None):
+def place(lod, variant, x, y, rot=0.0, scale=1.0, matrix=None, parts=('wood', 'leaf')):
     out = []
-    for part in ('wood', 'leaf'):
+    for part in parts:
         src = load(lod)[variant].get(part)
         if src is None: continue
         o = src.copy(); S.collection.objects.link(o); o.hide_render = False; o.hide_viewport = False
@@ -310,9 +310,27 @@ def shot_bark():
     camera((1.5, -3.1, 1.6), (0.05, 0, 1.75), 30)
     render('trees-bark')
 
+def shot_limbs(variant='plane_free_a'):
+    """the bare wood about the thickest elbow of the scaffold, from four metres: the frame the limbs are judged on"""
+    setup(1280, 960, 96)
+    _, m = box('ground', (-80, -80, -0.3), (80, 80, 0.0), (0.16, 0.15, 0.13), 0.9); grain(m, 0.8, 0.2)
+    place(0, variant, 0, 0, parts=('wood',))
+    V = [v for v in PT.VARIANTS if v['name'] == variant][0]
+    T = PT.grow(V, np.random.default_rng(V['seed']))
+    k = max((i for i in np.nonzero(T['kink'])[0] if i < T['n_scaf']), key=lambda i: T['r'][i])
+    p = T['P'][k]; t = Vector((p[0], -p[2], p[1]))          # the app's y up -> Blender's z up
+    out = Vector((p[0], -p[2], 0)); out = out.normalized() if out.length > 0.3 else Vector((0.3, -1, 0)).normalized()
+    side = Vector((-out.y, out.x, 0))
+    camera(t + side * 4.2 + out * 1.6 + Vector((0, 0, -1.6)), t + Vector((0, 0, 0.5)), 32)
+    # (the sun over the camera's shoulder: the wood is lit, not a silhouette)
+    sun = side * 1.0 + out * 1.4
+    sky(38, math.degrees(math.atan2(sun.x, sun.y)))
+    render('trees-limbs' if variant == 'plane_free_a' else 'trees-limbs-' + variant)
+
 def shot_row():
     setup(1600, 748, 72)
-    sky(25, 40)
+    # (the sun over the camera's shoulder and high enough to reach the roadway between the crowns)
+    sky(44, 166, -3.0)
     street(-60, 240)
     names = ['plane_lean_a', 'plane_lean_b', 'plane_over_a', 'plane_lean_b', 'plane_lean_a', 'plane_over_b']
     k = 0
@@ -359,7 +377,9 @@ def shot_impostor(normals):
     S.render.film_transparent = True
     S.cycles.filter_width = 1.0
     w = bpy.data.worlds.new('flat'); S.world = w; w.use_nodes = True
-    w.node_tree.nodes['Background'].inputs['Color'].default_value = (1, 1, 1, 1); w.node_tree.nodes['Background'].inputs['Strength'].default_value = 1.0
+    # (an even white sky, 2.2 times over: deep in a crown a leaf sees a quarter of it, and the baked colour is used as
+    # the card's own colour under the app's sun; at 1.0 the cards stood four times darker than the far level's leaves)
+    w.node_tree.nodes['Background'].inputs['Color'].default_value = (1, 1, 1, 1); w.node_tree.nodes['Background'].inputs['Strength'].default_value = 1.0 if normals else 2.2
     S.view_settings.view_transform = 'Standard'; S.view_settings.look = 'None'; S.view_settings.exposure = 0
     frames = []
     objs = []
@@ -407,5 +427,5 @@ def shot_webp():
 if SHOT.startswith('single'):
     shot_single(argv[argv.index('--variant') + 1] if '--variant' in argv else 'plane_free_a')
 else:
-    dict(fork=shot_fork, bark=shot_bark, row=shot_row, lods=shot_lods, species=shot_species, webp=shot_webp, **{'impostor-a': lambda: shot_impostor(False), 'impostor-n': lambda: shot_impostor(True)})[SHOT]()
+    dict(fork=shot_fork, bark=shot_bark, limbs=lambda: shot_limbs(argv[argv.index('--variant') + 1] if '--variant' in argv else 'plane_free_a'), row=shot_row, lods=shot_lods, species=shot_species, webp=shot_webp, **{'impostor-a': lambda: shot_impostor(False), 'impostor-n': lambda: shot_impostor(True)})[SHOT]()
 print('done, lowest commit headroom %.2f GB' % LOW[0], flush=True)

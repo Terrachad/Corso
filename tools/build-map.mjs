@@ -1316,7 +1316,8 @@ const deckWalk = deckWalkPaths.length && sidePaths.length ? toPolygons(clipTo(cl
 // with the aisle between (below); a bay is kept where all of it lies on the car park (the slab less its footways and
 // cycle track). Full at the south end, by Via Ferrari, a few cars in the north half (below). `deckBays`: x, z (dm),
 // the bay's axis (milliradians), how often it is taken (per mille). A zebra across the carriageway a third of the way
-// from its north end (`deckZebras`: x, z, heading, half width).
+// from its north end (`deckZebras`: x, z, heading, half width). The bay's axis points the way its car faces: nose to
+// the aisle.
 const deckBays = [], deckZebras = [];
 if (sidePaths.length) {
   // (the car park held 0.6 m in from the slab's outer edge: clear of the parapet's kerb and railing, the lamp posts'
@@ -1352,19 +1353,20 @@ if (sidePaths.length) {
         // (as the aerial reference has them: 15.5 m across and more, a row along each side and the aisle between; 32 m
         // and more, two rows back to back between them too, with an aisle each side of the pair; narrower, one row
         // against the carriageway's side and the aisle beyond it)
+        // (each row with the way its cars face: nose to the aisle, out from the carriageway (1) or back towards it (-1))
         const rows = [];
         for (const [r0, r1] of runs) {
           const W = r1 - r0, mid = (r0 + r1) / 2;
-          if (W >= 3200) rows.push(r0 + 250, mid - 250, mid + 250, r1 - 250);
-          else if (W >= 1550) rows.push(r0 + 250, r1 - 250);
-          else rows.push(r0 + 250);
+          if (W >= 3200) rows.push([r0 + 250, 1], [mid - 250, -1], [mid + 250, 1], [r1 - 250, -1]);
+          else if (W >= 1550) rows.push([r0 + 250, 1], [r1 - 250, -1]);
+          else rows.push([r0 + 250, 1]);
         }
-        for (const row of rows) {
-        const cx = px + nx * sd * row, cy = py + ny * sd * row;
-        let ok = true;
-        for (const [p, q] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) if (!inPark(cx + ux * 120 * p + nx * 245 * q, cy + uy * 120 * p + ny * 245 * q)) { ok = false; break; }
-        if (!ok || bays.some(([x, y]) => Math.hypot(x - cx, y - cy) < 230)) continue;
-        bays.push([cx, cy, Math.atan2(ny * sd, nx * sd)]);
+        for (const [row, face] of rows) {
+          const cx = px + nx * sd * row, cy = py + ny * sd * row;
+          let ok = true;
+          for (const [p, q] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) if (!inPark(cx + ux * 120 * p + nx * 245 * q, cy + uy * 120 * p + ny * 245 * q)) { ok = false; break; }
+          if (!ok || bays.some(([x, y]) => Math.hypot(x - cx, y - cy) < 230)) continue;
+          bays.push([cx, cy, Math.atan2(ny * sd * face, nx * sd * face)]);
         }
       }
     }

@@ -27,8 +27,8 @@ export const PARKED_PAINT = [0xf2f0eb, 0xe9e7e2, 0xb9bcbf, 0x8d9196, 0x55595e, 0
 /**
  * The cars in a deck's car park (the map's `asphalt.deckBays`: x, z in dm, the bay's axis in milliradians, how often it
  * is taken per mille: the Bussa's full at its south end, sparse in its north half, as in the aerial reference), taken by
- * a hash of the bay (not the street spots' draw, so a change elsewhere leaves them be), nose in or out, at the deck's
- * height (`height`), on its level.
+ * a hash of the bay (not the street spots' draw, so a change elsewhere leaves them be), centred in it, nose to the
+ * aisle (the bay's axis) within half a degree, at the deck's height (`height`), on its level.
  */
 export function carParkSpots(bays: ArrayLike<number>, height: (x: number, z: number) => number, paint = PARKED_PAINT): ParkedSpot[] {
   const out: ParkedSpot[] = [];
@@ -36,7 +36,7 @@ export function carParkSpots(bays: ArrayLike<number>, height: (x: number, z: num
   for (let i = 0; i + 3 < bays.length; i += 4) {
     const b = i / 4;
     if (hash(b, 1) * 1000 >= bays[i + 3]) continue;
-    const x = bays[i] / 10, z = bays[i + 1] / 10, h = bays[i + 2] / 1000 + (hash(b, 2) < 0.7 ? 0 : Math.PI) + (hash(b, 3) - 0.5) * 0.06;
+    const x = bays[i] / 10, z = bays[i + 1] / 10, h = bays[i + 2] / 1000 + (hash(b, 3) - 0.5) * 0.02;
     out.push({ x, z, h, c: paint[Math.floor(hash(b, 4) * paint.length)], t: hash(b, 5), y: Math.max(0, height(x, z)), lvl: 3, park: true });
   }
   return out;

@@ -65,6 +65,14 @@ export class CityStream {
     this.stats.cells = this.cells.length;
   }
 
+  /** (src/render/perf/cellUpload.ts) every cell's buffers were sent to the card at the load and stay there: a climb
+   *  to the city view then shows cells without sending any */
+  keepAll = false;
+  /** the cells' meshes, for the load to send their buffers ahead */
+  get meshes() { return this.cells.map((c) => c.mesh); }
+  /** marks every cell as on the card (its buffers were sent ahead): none is drawn for the upload's sake again */
+  allUp() { for (const c of this.cells) if (!c.up) { c.up = true; this.stats.held++; } this.keepAll = true; }
+
   /** where the house blocks stand in the drawing order */
   setOrder(order: number) { for (const c of this.cells) c.mesh.renderOrder = order; }
 
@@ -89,8 +97,8 @@ export class CityStream {
         if (d < reach) { if (!c.on) want.push([d, i]); }
         // (it leaves a little further out than it came in: a car that turns round at the edge swaps nothing)
         else if (c.on && d > reach + 80) { c.on = false; c.mesh.visible = false; if (c.e) c.e.held = false; this.stats.shown--; }
-        // (well behind: off the graphics card)
-        if (c.up && !c.on && d > reach * 1.25) { c.mesh.geometry.dispose(); c.up = false; this.stats.held--; this.stats.freed++; }
+        // (well behind: off the graphics card, unless every cell is kept there: `keepAll`)
+        if (c.up && !c.on && !this.keepAll && d > reach * 1.25) { c.mesh.geometry.dispose(); c.up = false; this.stats.held--; this.stats.freed++; }
       });
       want.sort((a, b) => a[0] - b[0]);
       for (const [, i] of want) this.queue.push(i);

@@ -577,7 +577,8 @@ export class Stage {
     if (this.stats && !this.lite) {
       const t0 = performance.now();
       this.composer.render(dt);
-      this.stats.cpu('draw', performance.now() - t0);
+      this.drawMs = performance.now() - t0;
+      this.stats.cpu('draw', this.drawMs);
       this.stats.endFrame();
       this.gpu.ms = this.stats.ms;
     } else {
@@ -587,7 +588,17 @@ export class Stage {
       this.gpu.end();
     }
     const timed = this.gpu.supported && this.gpu.ms > 0;
-    this.adapt(timed ? this.gpu.ms * 1.15 : dt * 1000, timed);
+    if (!this.governed) this.adapt(timed ? this.gpu.ms * 1.15 : dt * 1000, timed);
+  }
+
+  /** (src/render/perf/governor.ts) the frame governor sets the drawing buffer's scale: the step-down above is not used */
+  governed = false;
+  /** the main thread's time in the last frame's drawing (ms) */
+  drawMs = 0;
+  /** the drawing buffer at `scale` of the full resolution (the governor's; a resize at the start of the next frame) */
+  setRenderScale(scale: number) {
+    const dpr = Math.max(this.dprFloor, this.dprCap * scale);
+    if (dpr !== this.dpr) { this.dpr = dpr; this.resizePending = true; }
   }
 
   /**

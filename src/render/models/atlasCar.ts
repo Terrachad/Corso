@@ -46,7 +46,7 @@ async function texture(stem: string, srgb: boolean) {
   return t;
 }
 async function textures(stem: string): Promise<CarTextures> {
-  const [base, fx, mask] = await Promise.all([texture(stem + (BIG && !/\.(mid|far)$/.test(stem) ? '.base2k' : '.base'), true), texture(stem + '.fx', false), texture(stem + '.mask', false)]);
+  const [base, fx, mask] = await Promise.all([texture(stem + (BIG && !/\.(mid|far)p?$/.test(stem) ? '.base2k' : '.base'), true), texture(stem + '.fx', false), texture(stem + '.mask', false)]);
   return { base, fx, mask };
 }
 
@@ -78,7 +78,11 @@ function plain(mesh: THREE.Mesh, wheel: THREE.Vector4 | null, tint: [THREE.Color
 }
 
 async function read(stem: string): Promise<AtlasCar | null> {
-  const [gltf, tex, midTex, farTex] = await Promise.all([new GLTFLoader().loadAsync(stem + '.atlas.glb'), textures(stem), textures(stem + '.mid'), textures(stem + '.far')]);
+  // (the lighter copies' sets with their gutters filled, tools/blender/pad_lods.py: a car seen from 40 m and more reads
+  // its picture far down the mip chain, where each small island was averaged with the black round it; the unfilled
+  // sets where the filled are not on disk)
+  const lighter = (level: string) => textures(`${stem}.${level}p`).catch(() => textures(`${stem}.${level}`));
+  const [gltf, tex, midTex, farTex] = await Promise.all([new GLTFLoader().loadAsync(stem + '.atlas.glb'), textures(stem), lighter('mid'), lighter('far')]);
   gltf.scene.updateMatrixWorld(true);
   const near: THREE.BufferGeometry[] = [], mid: THREE.BufferGeometry[] = [], glass: THREE.BufferGeometry[] = [];
   let far: THREE.BufferGeometry | null = null, wheelRadius = 0.3;

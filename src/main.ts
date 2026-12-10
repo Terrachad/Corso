@@ -58,6 +58,12 @@ import { ProgramWarmer, nextTask } from './render/perf/warm';
 import { drawCensus } from './render/perf/drawCensus';
 import { flatBlended, singlePass } from './render/perf/singlePass';
 import { hyp } from './sim/fmath';
+import { FlatBatches } from './render/perf/flatBatches';
+import { PERF } from './render/perf/registry';
+import { FrameGovernor, FramePacer, GOVERN, PACE_MS } from './render/perf/governor';
+import { lodSheet, type Rung } from './render/perf/lodSheet';
+import { FarHide } from './render/perf/farHide';
+import { standIns } from './render/perf/cellUpload';
 
 const ACCENT = 0xff5b14;
 // bump whenever network inputs or the road surface change, so an old saved brain can't override a retrain
@@ -338,6 +344,14 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
   mark('boot: street furniture');
   if (world.parked) parked.setSpots(world.parked.spots);
   if (roadLayer && world.parked) roadLayer.setBays(world.parked.spots, (x, z, dx, dz, max) => world.surface.ray(x, z, dx, dz, max));
+  // (?v=next: from above, one draw a flat layer in place of one a tile, src/render/perf/flatBatches.ts; ?batches=0 as before)
+  const batches = nextCity && params.get('batches') !== '0' ? new FlatBatches([city.group, roadLayer?.group], build.ground.index) : null;
+  PERF.batches = batches;
+  // (?v=next: from high up, the network's own car's small parts and the trams' interiors are left out, src/render/perf/farHide.ts)
+  const heroFar = nextCity ? new FarHide(320, 260) : null, tramFar = nextCity ? new FarHide(420, 360) : null;
+  heroFar?.take(hero, (o) => { const b = new THREE.Box3().setFromObject(o).getSize(new THREE.Vector3()); return Math.max(b.x, b.y, b.z) < 0.8; });
+  let tramsTaken = false;
+  PERF.farHide = { hero: heroFar, trams: tramFar };
   const tramView = new TramView(12);
   tramView.view = view;
   tramView.load(new URL('models/tram.glb', document.baseURI).href).then(() => stage.scene.add(tramView.group)).catch((e) => console.warn('tram not loaded', e));
@@ -1080,6 +1094,8 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
       warmer.textures(stage.scene).then((n) => mark('textures sent', String(n)));
       // (?bufs=0: the buffers go up with the first frame, as they did)
       if (params.get('bufs') !== '0') warmer.buffers(stage.scene).then((n) => mark('buffers sent', `${n} meshes`));
+      // (every house cell's buffers too, kept on the card from now on: src/render/perf/cellUpload.ts; ?keepcells=0 as before)
+      if (city.stream && params.get('bufs') !== '0' && params.get('keepcells') !== '0') { const cs = city.stream; warmer.buffers(standIns(cs.meshes)).then((n) => { cs.allUp(); mark('house cells sent', `${n} cells`); }); }
       const s = await warmer.settled(30000, stage.scene, stage.camera);
       mark('programs ready', `${programCount()}, waited ${s.ms} ms, ${s.left} still building, ${s.late} asked for meanwhile`);
       // (what arrived while they built, the trees' pictures say, goes up now, a few at a time, not with the first frame)
@@ -1169,6 +1185,9 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
       stage.setStreamEdge(Math.max(600, city.stream.reachFor(rig.distance) - hyp(stage.camera.position.x - rig.target.x, stage.camera.position.z - rig.target.z)));
     }
     if (st) lap('stream');
+    batches?.update(stage.camera.position.y);
+    if (tramFar && !tramsTaken && tramView.group.children.length) { tramsTaken = true; tramFar.take(tramView.group, (o) => /^caf_urbos_100_interior/.test((o.material as THREE.Material).name)); }
+    heroFar?.update(rig.distance); tramFar?.update(rig.distance);
     if (contact) { contact.position.set(hero.position.x, 0.014, hero.position.z); contact.rotation.y = hero.rotation.y; contact.visible = rig.distance < 400; }
     // (?v=next) reflections: the street around the car, re-rendered every 12 m of travel
     // (a face a frame, and never in a frame that sorts the view or one of its followers)
@@ -1209,10 +1228,40 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
   let stepping = false;
   /** frames are drawn (with the programs warmed ahead, none is drawn behind the loader before they are ready) */
   let live = !warmer;
+  // (?v=next, desktop tier: frames on a fixed beat of the display and a governor that keeps their cost inside it,
+  // src/render/perf/governor.ts; ?pace=0 draws on every blank, ?govern=0 keeps the old step-down)
+  const pacer = stage.stats ? new FramePacer(PACE_MS) : null;
+  let governor: FrameGovernor | null = null;
+  if (stage.stats && GOVERN) {
+    let base: number[] | null = null, carBase: number[] | null = null;
+    governor = new FrameGovernor({
+      lod: (b) => {
+        // (the distances as the start set them, taken the first time the bias moves, and given back at 1)
+        // (the cars' only once their models are in: the parked cars' distances are set when they load)
+        base ??= [culler.scale, city.forest.nearR, city.forest.midR, avenue?.nearR ?? 0, avenue?.midR ?? 0, city.detail?.castWithin ?? 0];
+        carBase ??= modelTraffic.ready && parked.fleet.ready ? [modelTraffic.nearFrom, modelTraffic.farFrom, modelTraffic.flatFrom, parked.fleet.nearFrom, parked.fleet.farFrom] : null;
+        const [cs, fn, fm, an, am, rc] = base;
+        culler.scale = cs * b; city.forest.nearR = fn * b; city.forest.midR = fm * b;
+        if (avenue) { avenue.nearR = an * b; avenue.midR = am * b; }
+        if (city.detail) city.detail.castWithin = rc * b;
+        if (carBase) {
+          const [tn, tfar, tfl, pn, pf] = carBase;
+          modelTraffic.nearFrom = tn * b; modelTraffic.farFrom = tfar * b; modelTraffic.flatFrom = tfl * b;
+          parked.fleet.nearFrom = pn * b; parked.fleet.farFrom = pf * b;
+        }
+      },
+      resolution: (scale) => stage.setRenderScale(scale),
+    }, () => (pacer?.interval ? pacer.interval - 1.2 : 14));
+    stage.governed = true;
+  }
+  PERF.pacer = pacer; PERF.governor = governor;
+  /** the frame's helpers that pin the stage for a still or a measurement (`stage.adapt` replaced) hold the governor too */
+  const stagePinned = () => Object.prototype.hasOwnProperty.call(stage, 'adapt');
   const frame = (now: number) => {
     const tf = performance.now();
     if (starting) markOnce('frame: first', `frame time ${now.toFixed(0)}, clock ${performance.now().toFixed(0)}, last ${last.toFixed(0)}`);
-    if (stepping || !live) { last = now; requestAnimationFrame(frame); return; }
+    if (stepping || !live) { pacer?.skip(now); last = now; requestAnimationFrame(frame); return; }
+    if (pacer?.skip(now)) { requestAnimationFrame(frame); return; }
     // (never negative: a frame's time is when the browser began it, which can lie seconds before the clock read at
     // the end of a long start or on coming back to the tab; a negative step sent the camera's easing to 1e144 m and
     // the load never finished)
@@ -1269,6 +1318,12 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
     if (hudClock > 0.08 && calm) { hudClock = 0; updateHud(); }
     else if (netClock > 1 / 24 && calm) { netClock = 0; net.draw(world.focus.brain); }
     stage.stats?.cpu('hud', performance.now() - thud);
+    if (governor) {
+      // (held for the first three seconds on screen, while what came in last settles, and while a helper pins the stage)
+      const hold = stagePinned() || performance.now() - ((window as any).__readyAt ?? Infinity) < 3000;
+      if (hold !== governor.held) governor.hold(hold);
+      governor.frame(stage.gpu.ms, performance.now() - tf, stage.drawMs, dt);
+    }
     requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame);
@@ -1385,11 +1440,12 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
    * uncapped), so it measures the same in a pane that is hidden; `live` leaves them to the page's own loop
    * instead, for real frame intervals, and records nothing unless the pane is on screen.
    */
-  const bench = async (opts: { seconds?: number; settle?: number; view?: string; drive?: boolean; live?: boolean; hud?: boolean } = {}) => {
+  const bench = async (opts: { seconds?: number; settle?: number; view?: string; drive?: boolean; live?: boolean; hud?: boolean; governed?: boolean } = {}) => {
     const st = stage.stats;
     if (!st) return { error: 'no frame statistics on this tier' };
     const s = stage as any;
-    s.adapt = () => {}; s.dpr = 1; s.setQuality(4); stage.resize();
+    // (`governed`: the app as it runs, the governor and the beat at work; otherwise pinned at full detail)
+    if (opts.governed) delete s.adapt; else { s.adapt = () => {}; s.dpr = 1; s.setQuality(4); stage.resize(); }
     await photoSetsReady();
     if (opts.view) { place(opts.view); pickLook(); probe.force = true; }
     st.detail = true;
@@ -1651,6 +1707,14 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
     parked.group.userData.kind = 'parked cars'; modelTraffic.mesh.userData.kind = 'traffic cars'; hero.userData.kind = 'hero car'; tramView.group.userData.kind = 'trams';
     walk(stage.scene);
     return [...by].sort((a, b) => b[1].tris - a[1].tris).slice(0, 16).map(([k, v]) => `${k}: ${v.calls} calls, ${Math.round(v.tris / 1000)}k tris, casts ${Math.round(v.shadowTris / 1000)}k`);
+  };
+  // (levels of detail side by side, held at full detail, src/render/perf/lodSheet.ts: window.__perf.lodSheet)
+  PERF.lodSheet = async (name: string, at: [number, number, number], rungs: Rung[], box?: number, polar?: number, az?: number) => {
+    const s = stage as any;
+    s.adapt = () => {}; s.dpr = 1; s.setQuality(4); stage.resize();
+    paused = true;
+    await photoSetsReady();
+    return lodSheet({ stage, rig, draw: () => { advance(0); } }, name, at, rungs, box, polar, az);
   };
   /** one frame's draw calls as the renderer makes them, by pass and kind (src/render/perf/drawCensus.ts) */
   const draws = () => drawCensus(stage.renderer, () => stage.stats?.current ?? '', () => { advance(0); });

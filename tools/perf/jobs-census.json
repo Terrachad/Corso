@@ -1,0 +1,42 @@
+[
+ {
+  "name": "views",
+  "expr": "(function views() {\n  const V = __milano.VIEWS;\n  V.O300 = { cam: [-520, -760, 300, 1.12, -60] };\n  V.O1200 = { cam: [-300, -420, 1200, 0.85, -90] };\n  V.O2500 = { cam: [-222, -406, 2500, 0.6, -90] };\n  // (the north-east diagonal where the far-plane cut once failed, and the junction of the owner's picture)\n  V.NE300 = { cam: [1450, -1500, 300, 1.2, 134] };\n  V.J95 = { cam: [-604, -711, 95, 0.75, -120] };\n  __milano.stage.stats.keep = 4000;\n  return { look: __milano.stage.lookName, gpu: __milano.stage.gpuName, quality: __milano.stage.qualityLevel, dpr: __milano.stage.pixelRatio };\n})()",
+  "timeoutS": 10
+ },
+ {
+  "name": "house cells: bytes",
+  "expr": "(() => { const B = __milano.build.buildings; let bytes = 0, tris = 0; for (const c of B) { for (const k of ['position', 'normal', 'color', 'facade', 'fac2', 'index']) bytes += c[k]?.byteLength ?? 0; tris += c.index.length / 3; } return { cells: B.length, MB: Math.round(bytes / 1048576), tris, batches: __perf.batches?.stats ?? null, farHide: { hero: __perf.farHide?.hero?.parts, trams: __perf.farHide?.trams?.parts } }; })()",
+  "timeoutS": 20
+ },
+ {
+  "name": "census A",
+  "expr": "(async function census(view) {\n  await __milano.bench({ view, seconds: 0.5, settle: 6 });\n  return __milano.draws();\n})(\"A\")",
+  "timeoutS": 120
+ },
+ {
+  "name": "census J95",
+  "expr": "(async function census(view) {\n  await __milano.bench({ view, seconds: 0.5, settle: 6 });\n  return __milano.draws();\n})(\"J95\")",
+  "timeoutS": 120
+ },
+ {
+  "name": "census O300",
+  "expr": "(async function census(view) {\n  await __milano.bench({ view, seconds: 0.5, settle: 6 });\n  return __milano.draws();\n})(\"O300\")",
+  "timeoutS": 120
+ },
+ {
+  "name": "census O1200",
+  "expr": "(async function census(view) {\n  await __milano.bench({ view, seconds: 0.5, settle: 6 });\n  return __milano.draws();\n})(\"O1200\")",
+  "timeoutS": 120
+ },
+ {
+  "name": "census O2500",
+  "expr": "(async function census(view) {\n  await __milano.bench({ view, seconds: 0.5, settle: 6 });\n  return __milano.draws();\n})(\"O2500\")",
+  "timeoutS": 120
+ },
+ {
+  "name": "shader dump: house fronts",
+  "expr": "(function shaderDump(match) {\n  const R = __milano.stage.renderer, gl = R.getContext(), ext = gl.getExtension('WEBGL_debug_shaders');\n  const out = [];\n  for (const p of R.info.programs) {\n    if (!(p.cacheKey ?? '').includes(match)) continue;\n    const sh = gl.getAttachedShaders(p.program) ?? [];\n    out.push({ key: (p.cacheKey ?? '').slice(-80), shaders: sh.map((x) => ({ type: gl.getShaderParameter(x, gl.SHADER_TYPE) === gl.VERTEX_SHADER ? 'vs' : 'fs', glsl: gl.getShaderSource(x), translated: ext ? ext.getTranslatedShaderSource(x) : null })) });\n  }\n  return out;\n})(\"facade-next-v1-walls\")",
+  "timeoutS": 60
+ }
+]

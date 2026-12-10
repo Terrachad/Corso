@@ -1,0 +1,92 @@
+[
+ {
+  "name": "views",
+  "expr": "(function views() {\n  const V = __milano.VIEWS;\n  V.O300 = { cam: [-520, -760, 300, 1.12, -60] };\n  V.O1200 = { cam: [-300, -420, 1200, 0.85, -90] };\n  V.O2500 = { cam: [-222, -406, 2500, 0.6, -90] };\n  // (the north-east diagonal where the far-plane cut once failed, and the junction of the owner's picture)\n  V.NE300 = { cam: [1450, -1500, 300, 1.2, 134] };\n  V.J95 = { cam: [-604, -711, 95, 0.75, -120] };\n  __milano.stage.stats.keep = 4000;\n  return { look: __milano.stage.lookName, gpu: __milano.stage.gpuName, quality: __milano.stage.qualityLevel, dpr: __milano.stage.pixelRatio };\n})()",
+  "timeoutS": 10
+ },
+ {
+  "name": "noise at A, first",
+  "expr": "(async function proof(what, view, night) {\n  const m = __milano, B = __perf.batches;\n  const toggles = { none: () => {}, single: (on) => m.flat(on), batches: (on) => { B.force = on; } };\n  if (night) { m.ui.night.click(); await new Promise((r) => setTimeout(r, 4500)); }\n  const r = await m.ab(`p-${what}-${view}${night ? '-night' : ''}`, view, 0, '', false, toggles[what]);\n  if (B) B.force = null;\n  if (night) { m.ui.night.click(); await new Promise((r2) => setTimeout(r2, 4500)); }\n  return { differ: r.differ, max: r.max, box: r.box, callsOff: r.off?.calls?.scene, callsOn: r.on?.calls?.scene, levels: r.levels };\n})(\"none\", \"A\")",
+  "timeoutS": 240
+ },
+ {
+  "name": "noise at A, second",
+  "expr": "(async function proof(what, view, night) {\n  const m = __milano, B = __perf.batches;\n  const toggles = { none: () => {}, single: (on) => m.flat(on), batches: (on) => { B.force = on; } };\n  if (night) { m.ui.night.click(); await new Promise((r) => setTimeout(r, 4500)); }\n  const r = await m.ab(`p-${what}-${view}${night ? '-night' : ''}`, view, 0, '', false, toggles[what]);\n  if (B) B.force = null;\n  if (night) { m.ui.night.click(); await new Promise((r2) => setTimeout(r2, 4500)); }\n  return { differ: r.differ, max: r.max, box: r.box, callsOff: r.off?.calls?.scene, callsOn: r.on?.calls?.scene, levels: r.levels };\n})(\"none\", \"A\")",
+  "timeoutS": 240
+ },
+ {
+  "name": "single at A",
+  "expr": "(async function proof(what, view, night) {\n  const m = __milano, B = __perf.batches;\n  const toggles = { none: () => {}, single: (on) => m.flat(on), batches: (on) => { B.force = on; } };\n  if (night) { m.ui.night.click(); await new Promise((r) => setTimeout(r, 4500)); }\n  const r = await m.ab(`p-${what}-${view}${night ? '-night' : ''}`, view, 0, '', false, toggles[what]);\n  if (B) B.force = null;\n  if (night) { m.ui.night.click(); await new Promise((r2) => setTimeout(r2, 4500)); }\n  return { differ: r.differ, max: r.max, box: r.box, callsOff: r.off?.calls?.scene, callsOn: r.on?.calls?.scene, levels: r.levels };\n})(\"single\", \"A\")",
+  "timeoutS": 240
+ },
+ {
+  "name": "single at S",
+  "expr": "(async function proof(what, view, night) {\n  const m = __milano, B = __perf.batches;\n  const toggles = { none: () => {}, single: (on) => m.flat(on), batches: (on) => { B.force = on; } };\n  if (night) { m.ui.night.click(); await new Promise((r) => setTimeout(r, 4500)); }\n  const r = await m.ab(`p-${what}-${view}${night ? '-night' : ''}`, view, 0, '', false, toggles[what]);\n  if (B) B.force = null;\n  if (night) { m.ui.night.click(); await new Promise((r2) => setTimeout(r2, 4500)); }\n  return { differ: r.differ, max: r.max, box: r.box, callsOff: r.off?.calls?.scene, callsOn: r.on?.calls?.scene, levels: r.levels };\n})(\"single\", \"S\")",
+  "timeoutS": 240
+ },
+ {
+  "name": "single at H",
+  "expr": "(async function proof(what, view, night) {\n  const m = __milano, B = __perf.batches;\n  const toggles = { none: () => {}, single: (on) => m.flat(on), batches: (on) => { B.force = on; } };\n  if (night) { m.ui.night.click(); await new Promise((r) => setTimeout(r, 4500)); }\n  const r = await m.ab(`p-${what}-${view}${night ? '-night' : ''}`, view, 0, '', false, toggles[what]);\n  if (B) B.force = null;\n  if (night) { m.ui.night.click(); await new Promise((r2) => setTimeout(r2, 4500)); }\n  return { differ: r.differ, max: r.max, box: r.box, callsOff: r.off?.calls?.scene, callsOn: r.on?.calls?.scene, levels: r.levels };\n})(\"single\", \"H\")",
+  "timeoutS": 240
+ },
+ {
+  "name": "single at M",
+  "expr": "(async function proof(what, view, night) {\n  const m = __milano, B = __perf.batches;\n  const toggles = { none: () => {}, single: (on) => m.flat(on), batches: (on) => { B.force = on; } };\n  if (night) { m.ui.night.click(); await new Promise((r) => setTimeout(r, 4500)); }\n  const r = await m.ab(`p-${what}-${view}${night ? '-night' : ''}`, view, 0, '', false, toggles[what]);\n  if (B) B.force = null;\n  if (night) { m.ui.night.click(); await new Promise((r2) => setTimeout(r2, 4500)); }\n  return { differ: r.differ, max: r.max, box: r.box, callsOff: r.off?.calls?.scene, callsOn: r.on?.calls?.scene, levels: r.levels };\n})(\"single\", \"M\")",
+  "timeoutS": 240
+ },
+ {
+  "name": "single at Z",
+  "expr": "(async function proof(what, view, night) {\n  const m = __milano, B = __perf.batches;\n  const toggles = { none: () => {}, single: (on) => m.flat(on), batches: (on) => { B.force = on; } };\n  if (night) { m.ui.night.click(); await new Promise((r) => setTimeout(r, 4500)); }\n  const r = await m.ab(`p-${what}-${view}${night ? '-night' : ''}`, view, 0, '', false, toggles[what]);\n  if (B) B.force = null;\n  if (night) { m.ui.night.click(); await new Promise((r2) => setTimeout(r2, 4500)); }\n  return { differ: r.differ, max: r.max, box: r.box, callsOff: r.off?.calls?.scene, callsOn: r.on?.calls?.scene, levels: r.levels };\n})(\"single\", \"Z\")",
+  "timeoutS": 240
+ },
+ {
+  "name": "single at T",
+  "expr": "(async function proof(what, view, night) {\n  const m = __milano, B = __perf.batches;\n  const toggles = { none: () => {}, single: (on) => m.flat(on), batches: (on) => { B.force = on; } };\n  if (night) { m.ui.night.click(); await new Promise((r) => setTimeout(r, 4500)); }\n  const r = await m.ab(`p-${what}-${view}${night ? '-night' : ''}`, view, 0, '', false, toggles[what]);\n  if (B) B.force = null;\n  if (night) { m.ui.night.click(); await new Promise((r2) => setTimeout(r2, 4500)); }\n  return { differ: r.differ, max: r.max, box: r.box, callsOff: r.off?.calls?.scene, callsOn: r.on?.calls?.scene, levels: r.levels };\n})(\"single\", \"T\")",
+  "timeoutS": 240
+ },
+ {
+  "name": "single at D",
+  "expr": "(async function proof(what, view, night) {\n  const m = __milano, B = __perf.batches;\n  const toggles = { none: () => {}, single: (on) => m.flat(on), batches: (on) => { B.force = on; } };\n  if (night) { m.ui.night.click(); await new Promise((r) => setTimeout(r, 4500)); }\n  const r = await m.ab(`p-${what}-${view}${night ? '-night' : ''}`, view, 0, '', false, toggles[what]);\n  if (B) B.force = null;\n  if (night) { m.ui.night.click(); await new Promise((r2) => setTimeout(r2, 4500)); }\n  return { differ: r.differ, max: r.max, box: r.box, callsOff: r.off?.calls?.scene, callsOn: r.on?.calls?.scene, levels: r.levels };\n})(\"single\", \"D\")",
+  "timeoutS": 240
+ },
+ {
+  "name": "single at A, night",
+  "expr": "(async function proof(what, view, night) {\n  const m = __milano, B = __perf.batches;\n  const toggles = { none: () => {}, single: (on) => m.flat(on), batches: (on) => { B.force = on; } };\n  if (night) { m.ui.night.click(); await new Promise((r) => setTimeout(r, 4500)); }\n  const r = await m.ab(`p-${what}-${view}${night ? '-night' : ''}`, view, 0, '', false, toggles[what]);\n  if (B) B.force = null;\n  if (night) { m.ui.night.click(); await new Promise((r2) => setTimeout(r2, 4500)); }\n  return { differ: r.differ, max: r.max, box: r.box, callsOff: r.off?.calls?.scene, callsOn: r.on?.calls?.scene, levels: r.levels };\n})(\"single\", \"A\", true)",
+  "timeoutS": 240
+ },
+ {
+  "name": "batches at J95",
+  "expr": "(async function proof(what, view, night) {\n  const m = __milano, B = __perf.batches;\n  const toggles = { none: () => {}, single: (on) => m.flat(on), batches: (on) => { B.force = on; } };\n  if (night) { m.ui.night.click(); await new Promise((r) => setTimeout(r, 4500)); }\n  const r = await m.ab(`p-${what}-${view}${night ? '-night' : ''}`, view, 0, '', false, toggles[what]);\n  if (B) B.force = null;\n  if (night) { m.ui.night.click(); await new Promise((r2) => setTimeout(r2, 4500)); }\n  return { differ: r.differ, max: r.max, box: r.box, callsOff: r.off?.calls?.scene, callsOn: r.on?.calls?.scene, levels: r.levels };\n})(\"batches\", \"J95\")",
+  "timeoutS": 240
+ },
+ {
+  "name": "batches at O300",
+  "expr": "(async function proof(what, view, night) {\n  const m = __milano, B = __perf.batches;\n  const toggles = { none: () => {}, single: (on) => m.flat(on), batches: (on) => { B.force = on; } };\n  if (night) { m.ui.night.click(); await new Promise((r) => setTimeout(r, 4500)); }\n  const r = await m.ab(`p-${what}-${view}${night ? '-night' : ''}`, view, 0, '', false, toggles[what]);\n  if (B) B.force = null;\n  if (night) { m.ui.night.click(); await new Promise((r2) => setTimeout(r2, 4500)); }\n  return { differ: r.differ, max: r.max, box: r.box, callsOff: r.off?.calls?.scene, callsOn: r.on?.calls?.scene, levels: r.levels };\n})(\"batches\", \"O300\")",
+  "timeoutS": 240
+ },
+ {
+  "name": "batches at NE300",
+  "expr": "(async function proof(what, view, night) {\n  const m = __milano, B = __perf.batches;\n  const toggles = { none: () => {}, single: (on) => m.flat(on), batches: (on) => { B.force = on; } };\n  if (night) { m.ui.night.click(); await new Promise((r) => setTimeout(r, 4500)); }\n  const r = await m.ab(`p-${what}-${view}${night ? '-night' : ''}`, view, 0, '', false, toggles[what]);\n  if (B) B.force = null;\n  if (night) { m.ui.night.click(); await new Promise((r2) => setTimeout(r2, 4500)); }\n  return { differ: r.differ, max: r.max, box: r.box, callsOff: r.off?.calls?.scene, callsOn: r.on?.calls?.scene, levels: r.levels };\n})(\"batches\", \"NE300\")",
+  "timeoutS": 240
+ },
+ {
+  "name": "batches at O1200",
+  "expr": "(async function proof(what, view, night) {\n  const m = __milano, B = __perf.batches;\n  const toggles = { none: () => {}, single: (on) => m.flat(on), batches: (on) => { B.force = on; } };\n  if (night) { m.ui.night.click(); await new Promise((r) => setTimeout(r, 4500)); }\n  const r = await m.ab(`p-${what}-${view}${night ? '-night' : ''}`, view, 0, '', false, toggles[what]);\n  if (B) B.force = null;\n  if (night) { m.ui.night.click(); await new Promise((r2) => setTimeout(r2, 4500)); }\n  return { differ: r.differ, max: r.max, box: r.box, callsOff: r.off?.calls?.scene, callsOn: r.on?.calls?.scene, levels: r.levels };\n})(\"batches\", \"O1200\")",
+  "timeoutS": 240
+ },
+ {
+  "name": "batches at O2500",
+  "expr": "(async function proof(what, view, night) {\n  const m = __milano, B = __perf.batches;\n  const toggles = { none: () => {}, single: (on) => m.flat(on), batches: (on) => { B.force = on; } };\n  if (night) { m.ui.night.click(); await new Promise((r) => setTimeout(r, 4500)); }\n  const r = await m.ab(`p-${what}-${view}${night ? '-night' : ''}`, view, 0, '', false, toggles[what]);\n  if (B) B.force = null;\n  if (night) { m.ui.night.click(); await new Promise((r2) => setTimeout(r2, 4500)); }\n  return { differ: r.differ, max: r.max, box: r.box, callsOff: r.off?.calls?.scene, callsOn: r.on?.calls?.scene, levels: r.levels };\n})(\"batches\", \"O2500\")",
+  "timeoutS": 240
+ },
+ {
+  "name": "batches at O1200, night",
+  "expr": "(async function proof(what, view, night) {\n  const m = __milano, B = __perf.batches;\n  const toggles = { none: () => {}, single: (on) => m.flat(on), batches: (on) => { B.force = on; } };\n  if (night) { m.ui.night.click(); await new Promise((r) => setTimeout(r, 4500)); }\n  const r = await m.ab(`p-${what}-${view}${night ? '-night' : ''}`, view, 0, '', false, toggles[what]);\n  if (B) B.force = null;\n  if (night) { m.ui.night.click(); await new Promise((r2) => setTimeout(r2, 4500)); }\n  return { differ: r.differ, max: r.max, box: r.box, callsOff: r.off?.calls?.scene, callsOn: r.on?.calls?.scene, levels: r.levels };\n})(\"batches\", \"O1200\", true)",
+  "timeoutS": 240
+ },
+ {
+  "name": "noise at O1200",
+  "expr": "(async function proof(what, view, night) {\n  const m = __milano, B = __perf.batches;\n  const toggles = { none: () => {}, single: (on) => m.flat(on), batches: (on) => { B.force = on; } };\n  if (night) { m.ui.night.click(); await new Promise((r) => setTimeout(r, 4500)); }\n  const r = await m.ab(`p-${what}-${view}${night ? '-night' : ''}`, view, 0, '', false, toggles[what]);\n  if (B) B.force = null;\n  if (night) { m.ui.night.click(); await new Promise((r2) => setTimeout(r2, 4500)); }\n  return { differ: r.differ, max: r.max, box: r.box, callsOff: r.off?.calls?.scene, callsOn: r.on?.calls?.scene, levels: r.levels };\n})(\"none\", \"O1200\")",
+  "timeoutS": 240
+ }
+]

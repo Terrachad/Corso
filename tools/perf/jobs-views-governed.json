@@ -1,0 +1,57 @@
+[
+ {
+  "name": "views",
+  "expr": "(function views() {\n  const V = __milano.VIEWS;\n  V.O300 = { cam: [-520, -760, 300, 1.12, -60] };\n  V.O1200 = { cam: [-300, -420, 1200, 0.85, -90] };\n  V.O2500 = { cam: [-222, -406, 2500, 0.6, -90] };\n  // (the north-east diagonal where the far-plane cut once failed, and the junction of the owner's picture)\n  V.NE300 = { cam: [1450, -1500, 300, 1.2, 134] };\n  V.J95 = { cam: [-604, -711, 95, 0.75, -120] };\n  __milano.stage.stats.keep = 4000;\n  return { look: __milano.stage.lookName, gpu: __milano.stage.gpuName, quality: __milano.stage.qualityLevel, dpr: __milano.stage.pixelRatio };\n})()",
+  "timeoutS": 10
+ },
+ {
+  "name": "A held 10 s",
+  "expr": "(async function timed(view, drive, seconds, governed, night) {\n  const m = __milano;\n  if (night) m.ui.night.click();\n  const r = await m.bench({ view, drive, seconds, live: true, settle: night ? 5 : 6, governed });\n  if (night) { m.ui.night.click(); await new Promise((x) => setTimeout(x, 4000)); }\n  const G = window.__perf?.governor;\n  return { dt: r.dt, gpuTotal: r.gpuTotal, calls: r.calls, tris: r.tris?.scene, frames: r.frames, spread: { frame: r.spread?.frame, draw: r.spread?.draw, sim: r.spread?.sim, sort: r.spread?.sort, hud: r.spread?.hud, gpu: r.spread?.gpu, dt: r.spread?.dt }, worst: r.worst?.slice(0, 5), look: r.look, metres: r.metres, size: r.size, governor: G ? { lod: G.lodBias, res: G.resolution, log: G.log.slice(-8) } : null };\n})(\"A\", false, 10, true)",
+  "timeoutS": 90
+ },
+ {
+  "name": "drive from A 20 s",
+  "expr": "(async function timed(view, drive, seconds, governed, night) {\n  const m = __milano;\n  if (night) m.ui.night.click();\n  const r = await m.bench({ view, drive, seconds, live: true, settle: night ? 5 : 6, governed });\n  if (night) { m.ui.night.click(); await new Promise((x) => setTimeout(x, 4000)); }\n  const G = window.__perf?.governor;\n  return { dt: r.dt, gpuTotal: r.gpuTotal, calls: r.calls, tris: r.tris?.scene, frames: r.frames, spread: { frame: r.spread?.frame, draw: r.spread?.draw, sim: r.spread?.sim, sort: r.spread?.sort, hud: r.spread?.hud, gpu: r.spread?.gpu, dt: r.spread?.dt }, worst: r.worst?.slice(0, 5), look: r.look, metres: r.metres, size: r.size, governor: G ? { lod: G.lodBias, res: G.resolution, log: G.log.slice(-8) } : null };\n})(\"A\", true, 20, true)",
+  "timeoutS": 120
+ },
+ {
+  "name": "drive from M 20 s",
+  "expr": "(async function timed(view, drive, seconds, governed, night) {\n  const m = __milano;\n  if (night) m.ui.night.click();\n  const r = await m.bench({ view, drive, seconds, live: true, settle: night ? 5 : 6, governed });\n  if (night) { m.ui.night.click(); await new Promise((x) => setTimeout(x, 4000)); }\n  const G = window.__perf?.governor;\n  return { dt: r.dt, gpuTotal: r.gpuTotal, calls: r.calls, tris: r.tris?.scene, frames: r.frames, spread: { frame: r.spread?.frame, draw: r.spread?.draw, sim: r.spread?.sim, sort: r.spread?.sort, hud: r.spread?.hud, gpu: r.spread?.gpu, dt: r.spread?.dt }, worst: r.worst?.slice(0, 5), look: r.look, metres: r.metres, size: r.size, governor: G ? { lod: G.lodBias, res: G.resolution, log: G.log.slice(-8) } : null };\n})(\"M\", true, 20, true)",
+  "timeoutS": 120
+ },
+ {
+  "name": "night: A held 10 s",
+  "expr": "(async function timed(view, drive, seconds, governed, night) {\n  const m = __milano;\n  if (night) m.ui.night.click();\n  const r = await m.bench({ view, drive, seconds, live: true, settle: night ? 5 : 6, governed });\n  if (night) { m.ui.night.click(); await new Promise((x) => setTimeout(x, 4000)); }\n  const G = window.__perf?.governor;\n  return { dt: r.dt, gpuTotal: r.gpuTotal, calls: r.calls, tris: r.tris?.scene, frames: r.frames, spread: { frame: r.spread?.frame, draw: r.spread?.draw, sim: r.spread?.sim, sort: r.spread?.sort, hud: r.spread?.hud, gpu: r.spread?.gpu, dt: r.spread?.dt }, worst: r.worst?.slice(0, 5), look: r.look, metres: r.metres, size: r.size, governor: G ? { lod: G.lodBias, res: G.resolution, log: G.log.slice(-8) } : null };\n})(\"A\", false, 10, true, true)",
+  "timeoutS": 120
+ },
+ {
+  "name": "night: drive from A 20 s",
+  "expr": "(async function timed(view, drive, seconds, governed, night) {\n  const m = __milano;\n  if (night) m.ui.night.click();\n  const r = await m.bench({ view, drive, seconds, live: true, settle: night ? 5 : 6, governed });\n  if (night) { m.ui.night.click(); await new Promise((x) => setTimeout(x, 4000)); }\n  const G = window.__perf?.governor;\n  return { dt: r.dt, gpuTotal: r.gpuTotal, calls: r.calls, tris: r.tris?.scene, frames: r.frames, spread: { frame: r.spread?.frame, draw: r.spread?.draw, sim: r.spread?.sim, sort: r.spread?.sort, hud: r.spread?.hud, gpu: r.spread?.gpu, dt: r.spread?.dt }, worst: r.worst?.slice(0, 5), look: r.look, metres: r.metres, size: r.size, governor: G ? { lod: G.lodBias, res: G.resolution, log: G.log.slice(-8) } : null };\n})(\"A\", true, 20, true, true)",
+  "timeoutS": 150
+ },
+ {
+  "name": "overview 300 m held 10 s",
+  "expr": "(async function timed(view, drive, seconds, governed, night) {\n  const m = __milano;\n  if (night) m.ui.night.click();\n  const r = await m.bench({ view, drive, seconds, live: true, settle: night ? 5 : 6, governed });\n  if (night) { m.ui.night.click(); await new Promise((x) => setTimeout(x, 4000)); }\n  const G = window.__perf?.governor;\n  return { dt: r.dt, gpuTotal: r.gpuTotal, calls: r.calls, tris: r.tris?.scene, frames: r.frames, spread: { frame: r.spread?.frame, draw: r.spread?.draw, sim: r.spread?.sim, sort: r.spread?.sort, hud: r.spread?.hud, gpu: r.spread?.gpu, dt: r.spread?.dt }, worst: r.worst?.slice(0, 5), look: r.look, metres: r.metres, size: r.size, governor: G ? { lod: G.lodBias, res: G.resolution, log: G.log.slice(-8) } : null };\n})(\"O300\", false, 10, true)",
+  "timeoutS": 120
+ },
+ {
+  "name": "overview 1200 m held 10 s",
+  "expr": "(async function timed(view, drive, seconds, governed, night) {\n  const m = __milano;\n  if (night) m.ui.night.click();\n  const r = await m.bench({ view, drive, seconds, live: true, settle: night ? 5 : 6, governed });\n  if (night) { m.ui.night.click(); await new Promise((x) => setTimeout(x, 4000)); }\n  const G = window.__perf?.governor;\n  return { dt: r.dt, gpuTotal: r.gpuTotal, calls: r.calls, tris: r.tris?.scene, frames: r.frames, spread: { frame: r.spread?.frame, draw: r.spread?.draw, sim: r.spread?.sim, sort: r.spread?.sort, hud: r.spread?.hud, gpu: r.spread?.gpu, dt: r.spread?.dt }, worst: r.worst?.slice(0, 5), look: r.look, metres: r.metres, size: r.size, governor: G ? { lod: G.lodBias, res: G.resolution, log: G.log.slice(-8) } : null };\n})(\"O1200\", false, 10, true)",
+  "timeoutS": 120
+ },
+ {
+  "name": "overview 2500 m held 10 s",
+  "expr": "(async function timed(view, drive, seconds, governed, night) {\n  const m = __milano;\n  if (night) m.ui.night.click();\n  const r = await m.bench({ view, drive, seconds, live: true, settle: night ? 5 : 6, governed });\n  if (night) { m.ui.night.click(); await new Promise((x) => setTimeout(x, 4000)); }\n  const G = window.__perf?.governor;\n  return { dt: r.dt, gpuTotal: r.gpuTotal, calls: r.calls, tris: r.tris?.scene, frames: r.frames, spread: { frame: r.spread?.frame, draw: r.spread?.draw, sim: r.spread?.sim, sort: r.spread?.sort, hud: r.spread?.hud, gpu: r.spread?.gpu, dt: r.spread?.dt }, worst: r.worst?.slice(0, 5), look: r.look, metres: r.metres, size: r.size, governor: G ? { lod: G.lodBias, res: G.resolution, log: G.log.slice(-8) } : null };\n})(\"O2500\", false, 10, true)",
+  "timeoutS": 120
+ },
+ {
+  "name": "owner junction 95 m held 10 s",
+  "expr": "(async function timed(view, drive, seconds, governed, night) {\n  const m = __milano;\n  if (night) m.ui.night.click();\n  const r = await m.bench({ view, drive, seconds, live: true, settle: night ? 5 : 6, governed });\n  if (night) { m.ui.night.click(); await new Promise((x) => setTimeout(x, 4000)); }\n  const G = window.__perf?.governor;\n  return { dt: r.dt, gpuTotal: r.gpuTotal, calls: r.calls, tris: r.tris?.scene, frames: r.frames, spread: { frame: r.spread?.frame, draw: r.spread?.draw, sim: r.spread?.sim, sort: r.spread?.sort, hud: r.spread?.hud, gpu: r.spread?.gpu, dt: r.spread?.dt }, worst: r.worst?.slice(0, 5), look: r.look, metres: r.metres, size: r.size, governor: G ? { lod: G.lodBias, res: G.resolution, log: G.log.slice(-8) } : null };\n})(\"J95\", false, 10, true)",
+  "timeoutS": 120
+ },
+ {
+  "name": "street to overview and back",
+  "expr": "(async function move(governed) {\n  const m = __milano, s = m.stage, st = s.stats;\n  if (governed) delete s.adapt; else { s.adapt = () => {}; s.dpr = 1; s.setQuality(4); s.resize(); }\n  m.place('A'); m.hold(false);\n  const w = (t) => new Promise((r) => setTimeout(r, t * 1000));\n  await w(5);\n  st.keep = 4000; st.detail = true; st.clear();\n  m.ui.overview.click(); await w(9); m.ui.overview.click(); await w(9); await w(0.3);\n  const sum = st.summary(); st.detail = false;\n  const G = window.__perf?.governor;\n  return { dt: sum.dt, gpuTotal: sum.gpuTotal, calls: sum.calls, frames: sum.frames, spread: { frame: m.spreadOf().frame, draw: m.spreadOf().draw, gpu: m.spreadOf().gpu, dt: m.spreadOf().dt }, worst: m.worstFrames('dt').slice(0, 6), governor: G ? { lod: G.lodBias, res: G.resolution, log: G.log.slice(-8) } : null };\n})(true)",
+  "timeoutS": 120
+ }
+]

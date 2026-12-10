@@ -6,6 +6,7 @@
 #   public/models/cars/<name>.mask.webp        R paint (takes the car's colour, lacquered), G lamp (1 head, 0.65 tail)
 #   public/models/cars/<name>.mid.{base,fx,mask}.webp   the mid copy's own set (512), baked from the near copy
 #   public/models/cars/<name>.far.{base,fx,mask}.webp   the far copy's own small set, baked from the near copy
+#   public/models/cars/<name>.{mid,far}p.{base,fx,mask}.webp   the same two sets with their gutters filled (pad_lods.py)
 # The classic files (cars/<name>.glb) are not touched.
 #
 # Nodes in the GLB (x forward, y up, z right in three.js):
@@ -182,6 +183,16 @@ def bounds(objs):
             lo = mathutils.Vector(map(min, lo, v.co)); hi = mathutils.Vector(map(max, hi, v.co))
     return lo, hi
 
+def face_bounds(objs):
+    """The bounds of the vertices that faces use: a split by faces leaves the others behind as loose points."""
+    lo = mathutils.Vector((1e18,) * 3); hi = -lo
+    for o in objs:
+        vs = o.data.vertices
+        for p in o.data.polygons:
+            for i in p.vertices:
+                lo = mathutils.Vector(map(min, lo, vs[i].co)); hi = mathutils.Vector(map(max, hi, vs[i].co))
+    return lo, hi
+
 def tris(o):
     return sum(len(p.vertices) - 2 for p in o.data.polygons)
 
@@ -348,6 +359,21 @@ def resized(a, size):
     if k <= 1:
         return a
     return a.reshape(size, k, size, k, a.shape[2]).mean(axis=(1, 3))
+
+def filled_set(obj, out, size, path_noext):
+    """The set again with the gutters between `obj`'s islands filled from the islands (tools/blender/pad_lods.py), as
+    <path>p.{base,fx,mask}: the lighter copies are seen far down their mip chain, where black gutters darkened them."""
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import pad_lods
+    me = obj.data; uvl = me.uv_layers.active.data
+    uv = np.array([tuple(d.uv) for d in uvl], np.float64)
+    tris = [(p.loop_indices[0], p.loop_indices[i], p.loop_indices[i + 1]) for p in me.polygons for i in range(1, len(p.loop_indices) - 1)]
+    # (rows bottom first, as Blender holds the pictures and as its UVs count)
+    mask = pad_lods.coverage(uv, tris, size, grow=1)
+    sizes = {}
+    for nm, srgb_ in (('base', True), ('fx', False), ('mask', False)):
+        sizes[nm] = save_texture(f'{path_noext}p.{nm}', pad_lods.fill(resized(out[nm], size), mask), srgb_)
+    return sizes
 
 def save_texture(path_noext, rgb, encode_srgb):
     """Writes <path>.webp from a float H x W x 3 array (bottom row first, as Blender holds it): the values go into
@@ -929,7 +955,9 @@ def build(name):
     bmesh.ops.delete(bm, geom=drop_faces, context='FACES')
     bm.to_mesh(shell.data); bm.free()
     wr = radius
-    wb_lo, wb_hi = bounds([high_parts[-1]])
+    # (the tyre's own width, from its faces: the Punto's wheel kept loose points of the plates after the split by
+    # parts, and the far copy's wheels were built 1.4 m wide, standing 0.4 m out of the body on either side)
+    wb_lo, wb_hi = face_bounds([high_parts[-1]])
     width = wb_hi.y - wb_lo.y
     far_wheels = []
     for q in quads:
@@ -977,6 +1005,7 @@ def build(name):
     sizes['mid.base'] = save_texture(os.path.join(OUT_DIR, name + '.mid.base'), resized(mid_out['base'], MID_SIZE), True)
     sizes['mid.fx'] = save_texture(os.path.join(OUT_DIR, name + '.mid.fx'), resized(mid_out['fx'], MID_SIZE), False)
     sizes['mid.mask'] = save_texture(os.path.join(OUT_DIR, name + '.mid.mask'), resized(mid_out['mask'], MID_SIZE), False)
+    sizes['midp'] = filled_set(mid, mid_out, MID_SIZE, os.path.join(OUT_DIR, name + '.mid'))
     mw = copy_of(mid, 'mw')
     for o, keep_v in ((mid, 0), (mw, 1)):
         bm = bmesh.new(); bm.from_mesh(o.data)
@@ -1012,6 +1041,7 @@ def build(name):
     sizes['far.base'] = save_texture(os.path.join(OUT_DIR, name + '.far.base'), resized(far_out['base'], FAR_SIZE), True)
     sizes['far.fx'] = save_texture(os.path.join(OUT_DIR, name + '.far.fx'), resized(far_out['fx'], FAR_SIZE), False)
     sizes['far.mask'] = save_texture(os.path.join(OUT_DIR, name + '.far.mask'), resized(far_out['mask'], FAR_SIZE), False)
+    sizes['farp'] = filled_set(far, far_out, FAR_SIZE, os.path.join(OUT_DIR, name + '.far'))
     print(f'  {name}: far set baked, {time.time() - t0:.0f} s')
 
     # ---- export: geometry and names only

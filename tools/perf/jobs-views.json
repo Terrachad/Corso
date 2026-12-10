@@ -1,0 +1,11 @@
+[
+  { "name": "setup", "timeoutS": 10, "expr": "(() => { const V = __milano.VIEWS; V.O300 = { cam: [-520, -760, 300, 1.12, -60] }; V.O1200 = { cam: [-300, -420, 1200, 0.85, -90] }; V.O2500 = { cam: [-222, -406, 2500, 0.6, -90] }; __milano.stage.stats.keep = 4000; return { look: __milano.stage.lookName, gpu: __milano.stage.gpuName }; })()" },
+  { "name": "A held 10 s", "expr": "__milano.bench({ view: 'A', seconds: 10, live: true })", "timeoutS": 90 },
+  { "name": "drive from A 20 s", "expr": "__milano.bench({ view: 'A', drive: true, seconds: 20, live: true })", "timeoutS": 120 },
+  { "name": "drive from M 20 s", "expr": "__milano.bench({ view: 'M', drive: true, seconds: 20, live: true })", "timeoutS": 120 },
+  { "name": "night A held 10 s", "expr": "(async () => { __milano.ui.night.click(); const r = await __milano.bench({ view: 'A', seconds: 10, live: true, settle: 5 }); __milano.ui.night.click(); await new Promise((x) => setTimeout(x, 4000)); return r; })()", "timeoutS": 120 },
+  { "name": "overview 300 m held 10 s", "expr": "__milano.bench({ view: 'O300', seconds: 10, live: true, settle: 5 })", "timeoutS": 120 },
+  { "name": "overview 1200 m held 10 s", "expr": "__milano.bench({ view: 'O1200', seconds: 10, live: true, settle: 6 })", "timeoutS": 120 },
+  { "name": "overview 2500 m held 10 s", "expr": "__milano.bench({ view: 'O2500', seconds: 10, live: true, settle: 6 })", "timeoutS": 120 },
+  { "name": "move street to overview and back", "timeoutS": 120, "expr": "(async () => { const m = __milano, s = m.stage, st = s.stats; s.adapt = () => {}; s.dpr = 1; s.setQuality(4); s.resize(); m.place('A'); m.hold(false); const w = (t) => new Promise((r) => setTimeout(r, t * 1000)); await w(4); st.keep = 4000; st.detail = true; st.clear(); m.ui.overview.click(); await w(9); m.ui.overview.click(); await w(9); await w(0.3); const sum = st.summary(); st.detail = false; return { worst: m.worstFrames('dt'), spread: m.spreadOf(), ...sum }; })()" }
+]

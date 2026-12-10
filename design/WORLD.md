@@ -774,3 +774,193 @@ slab).
 Before (eighth sitting): position ac9b54f2, index 34325acb, surf 902ea5ec, color c5ca6917, outline 283304a2. After:
 position b0b66d31, index bad07e75, surf 7d487513, color b931ef57, outline ec67cbd3 (the deck roads' surface is no
 longer the ground's). Pavement, kerb and bed meshes sound, none in a ramp.
+
+## Tenth sitting (2026-12-11): the Bussa's car park, its parapet and night, flat roofs, Via Maurizio Quadrio
+
+Branch `world-fit`, on `main` at 4f57ed0. A refinement of the ninth sitting against three references: the aerial
+reference at an angle, the street-level photographs from the deck, and an aerial reference from straight above. That
+last one's compass sits about 25 degrees off north, so the frames set beside it are matched by the deck's axis, not
+by north; its cars, about 4.3 m long, give its scale (about 8 px a metre; its scale bar's two lengths disagree).
+Frames are in `review/` (`br-r0-*` before, on `main`; `br-r1-*` after; 1891 x 884, look `afternoon`, by day and
+with `?night`); the pairs against the reference from above as `br-r1-pair-topdown.jpg` (the whole deck) and
+`br-r1-pair-south.jpg` (its south end by Viale Sturzo).
+
+### The car park (`tools/build-map.mjs`, "the slab's parts"; `src/city/decks.ts`; `src/sim/parking.ts`)
+
+What the reference from above shows: one carriageway along the west parapet, dark asphalt with yellow lines, a light
+strip between it and the parapet; east of it a light band with people on it, then the car park, lighter grey
+asphalt with white bay lines, about 20 m across. Along the south half a row of cars square to the carriageway on the
+band's side and a row along the east parapet, the aisle between them about 10 m; some 50 to 60 cars there, fullest
+by Viale Sturzo; in the north half the same marked bays, a handful of cars, and faint marked bays in the middle,
+empty. A zebra crosses the carriageway a third of the way from the north end.
+
+What OSM gives on the bridge: the car park polygon, a footway on each side of the carriageway, the cycle track, the
+parking aisles. The slab beside the carriageway is now split into its parts (`asphalt.deckWalk`, `deckCycle`, the
+rest the car park), and the map lays the bays (`asphalt.deckBays`: x, z, the way the car faces, how often the bay is
+taken):
+
+- **Bays** 2.5 by 5 m, square to the carriageway, every 2.5 m along each deck road, each wholly on the car park and
+  0.6 m in from the slab's outer edge (the parapet's kerb, the lamp posts' line). No two cars in them come closer
+  than 0.3 m by the largest drawn car's outline (the Prius, 4.48 by 2.00 m; checked pair by pair: none).
+- **Rows by the car park's width across**: 15.5 m and more, a row on the carriageway's side and one along the far
+  parapet with the aisle between; 32 m and more, a back-to-back pair between them too, with an aisle each side;
+  narrower, one row. The Bussa's car park is 16 to 18 m across beyond OSM's east footway (measured every 10 m along
+  it), so it has the two rows and a 6 to 7 m aisle, as the reference's south half has them: 158 bays.
+- **Cars**: a car stands centred in its bay, nose to the aisle, within half a degree. A bay is taken by a hash of
+  the bay at the rate the map gives it: some 55 cars expected in the south half, fullest at its south end and
+  falling towards the middle, 6 in the north half; 61 expected, 62 laid. They stand at the deck's height on the
+  deck's level (`Body.fixedLvl` 3), in the app's world and the training world alike (`carParkSpots`). The nearest
+  slab lamp post stands 0.41 m from a car's outline (its centre; `deckLamps`). Nobody parks
+  at the deck's own kerbs any more (its carriageway is a through road): the 17 kerbside spots on the deck are gone.
+- **Drawn**: the carriageway in the street's dark asphalt with yellow edge lines, the car park in a lighter grey
+  asphalt with its bay lines, the footways in the pavement's stone (OSM maps them), the cycle track as a light strip;
+  the zebra. The car park's cars are all drawn while the focus is within 900 m (besides the 24 nearest kerbside
+  ones), so it reads full from above.
+- **Per-street seeds** (`parkingSpots`): the kerbside cars were drawn from one sequence for the whole city, so
+  dropping the deck's spots moved every parked car in Milan. Each street piece now draws from a seed of its own two
+  nodes, and a car's slight angle to the kerb is drawn before its corners are tested: kerbside cars 15,615 to 15,500,
+  laid afresh once, and none with a corner off the asphalt (`parked.offAsphalt` 70 to 0).
+
+### The parapet (`deckStructure`)
+
+The railing was drawn edge by edge, each piece offset on its own, so it broke and kinked where the slab's outline
+turned (`br-a-day-heroramp-w`, the left railing). Now each ring of the outline takes one outward side (the side most
+of its edges' probes find off the deck) and the kerb's inner line and the railing's are the ring offset inward (0.45
+and 0.15 m), mitred at the corners: the kerb, rails, bars and mesh run on unbroken. A low concrete kerb 0.15 m high,
+steel posts every 2.4 m, a top and a bottom rail, vertical bars every 0.12 m pressed in a wave, and where the deck
+stands 4.5 m up or more (over the tracks and the streets) a mesh screen to 2 m behind them on taller posts, as in the
+street-level photographs. After a stretch with no railing (a ramp's foot) the bars and posts start afresh.
+
+The colours: weathered concrete [158, 148, 134], its underside [122, 112, 100], the kerb [168, 160, 146], galvanised
+steel [112, 111, 106], the mesh [96, 95, 92]. They are sRGB and are now read so (`src/render/city.ts` converts them
+once): read as linear, as before, they came out a pale near-white.
+
+### Night
+
+Under the deck there was no lamp, so its fascia and underside, lit only by the night sky, read navy from Via
+Ferrari. The deck now gives the lamps' light field lights under its slab (`soffit`): on a 10 m grid over the whole
+slab and every 8 m along its outer edge, 2 m in, where it stands 4.5 m up or more, 167 on the Bussa. They light the
+street under the deck, its underside, fascia and railing like every other surface; on the lighter tier they are
+only pools on the street (`br-r1-litenight-under`), the fascia and underside dark there. No post is drawn for them.
+The light field is laid by plan, so the lights along the slab's edge also warm what stands just beside it: the
+platform canopies' ends next to the deck and the ground south of it glow in `br-r1-night-overview`.
+
+### Programs after ready
+
+Counted with `renderer.info.programs` (each program's name and cache key) at ready and after the views, in the same
+page (`review/br-shots-p1.json`, `-p1n`, `-p3`):
+
+- **The app's own looks**: none. By day and at night, the network's car placed on the deck, the overview, along
+  the car park, from under it on Via Ferrari, from 1,200 m: 103 at ready, 103 after. Switched to `sera` and back to
+  `vespro` (the app picks one of the two when a trip starts), over the deck, under it and from above: 103, 103.
+- **The review frames' look** (`__milano.shot(..., 'afternoon')`, which sets a look the redesign never uses and
+  takes the reflection capture again): 15 after the first view, the same with or without the decks bar one. That
+  look has no reflections (`reflect` unset), so materials are asked for again without an environment. Traced to the
+  materials that hold them (`review/br-shots-r1-p4.json`, each material's programs by its key): the flat road
+  layers' physical material, 5 (its look variants for setts and tarmac, paving and stone twice, and two without an
+  environment); the house cells' and districts' standard material, 1; the deck's structure, 1 (its standard
+  material without an environment, `review/br-shots-p2.json`); 7 more standard materials on unnamed meshes (the
+  car models' parts among them); the post chain's effect, 1.
+
+So the deck's materials are built behind the loader, by the warm-up as it stands (`src/render/perf/warm.ts` asks
+for the whole scene); nothing was added to it.
+
+### Flat roofs by rule (`tools/build-map.mjs`, building flag 64)
+
+The block beside the deck's south-east, Porta Garibaldi's station hall, was flat already but drawn in terracotta
+tiles, which read as a tiled roof from above. The map now flags a roof flat where OSM tags `roof:shape=flat`, or,
+untagged and not historic, where the building is an office, commercial, retail or transport block of 1,500 m2 or
+more, or a station hall of unknown height; both builders never pitch a flagged roof and draw it in gravel or metal,
+not terracotta (`src/city/buildingsNext.ts`, `src/city/build.worker.ts`). Works and stores are left out: the first
+list flattened the Fabbrica del Vapore's pitched sheds.
+
+What it changes (`review/roof-flips.txt`): 172 buildings flagged. 144 of them could take a pitched roof before (not
+tall, not a part, 6 m and more; the builders' own draws still choose); 48 of those by OSM's own tag, 96 by the rule.
+The largest: a 19,907 m2 station hall at (1127, -1780), the office block east of the deck (way 195142669, 10,218 m2,
+the ninth sitting's open item), office blocks of 4,000 to 7,000 m2 (way 44052193; Palazzo RAS, way 330149095; way
+406275470), Porta Nuova's E1 and E2 (tagged flat), the Centro congressi Olona. None turns the other way: no station
+hall the old test kept flat is pitched now.
+
+### Via Maurizio Quadrio (`tools/build-map.mjs`, "street widths")
+
+OSM draws the street and the Bussa's west ramp from one node a few metres apart, so its 10 m roadway ran under the
+ramp's embankment (2 lane pieces refused, `lane.offAsphalt` 63 to 65 in the ninth sitting). Where a street leaves a
+deck's foot, the deck's own first nodes within 15 m are eased up to 1.5 m off it, and where the deck has begun to
+rise the street's centre line moves into the room between the deck's edge and the facades across (at most 3 m), its
+width narrowed to that room: Quadrio 10 m to 4.5 m, Via Guglielmo Pepe 5.2 m to 4.5 m, 10 nodes moved.
+`lane.offAsphalt` is back to 63.
+
+### The ramps' feet
+
+`br-r1-day-westfoot`, `-eastfoot` and their views from above (`-westfoot-top`, `-eastfoot-top`), with the plans
+`br-plan-quadrio-r3.png` and `br-plan-pepe-r3.png`: Via Maurizio Quadrio leaves the west ramp's foot beside it, its
+roadway clear of the ramp's wall; the railing starts afresh where each ramp rises. Along the east ramp the slab's
+outline (the carriageway and OSM's footway beside it, joined) is wavy, and the kerb and railing follow it.
+
+### The other tiers
+
+`?v=next&lite=1` (ready in 9.2 s) and the plain app (`?x=1`, 9.6 s), `br-r1-lite-*`, `br-r1-plain-*`: the car park,
+its cars and the railing drawn; each audit finds 1, the parked car in a house on Via Anselmo Ronchetti, as before.
+
+### Counts, the same checker on both (before: the ninth sitting's map; after: this one's)
+
+`tools/world/check-map.ts` (`review/map-check-deck.json`, `review/map-check-r3.json`):
+
+| Finding | Before (spots) | After (spots) |
+|---|---|---|
+| `cross.atGrade` | 3 (2) | 3 (2) |
+| `building.roadThrough` | 7 | 7 |
+| `lane.building` | 24 (19) | 24 (19) |
+| `lane.offAsphalt` | 65 (45) | **63 (44)** |
+| `lane.parkedCar` | 2 (1) | 2 (1) |
+| `lane.underRaised` | 190 (71) | 190 (71) |
+| `parked.building` | 1 | 1 |
+| `parked.offAsphalt` | 70 (69) | **0** |
+| `pole.foot`, `pole.span` | 1, 2 | 1, 2 |
+| `tree.lowCrownOverLane` | 17 (16) | 17 (16) |
+| page audit, `__milano.audit()` (`?v=next`) | 4 | 4 (a panettone, 2 contact-wire pieces, a parked car in a house) |
+
+Parked cars 15,632 to 15,562: 15,500 at the kerbs, 62 in the car park.
+
+### The overlaps audit (`tools/audit/overlaps-traffic.ts`, six seeds of ten minutes)
+
+`research/overlaps/runs/deck2-overlaps.*` against the ninth sitting's `deck-overlaps.*` (the decks as on `main`):
+
+| | ninth sitting | now |
+|---|---|---|
+| car-km | 2,225.2 | 2,148.2 |
+| overlaps of 0.15 m or more | 11 (0.005 per car-km), 6 in view | **8** (0.004 per car-km), 3 in view |
+| by pair | the network's car with a car 6, car-tram 5 | car-tram 5, the network's car with a car 3 |
+| at a deck, counted | 0 | 0 |
+| grade-separated, not counted | 13 pairs | 40 pairs (levels 0 and 3: the car park's cars and the deck's traffic over Via Ferrari) |
+| touches under 0.15 m | 13 | 14 |
+| the network's car's crashes | 6 | 6 |
+
+All 8 are at grade, none near the deck (Bastioni di Porta Nuova, Via Antonio Canova, Via Vincenzo Monti, Piazza
+Sempione, Largo Quinto Alpini). One run each; the kerbside cars laid afresh send the seeds' traffic elsewhere.
+
+### Left, with the reason
+
+- **Four rows at the south end.** Read from the reference, the south half has two rows of cars with the aisle
+  between (`br-r1-pair-south.jpg`, the reference's south end beside ours); the faint middle bays are in its north
+  half and empty. Four rows of perpendicular bays need about 32 m across; the reference's car park is about 20 m and
+  OSM's 16 to 18 m. The rule lays the pair where there is room for it; there is none on the Bussa.
+- **The car park is narrower than the reference's** (16 to 18 m against about 20 m): OSM's east footway takes 3.5 m
+  between the carriageway and the car park, where the reference has a light band with people on it, likely the same
+  footway, narrower.
+- **The zebra across the car park's south end** in the reference is not drawn (only the carriageway's).
+- **The review frames' look** (`afternoon`) still compiles 15 programs late, the deck's one among them, as above; the
+  app never uses it.
+- **The deck's top** has 6 triangles steeper than 15 % (3 before): the four parts meet in more places near the
+  ramps' feet.
+- **The lighter tier at night** shows the lights under the deck only as pools on the street.
+- **The office block's parapet** by the deck's north-east (red-trimmed in the reference, with plant on its roof) is
+  drawn as a plain flat roof.
+- **For training:** every kerbside car was laid afresh once (the per-street seeds) and the Bussa's car park is new;
+  the brain has not been driven on this map. Nothing here was timed.
+
+### Ground hashes (`check-pavement.ts`)
+
+Before: position b0b66d31, index bad07e75, surf 7d487513, color b931ef57, outline ec67cbd3. After: position a83d44f4,
+index 9e048fd0, surf 4480368f, color 8be151a5, outline f432fddf (Quadrio's and Pepe's moved roadways). Pavement,
+kerb and bed meshes sound, none in a ramp.

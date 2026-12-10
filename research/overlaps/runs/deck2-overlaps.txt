@@ -1,0 +1,98 @@
+simulated car: 4.3 x 1.85 m (the outline counted here); its body for collisions: two circles r 1.05 m at +-1.15 m, 4.40 x 2.10 m, touching below 1.89 m between circle centres (4.19 m nose to tail, 1.89 m side by side)
+  drawn cars/fiat_500.glb        3.66 x 1.89 m (h 1.85), centre off 0.00 along, 0.00 across
+  drawn cars/punto.glb           4.07 x 1.94 m (h 1.48), centre off 0.00 along, 0.00 across
+  drawn cars/prius.glb           4.50 x 2.01 m (h 1.63), centre off 0.00 along, 0.00 across  LONGER than the simulated car by 0.20 m
+  drawn cars/fiat_500.atlas.glb  3.66 x 1.89 m (h 1.84), centre off 0.00 along, 0.00 across
+  drawn cars/punto.atlas.glb     4.10 x 1.94 m (h 1.49), centre off -0.01 along, 0.00 across
+  drawn cars/prius.atlas.glb     4.59 x 2.01 m (h 1.63), centre off -0.05 along, 0.00 across  LONGER than the simulated car by 0.29 m
+  drawn hero.glb                 3.77 x 2.11 m (h 1.89), centre off -0.04 along, 0.05 across
+seed 1: 10 min, 1 overlaps (>= 0.15 m), hero crashes 0, steps undone (would have driven into): {"car":77,"tram":190}
+seed 2: 10 min, 1 overlaps (>= 0.15 m), hero crashes 0, steps undone (would have driven into): {"tram":244,"network car":9}
+seed 3: 10 min, 0 overlaps (>= 0.15 m), hero crashes 0, steps undone (would have driven into): {}
+seed 4: 10 min, 1 overlaps (>= 0.15 m), hero crashes 0, steps undone (would have driven into): {"tram":398}
+seed 5: 10 min, 1 overlaps (>= 0.15 m), hero crashes 4, steps undone (would have driven into): {"tram":422,"car":92}
+seed 6: 10 min, 4 overlaps (>= 0.15 m), hero crashes 2, steps undone (would have driven into): {"tram":297,"car":60}
+
+6 seeds x 10 min: traffic drove 2148.2 car-km; 8 overlaps of 0.15 m or more (14 touches below), 0.004 per car-km; 3 within 160 m of the network's car
+grade-separated, not counted: 40 pairs overlapping in plan with a bridge deck between them (levels a/b; 3 a deck, 4 where it lands):
+  seed 1 t 564.13-565.2 @-328.8,-1592.2 levels 0/3
+  seed 1 t 565.47-566.5 @-336.7,-1599.1 levels 0/3
+  seed 1 t 565.5-566.5 @-336.1,-1600.2 levels 0/3
+  seed 1 t 569.93-570.8 @-354.1,-1582.9 levels 0/3
+  seed 1 t 571.27-572.5 @-347.1,-1576.5 levels 0/3
+  seed 1 t 571.77-572.5 @-346.7,-1574.4 levels 0/3
+  seed 1 t 594.17-595.2 @-355.1,-1583.9 levels 0/3
+  seed 1 t 595.63-596.7 @-347,-1576.5 levels 0/3
+  seed 1 t 596.07-596.7 @-346.7,-1574.4 levels 0/3
+  seed 2 t 515.5-516.6 @-337.6,-1599.9 levels 0/3
+  seed 2 t 515.5-516.6 @-336.8,-1600.9 levels 0/3
+  seed 2 t 517.27-518.2 @-355.2,-1583.9 levels 0/3
+  seed 2 t 518.6-519.6 @-347,-1576.5 levels 0/3
+  seed 2 t 518.97-519.6 @-346.8,-1574.5 levels 0/3
+  seed 2 t 547.6-548.5 @-346.7,-1574.4 levels 0/3
+  seed 2 t 547.6-548.5 @-345.9,-1575.3 levels 0/3
+  seed 2 t 559.47-560.5 @-355.1,-1583.9 levels 0/3
+  seed 2 t 560.8-561.8 @-347.1,-1576.5 levels 0/3
+  seed 2 t 561.2-561.8 @-346.8,-1574.4 levels 0/3
+  seed 2 t 587-588.0 @-328.9,-1592.2 levels 0/3
+  seed 2 t 588.23-589.2 @-336.7,-1599.1 levels 0/3
+  seed 2 t 588.27-589.2 @-336,-1600.2 levels 0/3
+  seed 2 t 596.8-597.6 @-363.5,-1585.9 levels 3/0
+  seed 2 t 599-599.8 @-351.5,-1594.8 levels 3/0
+  seed 3 t 544.47-545.5 @-355.1,-1583.9 levels 0/3
+  seed 3 t 545.87-547.5 @-347.1,-1576.5 levels 0/3
+  seed 3 t 546.33-547.5 @-346.9,-1574.5 levels 0/3
+  seed 3 t 563.33-564.3 @-328.9,-1592.2 levels 0/3
+  seed 3 t 564.57-565.5 @-336.7,-1599.1 levels 0/3
+  seed 3 t 564.57-565.5 @-336,-1600.1 levels 0/3
+  seed 3 t 599.63-600.0 @-328.9,-1592.2 levels 0/3
+  seed 6 t 499-499.9 @-328.9,-1592.2 levels 0/3
+  seed 6 t 500.2-501.1 @-336.7,-1599.1 levels 0/3
+  seed 6 t 500.23-501.1 @-336.1,-1600.2 levels 0/3
+  seed 6 t 527.7-528.7 @-355.1,-1583.9 levels 0/3
+  seed 6 t 529.03-530.0 @-347,-1576.4 levels 0/3
+  seed 6 t 529.4-530.0 @-346.7,-1574.4 levels 0/3
+  seed 6 t 536.7-537.7 @-328.8,-1592.1 levels 0/3
+  seed 6 t 538-539.0 @-336.7,-1599 levels 0/3
+  seed 6 t 538.03-539.0 @-336,-1600.1 levels 0/3
+traffic steps undone because they would have driven into something: car 229 (0.11/car-km), tram 1551 (0.72/car-km), network car 9 (0.00/car-km)
+  in 32 runs (a car's undone steps less than 0.5 s apart); the longest:
+    seed 2 t 80.83-88.9 car 1000109 x243 into 16000112 @-1640.9,-125.2 Via Vincenzo Monti (waits on 0, passing 0, aside 0) dHero 329
+    seed 6 t 143.13-151.1 car 1000090 x241 into 16000016 @-1577.6,-50.5 Via Pietro Tamburini (waits on 0, passing 0, aside 0) dHero 480
+    seed 5 t 6.73-14.5 car 1000092 x230 into 16000080 @-1433.4,95.7 Via Aurelio Saffi (waits on 0, passing 0, aside 0) dHero 466
+    seed 4 t 400.13-407.7 car 1000016 x226 into 16000032 @-781.1,-1013.1 Via Pietro Giannone (waits on 0, passing 0, aside 0) dHero 233
+    seed 1 t 564.5-571.2 car 1000070 x190 into 16000032 @-693.1,-1113.4 Viale Montello (waits on 0, passing 0, aside 0) dHero 328
+    seed 5 t 48.53-54.8 car 1000005 x175 into 16000113 @-812.5,267 Foro Buonaparte (waits on 1000061, passing 0, aside 0) dHero 458
+    seed 4 t 71.33-77.0 car 1000078 x168 into 16000112 @-1434.2,97.3 Via Aurelio Saffi (waits on 1000090, passing 0, aside 0) dHero 279
+    seed 1 t 259.2-263.1 car 1000090 x67 into 1000083 @-1725.6,-647.3 Via Abbondio Sangiorgio (waits on 1000024, passing 0, aside 0.34) dHero 139
+
+class                                  n  /car-km  in view  >=0.5m  mean s  deepest
+car-tram: alongside, same way          2    0.001        0       0     5.6     0.21
+car-tram: nose to nose                 2    0.001        0       0     2.0     0.23
+hero-car: across                       2    0.001        2       0     1.5     0.50
+car-tram: across                       1    0.000        0       0    19.8     0.25
+hero-car: side-by-side                 1    0.000        1       0     1.6     0.40
+
+by the drawn models (mirrors included): 7 overlaps of 0.15 m or more (0.003 per car-km; car-tram 5, hero-car 2), 1 of them where the simulation's outlines overlap less (prius/tram 1)
+
+by pair: car-tram 5 (0.002/car-km, 0 in view), hero-car 3 (0.001/car-km, 3 in view)
+
+tags: tracks 5, junction 4
+
+worst spots (25 m):
+  -1425,-575     2  Piazza Sempione  | car-tram: nose to nose 2
+  -25,-1100      2  Bastioni di Porta Nuova  | hero-car: across 2
+  -1625,-125     1  Via Vincenzo Monti  | car-tram: across 1
+  -1650,-125     1  Via Vincenzo Monti  | car-tram: alongside, same way 1
+  -1750,-275     1  Largo Quinto Alpini  | car-tram: alongside, same way 1
+  -1675,-575     1  Via Antonio Canova  | hero-car: side-by-side 1
+
+deepest:
+  seed 6 t 535.03 1.4 s depth 0.50 hero-car: across [junction] movers hero @-32.7,-1110.3 hero6 Bastioni di Porta Nuova / car1000117 Bastioni di Porta Nuova dHero 1
+  seed 6 t 539.4 1.4 s depth 0.49 hero-car: across [junction] movers hero @-32.2,-1110.8 hero6 Bastioni di Porta Nuova / car1000117 Bastioni di Porta Nuova dHero 1
+  seed 5 t 290.37 1.5 s depth 0.40 hero-car: side-by-side [] movers hero @-1666.2,-583.9 hero5 Via Antonio Canova / car1000028 Via Antonio Canova dHero 2
+  seed 1 t 196.47 19.8 s depth 0.25 car-tram: across [junction tracks] movers tram @-1637.2,-121.4 car1000003 Via Vincenzo Monti / tram16000080  dHero 366
+  seed 6 t 211.57 2.8 s depth 0.23 car-tram: nose to nose [tracks] movers tram @-1429.5,-586.9 car1000008 Piazza Sempione / tram16000096  dHero 324
+  seed 4 t 249.23 2.9 s depth 0.21 car-tram: alongside, same way [tracks] movers tram @-1756.5,-268.7 car1000093 Largo Quinto Alpini / tram16000112  dHero 630
+  seed 2 t 80.77 8.1 s depth 0.19 car-tram: alongside, same way [junction tracks] movers car+tram @-1638.9,-122 car1000109 Via Vincenzo Monti / tram16000112  dHero 328
+  seed 6 t 116.23 1.1 s depth 0.16 car-tram: nose to nose [tracks] movers tram @-1429.5,-587.1 car1000082 Piazza Sempione / tram16000048  dHero 215

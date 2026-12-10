@@ -1,0 +1,42 @@
+{
+  "note": "CC0 material sets for the look work. polyhaven: maps fetched one by one at the given resolution. ambientcg: one zip per set.",
+  "polyhaven": [
+    { "id": "asphalt_02", "res": "2k", "use": "ground: aged, cracked tarmac" },
+    { "id": "asphalt_track", "res": "2k", "use": "ground: fresh dark tarmac, patches" },
+    { "id": "asphalt_06", "res": "2k", "use": "ground: poured pavement asphalt" },
+    { "id": "gravel_concrete_03", "res": "2k", "use": "ground: yard concrete" },
+    { "id": "asphalt_03", "res": "2k", "maps": ["Displacement"], "use": "ground: height for the set already present" },
+    { "id": "worn_asphalt", "res": "2k", "maps": ["Displacement"], "use": "ground: height for the set already present" },
+    { "id": "painted_plaster_wall", "res": "2k", "use": "facade: smooth painted render" },
+    { "id": "worn_plaster_wall", "res": "2k", "use": "facade: render fallen in patches" },
+    { "id": "concrete_wall_003", "res": "2k", "use": "facade: stained wall, source of the grime masks" },
+    { "id": "granite_tile_03", "res": "2k", "use": "facade: stone cladding of the base" },
+    { "id": "painted_metal_shutter", "res": "2k", "use": "facade: roller shutter" },
+    { "id": "worn_shutter", "res": "2k", "use": "facade: dark roller shutter" },
+    { "id": "wood_shutter", "res": "2k", "use": "facade: door and shutter wood" },
+    { "id": "beige_wall_001", "res": "1k", "maps": ["Displacement"], "use": "facade: height for the set already present" },
+    { "id": "yellow_plaster_02", "res": "1k", "maps": ["Displacement"], "use": "facade: height for the set already present" },
+    { "id": "roof_09", "res": "2k", "use": "roof: old barrel tiles" },
+    { "id": "ceramic_roof_01", "res": "2k", "use": "roof: barrel tiles with lichen" },
+    { "id": "clay_roof_tiles_02", "res": "1k", "maps": ["Displacement"], "use": "roof: height for the set already present" }
+  ],
+  "ambientcg": [
+    { "id": "PavingStones050", "res": "2K-JPG", "use": "ground: porphyry setts in fans, red-brown" },
+    { "id": "PavingStones048", "res": "2K-JPG", "use": "ground: setts in fans, grey and pink" },
+    { "id": "PavingStones128", "res": "2K-JPG", "use": "ground: granite slab pavement" },
+    { "id": "Granite002A", "res": "2K-JPG", "use": "ground: granite grain for kerbs, masselli, slabs" },
+    { "id": "ManholeCover001", "res": "1K-JPG", "use": "decal: round cast-iron cover" },
+    { "id": "ManholeCover002", "res": "1K-JPG", "use": "decal: square cover" },
+    { "id": "ManholeCover007", "res": "1K-JPG", "use": "decal: double filled cover" },
+    { "id": "ManholeCover008", "res": "1K-JPG", "use": "decal: round filled cover" },
+    { "id": "ManholeCover011", "res": "1K-JPG", "use": "decal: square filled cover" },
+    { "id": "Grate002", "res": "1K-JPG", "use": "decal: kerb drain grate" },
+    { "id": "AsphaltDamageSet002", "res": "2K-JPG", "use": "decal: broken tarmac" },
+    { "id": "Leaking001", "res": "1K-JPG", "use": "mask: rain streaks down a wall" },
+    { "id": "Leaking003", "res": "1K-JPG", "use": "mask: rain streaks down a wall" },
+    { "id": "Leaking004", "res": "1K-JPG", "use": "mask: rain streaks down a wall" },
+    { "id": "Leaking006", "res": "1K-JPG", "use": "mask: one long streak" },
+    { "id": "Leaking007", "res": "1K-JPG", "use": "mask: damp rising from the foot of a wall" },
+    { "id": "Leaking009", "res": "1K-JPG", "use": "mask: damp rising from the foot of a wall" }
+  ]
+}

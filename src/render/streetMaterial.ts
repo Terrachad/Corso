@@ -382,9 +382,12 @@ export function streetMaterial(time: { value: number }, tile: { value: THREE.Vec
           c = mix(c, vec3(lum3(c)), 0.25 * mid);
           // (far off, the red cubes of one repeat gather into a grid of rusty spots: there the field takes its mean hue)
           #ifdef LOOK_HOT
-          // (under the hot grade the cubes read rust: porphyry is a grey-violet brown, so the field is pulled there)
-          c = mix(c, lum3(c) * vec3(1.05, 0.98, 0.99), 0.75);
-          c = mix(c, lum3(c) * vec3(1.06, 0.98, 0.97), 0.85 * smoothstep(0.008, 0.03, px));
+          // (under the hot grade the cubes read rust, every one the same honey in the sun. Porphyry is a grey-violet
+          // brown, cube by cube grey, rose or violet: each cube keeps its difference from the picture's mean hue (a
+          // red brown), laid on a violet grey, so the low sun warms it without turning it to terracotta)
+          vec3 hueC = c / max(lum3(c), 1e-4) / vec3(1.18, 0.94, 0.82);
+          c = lum3(c) * vec3(1.0, 0.93, 0.99) * mix(vec3(1.0), hueC, 0.65);
+          c = mix(c, lum3(c) * vec3(1.0, 0.94, 0.98), 0.85 * smoothstep(0.008, 0.03, px));
           #else
           c = mix(c, lum3(c) * vec3(1.19, 0.97, 0.85), 0.85 * smoothstep(0.008, 0.03, px));
           #endif

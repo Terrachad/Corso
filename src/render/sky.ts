@@ -84,6 +84,8 @@ vec3 farAir(sampler2D airPano, vec3 dir) {
   return textureLod(airPano, vec2(fract(atan(dir.z, dir.x) / 6.2831853), 0.027), 3.4).rgb;
 }`;
 
+const BLACK = new THREE.Color(0, 0, 0);
+
 const air = /* glsl */ `
 uniform mat4 uInvProj;
 uniform mat4 uCamWorld;
@@ -102,9 +104,15 @@ uniform vec2 uEdge;       // where what is drawn ends: the air closes between th
 uniform vec2 uMist;       // a low layer in the streets: extinction per metre at the ground, and how fast it thins with height (1/m)
 uniform vec3 uSunAir;     // the sun's glow on the air toward it: its colour and strength (0: none)
 uniform float uDust;      // how fast that glow builds along a sunlit ray (1/m)
+uniform vec2 uVeil;       // share of deep air that takes the sky overhead for its colour instead of the horizon, and that colour's gain
+uniform float uReach;     // how far along a ray the shadow map is read for the shafts (m)
+uniform float uBeam;      // the strength of the lit air between shadows near the camera (the shafts themselves)
 uniform float uShafts;    // 1: the glow is cut where the air near the camera stands in shadow (the sun's own shadow map)
 uniform sampler2D uShadow;
 uniform mat4 uShadowM;
+uniform sampler2D uLamps;  // the street lamps' light on the ground, the whole map from above (world/lampField.ts)
+uniform vec4 uLampBox;     // its corner (x, z) and one over its width and depth
+uniform vec3 uLampCol;     // the lamps' colour times their strength now (0 by day)
 ${FAR_AIR}
 
 void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth, out vec4 outputColor) {
@@ -127,6 +135,18 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth,
   // (nothing is drawn past the far edge: the air is closed just inside it)
   f = max(f, smoothstep(uEdge.x, uEdge.y, length(ray.xz)));
   float s = max(dot(dir, uSunDir), 0.0);
+  vec3 base = inputColor.rgb;
+  // The street lamps: what is drawn here was lit by the night's moon and sky alone, so its own colour times the
+  // lamps' light on it stands for the surface lit by them (stone keeps its joints, tarmac its patches). Whole on
+  // the ground, fading up a house front to above the lamps' heads; roofs and crowns over them take none.
+  if (uLampCol.r > 0.0) {
+    float e = texture2D(uLamps, (world.xz - uLampBox.xy) * uLampBox.zw).r;
+    float lamp = e * e * (1.0 - smoothstep(5.0, 14.0, world.y));
+    // (and a little of it on its own, or the darkest tarmac would show no pool at all)
+    // (what already shines, a lamp's head, a tail lamp, a lit pane, the planned line, takes none of it)
+    lamp *= 1.0 - smoothstep(0.25, 0.9, max(base.r, max(base.g, base.b)));
+    base = base * (1.0 + uLampCol * lamp) + uLampCol * (0.0022 * lamp);
+  }
   // (toward the sun the air is the brightest thing in the frame: over a street's length it is held back, so
   // house fronts against the light keep their tone; over the plain it is whole)
   if (uFarAir > 0.5) f *= mix(1.0, 0.78, smoothstep(0.35, 0.95, s) * (1.0 - smoothstep(2500.0, 9000.0, dist)));
@@ -136,8 +156,12 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth,
   // away from the sun (open shade is never black from above), held back toward it (house fronts must not wash out)
   // (looking down from high up the air is lit from above and seen against the ground, not against the horizon's
   // glow: it is a darker veil, or the whole city turns to dust)
-  if (uPanoMix > 0.0) col = mix(col, uFarAir > 0.5 ? farAir(uPano, dir) * mix(1.0, 0.7, smoothstep(0.05, 0.6, -dir.y)) : textureLod(uPano, vec2(fract(atan(dir.z, dir.x) / 6.2831853), 0.07), 3.4).rgb * mix(1.45, 0.8, smoothstep(0.35, 0.95, s)), uPanoMix);
-  vec3 outc = mix(inputColor.rgb, col, f);
+  vec3 deep = farAir(uPano, dir) * mix(1.0, 0.7, smoothstep(0.05, 0.6, -dir.y));
+  // (a look whose horizon is not its light, the afterglow of the blue hour: away from the sun the air is lit by
+  // the sky overhead, and takes that colour instead of the horizon's orange)
+  if (uVeil.x > 0.0) deep = mix(deep, textureLod(uPano, vec2(fract(atan(dir.z, dir.x) / 6.2831853), 0.7), 7.0).rgb * uVeil.y, uVeil.x * (1.0 - 0.85 * pow(s, 3.0)));
+  if (uPanoMix > 0.0) col = mix(col, uFarAir > 0.5 ? deep : textureLod(uPano, vec2(fract(atan(dir.z, dir.x) / 6.2831853), 0.07), 3.4).rgb * mix(1.45, 0.8, smoothstep(0.35, 0.95, s)), uPanoMix);
+  vec3 outc = mix(base, col, f);
   // The sun's glow on the air: dust lit from behind adds the sun's own colour toward it, building along the
   // sunlit length of the ray (so it is warm, never the white of deep air, and a street against the light glows
   // before its far end closes). Where the air near the camera stands in shadow it adds nothing: under a row of
@@ -146,9 +170,9 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth,
   if (uSunAir.r > 0.0) {
     float ph = 0.45 * pow(s, 3.0) + 0.55 * pow(s, 24.0);
     if (ph > 0.002) {
-      float lit = dist;
+      float lit = dist, beam = 0.0;
       if (uShafts > 0.5) {
-        float reach = min(dist, 130.0);
+        float reach = min(dist, uReach);
         float j = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
         float n = 0.0;
         for (int i = 0; i < 12; i++) {
@@ -157,10 +181,12 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth,
           bool inside = q.x > 0.0 && q.x < 1.0 && q.y > 0.0 && q.y < 1.0 && q.z < 1.0;
           n += inside && dot(texture2D(uShadow, q.xy), vec4(0.99609375, 0.0038909912, 0.000015199184, 0.000000059371814)) < q.z - 0.0006 ? 0.0 : 1.0;
         }
-        lit = dist - reach + reach * n / 12.0;
+        // (the shade takes half of the glow off the near air, and the lit air between the shadows stands out of it as beams: the street's own dust, thicker than the air above the roofs)
+        lit = dist - 0.5 * reach * (1.0 - n / 12.0);
+        beam = uBeam * (n / 12.0) * (reach / uReach);
       }
       // (past ten kilometres the sky's own glow stands behind it: the far ground must meet the horizon without a line)
-      outc += uSunAir * ph * (1.0 - exp(-uDust * lit)) * (1.0 - smoothstep(6000.0, 20000.0, dist));
+      outc += uSunAir * (ph * (1.0 - exp(-uDust * lit)) * (1.0 - smoothstep(6000.0, 20000.0, dist)) + beam * (0.3 * pow(s, 2.0) + 0.7 * pow(s, 12.0)));
     }
   }
   outputColor = vec4(outc, inputColor.a);
@@ -185,7 +211,8 @@ export class AirEffect extends Effect {
         ['uEdge', new THREE.Uniform(new THREE.Vector2(1e8, 2e8))],
         ['uHigh', new THREE.Uniform(0)], ['uFarAir', new THREE.Uniform(0)],
         ['uMist', new THREE.Uniform(new THREE.Vector2(0, 1 / 30))], ['uSunAir', new THREE.Uniform(new THREE.Color(0, 0, 0))], ['uDust', new THREE.Uniform(0.003)],
-        ['uShafts', new THREE.Uniform(0)], ['uShadow', new THREE.Uniform(null)], ['uShadowM', new THREE.Uniform(new THREE.Matrix4())],
+        ['uLamps', new THREE.Uniform(null)], ['uLampBox', new THREE.Uniform(new THREE.Vector4(0, 0, 1, 1))], ['uLampCol', new THREE.Uniform(new THREE.Color(0, 0, 0))],
+        ['uShafts', new THREE.Uniform(0)], ['uBeam', new THREE.Uniform(0.8)], ['uReach', new THREE.Uniform(130)], ['uVeil', new THREE.Uniform(new THREE.Vector2(0, 1))], ['uShadow', new THREE.Uniform(null)], ['uShadowM', new THREE.Uniform(new THREE.Matrix4())],
       ]),
     });
   }
@@ -199,7 +226,8 @@ export class AirEffect extends Effect {
   setEdge(from: number, to: number) { (this.uniforms.get('uEdge')!.value as THREE.Vector2).set(from, to); }
   setPanorama(t: THREE.Texture | null) { this.uniforms.get('uPano')!.value = t; }
   /** the haze's fall with height (1/m), the low layer in the streets (per metre at the ground, its height in m), how fast the sun's glow builds (1/m) */
-  setLayers(fall: number, mist: [number, number], dust: number) {
+  setLayers(fall: number, mist: [number, number], dust: number, beam = 0.8, veil: [number, number] = [0, 1]) {
+    this.uniforms.get('uBeam')!.value = beam; (this.uniforms.get('uVeil')!.value as THREE.Vector2).set(veil[0], veil[1]);
     this.uniforms.get('uFall')!.value = fall; (this.uniforms.get('uMist')!.value as THREE.Vector2).set(mist[0], 1 / mist[1]); this.uniforms.get('uDust')!.value = dust;
   }
   /** the sun's glow on the air: its colour times its strength */
@@ -209,6 +237,11 @@ export class AirEffect extends Effect {
     const map = light?.shadow.map?.texture ?? null;
     this.uniforms.get('uShadow')!.value = map; this.uniforms.get('uShafts')!.value = map ? 1 : 0;
     if (map) (this.uniforms.get('uShadowM')!.value as THREE.Matrix4).copy(light!.shadow.matrix);
+  }
+  /** the street lamps' light: the picture of it over the map, where the map lies, and the lamps' colour times their strength (black: none) */
+  setLamps(t: THREE.Texture | null, box: THREE.Vector4, c: THREE.Color) {
+    this.uniforms.get('uLamps')!.value = t; (this.uniforms.get('uLampBox')!.value as THREE.Vector4).copy(box);
+    (this.uniforms.get('uLampCol')!.value as THREE.Color).copy(t ? c : BLACK);
   }
   /** the far city is drawn: the air above the haze counts (extinction per metre), and deep air is the horizon's colour */
   setFar(high: number) { this.uniforms.get('uHigh')!.value = high; this.uniforms.get('uFarAir')!.value = 1; }

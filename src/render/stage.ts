@@ -14,9 +14,19 @@ import { CULL } from './cull';
 import { SkyPanorama, panoramaSky } from './skyBake';
 import { atmosphereOf } from './world/atmosphere';
 import { FarCity } from './world/farCity';
+import { LAMP_FIELD } from './world/lampField';
 
-/** ?world=noshafts: the sun's glow on the air is not cut by shadows (review) */
-const SHAFTS = !(new URLSearchParams(location.search).get('world') ?? '').split(',').includes('noshafts');
+/** the street lamps' light: a warm sodium white, and how many times the night's own light a lamp lays under itself */
+const LAMP_LIGHT = new THREE.Color(1, 0.66, 0.34), LAMP_GAIN = 14;
+/** air too deep to see through at night: the city's own light on its haze */
+const NIGHT_AIR = new THREE.Color(0.05, 0.036, 0.025);
+
+/**
+ * ?world=shafts: the sun's glow on the air is cut by the shadows near the camera (twelve reads of the shadow map a
+ * pixel). Off by default: along an avenue the lit gaps add up to the same gold haze the whole glow gives, and no
+ * separate ray was ever seen, so the reads bought nothing (design/WORLD.md). ?world=noshafts is the default now.
+ */
+const SHAFTS = (new URLSearchParams(location.search).get('world') ?? '').split(',').includes('shafts');
 
 /**
  * Renderer + the "maquette" look: soft ambient occlusion, tilt-shift focus,
@@ -47,7 +57,7 @@ export class Stage {
   private skyU = {
     uHorizon: { value: new THREE.Color().setRGB(0.93, 0.87, 0.78, THREE.LinearSRGBColorSpace) }, uZenith: { value: new THREE.Color().setRGB(0.42, 0.58, 0.74, THREE.LinearSRGBColorSpace) },
     uSunDir: { value: new THREE.Vector3(0, 1, 0) }, uSunCol: { value: new THREE.Color(0xffffff) }, uGlow: { value: 0 },
-    uAlps: { value: 0 }, uGroundAir: { value: 0 },
+    uAlps: { value: 0 }, uGroundAir: { value: 0 }, uNightAir: { value: NIGHT_AIR },
   };
   /** (?v=next) what stands beyond the held city and beyond the map (src/render/world/farCity.ts) */
   private far: FarCity | null = null;
@@ -187,6 +197,7 @@ export class Stage {
     this.setQuality(this.phone ? 2 : 4);
     if (this.lite) this.applyLite();
     if (this.next && !this.lite) this.measure();
+    LAMP_FIELD.inAir = this.next && !this.lite;
   }
 
   /** Cuts the frame into timed segments: the shadow pass, the scene, and each full-screen pass by name. */
@@ -256,7 +267,7 @@ export class Stage {
       const atm = atmosphereOf(this.lookName, this.look);
       this.skyU.uAlps.value = atm.alps;
       if (this.far?.mesh) this.air?.setFar(atm.high);
-      this.air?.setLayers(atm.fall, atm.mist, atm.dust);
+      this.air?.setLayers(atm.fall, atm.mist, atm.dust, atm.beam, atm.veil);
     }
     this.reflectSky(this.look.reflect ?? 0);
     this.skyU.uHorizon.value.setRGB(...this.look.horizon, THREE.LinearSRGBColorSpace);
@@ -376,22 +387,23 @@ export class Stage {
     const L = this.look;
     this.uniforms.uNight.value = t;
     const d = 1 - t;
-    this.sun.intensity = L.sunIntensity * d + 0.25 * t;
+    const atm0 = this.pano ? atmosphereOf(this.lookName, L) : null;
+    this.sun.intensity = L.sunIntensity * (atm0?.sunGain ?? 1) * d + (this.pano ? 0.42 : 0.25) * t;
     this.sun.color.setHex(L.sun).lerp(new THREE.Color(0x8fa4d8), t);
-    this.hemi.intensity = L.hemiIntensity * d + 0.22 * t;
+    this.hemi.intensity = L.hemiIntensity * (atm0?.fill ?? 1) * d + (this.pano ? 0.5 : 0.22) * t;
     this.hemi.color.setHex(L.sky).lerp(new THREE.Color(0x3b4a70), t);
     this.hemi.groundColor.setHex(L.ground).lerp(new THREE.Color(0x15141a), t);
     const hazeNow = new THREE.Color(L.haze).lerp(new THREE.Color(0x0c0e14), t);
     (this.scene.fog as THREE.Fog | null)?.color.copy(hazeNow);
     if (this.edge) this.edge.haze = hazeNow;
-    if (this.air) { this.air.uniforms.get('uPanoMix')!.value = this.pano ? d : 0; this.air.uniforms.get('uGlow')!.value = (L.sunGlow ?? 0) * d; (this.air.uniforms.get('uHaze')!.value as THREE.Color).setRGB(...L.horizon, THREE.LinearSRGBColorSpace).multiplyScalar(1.5).lerp(new THREE.Color(0x0c0e14), t); }
+    if (this.air) { this.air.uniforms.get('uPanoMix')!.value = this.pano ? d : 0; this.air.uniforms.get('uGlow')!.value = (L.sunGlow ?? 0) * d; (this.air.uniforms.get('uHaze')!.value as THREE.Color).setRGB(...L.horizon, THREE.LinearSRGBColorSpace).multiplyScalar(1.5).lerp(this.far?.mesh ? NIGHT_AIR : new THREE.Color(0x0c0e14), t); this.air.setLamps(LAMP_FIELD.texture, LAMP_FIELD.box, this.lampNow.copy(LAMP_LIGHT).multiplyScalar(LAMP_GAIN * t)); }
     this.bloom.intensity = this.bloomAllowed ? Math.max(t, L.name === 'Ora blu' ? 0.6 : 0, L.glare ?? 0) * 1.4 : 0;
     this.ao.configuration.intensity = L.aoIntensity * d + 1.2 * t;
     this.grade.set(L.grade, t, this.next);
     if (this.pano && this.air) {
       // (the sun's glow on the air is the sun's colour deepened: warm, and gone with the day)
-      const atm = atmosphereOf(this.lookName, L), c = new THREE.Color(L.sun);
-      this.air.setSunAir(c.lerp(c.clone().multiply(c), 0.5), atm.sunAir * d * L.sunIntensity / 7);
+      const atm = atm0!, c = new THREE.Color(L.sun);
+      this.air.setSunAir(c.lerp(c.clone().multiply(c), 0.5), atm.sunAir * (SHAFTS ? 1 : 1.6) * d * L.sunIntensity / 7);
       this.shafts = atm.shafts && t < 0.5;
       this.far?.setShade(this.sun, this.hemi, t);
     }
@@ -485,6 +497,7 @@ export class Stage {
   }
 
   private tmp = new THREE.Vector3();
+  private lampNow = new THREE.Color();
   /** (?v=next) the look lays shafts: the air reads the sun's shadow map in street views */
   private shafts = false;
   private resizePending = false;

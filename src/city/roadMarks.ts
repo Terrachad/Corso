@@ -103,7 +103,7 @@ export function buildRoadMarks(f: CityFile, ground: GroundBuffers, tramLines: nu
   const nb = neighbours(st);
   const gm = new GroundMap(ground);
   const C = ground.color;
-  const stats: Record<string, number> = { stripKm: 0, laneLineKm: 0, zebras: 0, zebraAtSignals: 0, zebraAtCrossings: 0, crossingNodes: 0, crossingNoRoom: 0, crossingOpen: 0, crossingTaken: 0, stopLines: 0, arrows: 0, busBoxes: 0, teeth: 0 };
+  const stats: Record<string, number> = { stripKm: 0, tramStripKm: 0, tramStations: 0, beddedStations: 0, freeStations: 0, okBedded: 0, laneLineKm: 0, zebras: 0, zebraAtSignals: 0, zebraAtCrossings: 0, crossingNodes: 0, crossingNoRoom: 0, crossingOpen: 0, crossingTaken: 0, stopLines: 0, arrows: 0, busBoxes: 0, teeth: 0 };
 
   /** exact distance to the kerb along a ray (the raster march finds the step, the outline the crossing) */
   const kerb = (x: number, y: number, dx: number, dy: number, max = 25) => { const d = road.ray(x, y, dx, dy, max); return d >= max ? max : Math.max(0, d - 0.25); };
@@ -122,6 +122,25 @@ export function buildRoadMarks(f: CityFile, ground: GroundBuffers, tramLines: nu
     const ax = l[k], az = l[k + 1], bx = l[k + 2], bz = l[k + 3], n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / 2));
     for (let q = 0; q <= n; q++) { const x = ax + ((bx - ax) * q) / n, z = az + ((bz - az) * q) / n, key = tk(x, z); let c = tramCells.get(key); if (!c) tramCells.set(key, (c = [])); c.push(x, z); }
   }
+  /**
+   * The tram bed across the street at a station: from where to where it lies, in metres right of the street's axis
+   * (tx, tz: the street's direction; the granite bed is 1.5 m either side of a track's axis). Null where no track is
+   * within `r` of the station. A track that crosses the street gives a span from kerb to kerb.
+   */
+  const bedSpan = (x: number, z: number, tx: number, tz: number, r: number): [number, number] | null => {
+    const n = Math.ceil((r + 3) / 8);
+    let lo = 1e9, hi = -1e9;
+    for (let i = -n; i <= n; i++) for (let j = -n; j <= n; j++) {
+      const c = tramCells.get(tk(x + i * 8, z + j * 8));
+      if (c) for (let k = 0; k < c.length; k += 2) {
+        const ex = c[k] - x, ez = c[k + 1] - z, al = ex * tx + ez * tz, la = -ex * tz + ez * tx;
+        if (Math.abs(al) > 2.6 || Math.abs(la) > r + 1.5) continue;
+        if (la < lo) lo = la;
+        if (la > hi) hi = la;
+      }
+    }
+    return hi < lo ? null : [lo - 1.45, hi + 1.45];
+  };
   const tramWithin = (x: number, z: number, r: number) => {
     const n = Math.ceil(r / 8);
     for (let i = -n; i <= n; i++) for (let j = -n; j <= n; j++) {
@@ -198,7 +217,9 @@ export function buildRoadMarks(f: CityFile, ground: GroundBuffers, tramLines: nu
     // measure every station
     const half = w / 2;
     const KL = new Float32Array(m), KR = new Float32Array(m), ok = new Uint8Array(m), openL = new Uint8Array(m), openR = new Uint8Array(m);
-    let nOk = 0, nOpenL = 0, nOpenR = 0, nTram = 0;
+    // (beside a tram bed: the tarmac left of it reaches from the left kerb to BL, the tarmac right of it from BR to the right kerb)
+    const BL = new Float32Array(m), BR = new Float32Array(m), bedded = new Uint8Array(m), base = new Uint8Array(m), free = new Uint8Array(m);
+    let nOk = 0, nOpenL = 0, nOpenR = 0, nTram = 0, roomL = 0, roomR = 0;
     for (let k = 0; k < m; k++) {
       const rx = -TZ[k], rz = TX[k];
       let kr = kerb(X[k], Z[k], rx, rz), kl = kerb(X[k], Z[k], -rx, -rz);
@@ -208,18 +229,73 @@ export function buildRoadMarks(f: CityFile, ground: GroundBuffers, tramLines: nu
       KR[k] = kr; KL[k] = kl;
       const tram = tramWithin(X[k], Z[k], half + 1.2);
       if (tram) nTram++;
-      ok[k] = !sharp[k] && !tram && kr > 0.9 && kl > 0.9 && !(openL[k] && openR[k]) && boxDistance(X[k], Z[k]) > 0 && tarmac(X[k], Z[k]) ? 1 : 0;
+      base[k] = !sharp[k] && kr > 0.9 && kl > 0.9 && !(openL[k] && openR[k]) && boxDistance(X[k], Z[k]) > 0 ? 1 : 0;
+      const span = bedSpan(X[k], Z[k], TX[k], TZ[k], Math.max(kl, kr));
+      if (span && span[0] < kr && span[1] > -kl) {
+        bedded[k] = 1; BL[k] = span[0]; BR[k] = span[1];
+        if (base[k]) { roomL += Math.max(0, span[0] + kl); roomR += Math.max(0, kr - span[1]); }
+      }
+      // (lines: only where no track runs near, as before)
+      ok[k] = base[k] && !tram && tarmac(X[k], Z[k]) ? 1 : 0;
       if (ok[k]) { nOk++; nOpenL += openL[k]; nOpenR += openR[k]; }
+      // (a track near whose bed is not in this roadway, beyond a kerb or still ahead: wear kerb to kerb, no lines)
+      free[k] = base[k] && tram && !bedded[k] && tarmac(X[k], Z[k]) ? 1 : 0;
+      if (tram) stats.tramStations++;
+      if (bedded[k]) stats.beddedStations++;
+      if (free[k]) stats.freeStations++;
+      if (ok[k] && bedded[k]) stats.okBedded++;
     }
-    if (nOk < 3) continue;
-    // metres to the nearest station that carries nothing: lines stop there, wear fades toward it and toward the ends
-    const D = new Float32Array(m).fill(1e9);
-    for (let k = 0; k < m; k++) if (!ok[k]) D[k] = 0;
-    for (let k = 1; k < m; k++) D[k] = Math.min(D[k], D[k - 1] + (U[k] - U[k - 1]));
-    for (let k = m - 2; k >= 0; k--) D[k] = Math.min(D[k], D[k + 1] + (U[k + 1] - U[k]));
+    // What carries wear. A station with a tram bed in it carries a ribbon on the tarmac beside the bed: the wider
+    // side all along this street (`main`, one run with the stretches that have no bed), and the other side as a
+    // run of its own. A side needs 1.6 m of tarmac: a cover is never cut by the bed's edge.
+    const SIDE = 1.6, mainRight = roomR >= roomL;
+    // (mode: 0 nothing, 1 kerb to kerb, 2 beside the bed)
+    const mode = new Uint8Array(m), ML = new Float32Array(m), MR = new Float32Array(m), ok2 = new Uint8Array(m), SL = new Float32Array(m), SR = new Float32Array(m);
+    let nWear = 0;
+    for (let k = 0; k < m; k++) {
+      ML[k] = KL[k]; MR[k] = KR[k];
+      if (!bedded[k]) { mode[k] = ok[k] || free[k] ? 1 : 0; nWear += mode[k]; continue; }
+      if (!base[k]) continue;
+      const rx = -TZ[k], rz = TX[k];
+      const side = (right: boolean): [number, number] | null => {
+        const from = right ? BR[k] : -KL[k], to = right ? KR[k] : BL[k];
+        if (to - from < SIDE) return null;
+        const mid = (from + to) / 2;
+        return tarmac(X[k] + rx * mid, Z[k] + rz * mid) ? [from, to] : null;
+      };
+      const a = side(mainRight), b = side(!mainRight);
+      if (a) { mode[k] = 2; ML[k] = -a[0]; MR[k] = a[1]; nWear++; }
+      if (b) { ok2[k] = 1; SL[k] = -b[0]; SR[k] = b[1]; nWear++; }
+    }
+    if (nWear < 3) continue;
+    // Which neighbours a ribbon joins (`joins(k)`: station k - 1 to station k). Never across a bed: not where the
+    // ribbon changes from the whole street to the side of a bed, not to a station whose kerb-to-kerb edges lie over
+    // a bed, not where the bed's edge steps sideways by more than 0.7 m from one station to the next (a track
+    // joining, or leaving the street at an angle).
+    const STEP_MAX = 0.7;
+    const overBed = (k: number) => bedded[k] === 1 && mode[k] !== 2;
+    const joinsMain = (k: number) => {
+      const a = mode[k - 1] === 2, b = mode[k] === 2;
+      if (a !== b || overBed(k - 1) || overBed(k)) return false;
+      return !a || Math.abs(mainRight ? ML[k] - ML[k - 1] : MR[k] - MR[k - 1]) <= STEP_MAX;
+    };
+    const joinsSide = (k: number) => ok2[k - 1] === 1 && ok2[k] === 1 && Math.abs(mainRight ? SR[k] - SR[k - 1] : SL[k] - SL[k - 1]) <= STEP_MAX;
+    // metres to the nearest station that carries nothing: wear fades toward it and toward the ends (and to nothing
+    // at the last station before a ribbon breaks off, so that no edge of it shows)
+    const away = (dead: (k: number) => boolean) => {
+      const D = new Float32Array(m).fill(1e9);
+      for (let k = 0; k < m; k++) if (dead(k)) D[k] = 0;
+      for (let k = 1; k < m; k++) D[k] = Math.min(D[k], D[k - 1] + (U[k] - U[k - 1]));
+      for (let k = m - 2; k >= 0; k--) D[k] = Math.min(D[k], D[k + 1] + (U[k + 1] - U[k]));
+      return D;
+    };
+    const D = away((k) => !mode[k] || (k > 0 && !joinsMain(k)) || (k + 1 < m && !joinsMain(k + 1)));
+    // (lines stop at the nearest station that carries none)
+    const DL = away((k) => !ok[k]);
+    const D2 = away((k) => !ok2[k] || (k > 0 && !joinsSide(k)) || (k + 1 < m && !joinsSide(k + 1)));
 
     // the lines of this street: v = lat0 + i * L for i in [iLo, iHi] (none when iHi < iLo)
-    const pick = (A: Float32Array) => { const s: number[] = []; for (let k = 0; k < m; k++) if (ok[k]) s.push(A[k]); s.sort((p, q) => p - q); return s[Math.floor(s.length * 0.2)]; };
+    const pick = (A: Float32Array) => { const s: number[] = []; for (let k = 0; k < m; k++) if (ok[k]) s.push(A[k]); s.sort((p, q) => p - q); return s.length ? s[Math.floor(s.length * 0.2)] : half; };
     const kl = pick(KL), kr = pick(KR);
     let lat0 = 0, L = 1, iLo = 1, iHi = 0, solid = 0;
     const onTracks = nTram > m * 0.3;
@@ -234,6 +310,8 @@ export function buildRoadMarks(f: CityFile, ground: GroundBuffers, tramLines: nu
         iLo = Math.ceil((-kl + margin - lat0) / L - 1e-6); iHi = Math.floor((kr - margin - lat0) / L + 1e-6);
       }
     }
+    // (and only on a street with three stations that carry them: one or two would leave a stub of a dash)
+    if (nOk < 3) { iLo = 1; iHi = 0; }
     const lines = iHi >= iLo;
     // an edge line where no car can park between the lane and the kerb (main streets only)
     let edge = 0;
@@ -243,20 +321,33 @@ export function buildRoadMarks(f: CityFile, ground: GroundBuffers, tramLines: nu
     }
     const seed = Math.floor(rand(ri * 7919 + 17) * 1024) / 1024;
     const b4 = [lat0, L, iLo, iHi], flagsOut = solid + edge * 2;
-    let run = -1;
-    for (let k = 0; k < m; k++) {
-      const live = D[k] > 0 || (k > 0 && D[k - 1] > 0) || (k + 1 < m && D[k + 1] > 0);
-      if (!live) { run = -1; continue; }
-      const rx = -TZ[k], rz = TX[k];
-      const wl = KL[k] + 0.05, wr = KR[k] + 0.05;
-      // a.z: lines live here (1) or not; c.w: how much of the wear shows (fades over 8 m, and at the street's ends)
-      const endFade = Math.min(1, Math.min(U[k], U[m - 1] - U[k]) / 8);
-      const a4 = [KL[k], KR[k], D[k] > 0 ? 1 : 0, seed];
-      const c4 = [flagsOut, cA, cB, Math.min(1, D[k] / 8) * endFade];
-      const i0 = strip.v(X[k] - rx * wl, Z[k] - rz * wl, U[k], -wl, a4, b4, c4, openL[k], openR[k]), i1 = strip.v(X[k] + rx * wr, Z[k] + rz * wr, U[k], wr, a4, b4, c4, openL[k], openR[k]);
-      if (run >= 0) { strip.idx.quad(run, run + 1, i1, i0); stats.stripKm += (U[k] - U[k - 1]) / 1000; if (lines) stats.laneLineKm += ((U[k] - U[k - 1]) * (iHi - iLo + 1)) / 1000; }
-      run = i0;
-    }
+    // one ribbon: `L`, `Rt` its edges (metres left and right of the axis), `oL`, `oR`: 1 where that edge is not a kerb
+    const ribbon = (Dw: Float32Array, L: Float32Array, Rt: Float32Array, oL: (k: number) => number, oR: (k: number) => number, sd: number, withLines: boolean, joins: (k: number) => boolean) => {
+      let run = -1;
+      const carries = (k: number) => Dw[k] > 0 || (withLines && DL[k] > 0);
+      for (let k = 0; k < m; k++) {
+        const lineLive = withLines && DL[k] > 0;
+        const live = carries(k) || (k > 0 && joins(k) && carries(k - 1)) || (k + 1 < m && joins(k + 1) && carries(k + 1));
+        if (!live) { run = -1; continue; }
+        if (k > 0 && !joins(k)) run = -1;
+        const rx = -TZ[k], rz = TX[k];
+        const wl = L[k] + 0.05, wr = Rt[k] + 0.05;
+        // a.z: lines live here (1) or not; c.w: how much of the wear shows (fades over 8 m, and at the street's ends)
+        const endFade = Math.min(1, Math.min(U[k], U[m - 1] - U[k]) / 8);
+        const a4 = [L[k], Rt[k], lineLive ? 1 : 0, sd];
+        const c4 = [flagsOut, cA, cB, Math.min(1, Dw[k] / 8) * endFade];
+        const i0 = strip.v(X[k] - rx * wl, Z[k] - rz * wl, U[k], -wl, a4, b4, c4, oL(k), oR(k)), i1 = strip.v(X[k] + rx * wr, Z[k] + rz * wr, U[k], wr, a4, b4, c4, oL(k), oR(k));
+        if (run >= 0) {
+          strip.idx.quad(run, run + 1, i1, i0); stats.stripKm += (U[k] - U[k - 1]) / 1000;
+          if (!withLines || mode[k] === 2) stats.tramStripKm += (U[k] - U[k - 1]) / 1000;
+          if (lines && (lineLive || (withLines && DL[k - 1] > 0))) stats.laneLineKm += ((U[k] - U[k - 1]) * (iHi - iLo + 1)) / 1000;
+        }
+        run = i0;
+      }
+    };
+    ribbon(D, ML, MR, (k) => (mode[k] === 2 && mainRight ? 1 : openL[k]), (k) => (mode[k] === 2 && !mainRight ? 1 : openR[k]), seed, true, joinsMain);
+    // (the other side of the bed: its own covers and patches)
+    if (ok2.some((v) => v === 1)) ribbon(D2, SL, SR, (k) => (mainRight ? openL[k] : 1), (k) => (mainRight ? 1 : openR[k]), ((seed * 1024 + 517) % 1024) / 1024, false, joinsSide);
   }
 
   // =====================================================================================================

@@ -4,6 +4,7 @@ import type { Streets } from '../sim/streets';
 import { lampPost } from './props';
 import { getModel } from './vehicles';
 import { kerbDistance, settle, type Raster } from '../city/streetRules';
+import { LAMP_FIELD, bakeLampField } from './world/lampField';
 import { KIT_Y, type StreetKitBatches } from './models/streetKit';
 
 const glowMaterial = (color: number, uNight: { value: number }, shape: 'pool' | 'beam') =>
@@ -38,7 +39,8 @@ const glowMaterial = (color: number, uNight: { value: number }, shape: 'pool' | 
           float along = vUv.x;
           float spread = mix(0.12, 0.5, along);
           float across = abs(vUv.y - 0.5) / spread;
-          float a = (1.0 - smoothstep(0.55, 1.0, across)) * (1.0 - along) * smoothstep(0.0, 0.08, along) * uNight * 0.5;
+          // (a pool of light on the road, brightest a few metres ahead and thinning to nothing: never a hard-edged wedge)
+          float a = exp(-across * across * 2.6) * pow(1.0 - along, 1.6) * smoothstep(0.0, 0.14, along) * uNight * 0.34;
           if (a < 0.003) discard;
           gl_FragColor = vec4(uColor * a, a);
         }`,
@@ -97,6 +99,8 @@ export function streetLamps(st: Streets, uNight: { value: number }, raster: Rast
   const pools = new THREE.InstancedMesh(geo, glowMaterial(0xffb066, uNight, 'pool'), n + nh);
   const posts = new THREE.InstancedMesh(getModel('lamp') ?? lampPost(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.3 }), n);
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1);
+  /** where each lamp's light falls from: x, z */
+  const lights: number[] = [];
   for (let i = 0; i < n; i++) {
     const a = heads[i];
     const lx = spots[i * 2] + Math.cos(a) * 1.9, lz = spots[i * 2 + 1] + Math.sin(a) * 1.9;
@@ -104,6 +108,7 @@ export function streetLamps(st: Streets, uNight: { value: number }, raster: Rast
     // just above the raised pavements (15 cm): level with them, pool and paving fought for the same depth
     m.makeScale(s, 1, s).setPosition(lx, 0.2, lz);
     pools.setMatrixAt(i, m);
+    lights.push(lx, lz);
     q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), -a);
     p.set(spots[i * 2], 0, spots[i * 2 + 1]);
     posts.setMatrixAt(i, m.compose(p, q, one));
@@ -112,7 +117,11 @@ export function streetLamps(st: Streets, uNight: { value: number }, raster: Rast
   for (let i = 0; i < nh; i++) {
     const s = 17 + ((i * 7919) % 5);
     pools.setMatrixAt(n + i, m.makeScale(s, 1, s).setPosition(hung[i * 2], 0.06, hung[i * 2 + 1]));
+    lights.push(hung[i * 2], hung[i * 2 + 1]);
   }
+  // (the redesign's desktop tier: the lamps' light is laid by the air pass from one picture of the whole map, on
+  // stone, cars and house fronts alike, and the pools are not drawn)
+  if (LAMP_FIELD.inAir) { bakeLampField(lights); pools.count = 0; }
   // (with the kit the posts are drawn from its batch; this mesh then only holds where they stand)
   if (kit?.tall.has('lampione')) posts.visible = false;
   pools.renderOrder = -3;
@@ -127,7 +136,7 @@ export class Headlights {
   private m = new THREE.Matrix4();
   private q = new THREE.Quaternion();
   private p = new THREE.Vector3();
-  private s = new THREE.Vector3(18, 1, 9);
+  private s = new THREE.Vector3(26, 1, 11);
   private static UP = new THREE.Vector3(0, 1, 0);
 
   constructor(capacity: number, uNight: { value: number }) {

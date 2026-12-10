@@ -404,7 +404,10 @@ export const WALLS_COLOR = /* glsl */ `#include <color_fragment>
             vec2 lampAt = (fract(vec2(hp.x / 1.5, hp.z / 1.7)) - 0.5) * vec2(1.5, 1.7);
             if (tr >= rdep - 1e-3) {
               float drop = H - hp.y;
-              lit = 0.22 + 1.5 * exp(-pow(lampAt.x / (0.2 + 0.42 * drop), 2.0)) * exp(-drop * 0.5);
+              // (a downlight throws a scallop down the wall behind it: a cone with a hard rim that opens as it falls,
+              // brightest just under its lamp. Soft and wide, as first drawn, the scallops ran together into an even wash)
+              float cone = 1.0 - smoothstep(-0.06, 0.06, abs(lampAt.x) - 0.38 * max(drop - 0.22, 0.0));
+              lit = 0.18 + cone * (0.5 + 2.2 * exp(-drop * 0.9)) * step(0.22, drop);
               room = paint * 0.8;
               if (shop) {
                 // shelving along the back wall: uprights, boards 40 cm apart, and on each board the stock of one
@@ -451,8 +454,11 @@ export const WALLS_COLOR = /* glsl */ `#include <color_fragment>
             // by day a room is far darker than the street; a shop has its lights on; at night some rooms are lit
             float litRoom = step(0.55, hash12(vec2(bay, s) + seedRow * 1.7));
             float day = shop ? 0.24 : 0.12;
-            float lamp = shop ? 0.3 : litRoom * (0.9 + 0.8 * h2);    // (a shop's light is laid by its lamps above: evenly lit, the pane is a white sheet)
-            vec3 inside = room * fall * (day * (1.0 - uNight) + lamp * uNight * 1.6) * mix(vec3(1.0), vec3(1.0, 0.82, 0.6), shop ? mix(0.12, 0.6, uNight) : uNight);
+            float lamp = shop ? 0.42 : litRoom * (0.9 + 0.8 * h2);    // (a shop's light is laid by its lamps above: evenly lit, the pane is a white sheet)
+            // (at night a shop is a warm room under its lamps, not a grey sheet: lamp-white of about 2800 K, and the
+            // depth of the room kept, since its lamps light the back as much as the front)
+            if (shop) fall = mix(fall, exp(-tr * 0.06), uNight);
+            vec3 inside = room * fall * (day * (1.0 - uNight) + lamp * uNight * 1.6) * mix(vec3(1.0), shop ? vec3(1.0, 0.78, 0.52) : vec3(1.0, 0.82, 0.6), shop ? mix(0.12, 0.8, uNight) : uNight);
             // (lit cloth glows from the room at night)
             // (what the glass mirrors it does not let through: the room fades as the pane is seen more along itself)
             float fres = pow(1.0 - clamp(-Vt.z, 0.0, 1.0), 5.0);
@@ -533,7 +539,11 @@ export const WALLS_COLOR = /* glsl */ `#include <color_fragment>
     // ---------------- roofs
     vec2 c = vFacade.xy;
     float bseed = fract(vFacade.z * 7.31 + kind * 0.13);
-    float weather = 0.84 + 0.22 * rnoise(vWorld.xz * 0.11 + bseed * 37.0) + 0.08 * (rnoise(vWorld.xz * 0.9) - 0.5);
+    // (value noise read finer than about two pixels only beats against them: each scale gives way to its mean
+    // before it gets there)
+    float fwM = max(fwidth(vWorld.x), fwidth(vWorld.z));
+    float k09 = 1.0 - smoothstep(0.25, 0.5, fwM * 0.9), k19 = 1.0 - smoothstep(0.25, 0.5, fwM * 1.9), k05 = 1.0 - smoothstep(0.25, 0.5, fwM * 0.5);
+    float weather = 0.84 + 0.22 * rnoise(vWorld.xz * 0.11 + bseed * 37.0) + 0.08 * k09 * (rnoise(vWorld.xz * 0.9) - 0.5);
     if (kind < 21.5) {
       // coppi from the packed array at their true size, laid along the eave. A roof is one of two makes (the
       // photographed new tile or the old, lichened one), keeps its own clay, and has been patched, sooted and
@@ -554,7 +564,13 @@ export const WALLS_COLOR = /* glsl */ `#include <color_fragment>
       float wide = max(length(tgx), length(tgy)) * 5.66;
       tgx = mix(tgx, vec2(wide, 0.0), far); tgy = mix(tgy, vec2(0.0, wide), far);
       LookSample t = lookUnpack(textureGrad(uBuildC, vec3(tuv, lay), tgx, tgy), textureGrad(uBuildN, vec3(tuv, lay), tgx, tgy));
-      vec3 rel = clamp(t.color / mix(vec3(0.3108, 0.0864, 0.0269), vec3(0.2556, 0.1873, 0.1307), old), 0.35, 2.0);
+      // (the photograph is lit unevenly across itself, so laid edge to edge its copies made a grid of squares a
+      // shade apart every 1.4 or 2.5 m, and seen along a roof the grid beat as bands. Near, the tiles are taken
+      // against the picture's own mean over a quarter of it (the 4 x 4 level of 1024); where the rows have gone to
+      // their mean the picture has nothing left to give but that grid, and gives way: what varies at the scale of a
+      // roof is the world's noise below)
+      vec3 local = textureLod(uBuildC, vec3(tuv, lay), 8.0).rgb;
+      vec3 rel = mix(clamp(t.color / max(local, vec3(0.004)), 0.35, 2.0), vec3(1.0), far);
       float nearT = 1.0 - smoothstep(0.02, 0.09, fwT);
       vec3 clay = diffuseColor.rgb * (0.78 + 0.34 * fract(bseed * 11.7));
       clay = mix(clay, vec3(lumw(clay)) * vec3(1.12, 0.97, 0.84), 0.3 + 0.25 * old);        // sun-bleached, dusty
@@ -562,14 +578,14 @@ export const WALLS_COLOR = /* glsl */ `#include <color_fragment>
       // relaid patches in a fresher clay; soot and lichen in drifts, heavier toward the eave where water stands
       float relaid = smoothstep(0.62, 0.7, rnoise(vWorld.xz * 0.16 + bseed * 11.0));
       clay = mix(clay, clay * vec3(1.16, 1.03, 0.9), relaid * 0.6);
-      float drift = smoothstep(0.35, 0.8, rnoise(vWorld.xz * vec2(0.5, 0.21) + bseed * 37.0) * 0.7 + 0.3 * rnoise(vWorld.xz * 1.9));
+      float drift = smoothstep(0.35, 0.8, mix(0.5, rnoise(vWorld.xz * vec2(0.5, 0.21) + bseed * 37.0), k05) * 0.7 + 0.3 * mix(0.5, rnoise(vWorld.xz * 1.9), k19));
       float eave = kind < 20.5 ? 1.0 - smoothstep(0.0, 2.2, c.y) : 0.0;
       clay = mix(clay, clay * 0.5 + vec3(0.02, 0.022, 0.016), clamp(drift * (0.3 + 0.45 * fract(bseed * 3.1)) + eave * 0.3, 0.0, 0.8));
       diffuseColor.rgb = clay * weather;
       gTn = normalize(vec3(t.normal.xy * 1.2 * nearT, 1.0));
       gRough = clamp(t.rough + 0.1 * (1.0 - nearT), 0.65, 1.0);
     } else if (kind < 22.5) {
-      diffuseColor.rgb *= weather * (0.95 + 0.08 * (rnoise(vWorld.xz * 2.7) - 0.5));
+      diffuseColor.rgb *= weather * (0.95 + 0.08 * (1.0 - smoothstep(0.25, 0.5, fwM * 2.7)) * (rnoise(vWorld.xz * 2.7) - 0.5));
     } else {
       float seam = fract(vWorld.x / 0.6);
       float fw2 = fwidth(vWorld.x / 0.6);

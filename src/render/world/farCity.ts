@@ -17,6 +17,7 @@ export class FarCity {
   private hole = new THREE.Vector3(0, 0, 0);
   private tone = new THREE.Vector3(1, 1, 1);
   private shade = new THREE.Vector3(0.25, 0.27, 0.32);
+  private night = { value: 0 };
   counts: FarBuffers['counts'] | null = null;
 
   /** `sun`: the unit vector toward the sun, as the stage keeps it (the far city's shadows are laid along it) */
@@ -51,6 +52,7 @@ export class FarCity {
     const up = Math.max(this.sun.y, 0.05);
     const a = [hemi.color.r, hemi.color.g, hemi.color.b].map((c) => c * hemi.intensity), d = [sun.color.r, sun.color.g, sun.color.b].map((c) => c * sun.intensity * up);
     this.shade.set(a[0] / (a[0] + d[0]), a[1] / (a[1] + d[1]), a[2] / (a[2] + d[2])).lerp(ONE, night);
+    this.night.value = night;
   }
 
   /** where the camera is, and how far from it the mapped prisms are left out */
@@ -63,6 +65,7 @@ export class FarCity {
       sh.uniforms.uFarTone = { value: this.tone };
       sh.uniforms.uFarShade = { value: this.shade };
       sh.uniforms.uFarSun = { value: this.sun };
+      sh.uniforms.uFarNight = this.night;
       sh.uniforms.uFarBounds = { value: new THREE.Vector4(...bounds) };
       sh.vertexShader = sh.vertexShader
         .replace('#include <common>', '#include <common>\nvarying vec3 vFarW; varying vec3 vFarN; uniform vec3 uFarSun;')
@@ -76,7 +79,10 @@ export class FarCity {
           if (farShadow) { mvPosition.xyz *= 0.997; gl_Position = projectionMatrix * mvPosition; }`);
       sh.fragmentShader = sh.fragmentShader
         .replace('#include <common>', `#include <common>\n${paint}`)
+        .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance += farEmit * uFarNight;')
         .replace('#include <color_fragment>', /* glsl */ `
+          vec3 farEmit = vec3(0.0);
+          farLamp = 0.0;
           {
             float kind = vColor.a;
             vec2 toCam = vFarW.xz - uFarHole.xy;
@@ -84,6 +90,7 @@ export class FarCity {
             if (kind < 0.25) {
               // (a mapped building's prism: left out where the roofs are cut away round the car)
               if (dot(toCam, toCam) < uFarHole.z * uFarHole.z) discard;
+              if (uFarNight > 0.0 && abs(vFarN.y) < 0.3) farEmit = farRooms();
             } else if (kind < 0.44) {
               // (a shadow: the ground with the sun taken off it; never over the mapped city, which has its own)
               if (vFarW.x > uFarBounds.x && vFarW.x < uFarBounds.z && vFarW.z > uFarBounds.y && vFarW.z < uFarBounds.w) discard;
@@ -106,8 +113,11 @@ export class FarCity {
                 alb *= mix(mix(1.0, 0.4, pane), 0.87, smoothstep(0.9, 2.2, fine)) * (vFarW.y < 3.6 ? 0.72 : 1.0);
                 // (plaster seen across a kilometre of air is paler and greyer than its paint)
                 alb = mix(alb, vec3(dot(alb, vec3(0.3, 0.5, 0.2))), 0.3) * 0.82;
+                if (uFarNight > 0.0) farEmit = farRooms();
               }
             }
+            // (the painted streets' lamps: their light on the roadway, as the mapped streets have it from the air pass)
+            farEmit += vec3(1.0, 0.66, 0.34) * 0.013 * farLamp;
             diffuseColor.rgb = alb * uFarTone;
           }`);
     };
@@ -120,7 +130,9 @@ export class FarCity {
 // fine for the screen.
 const paint = /* glsl */ `
 uniform vec3 uFarHole; uniform vec3 uFarTone; uniform vec4 uFarBounds; uniform vec3 uFarSun; uniform vec3 uFarShade;
-varying vec3 vFarW; varying vec3 vFarN;
+varying vec3 vFarW; varying vec3 vFarN; uniform float uFarNight;
+/** how much of this place of the painted ground is a street under lamps (written by farGround) */
+float farLamp;
 float farRand(int n) {
   uint h = uint(n);
   h = (h ^ (h >> 16)) * 0x45d9f3bu; h = (h ^ (h >> 16)) * 0x45d9f3bu;
@@ -132,6 +144,16 @@ float farNoise(vec2 p) {
   float a = farRand(c.x * 7349 + c.y * 3571 + 77), b = farRand((c.x + 1) * 7349 + c.y * 3571 + 77);
   float d = farRand(c.x * 7349 + (c.y + 1) * 3571 + 77), e = farRand((c.x + 1) * 7349 + (c.y + 1) * 3571 + 77);
   return mix(mix(a, b, f.x), mix(d, e, f.x), f.y);
+}
+/** a house front at night: one room in four is lit, each its own warmth; their mean where the rows are too fine to draw */
+vec3 farRooms() {
+  float u = dot(vFarW.xz, normalize(vec2(-vFarN.z, vFarN.x))), fine = fwidth(u) + fwidth(vFarW.y);
+  vec2 g = vec2(u / 2.7, vFarW.y / 3.3 - 0.12), w = abs(fract(g) - 0.5);
+  float pane = (1.0 - smoothstep(0.2, 0.24, w.x)) * (1.0 - smoothstep(0.24, 0.28, w.y)) * step(3.6, vFarW.y);
+  int id = int(floor(g.x)) * 7349 + int(floor(g.y)) * 3571 + int(floor(vFarN.x * 3.0)) * 131;
+  float r = farRand(id + 5);
+  vec3 lamp = mix(vec3(1.0, 0.62, 0.3), vec3(1.0, 0.86, 0.66), farRand(id + 9)) * (0.25 + 0.5 * farRand(id + 3));
+  return mix(lamp * pane * step(r, 0.26), vec3(1.0, 0.72, 0.42) * 0.024 * step(3.6, vFarW.y), smoothstep(0.9, 2.2, fine));
 }
 vec2 farSeed(ivec2 c, out int h) {
   h = c.x * 7349 + c.y * 3571;
@@ -214,5 +236,6 @@ vec3 farGround(vec2 p) {
   float n = farNoise(p / 1900.0) * 0.65 + farNoise(p / 620.0 + 7.0) * 0.35;
   float built = 1.0 - smoothstep(3000.0, 9000.0, e + (n - 0.5) * 7000.0);
   built = max(built, smoothstep(0.74, 0.8, farNoise(p / 1300.0 + 31.0)) * 0.9);
+  farLamp = mix(1.0 - smoothstep(-px, px, d), 0.3, smoothstep(14.0, 50.0, px)) * built;
   return mix(field, town, built);
 }`;

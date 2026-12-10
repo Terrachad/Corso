@@ -2269,6 +2269,102 @@ Views used this sitting, as `{ cam: [x, z, distance, polar, azimuth] }`: towers 
 -600, -1120, 90, 1.15, 30; lids -562.9, -1076.5 and -576.1, -1009.4 with 19, 1.15, 90 (driving height) or
 4, 0.4, 0 (close); shops `{ at: A, follow: { d: 12, p: 1.45, az: 1.25 } }` at night. `mk.js` gained `night(on)`.
 
+### 9.4v The look, seventh sitting (2026-12-10): the edge's fade seen, tram streets, roofs, setts, shops, blue
+
+Seven loads at 1891 x 884, each shot A first: `?v=next&lw=-blind` at HEAD (the "before" of everything below and
+its own link check), `?v=next` with the changes, `?v=next` again after the roofs and shops were taken further,
+`?v=next&look=blue`, then `?lw=-walls`, `?lw=-blind` and the classic app on the tree as committed. Every program
+linked in every load (`broken()` empty: 90, 123, 90, 133, 90, 90 and 73 programs counted) and the console read
+clean in each. Frames are `review/v1-*` (before) to `v8-*`; every sheet named here was opened.
+
+**1. The edge's fade, seen** (`mk.js` gained `fade(near, far)`: holds `STREAM_FADE` at that ring round the view's
+centre; `fade()` gives it back to the stream). Held at 150 to 400 m and shot from 30 m over the roofs at A against
+the free edge (`v-crop-f3z.jpg`, full size): the far blocks thin out pixel by pixel and the far city's plain prism
+shows through each, a flat tan box where the block had its roofs and fronts; held at 100 to 150 m
+(`v-crop-f3g.jpg`, `v-crop-f5.jpg`) everything past 150 m is prisms. So the lines work and the thinning is a
+screen-fixed dither: still it reads as a ghost; moving, the dots stay on the screen while the block slides under
+them. At the edge's real distance (1.2 to 1.44 km in a street view, in haze) that is a band a few pixels high.
+- Shadows, by numbers: a street view's shadow map is 150 m either side of a point 110 m ahead of the camera, its
+  depth 10 to 900 m from a sun placed 420 m out, so nothing beyond about 480 m casts into it; the edge is 1.2 km
+  off. In the city views (camera 160 m and more) the map widens with the distance (573 m at 600 m, 1 618 m at
+  1 700 m, read from the app), and blocks between the edge and the reach, discarded in colour, still cast. Where
+  they stand the far city's prism stands too (it casts nothing), so the shadow belongs to what is seen there;
+  only while a climb unrolls the city can a block's shadow reach past its prism. No change was made. The
+  viale at H with everything past 150 m gone (`v-crop-f5.jpg`) shows no shadow without a caster.
+- The climb's jobs (`_milano-look-tools/jobs-climb.json`) now drive the rig by `frame(d, p)` as well as the
+  distance (alone, the rig eased back to 19 m each frame), and log the uniform; tried in a tab by stepping:
+  the rig follows and the edge grows. The run on the live harness: see below.
+- Links: `?lw=-blind` (at HEAD and as committed), `?lw=-walls` and the classic app, each with towers, a night
+  view and shops drawn before counting.
+
+**2. Tram streets** (`ede9580`, `src/city/roadMarks.ts`). The last lead's edit was sound and is kept: a station
+with a tram bed in its roadway carries a strip on the tarmac beside the bed (1.6 m at least, so a cover's collar
+is never cut). Added to it: a ribbon never joins across a bed (not where it changes from kerb-to-kerb to the side
+of a bed, not to a station whose kerbs lie over a bed, not where the bed's edge steps more than 0.7 m from one
+station to the next) and its wear fades to nothing at each break; a track near whose bed is not in the roadway
+(beyond a kerb, or still ahead) leaves the street its wear but not its lines; lines need three stations that carry
+them (one or two left a stub of a dash). Proved offline first (`_milano-look-tools/scan/marks.ts`, HEAD against the
+tree on the real map): zebras, stop lines and the zebra ends (`crossings`) identical; painted line metres 75.51 km
+against 75.43 (80 m of stubs and of lines over beds gone); plans with the beds drawn under the strips
+(`v-plan-h.jpg`, `v-plan-h2.jpg`, `v-plan-s.jpg`): nothing lies on a bed. In the app: H's lane from above,
+before | after (`v-pair-h.jpg`, lower row: a patch, sealed cracks), and from the driving height a cover in the
+lane (`v2-hl1.jpg`) and the twin carriageway beside its bed with a double cover, a drain, lids at the bed's edge
+(`v2-hl4.jpg`). S is setts, so it gains nothing. The overlapping twin ways of H's viale (two OSM ways of 24 m, 4 m
+apart) each lay their own strip, so there the wear is drawn twice; a map matter.
+- Cost: strip triangles 106 098 to 119 504 (+12.7 %), 20 km of new strip; 400 m tiles with strips 130 to 132:
+  two tram-only tiles at the map's edge (5, 2 with 48 triangles; -6, 2 with 55) add a draw call each when in
+  view, none in the shadow pass (strips cast nothing); at 800 m cells, none. The marks' build, run offline: 1.04 to 1.24 s.
+
+**3. Roofs** (`5824e87`). The banding was found by taking the roof's shader apart in the app (one recompile per
+guess, no reload): not the sun's shadow (off: bands stay), not the ambient occlusion, the air, the environment
+or the roof's noise; with the colour flat the bands went, and with the photograph's colour left out they went. The
+coppi picture is lit unevenly across itself, so its copies make a grid of squares a shade apart every 1.4 or
+2.5 m: a checker on a near roof (`v-crop-n1.jpg`, left), soft bands on a far one seen along (`v-crop-rf1-v5.jpg`,
+left, the flat roof and the dark slope). Now the tiles are taken against the picture's own mean over a quarter of
+it (a second, fixed-level read), and where the rows have gone to their mean (`far`) the picture gives way to the
+roof's noise in world metres; the finer scales of that noise also give way before two pixels (a filter; they were
+not the cause). After: `v-crop-n1.jpg` right (tiles each their own, no grid) and `v-crop-rf1-v5.jpg` right (no
+bands). Cost: one fetch of the colour array at a fixed level on a tiled roof's fragment, a `fwidth`.
+
+**4. Setts in sun** (`1811527`). Before, the fans at S read one honey-terracotta, cube for cube (`v-crop-setts.jpg`,
+left, full size). Each cube now keeps its difference from the picture's mean hue, laid on a violet grey: grey, rose
+and violet-brown stones, warmed by the sun, the grade untouched (`v-crop-setts.jpg` right, `v-pair-setts.jpg`).
+The relaid fields read a darker red-brown now. Cost: a division and a mix.
+
+**5. Shops at night** (`79369d8`). Before, a lit shop was a grey sheet with a counter (`v-crop-nshops.jpg` left).
+Each downlight now throws a scallop down the back wall, a hard-rimmed cone that opens as it falls (the soft wide
+ones of 9.4u ran together into an even wash); the light is a warmer white (about 2800 K), stronger, and the back
+keeps its light (`v-crop-nshops2.jpg`: left before, right after; the whole night frame is darker in the later load
+for reasons outside the shops). Closer to rooms, not there: there is no light on the pavement in front of a lit
+shop, which is the strongest cue a real one gives (that is the night lights' work, `nightLights.ts`).
+
+**6. The blue hour** (`be08c2f`). From `?look=blue` (`v-pair-blue.jpg`: A, Z, H; `v-crop-blue-f3.jpg`: F3): its
+shade, which is all of it with the sun at 3 degrees, went to black under the older contrast line, and the thick
+default air turned the city an orange murk from above. Under `hot` it now takes the pivot curve (a little warm),
+a brighter, greyer sky light, a warm bounce, the last sun on the roofs, a thin air and the filmic curve: a slate
+blue street under warm fronts and a glowing end to each street; from F3 the roofs warm, the streets blue. A look
+set with `stage.setLook` draws its leaves a frame late (programs compile): shoot twice.
+
+**7. Not changed.** The grime mask's sideways tiling: close up along fronts at A and in the street west of it,
+from 9 to 45 m (`v1-wall*.jpg`, `v1-foot.jpg`, `v8-wall-s*.jpg`), no repeat of the foot's 3.4 m or the blotches'
+9 m could be followed (the rusticated bases cover most feet). A second read at another width, crossfaded in
+fields, is written and compiled but not in the tree: `_milano-look-tools/wip-walls-grime.patch`.
+
+**Still wrong, or not known.**
+- The fade is a dither fixed to the screen; a block thins to a plain tan prism. At 1.2 km it is a few pixels;
+  in a climb it is wider. Not changed (the dither is the world lead's `STREAM_FADE`, the prisms `farCity.ts`).
+- Tram-street wear is drawn twice where two ways overlap (H's viale).
+- Shops: no light on the pavement in front. Night as a whole reads grey and flat (outside these files).
+- The fans and the tram bed in motion, and the climb in real time: on the live harness, below.
+
+**Hand-off.** (1) The harness runs below, if not yet read. (2) Light from a lit shop onto the pavement, with the
+night lights' owner. (3) The towers' crowns and entrance storeys, the Pirelli's own plan (9.4u). (4) If a
+grime repeat is ever seen, the patch above. Views added: the fade over the roofs at A `{ cam: [-634, -1160, 100,
+1.3, 103.3] }`; H's lane from above `{ cam: [1200, 1388, 12, 0.55, 111.7] }` and at the driving height
+`{ cam: [1199.5, 1399.3, 19, 1.15, 111.7] }`; the setts close `{ cam: [-404, 129, 7, 0.95, -4] }`; a near roof
+`{ cam: [-416, -803, 40, 0.75, 200] }`; shops at night `{ at: A, follow: { d: 7, p: 1.52, az: 1.5 } }`.
+Tools: `scan/marks.ts` (`npx tsx marks.ts x,z,R[,r] [dump|plot name]`), `vcrop.mjs` (side by side crops).
+
 ### 9.5 Revised plan
 
 | # | Step | Files | Accept on |

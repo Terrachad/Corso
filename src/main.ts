@@ -632,12 +632,14 @@ function boot(build: CityBuild, brainFile: any) {
     setPressed(ui.overview, out);
   });
   ui.home.addEventListener('click', (e) => { e.preventDefault(); ui.follow.click(); });
-  let nightGoal = 0, night = 0;
+  // (?night: the piece opens at night and stays there: for review frames and the live harness)
+  let nightGoal = params.has('night') ? 1 : 0, night = nightGoal;
   ui.night.addEventListener('click', () => {
     nightGoal = nightGoal ? 0 : 1;
     setPressed(ui.night, !!nightGoal);
     document.body.classList.toggle('night', !!nightGoal);
   });
+  if (nightGoal) { setPressed(ui.night, true); document.body.classList.add('night'); }
   // (?v=next opens on the street itself; the sensor fan is one click away)
   let showSensors = !NEXT;
   setPressed(ui.sensors, showSensors);
@@ -1079,7 +1081,8 @@ function boot(build: CityBuild, brainFile: any) {
 
     rig.update(dt, pose.x, pose.z, pose.h);
     night += (nightGoal - night) * Math.min(1, dt * (reduceMotion ? 20 : 1.8));
-    if (Math.abs(night - nightGoal) < 0.002) night = nightGoal;
+    // (the street's reflections are taken again once the night, or the day, has fully come: a capture from before it lit the street with the other's light)
+    if (night !== nightGoal && Math.abs(night - nightGoal) < 0.002) { night = nightGoal; probe.force = true; }
     if (starting) markOnce('frame: first simulated', `${perf.simMs.toFixed(0)} ms`);
     const rec = stage.stats?.open_, wasStarting = starting;
     present(pose, dt);

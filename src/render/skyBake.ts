@@ -392,7 +392,7 @@ export class SkyPanorama {
  * The dome: the clear air, the cumulus over it where the wind has carried them, the sun's disc where no cloud
  * covers it, and the night sky.
  */
-export function panoramaSky(u: { uNight: { value: number }; uSunDir: { value: THREE.Vector3 }; uSunCol: { value: THREE.Color }; uGlow: { value: number }; uAlps: { value: number }; uGroundAir: { value: number } } & SkyPanorama['uniforms']) {
+export function panoramaSky(u: { uNight: { value: number }; uSunDir: { value: THREE.Vector3 }; uSunCol: { value: THREE.Color }; uGlow: { value: number }; uAlps: { value: number }; uGroundAir: { value: number }; uNightAir: { value: THREE.Color } } & SkyPanorama['uniforms']) {
   return new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, fog: false,
     uniforms: u as unknown as Record<string, THREE.IUniform>,
@@ -401,8 +401,35 @@ export function panoramaSky(u: { uNight: { value: number }; uSunDir: { value: TH
       void main() { vDir = normalize(position); vec4 p = projectionMatrix * modelViewMatrix * vec4(position, 1.0); gl_Position = p.xyww; }`,
     fragmentShader: /* glsl */ `
       uniform sampler2D uAir; uniform sampler2D uCloudA; uniform sampler2D uCloudB; uniform vec2 uDriftA; uniform vec2 uDriftB; uniform float uCloudMix;
-      uniform float uNight; uniform vec3 uSunDir; uniform vec3 uSunCol; uniform float uGlow; uniform float uAlps; uniform float uGroundAir;
+      uniform float uNight; uniform vec3 uSunDir; uniform vec3 uSunCol; uniform float uGlow; uniform float uAlps; uniform float uGroundAir; uniform vec3 uNightAir;
       varying vec3 vDir;
+      float starHash(vec3 p) { p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
+      // The night over a city: a deep sky that the city's own light lifts toward the horizon, few stars and none
+      // low down, the moon where the day's sun stands (the night's shadows are laid from there), and the cumulus
+      // lit from below by the streets, silver toward the moon. clear: how much of the sky the cumulus let through.
+      vec3 nightSky(vec3 d, float clear) {
+        float up = max(d.y, 0.0), s = max(dot(d, uSunDir), 0.0);
+        vec3 sky = mix(vec3(0.0075, 0.011, 0.024), vec3(0.003, 0.0048, 0.012), pow(up, 0.6)) + uNightAir * exp(-up * 6.0);
+        vec3 g = d * 170.0, id = floor(g);
+        vec3 f = fract(g) - 0.5 - (vec3(starHash(id), starHash(id + 7.7), starHash(id + 3.1)) - 0.5) * 0.6;
+        float mag = pow(starHash(id + 19.3), 36.0);
+        sky += mix(vec3(1.0, 0.86, 0.7), vec3(0.75, 0.86, 1.0), starHash(id + 5.5)) * (mag * 2.2 * exp(-dot(f, f) * 70.0) * smoothstep(0.06, 0.5, up));
+        const vec3 moonC = vec3(1.0, 0.95, 0.86);
+        sky += moonC * (0.05 * pow(s, 900.0) + 0.012 * pow(s, 60.0));
+        vec3 cloud = uNightAir * (0.22 + 0.5 * exp(-up * 5.0)) + vec3(0.004, 0.006, 0.012) + moonC * (0.02 * pow(s, 10.0) + 0.05 * pow(s, 80.0) * clear);
+        sky = sky * clear + cloud * (1.0 - clear);
+        // the moon itself: three quarters of a degree across (a long lens), a little past full, its seas as soft stains
+        vec3 mr = normalize(cross(vec3(0.0, 1.0, 0.0), uSunDir)), mu = cross(uSunDir, mr);
+        vec2 mp = vec2(dot(d, mr), dot(d, mu)) / 0.0068;
+        float m1 = length(mp), fw = fwidth(m1) + 1e-4;
+        if (s > 0.9 && m1 < 1.0 + fw) {
+          vec3 n = vec3(mp, sqrt(max(1.0 - m1 * m1, 0.0)));
+          float lit = smoothstep(-0.08, 0.3, dot(n, normalize(vec3(-0.5, 0.3, 0.8))));
+          float sea = 0.5 + 0.5 * sin(mp.x * 4.1 + sin(mp.y * 3.3) * 1.7) * sin(mp.y * 3.7 + 1.0);
+          sky = mix(sky, moonC * (4.5 * lit * mix(0.72, 1.0, sea) * (0.75 + 0.25 * n.z)) + sky * (1.0 - lit), clear * (1.0 - smoothstep(1.0 - fw, 1.0 + fw, m1)));
+        }
+        return mix(uNightAir, sky, smoothstep(0.0, 0.03, d.y));
+      }
       ${FAR_AIR}
       // the Alps from the plain: the height of a ridge line (degrees above the horizon) at a bearing from north (rad)
       float ridge(float a, float seed, float rough) {
@@ -457,8 +484,7 @@ export function panoramaSky(u: { uNight: { value: number }; uSunDir: { value: TH
           // at the horizon and below it: air too deep to see through, which is what the far ground closes to
           day = mix(farAir(uAir, d), day, smoothstep(0.0, 0.03, d.y));
         } else day = mix(day, day * vec3(0.62, 0.6, 0.58), smoothstep(0.0, -0.1, d.y));
-        vec3 night = mix(vec3(0.085, 0.09, 0.12), vec3(0.015, 0.02, 0.04), pow(max(d.y, 0.0), 0.5));
-        gl_FragColor = vec4(mix(day, night, uNight), 1.0);
+        gl_FragColor = vec4(uNight > 0.0 ? mix(day, nightSky(d, cu.a), uNight) : day, 1.0);
       }`,
   });
 }

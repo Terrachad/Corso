@@ -427,3 +427,17 @@ What was built and seen is DIRECTION.md 9.4u. What it changes in this plan:
 - Walls, roofs and relief take the stream's edge fade (`STREAM_FADE`). Its motion is not yet seen.
 - Open: strips on tram streets (no wear or covers there), the `blue` look's ground (load `?look=blue`; `shot`
   does not hold a look for a view that places the car), grime close up, the fans and tram bed in motion, the setts.
+
+## 12. Phase B, seventh sitting (2026-12-10)
+
+What was built and seen is DIRECTION.md 9.4v. What it changes in this plan:
+
+- The stream's edge fade is seen working (held near with `mk.js` `fade()`): blocks dither out to the far city's
+  prisms. Its shadows need nothing in a street view; in a climb a block's shadow can outrun its prism for a moment.
+- Tram streets carry wear, covers and drains on the tarmac beside the bed; nothing is drawn on a bed.
+- Roofs: the coppi photograph's uneven light made a grid (near) and bands (far); the picture is now read against
+  its own mean and gives way at range. Every photographed layer laid edge to edge can do this: look for it on the
+  render (walls) and the ground layers before calling a repeat "the pattern".
+- Setts: cube by cube on a violet grey. The blue hour: on the pivot curve, readable. Shops at night: scallops.
+- Open: light from lit shops onto the pavement (night lights); the grime mask's second read is written, not needed
+  yet; tram-street wear doubled where two ways overlap; towers' crowns, the Pirelli.

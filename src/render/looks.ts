@@ -104,6 +104,14 @@ if (LOOK.hot) {
     : { warmth: 0.012, saturation: 1.3, contrast: 1.9, lift: 0, gain: 0.78, pivot: 0.5, chan: 1, light: [1.02, 1, 0.97] };
   Object.assign(LOOKS.sera, { sun: 0xffd9ae, ground: 0x8a7a66, airDensity: 0.00035, grade });
   Object.assign(LOOKS.vespro, { sun: 0xffc890, ground: 0x8a7a66, airDensity: 0.00035, grade });
+  // the blue hour under the same curve: with the older line its shade (all of it, the sun being down) fell to black
+  // and the thick air turned the whole city to an orange murk from above. A brighter, greyer sky light, a warm
+  // bounce from the stone and the lamps, the last sun on the roofs, a thin air, and the hot curve a little warmer
+  // than neutral: a slate-blue street under warm fronts and a glowing end of the street
+  Object.assign(LOOKS.blue, {
+    hemiIntensity: 2.3, sky: 0x7e88ac, ground: 0x7a5c44, sunIntensity: 2.2, airDensity: 0.00035, filmic: true,
+    grade: { warmth: 0.035, saturation: 1.22, contrast: 1.7, lift: 0, gain: 0.95, pivot: 0.5, chan: 0.8, light: [1.03, 1, 0.96] },
+  });
 }
 
 const ONE = new THREE.Vector3(1, 1, 1);

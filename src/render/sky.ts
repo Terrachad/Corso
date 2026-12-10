@@ -74,6 +74,16 @@ export function skyMaterial(u: SkyUniforms) {
   });
 }
 
+/**
+ * The colour of air too deep to see through, along `dir`: the clear sky a degree above the horizon at that
+ * bearing, softened. The air pass closes to it and the dome wears it below the horizon, so the far ground, the
+ * horizon and the sky above it are one surface without a line.
+ */
+export const FAR_AIR = /* glsl */ `
+vec3 farAir(sampler2D airPano, vec3 dir) {
+  return textureLod(airPano, vec2(fract(atan(dir.z, dir.x) / 6.2831853), 0.027), 3.4).rgb;
+}`;
+
 const air = /* glsl */ `
 uniform mat4 uInvProj;
 uniform mat4 uCamWorld;
@@ -83,10 +93,13 @@ uniform vec3 uHaze;
 uniform vec3 uSunCol;
 uniform float uDensity;   // extinction per metre at street level
 uniform float uFall;      // how fast the haze thins with height (1/m)
+uniform float uHigh;      // the clear air above the haze: extinction per metre, the same at every height in sight
 uniform float uGlow;
 uniform sampler2D uPano;
 uniform float uPanoMix;
-uniform vec2 uEdge;       // where the held city ends: the air closes between these two distances on the ground (m)
+uniform float uFarAir;    // 1: the air's colour is the sky's own at the horizon (with the far city); 0: as it was tuned before
+uniform vec2 uEdge;       // where what is drawn ends: the air closes between these two distances on the ground (m)
+${FAR_AIR}
 
 void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth, out vec4 outputColor) {
   if (depth >= 0.99999) { outputColor = inputColor; return; }
@@ -100,16 +113,19 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth,
   // haze that thins exponentially with height, integrated along the ray
   float a = uDensity * exp(-uFall * max(uCamPos.y, 0.0));
   float dy = dir.y * dist * uFall;
-  float od = a * dist * (abs(dy) > 1e-3 ? (1.0 - exp(-dy)) / dy : 1.0);
+  float od = a * dist * (abs(dy) > 1e-3 ? (1.0 - exp(-dy)) / dy : 1.0) + uHigh * dist;
   float f = 1.0 - exp(-od);
-  // (the city is held in cells around the car: just inside its edge the air is closed, so cells come and go unseen)
+  // (nothing is drawn past the far edge: the air is closed just inside it)
   f = max(f, smoothstep(uEdge.x, uEdge.y, length(ray.xz)));
   float s = max(dot(dir, uSunDir), 0.0);
+  // (toward the sun the air is the brightest thing in the frame: over a street's length it is held back, so
+  // house fronts against the light keep their tone; over the plain it is whole)
+  if (uFarAir > 0.5) f *= mix(1.0, 0.78, smoothstep(0.35, 0.95, s) * (1.0 - smoothstep(2500.0, 9000.0, dist)));
   vec3 col = uHaze + uSunCol * uGlow * (0.3 * pow(s, 4.0) + 0.7 * pow(s, 24.0));
   // the computed sky: far things dissolve into the sky that stands behind them, a little above the horizon and
   // well blurred (a coarse level of the panorama), so the end of a street takes the colour of its own sky. Lifted
   // away from the sun (open shade is never black from above), held back toward it (house fronts must not wash out)
-  if (uPanoMix > 0.0) col = mix(col, textureLod(uPano, vec2(fract(atan(dir.z, dir.x) / 6.2831853), 0.07), 5.0).rgb * mix(1.45, 0.8, smoothstep(0.35, 0.95, s)), uPanoMix);
+  if (uPanoMix > 0.0) col = mix(col, uFarAir > 0.5 ? farAir(uPano, dir) : textureLod(uPano, vec2(fract(atan(dir.z, dir.x) / 6.2831853), 0.07), 3.4).rgb * mix(1.45, 0.8, smoothstep(0.35, 0.95, s)), uPanoMix);
   outputColor = vec4(mix(inputColor.rgb, col, f), inputColor.a);
 }`;
 
@@ -130,6 +146,7 @@ export class AirEffect extends Effect {
         ['uPano', new THREE.Uniform(null)],
         ['uPanoMix', new THREE.Uniform(0)],
         ['uEdge', new THREE.Uniform(new THREE.Vector2(1e8, 2e8))],
+        ['uHigh', new THREE.Uniform(0)], ['uFarAir', new THREE.Uniform(0)],
       ]),
     });
   }
@@ -142,6 +159,8 @@ export class AirEffect extends Effect {
   /** the air closes between `from` and `to` metres from the camera, on the ground */
   setEdge(from: number, to: number) { (this.uniforms.get('uEdge')!.value as THREE.Vector2).set(from, to); }
   setPanorama(t: THREE.Texture | null) { this.uniforms.get('uPano')!.value = t; }
+  /** the far city is drawn: the air above the haze counts (extinction per metre), and deep air is the horizon's colour */
+  setFar(high: number) { this.uniforms.get('uHigh')!.value = high; this.uniforms.get('uFarAir')!.value = 1; }
   set(sunDir: THREE.Vector3, haze: THREE.Color, sun: THREE.Color, density: number, glow: number) {
     (this.uniforms.get('uSunDir')!.value as THREE.Vector3).copy(sunDir);
     (this.uniforms.get('uHaze')!.value as THREE.Color).copy(haze);

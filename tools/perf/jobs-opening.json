@@ -1,0 +1,8 @@
+[
+  { "name": "opening at 1 s", "shotAtS": 1, "file": "review/open-01s.jpg" },
+  { "name": "opening at 2 s", "shotAtS": 2, "file": "review/open-02s.jpg" },
+  { "name": "opening at 4 s", "shotAtS": 4, "file": "review/open-04s.jpg" },
+  { "name": "opening at 6 s", "shotAtS": 6, "file": "review/open-06s.jpg" },
+  { "name": "opening at 10 s", "shotAtS": 10, "file": "review/open-10s.jpg" },
+  { "name": "opening at 15 s", "shotAtS": 15, "file": "review/open-15s.jpg" }
+]

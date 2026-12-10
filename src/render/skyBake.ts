@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { FAR_AIR } from './sky';
 
 // The sky of the redesign (?v=next), computed rather than painted, once per look, into a panorama the dome then
 // only reads.
@@ -9,12 +10,19 @@ import * as THREE from 'three';
 //    earth. Each sample is lit by a second march toward the sun, so a cloud has a bright side, a grey base and,
 //    looking toward the sun, a dark body with a burning rim (the forward peak of the phase function). Distance
 //    fades them into the air, so they stack toward the horizon and give the sky its depth. Thin cirrus above.
-//  - The panorama is 6144 x 768 half-float texels, about one per screen pixel at the horizon in a street view
-//    (rows crowd toward the horizon). The dome, the reflection probes and the haze read it; nothing is marched
-//    per frame.
+//  - Two panoramas a look. The clear air with its cirrus (2048 x 512, smooth, standing still), and the cumulus
+//    alone (6144 x 768, about one texel per screen pixel at the horizon in a street view; rows crowd toward the
+//    horizon): their light, and how much of the sky behind them they let through.
+//  - The cumulus drift. The dome reads their panorama through a shift along the wind on the cloud layer, so a
+//    bake stays true for some seconds either side of its moment; meanwhile the next moment is baked into a spare
+//    panorama a strip at a time, and the two are cross-faded where they agree. Nothing is marched per frame
+//    but that strip.
 
 export const PANO_K = 1.6;
-const W = 6144, H = 768, TILES = 24;
+const W = 6144, H = 768, TILES = 24, STRIPS = 192;
+const AW = 2048, AH = 512;
+/** the height the drift is taken at: the middle of the cumulus (km) */
+const SHELL = 1.9;
 
 function noiseTexture() {
   // (red is random; green is red shifted by (37, 17), so one fetch gives two layers of a 3D lattice)
@@ -45,6 +53,8 @@ uniform vec3 uSunCol;      // the look's sunlight at the ground (colour x streng
 uniform float uCover;      // share of the sky the cumulus take
 uniform float uGain;
 uniform vec2 uSeed;
+uniform vec2 uDrift;       // how far the wind has carried the cumulus (km)
+uniform sampler2D uAir;    // (the cumulus bake) the clear air already baked
 varying vec2 vUv;
 const float PI = 3.14159265;
 const float RE = 6360.0, RA = 6420.0;           // km
@@ -142,11 +152,21 @@ void main() {
   // the sun above the atmosphere, such that what arrives at the ground is the look's sunlight
   vec3 sunTop = uSunCol / max(sunT, vec3(0.05));
   vec3 through;
-  vec3 air = atmosphere(dir, through) * sunTop;
   vec3 ambient = atmosphere(normalize(vec3(-uSunDir.x, 0.9, -uSunDir.z)), through) * sunTop * 1.6;   // what the sky gives a cloud
+  float cs = dot(dir, uSunDir);
+#ifdef AIR
+  vec3 air = atmosphere(dir, through) * sunTop;
+  // ---- cirrus, high and thin: it stands still, so it is kept with the air
+  float tc = shell(dir.y, 9.0);
+  vec2 cq = (dir * tc).xz * 0.035 + uSeed * 0.3;
+  float ci = fbm2(vec2(cq.x * 0.6 + n2(cq * 0.7) * 1.2, cq.y * 3.2)) * fbm2(cq * 0.8 + 5.0);
+  float cirrus = smoothstep(0.24, 0.52, ci) * 0.3 * exp(-tc * 0.012);
+  vec3 ciLight = sunTop * sunT * (hg(cs, 0.7) * 2.2 + 0.05) + ambient * 0.5;
+  gl_FragColor = vec4((air * (1.0 - cirrus * 0.5) + ciLight * cirrus) * uGain, 1.0);
+#else
+  vec3 air = texture2D(uAir, vUv).rgb;
 
   // ---- cumulus
-  float cs = dot(dir, uSunDir);
   float t0 = shell(dir.y, HB), t1 = min(shell(dir.y, HT), t0 + 26.0);
   const int STEPS = 64;
   float dt = (t1 - t0) / float(STEPS);
@@ -154,23 +174,21 @@ void main() {
   float T = 1.0, tMean = 0.0, wSum = 0.0;
   vec3 lit = vec3(0.0);
   const float SIGMA = 22.0;   // extinction per km of full cloud
-  // (never a cloud across the sun itself: the street's light comes from there)
-  float clearSun = 1.0 - smoothstep(0.985, 0.9985, cs);
   float phase = mix(hg(cs, 0.82), hg(cs, -0.2), 0.35);
   vec3 o = vec3(0.0, RE, 0.0);
   for (int i = 0; i < STEPS; i++) {
     float t = t0 + (float(i) + jitter) * dt;
     vec3 p = o + dir * t;
     float h = length(p) - RE;
-    vec3 pp = vec3(p.x, h, p.z);
-    float d = cloudDensity(pp, h, true) * clearSun;
+    vec3 pp = vec3(p.x - uDrift.x, h, p.z - uDrift.y);
+    float d = cloudDensity(pp, h, true);
     if (d > 0.004) {
       // toward the sun: how much cloud the light has come through
       float tau = 0.0, sl = 0.07;
       for (int j = 0; j < 6; j++) {
         vec3 q = p + uSunDir * sl * (float(j) + 0.5);
         float hq = length(q) - RE;
-        tau += cloudDensity(vec3(q.x, hq, q.z), hq, false) * sl * SIGMA;
+        tau += cloudDensity(vec3(q.x - uDrift.x, hq, q.z - uDrift.y), hq, false) * sl * SIGMA;
         sl *= 1.55;
       }
       // direct light, and the light that has bounced about inside (softer, wider, reaching deeper)
@@ -187,69 +205,194 @@ void main() {
   // distance: a far cloud is seen through the air between, and sinks into it
   float far = wSum > 0.0 ? tMean / wSum : 0.0;
   float fade = exp(-far * 0.03);
-  vec3 cloud = lit * fade + air * (1.0 - T) * (1.0 - fade);
-  // ---- cirrus, high and thin
-  float tc = shell(dir.y, 9.0);
-  vec2 cq = (dir * tc).xz * 0.035 + uSeed * 0.3;
-  float ci = fbm2(vec2(cq.x * 0.6 + n2(cq * 0.7) * 1.2, cq.y * 3.2)) * fbm2(cq * 0.8 + 5.0);
-  float cirrus = smoothstep(0.24, 0.52, ci) * 0.3 * exp(-tc * 0.012) * T;
-  vec3 ciLight = sunTop * sunT * (hg(cs, 0.7) * 2.2 + 0.05) + ambient * 0.5;
-  vec3 col = air * T * (1.0 - cirrus * 0.5) + cloud + ciLight * cirrus;
-  gl_FragColor = vec4(col * uGain, T * (1.0 - cirrus * 0.6));
+  // (the last degree or two above the horizon is cloud sixty kilometres off and more, seen edge on through
+  // air that has all but taken it: marched this coarsely it comes out as fine level lines, so it is let go)
+  float clearLow = smoothstep(0.004, 0.045, dir.y);
+  lit *= clearLow; T = mix(1.0, T, clearLow);
+  // (their own light, and the air they have sunk into; what stands behind them is the dome's to add)
+  gl_FragColor = vec4(lit * fade * uGain + air * (1.0 - T) * (1.0 - fade), T);
+#endif
 }`;
 
-export interface SkyBakeParams { sunDir: THREE.Vector3; sunColor: THREE.Color; sunIntensity: number; cover: number; gain: number; seed: [number, number] }
+export interface SkyBakeParams {
+  sunDir: THREE.Vector3; sunColor: THREE.Color; sunIntensity: number; cover: number; gain: number; seed: [number, number];
+  /** where the wind carries the cumulus (km a second: x east, z south) */
+  wind: [number, number];
+}
 
-/** Bakes and keeps one panorama per look. */
+interface LookSky {
+  p: SkyBakeParams;
+  air: THREE.WebGLRenderTarget;
+  /** the cumulus as they stand at `at` on this look's own clock (s) */
+  cloud: THREE.WebGLRenderTarget; at: number;
+  /** this look's clock: it runs only while the look is shown */
+  now: number;
+}
+
+/** how long one bake of the cumulus serves (s), and how long it is faded into the next */
+const SPAN = 16, FADE = 5;
+
+/**
+ * A look's sky: baked on first use and kept, the cumulus then carried along by the wind while the look is shown.
+ * The dome and whatever else reads the sky take the textures from `uniforms`.
+ */
 export class SkyPanorama {
   private noise = noiseTexture();
   private scene = new THREE.Scene();
   private cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
-  private material: THREE.ShaderMaterial;
-  private baked = new Map<string, THREE.WebGLRenderTarget>();
+  private airMat: THREE.ShaderMaterial;
+  private cloudMat: THREE.ShaderMaterial;
+  private quad: THREE.Mesh;
+  private baked = new Map<string, LookSky>();
+  private active: LookSky | null = null;
+  /** the panorama being baked for the active look's next moment, and how many of its strips are done */
+  private spare: THREE.WebGLRenderTarget | null = null;
+  private next: { rt: THREE.WebGLRenderTarget; at: number; strips: number; from: number; fade: number } | null = null;
+  /** strips drawn by the last `update` (0 or 1 in a drive) */
+  drawn = 0;
+  /** a strip may be drawn by the next `update` */
+  get baking() { return !this.still && !!this.active && (!this.next || this.next.strips < STRIPS); }
+  /** the cumulus stand still (review frames that must repeat) */
+  still = false;
+  readonly uniforms = {
+    uAir: { value: null as THREE.Texture | null },
+    uCloudA: { value: null as THREE.Texture | null }, uCloudB: { value: null as THREE.Texture | null },
+    uDriftA: { value: new THREE.Vector2() }, uDriftB: { value: new THREE.Vector2() }, uCloudMix: { value: 0 },
+  };
 
   constructor(private renderer: THREE.WebGLRenderer) {
-    this.material = new THREE.ShaderMaterial({
+    const make = (air: boolean) => new THREE.ShaderMaterial({
       depthTest: false, depthWrite: false,
-      uniforms: { uNoise: { value: this.noise }, uSunDir: { value: new THREE.Vector3() }, uSunCol: { value: new THREE.Vector3() }, uCover: { value: 0.4 }, uGain: { value: 1 }, uSeed: { value: new THREE.Vector2() } },
+      defines: air ? { AIR: 1 } : {},
+      uniforms: {
+        uNoise: { value: this.noise }, uSunDir: { value: new THREE.Vector3() }, uSunCol: { value: new THREE.Vector3() }, uCover: { value: 0.4 }, uGain: { value: 1 },
+        uSeed: { value: new THREE.Vector2() }, uDrift: { value: new THREE.Vector2() }, uAir: { value: null },
+      },
       vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
       fragmentShader: bakeFragment,
     });
-    const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.material);
-    quad.frustumCulled = false;
-    this.scene.add(quad);
+    this.airMat = make(true); this.cloudMat = make(false);
+    this.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.cloudMat);
+    this.quad.frustumCulled = false;
+    this.scene.add(this.quad);
   }
 
-  /** The panorama for `key`, baked on first use, in strips (so no single draw is long). */
-  get(key: string, p: SkyBakeParams) {
-    const have = this.baked.get(key);
-    if (have) return have.texture;
-    const rt = new THREE.WebGLRenderTarget(W, H, { type: THREE.HalfFloatType, format: THREE.RGBAFormat, depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, wrapS: THREE.RepeatWrapping, wrapT: THREE.ClampToEdgeWrapping });
-    const u = this.material.uniforms;
+  private target(w: number, h: number) {
+    return new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, format: THREE.RGBAFormat, depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, wrapS: THREE.RepeatWrapping, wrapT: THREE.ClampToEdgeWrapping });
+  }
+
+  private setup(m: THREE.ShaderMaterial, L: LookSky, at: number) {
+    const u = m.uniforms, p = L.p;
     (u.uSunDir.value as THREE.Vector3).copy(p.sunDir);
-    const c = p.sunColor;
-    (u.uSunCol.value as THREE.Vector3).set(c.r, c.g, c.b).multiplyScalar(p.sunIntensity);
+    (u.uSunCol.value as THREE.Vector3).set(p.sunColor.r, p.sunColor.g, p.sunColor.b).multiplyScalar(p.sunIntensity);
     u.uCover.value = p.cover; u.uGain.value = p.gain; (u.uSeed.value as THREE.Vector2).set(p.seed[0], p.seed[1]);
+    (u.uDrift.value as THREE.Vector2).set(p.wind[0] * at, p.wind[1] * at);
+    u.uAir.value = L.air.texture;
+    this.quad.material = m;
+  }
+
+  /**
+   * Draws strips `from` to `to` of `n` into `rt`. The smaller levels are built only with the last strip (the
+   * reflection probes and the haze read them): building them after every strip costs a pass over the whole
+   * panorama each time.
+   */
+  private strips(rt: THREE.WebGLRenderTarget, from: number, to: number, n: number) {
     const r = this.renderer;
     const before = r.getRenderTarget(), auto = r.autoClear;
     r.autoClear = false;
     rt.scissorTest = true;
-    for (let t = 0; t < TILES; t++) {
-      rt.scissor.set((t * W) / TILES, 0, W / TILES, H);
+    for (let t = from; t < to; t++) {
+      // (the storage for every level is made with the first draw, so that one must ask for them too)
+      rt.texture.generateMipmaps = t === n - 1 || !(rt as any).__levels;
+      (rt as any).__levels = true;
+      const x0 = Math.round((t * rt.width) / n), x1 = Math.round(((t + 1) * rt.width) / n);
+      rt.scissor.set(x0, 0, x1 - x0, rt.height);
       r.setRenderTarget(rt);
       r.render(this.scene, this.cam);
     }
     rt.scissorTest = false;
-    // (the mip chain is rebuilt after each strip; the haze and the reflection probes read the coarse levels)
     r.setRenderTarget(before);
     r.autoClear = auto;
-    this.baked.set(key, rt);
-    return rt.texture;
+  }
+
+  /** The sky for `key`, baked whole on first use (behind the loader: a cut to it then costs nothing). */
+  get(key: string, p: SkyBakeParams) {
+    let L = this.baked.get(key);
+    if (L) return L;
+    L = { p, air: this.target(AW, AH), cloud: this.target(W, H), at: 0, now: 0 };
+    this.setup(this.airMat, L, 0);
+    this.strips(L.air, 0, 1, 1);
+    this.setup(this.cloudMat, L, 0);
+    this.strips(L.cloud, 0, TILES, TILES);
+    this.baked.set(key, L);
+    return L;
+  }
+
+  /** Shows `key`'s sky. Its cumulus are where they were when it was last shown. */
+  show(key: string, p: SkyBakeParams) {
+    const L = this.get(key, p);
+    if (this.active !== L) {
+      // (a bake under way belonged to the look that is leaving)
+      if (this.next) { this.spare = this.next.rt; this.next = null; }
+      this.active = L;
+    }
+    this.spare ??= this.target(W, H);
+    this.place();
+    return L;
+  }
+
+  private place() {
+    const L = this.active!, u = this.uniforms, n = this.next;
+    u.uAir.value = L.air.texture;
+    u.uCloudA.value = L.cloud.texture;
+    u.uDriftA.value.set(L.p.wind[0] * (L.now - L.at), L.p.wind[1] * (L.now - L.at));
+    const ready = n && n.strips >= STRIPS;
+    u.uCloudB.value = ready ? n!.rt.texture : L.cloud.texture;
+    if (ready) u.uDriftB.value.set(L.p.wind[0] * (L.now - n!.at), L.p.wind[1] * (L.now - n!.at)); else u.uDriftB.value.copy(u.uDriftA.value);
+    u.uCloudMix.value = ready && n!.fade >= 0 ? THREE.MathUtils.smoothstep(L.now, n!.fade, n!.fade + FADE) : 0;
+  }
+
+  /**
+   * Once a frame: the wind carries the cumulus on, and the next moment is baked a strip at a time, in step with
+   * the clock, so it is whole just before its fade begins. `bake` false: no strip this frame (another piece of
+   * work has it). `whole`: the pending bake is finished now (review frames).
+   */
+  update(dt: number, bake = true, whole = false) {
+    const L = this.active;
+    this.drawn = 0;
+    if (!L || this.still) return;
+    L.now += Math.min(dt, 0.25);
+    // (left far behind, by a tab that slept: the bake is taken to stand where the clock is)
+    if (L.now - L.at > SPAN * 1.5) { L.at = L.now; if (this.next) { this.spare = this.next.rt; this.next = null; } }
+    if (!this.next && this.spare) { this.next = { rt: this.spare, at: L.at + SPAN, strips: 0, from: L.now, fade: -1 }; this.spare = null; }
+    const n = this.next;
+    if (n) {
+      if (n.strips < STRIPS) {
+        // due by the middle of the span, less the fade's first half
+        const due = Math.max(n.at - SPAN / 2 - FADE / 2 - 1 - n.from, 1);
+        const want = whole ? STRIPS : Math.min(STRIPS, Math.ceil(((L.now - n.from) / due) * STRIPS));
+        const to = whole ? STRIPS : bake ? Math.min(want, n.strips + (want - n.strips > 24 ? 2 : 1)) : n.strips;
+        if (to > n.strips) {
+          this.setup(this.cloudMat, L, n.at);
+          this.strips(n.rt, n.strips, to, STRIPS);
+          this.drawn = to - n.strips;
+          n.strips = to;
+        }
+      }
+      if (n.strips >= STRIPS) {
+        if (n.fade < 0) n.fade = Math.max(L.now, n.at - SPAN / 2 - FADE / 2);
+        if (L.now >= n.fade + FADE) { this.spare = L.cloud; L.cloud = n.rt; L.at = n.at; this.next = null; }
+      }
+    }
+    this.place();
   }
 }
 
-/** The dome: reads the panorama, adds the sun's disc where no cloud covers it, and blends to the night sky. */
-export function panoramaSky(u: { uNight: { value: number }; uSunDir: { value: THREE.Vector3 }; uSunCol: { value: THREE.Color }; uGlow: { value: number }; uPano: { value: THREE.Texture | null } }) {
+/**
+ * The dome: the clear air, the cumulus over it where the wind has carried them, the sun's disc where no cloud
+ * covers it, and the night sky.
+ */
+export function panoramaSky(u: { uNight: { value: number }; uSunDir: { value: THREE.Vector3 }; uSunCol: { value: THREE.Color }; uGlow: { value: number }; uAlps: { value: number }; uGroundAir: { value: number } } & SkyPanorama['uniforms']) {
   return new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, fog: false,
     uniforms: u as unknown as Record<string, THREE.IUniform>,
@@ -257,21 +400,63 @@ export function panoramaSky(u: { uNight: { value: number }; uSunDir: { value: TH
       varying vec3 vDir;
       void main() { vDir = normalize(position); vec4 p = projectionMatrix * modelViewMatrix * vec4(position, 1.0); gl_Position = p.xyww; }`,
     fragmentShader: /* glsl */ `
-      uniform sampler2D uPano; uniform float uNight; uniform vec3 uSunDir; uniform vec3 uSunCol; uniform float uGlow;
+      uniform sampler2D uAir; uniform sampler2D uCloudA; uniform sampler2D uCloudB; uniform vec2 uDriftA; uniform vec2 uDriftB; uniform float uCloudMix;
+      uniform float uNight; uniform vec3 uSunDir; uniform vec3 uSunCol; uniform float uGlow; uniform float uAlps; uniform float uGroundAir;
       varying vec3 vDir;
+      ${FAR_AIR}
+      // the Alps from the plain: the height of a ridge line (degrees above the horizon) at a bearing from north (rad)
+      float ridge(float a, float seed, float rough) {
+        float h = 0.0, f = 5.0, w = 0.5;
+        for (int i = 0; i < 6; i++) { h += w * abs(sin(a * f + seed + 1.7 * sin(a * f * 0.43 + seed))); f *= 1.93; w *= rough; seed += 2.1; }
+        return h;
+      }
+      const float RE = 6360.0, HC = ${SHELL.toFixed(1)}, K = ${PANO_K.toFixed(1)};
+      vec2 panoUv(vec3 d) {
+        float el = asin(clamp(d.y, 0.0, 1.0));
+        return vec2(fract(atan(d.z, d.x) / 6.2831853), log(1.0 + el / 1.5707963 * (exp(K) - 1.0)) / K);
+      }
+      // the cumulus of a bake, seen along d after the wind has carried them drift (km): the place on the cloud
+      // layer that d meets was that far upwind when the bake was made, and the bake is read toward there
+      vec4 cumulus(sampler2D pano, vec3 d, vec2 drift, float lod) {
+        float sy = max(d.y, 0.0), c = 2.0 * RE * HC + HC * HC;
+        float t = c / (RE * sy + sqrt(RE * RE * sy * sy + c));
+        vec2 q = d.xz * t - drift;
+        vec3 from = normalize(vec3(q.x, HC - dot(q, q) / (2.0 * (RE + HC)), q.y));
+        return textureLod(pano, panoUv(from), lod);
+      }
       void main() {
         vec3 d = normalize(vDir);
-        float el = asin(clamp(d.y, 0.0, 1.0));
-        float v = log(1.0 + el / 1.5707963 * (exp(${PANO_K.toFixed(1)}) - 1.0)) / ${PANO_K.toFixed(1)};
-        // (the angle jumps once round the compass: the mip level is taken from whichever of two phases is smooth here)
-        float u1 = fract(atan(d.z, d.x) / 6.2831853), u2 = fract(u1 + 0.5) - 0.5;
-        float us = fwidth(u1) < fwidth(u2) ? u1 : u2;
-        vec4 sky = textureGrad(uPano, vec2(u1, v), vec2(dFdx(us), dFdx(v)), vec2(dFdy(us), dFdy(v)));
-        vec3 day = sky.rgb;
+        // (the level by hand: the angle jumps once round the compass, and there the screen's own measure fails)
+        float lod = log2(max(length(fwidth(d)) * ${(W / (2 * Math.PI)).toFixed(1)}, 1.0));
+        vec3 air = textureLod(uAir, panoUv(d), max(lod - ${Math.log2(W / AW).toFixed(2)}, 0.0)).rgb;
+        if (uAlps > 0.0 && d.y < 0.07) {
+          // north of the city on a clear day: the Prealps, and behind them the high chain with its snow, each a
+          // shade of the air it is seen through (60 and 110 km of it), the further the paler
+          float a = atan(d.x, -d.z), el = degrees(asin(clamp(d.y, -1.0, 1.0)));
+          float span = smoothstep(1.9, 1.1, abs(a + 0.12));
+          float soft = length(fwidth(d)) * 57.3 * 1.2 + 0.004;
+          float hi = (1.2 + 3.1 * ridge(a, 0.3, 0.52) + 1.4 * exp(-pow((a + 1.05) / 0.16, 2.0))) * span;   // (the Monte Rosa group stands highest, west of north-west)
+          float lo = (0.6 + 2.1 * ridge(a * 1.7, 4.1, 0.46)) * span;
+          float sunSide = 0.5 + 0.5 * dot(normalize(uSunDir.xz), vec2(sin(a), -cos(a)));
+          vec3 snow = air * 1.02 + uSunCol * (0.035 + 0.05 * (1.0 - sunSide));
+          vec3 far = mix(air * vec3(0.72, 0.8, 0.94), snow, smoothstep(hi * 0.5, hi * 0.82, el) * 0.8);
+          air = mix(air, far, uAlps * 0.75 * (1.0 - smoothstep(hi - soft, hi + soft, el)));
+          air = mix(air, air * vec3(0.66, 0.74, 0.88), uAlps * 0.6 * (1.0 - smoothstep(lo - soft, lo + soft, el)));
+        }
+        vec4 cu = cumulus(uCloudA, d, uDriftA, lod);
+        if (uCloudMix > 0.0) cu = mix(cu, cumulus(uCloudB, d, uDriftB, lod), uCloudMix);
         float s = max(dot(d, uSunDir), 0.0);
-        day += uSunCol * uGlow * sky.a * (90.0 * smoothstep(0.99992, 0.99997, s) + 2.2 * pow(s, 900.0) + 0.35 * pow(s, 90.0));
-        // below the horizon (seen in reflections only): the haze the city stands in
-        day = mix(day, day * vec3(0.62, 0.6, 0.58), smoothstep(0.0, -0.1, d.y));
+        // (never a cloud across the sun itself: the street's light comes from there)
+        float open = smoothstep(0.93, 0.9985, s);
+        cu = mix(cu, vec4(0.0, 0.0, 0.0, 1.0), open * open);
+        vec3 day = air * cu.a + cu.rgb;
+        // the disc (half a degree across, darker toward its limb) inside its aureole
+        float disc = smoothstep(0.999962, 0.99998, s);
+        day += uSunCol * uGlow * cu.a * (120.0 * disc * (0.55 + 0.45 * smoothstep(0.99998, 0.999995, s)) + 2.2 * pow(s, 900.0) + 0.35 * pow(s, 90.0));
+        if (uGroundAir > 0.5) {
+          // at the horizon and below it: air too deep to see through, which is what the far ground closes to
+          day = mix(farAir(uAir, d), day, smoothstep(0.0, 0.03, d.y));
+        } else day = mix(day, day * vec3(0.62, 0.6, 0.58), smoothstep(0.0, -0.1, d.y));
         vec3 night = mix(vec3(0.085, 0.09, 0.12), vec3(0.015, 0.02, 0.04), pow(max(d.y, 0.0), 0.5));
         gl_FragColor = vec4(mix(day, night, uNight), 1.0);
       }`,

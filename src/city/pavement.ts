@@ -239,14 +239,36 @@ export function buildPavement(f: CityFile, tramLines: number[][], crossings: num
     };
     const zones = field.zones();
     if (zones.length) {
-      const whole = C.Clipper.PolyTreeToPaths(tree);
-      for (const [type, ramp] of [[C.ClipType.ctDifference, false], [C.ClipType.ctIntersection, true]] as const) {
-        const c3 = new C.Clipper();
-        c3.AddPaths(whole, C.PolyType.ptSubject, true);
-        c3.AddPaths(zones, C.PolyType.ptClip, true);
-        const t3 = new C.PolyTree();
-        c3.Execute(type, t3, C.PolyFillType.pftEvenOdd, C.PolyFillType.pftNonZero);
-        for (const poly of C.JS.PolyTreeToExPolygons(t3) as ExPoly[]) top(poly, ramp);
+      // Each pavement is cut by the ramps that lie over it and by no others; most have none and go straight to
+      // their top. (Cutting the whole city's pavement against every ramp at once, twice, was 4.5 s of the build.)
+      const CELL = 500, at = new Map<number, number[]>();
+      const key = (i: number, j: number) => (i + 4096) * 8192 + j + 4096;
+      const box = (r: Pt[]) => { let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (const p of r) { if (p.X < x0) x0 = p.X; if (p.X > x1) x1 = p.X; if (p.Y < y0) y0 = p.Y; if (p.Y > y1) y1 = p.Y; } return [x0, y0, x1, y1]; };
+      const boxes = zones.map(box);
+      boxes.forEach(([x0, y0, x1, y1], zi) => {
+        for (let i = Math.floor(x0 / CELL); i <= Math.floor(x1 / CELL); i++) for (let j = Math.floor(y0 / CELL); j <= Math.floor(y1 / CELL); j++) {
+          const k = key(i, j);
+          let l = at.get(k);
+          if (!l) at.set(k, l = []);
+          l.push(zi);
+        }
+      });
+      for (const poly of ex) {
+        const [x0, y0, x1, y1] = box(poly.outer);
+        const over = new Set<number>();
+        for (let i = Math.floor(x0 / CELL); i <= Math.floor(x1 / CELL); i++) for (let j = Math.floor(y0 / CELL); j <= Math.floor(y1 / CELL); j++) {
+          for (const zi of at.get(key(i, j)) ?? []) { const z = boxes[zi]; if (z[0] <= x1 && z[2] >= x0 && z[1] <= y1 && z[3] >= y0) over.add(zi); }
+        }
+        if (!over.size) { top(poly, false); continue; }
+        const near = [...over].map((zi) => zones[zi]);
+        for (const [type, ramp] of [[C.ClipType.ctDifference, false], [C.ClipType.ctIntersection, true]] as const) {
+          const c3 = new C.Clipper();
+          c3.AddPaths([poly.outer, ...poly.holes], C.PolyType.ptSubject, true);
+          c3.AddPaths(near, C.PolyType.ptClip, true);
+          const t3 = new C.PolyTree();
+          c3.Execute(type, t3, C.PolyFillType.pftEvenOdd, C.PolyFillType.pftNonZero);
+          for (const part of C.JS.PolyTreeToExPolygons(t3) as ExPoly[]) top(part, ramp);
+        }
       }
     } else for (const poly of ex) top(poly, false);
     // a face on every edge, down to the street

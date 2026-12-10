@@ -320,7 +320,7 @@ function boot(build: CityBuild, brainFile: any) {
       }
     });
   }
-  const probe = { x: 1e9, z: 1e9, force: false };
+  const probe = { x: 1e9, z: 1e9, force: true };
   // (the reflection probe draws the street: house fronts, ground, trees and sky. Its furniture is too small to
   // read in a reflection and is left out of it)
   const probeSkips: THREE.Object3D[] = [parked.group, modelTraffic.mesh, traffic.mesh, tramView.group, furniture.group, lampPosts, lamps];
@@ -981,7 +981,9 @@ function boot(build: CityBuild, brainFile: any) {
     if (contact) { contact.position.set(hero.position.x, 0.014, hero.position.z); contact.rotation.y = hero.rotation.y; contact.visible = rig.distance < 400; }
     // (?v=next) reflections: the street around the car, re-rendered every 12 m of travel
     // (a face a frame, and never in a frame that sorts the view or one of its followers)
-    if (nextCity && rig.distance < 400 && (probe.force || calm) && (probe.force || stage.probeBusy || Math.hypot(hero.position.x - probe.x, hero.position.z - probe.z) > 12)) {
+    // (the first frame of a load and a change of look take it at once, from however high: until the street has been
+    // captured the ground is lit by the bare sky, which is cooler, and the opening descent showed a blue street)
+    if (nextCity && (probe.force || (rig.distance < 400 && calm)) && (probe.force || stage.probeBusy || Math.hypot(hero.position.x - probe.x, hero.position.z - probe.z) > 12)) {
       if (probe.force || !stage.probeBusy) { probe.x = hero.position.x; probe.z = hero.position.z; }
       // (the car and the interface's own marks are not part of the street)
       // (it looks all round the car: every cell held is in it, in sight of the camera or not)

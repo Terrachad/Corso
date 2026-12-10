@@ -1648,7 +1648,7 @@ arithmetic on a pane (one reflect, two divides, a normalize) and on a railing (a
 - Lids: found from the driving camera by a drive as a contact sheet (`g2-hunt2.jpg`, frame 7; `g3-lid-drive.jpg`).
   A concrete-filled square lay on the tarmac like a pale card; the lids' tone is 0.5 for 0.85 and it now sits in
   the road with its rusted frame (`g4-c-lid.jpg`, before | after from above). No round lid was met in 300 m of
-  drives from A and H, so the foreign lettering was not judged; at the driving camera a lid is under 30 pixels
+  drives from A and H at the sheets' scale, so the foreign lettering was not judged; at the driving camera a lid is under 30 pixels
   across and its letters under 4. No break in the tarmac was met either.
 - Setts: a cube nearing a pixel can only glitter, so its tilt gives way to roughness with distance (`setts`).
   The half-pixel map does not tell fine stone from shimmer (it marks any detail near a pixel), so this rests on
@@ -1667,8 +1667,8 @@ as it was. The classic app reads none of it. Frames from one fresh load of `?v=n
 (A, T, S, H, M, Z; opened), against the old default `m4-sheet-default.jpg` (left column; its right column for H
 and S is the cool take described below). `?lw=none`, `?lw=-park` and the default each linked every program.
 
-**Found on the way, not mine to fix: the ground's colour depends on where the car was first placed.** Same build,
-same views, patches read from the files (r,g,b):
+**Found on the way, not mine to fix: the ground has two colours, and the owner's link opens in the cool one.**
+Same build, same views, patches read from the files (r,g,b):
 
 | Patch | A shot first (`w2`, `d5`) | S or a free camera first (`g3`, `d1`..`d4`) |
 |---|---|---|
@@ -1678,14 +1678,27 @@ same views, patches read from the files (r,g,b):
 | Z, pavement | 89,65,47 | 84,70,67 |
 | H, tarmac | 140,110,81 | 142,115,95 |
 
-The house fronts do not move by a unit. The second state is the cool one the owner does not want; it stays for
-the whole load (60 more frames, other views and back). The lights, the sky's share and the grade read the same
-in both. Something the ground's indirect light comes from is taken once, at the first placement (the sky's
-environment or the first probe: `stage.ts`, `main.ts`). The app itself starts at A, which is the warm state; what
-a drive that reaches S shows was not established. 9.4m met the same thing as a warmer shade while tuning.
+The house fronts do not move by a unit. In a review load the second state stays for the whole load (60 more
+frames, other views and back) when the first shot is not at A. The lights, the sky's share and the grade read the
+same in both. The running app, loaded as `?v=next` with nothing placed and nothing shot, saved from its own
+canvas: six seconds in, during the opening descent, tarmac in shade reads 43,47,60 and pavement 76,69,72
+(`review/e1-live.jpg`, opened: a blue street under warm fronts); fifteen seconds in the same patches read
+37,34,30 and 55,48,37 (`e2-live.jpg`), the warm state of `w2`. So the ground starts lit by something cool and
+changes when something is taken (the street's probe replacing the sky's environment is the likely one:
+`stage.ts`, `main.ts`), and in some review orders it is never taken. What a drive that reaches S shows was not
+established. 9.4m met the same thing as a warmer shade while tuning.
+
+**Checked after the flip.** The classic app (no `?v=next`): every switch reads off, the arrays are not fetched,
+all 73 programs linked, the console clean (`e3-classic.jpg` saved, not opened). The setts' far relief: `w2-s`
+against `d5-s`, same view and state, cropped at full size (`d5-c-setts.jpg`, opened): the fans keep their warm
+sheen; patches 102,67,42 both.
+
+**The lids do not add up.** By the shader a lid lies in about six of every ten 29 m cells; in some 300 m of
+drives one was found. Either dark round lids are lost at the contact sheets' scale or most are not drawn. Not
+resolved; the lettering is unjudged for that reason, and decals are now on by default with it unjudged.
 
 **Hand-off.**
-- For the world lead: the first-placement state above; a probe that is sharper or nearer the pane; lamps at night.
+- For the world lead: the ground's two states above (the link opens blue); a probe that is sharper or nearer the pane; lamps at night.
 - Open in the look: round lids and breaks never met; the fans and the tram bed not watched moving; night shops;
   the patchy ruined renders; `blue` and the other looks keep the older grade; the grime mask's seam.
 - `?v=next` with no switch is now the full look: the older wall, ground and grade branches run only under
@@ -1693,7 +1706,147 @@ a drive that reaches S shows was not established. 9.4m met the same thing as a w
 - Tools: `_milano-look-tools/mk.js` (copy to `review/`, `await import('/review/mk.js')`): `multi` (strips),
   `alias` (half-pixel map), `hunt` (a drive as a sheet), `broken` (programs that did not link). Serve with
   `../_milano-look-tools/vite.look.config.ts`: its own dependency cache, so another server cannot blank the page.
-  Shoot A first in a load, or the ground comes out cool.
+  Shoot A first in a load, or the ground stays cool.
+
+### 9.4p The world, second sitting (2026-12-10): the sky drifts, the city goes on past the map
+
+The owner's words stand as in 9.4n. Milestones in his order: sky, bounds and street ends, air, lights, the rest of
+the kerbs. This sitting built the first two. Behind `?v=next` on the desktop tier only; the plain app and the
+lite tier draw what they drew.
+
+**1. The sky (`skyBake.ts`, `sky.ts`, `stage.ts`, new `world/atmosphere.ts`).** The scattering and the marched
+cumulus of 9.4e were already computed, so they were kept and taken apart:
+- Two panoramas a look instead of one: the clear air with its cirrus (2048 x 512, it stands still) and the
+  cumulus alone (6144 x 768: their light, and how much of the sky behind them they let through).
+- The dome reads the cumulus through a shift along the wind on the cloud layer (1.9 km up, on the curved earth),
+  so a bake is true for some seconds either side of its moment. The next moment (16 s on) is baked into one
+  spare panorama, a strip of 32 texels at a time, in step with the clock, and faded in over 5 s where the two
+  agree. Each look has its own clock, which runs only while it is shown: a cut to the other sun finds its clouds
+  where it left them.
+- The smaller levels of a panorama are built once a bake. Before, the target rebuilt them after each of its 24
+  strips.
+- The sun's clearing in the cumulus is taken against the sun where it stands (it was baked in, and a drifting
+  bake would have carried cloud over a sun that still lit the street hard). The disc is half a degree across
+  with a darker limb.
+- The cumulus of the last two degrees above the horizon are let go: sixty kilometres off and edge on, marched in
+  400 m steps, they came out as fine level lines over the roofs (`s1-horizon-crop.jpg` before, `b1-park-0-crop.jpg`
+  after).
+- Per-look settings of the sky and the air that are not the look lead's are in `world/atmosphere.ts` (wind, the
+  upper air, the Alps), keyed by the look's name; `looks.ts` is not edited.
+- Review hooks on the stage: `__milano.stage.skyAdvance(seconds)` (the wind carried on, the bake finished at
+  once), `skyStill(true)` (frames that must repeat).
+
+**2. Bounds and street ends (new `world/farCity.ts`, `farCityBuild.ts`, `farCity.worker.ts`; `sky.ts`, `stage.ts`).**
+- The far city, one draw: every mapped building again as a plain prism in its wall and roof colour, 0.7 m
+  inside the real walls and 1.1 m under the eaves (where the real block is on the card it covers its prism; the
+  prisms are also cut out within 0.8 of the stream's reach of the camera, so the roof cutaway never shows one);
+  2,782 unmapped blocks by rule on a bent grid from the map's edge out to 1.3 km (a lot that reaches
+  over the edge is cut back to it; none stands on a mapped building; perimeter blocks round a court under a tiled roof, sheds, slabs, parks); and the ground from
+  the map's edge to 30 km, painted in the material with the same grid as roofs and streets, thinning into
+  fields. Built in its own worker from the map file (from the browser's cache), about 0.4 s under node.
+- The bank of cloud (`edgeFade.ts`) is no longer built for `?v=next`: one full-screen pass less. The plain app
+  keeps it.
+- The air no longer closes over the last quarter of the stream's reach. It closes between 20 and 27 km, where the
+  painted ground ends, and what it closes to is `farAir`: the clear sky a degree above the horizon at that
+  bearing. The dome wears the same colour at the horizon and below it, so far ground, horizon and sky are one
+  surface. The air's own colour is that colour too (it was the panorama at 2.7 degrees, lifted by 1.45 away
+  from the sun and held to 0.8 toward it).
+- An upper air was added to the haze (`high`, 0.00003 a metre, the same at every height): from 2.6 km up the low
+  haze alone left the plain clear to its edge.
+- The far plane is moved out to 40 km at draw time only: the rig keeps it at the held city's end, which is what
+  the city's culling is taken against.
+- The Alps: two ridge lines in the dome north of the city (the Prealps, and the high chain with snow and the
+  Monte Rosa group to the north-west), each a shade of the air in front of it, under the cumulus. Drawn taller
+  than they stand (up to about 5 degrees), as a long lens shows them. Off in `fog`.
+- The skyline is the map's own: the Porta Nuova towers and the Velasca's neighbours are in the prisms at their
+  mapped heights.
+- `tools/world/check-far.ts` builds the far city under node and checks the buffers.
+
+**3. Also in this sitting.**
+- The air toward the sun is held back to 0.78 of itself over a street's length (whole again past 9 km), so fronts
+  against the light keep their tone now that the air's colour there is the horizon's own. The rest of the third
+  milestone is not built.
+- Dropped kerbs (`pavement.ts`): each pavement is cut only by the ramps that lie over it. The worker with
+  `?world=drops` went from 11.9 s to 10.1 s under node (6.8 s without drops); triangle counts and the five ground
+  hashes are the same. Still 3.3 s more than without: what is left is the size of the result (the ramps' 567
+  thousand triangles and the kerbs' 620 thousand more), not the clip. Not yet the default.
+- Tree pits: the models lead offers `treeFeet(trees)` (`{ x, z, trunk, foot }[]`, trees at 0.15 m, none within
+  7.5 m of a crossing), on the `models` branch. Not used yet.
+
+**Frames** (1891 x 884, `review/` of `corso-world`, `?v=next&lw=hot,setts,tarmac,paving,stone,park,decals&still`,
+port 5197). `s0-*` before (main at 6cb566e), `s1-*` the sky alone, `b1-*`, `b2-*`, `b3-*` three takes with the far
+city (`b3` is the build committed).
+- Opened at full size: `s0-k4`, `s0-f3`, `s1-k4`, `b1-f3`, `b1-f2`, `b1-h`, `b2-f3`, `b2-edge`, `b3-edge`, `b3-k4`,
+  `b3-night-park`; the pairs `b3-f3-compare.jpg` (before above, after below), `b3-h-compare.jpg`, `b1-k4-compare.jpg`
+  (before left, after right); the crops `s1-horizon-crop`, `s1-sun-crop`, `b1-park-0-crop`, `b2-park-270-crop`,
+  `b2-f3-crop`; the sheets `s1-park-sheet` and `b1-park-sheet` (the park's sky toward east, south, west, north),
+  `s1-drift-sheet` (twelve moments 2 s apart across two fades, half size).
+- Saved and not opened: `b3-a`, `b3-z`, `b3-t`, `b3-m`, `b3-s`, `b3-h` and `b3-f2` alone, `b3-night-h`,
+  `b3-plain`, `b3-edge-n`, `b3-drift-*` and its sheet, `b2-drive-*` and its sheet, `b3-f2-compare`.
+- The park view for the sky: `__milano.rig.lift = 28`, then `{ cam: [-981, -370, 90, 1.5, az] }`; az 270 looks
+  north, 0 east, 90 south, 180 west. A `cam` view keeps the car where the last view put it, and the director
+  picks the sun by the car's street: name the look or give `at` when two frames must agree.
+
+Means of the lower half and of the upper third of each named view, before and with the far city (r, g, b):
+
+| View | lower, before | lower, after | upper, before | upper, after |
+|---|---|---|---|---|
+| A | 49,44,36 | 52,40,31 | 78,67,36 | 81,64,32 |
+| H | 109,88,64 | 111,91,73 | 139,115,88 | 147,121,94 |
+| Z | 58,48,37 | 58,45,35 | 126,97,64 | 124,94,61 |
+| T | 46,37,29 | 42,33,26 | 80,63,38 | 84,64,38 |
+| M | 109,80,54 | 107,78,53 | 117,78,49 | 115,76,48 |
+| S | 78,56,38 | 76,54,37 | 141,113,81 | 141,113,81 |
+
+With the sky alone (`s1`) every one of these was within one unit of before: the split changed no light. The
+shifts above are the air's new colour and the parked cars, which differ from load to load.
+
+**Cost, counted, none of it timed.**
+- Draw calls: the bank of cloud's full-screen pass gone (1), the far city added (1). The sky adds one draw in
+  a frame that bakes a strip: 192 strips in about 10 s of every 16, so about one frame in five at 100 fps, none
+  in a frame that draws a face of the reflection probe. It has its own segment in the frame's record (`sky`).
+- Triangles: 426,824 more in every frame's scene pass (the far city is never culled; it is in neither the
+  shadow pass nor the probe). 775,762 vertices.
+- Memory: the far city's buffers 20.6 MB, on the card and in memory. Sky textures, computed: the air's
+  panorama 11 MB a look with its levels (two looks: 22 MB) and one spare cumulus panorama of 50 MB; the cumulus
+  panoramas of the two looks are the size they were. 72 MB more in all.
+- Samplers: the dome 3 (was 1). Fetches a sky pixel: 2, and 3 during a fade (was 1). The air pass as before.
+- A second worker for 0.4 s of build (under node); it parses the map file again (8 MB, from the cache).
+- No download, no new file fetched.
+
+**Still wrong, not done, not verified.**
+- The unmapped blocks are more regular, more orange and less shadowed than the mapped city beside them
+  (`b3-f3-compare`): one size of lot, no shadows cast or received, no trees. They read as city in haze, not as
+  Milan. Next: lots of several sizes, a radial avenue or two carried on from the mapped ones, trees.
+- From the street the far city was seen only at H and K4 (a house front closing the street in warm air). No
+  street that runs out of the map was looked down from inside it: `b3-edge` looks inward. The prisms have no
+  windows; nearer than about 1.2 km they are never drawn.
+- A cell arriving at the stream's edge now changes a prism for its real block in clear air (the curtain is
+  gone). Not watched in motion: `b2-drive` stops at a red light after 190 m and each of its frames flushed the
+  stream first.
+- The mapped roads and pavements that reach past the map's edge (up to 220 m) lie under the painted ground.
+- From 2.6 km up the whole city is dustier than before (the upper air): `high` in `world/atmosphere.ts` is the knob.
+- `b3-k4` came out with the junction in shade and blue, unlike `b1-k4` of the same view and look. It was shot
+  straight after two views from high up, `b1-k4` after a street view: taken to be the shadow's casters not yet in
+  sight on the first frame after the jump, not proven, and not known to be older than this sitting.
+- The Alps are faint behind the cumulus in the one frame that looks north (`b2-park-270-crop`); not seen on a
+  cloudless bearing, not seen from high up.
+- The drift was watched as stills 2 s and 3 s apart at half size. No doubling was seen across a fade at that
+  size; overhead, where the shift is least true (a cloud's base and top move differently), it was not looked at.
+  Not watched at speed, and the strip's cost on the card was not read.
+- Night: the frame holds (no band at the horizon, the far towers dark), the sky is still the flat gradient, the
+  far city has no lights. `fog`, `afternoon`, `blue` not looked at. The lite tier not loaded.
+- The review server answers 403 for the font files under the main checkout's `node_modules` (the junction):
+  frames from this worktree have fallback fonts in the interface. Not part of the picture.
+
+**Hand-off, in order.** (1) Watch a drive for the stream's edge and the drift at speed; fix what pops (a short
+cross-fade of a cell against its prism, or a partial curtain). (2) The unmapped blocks' variety, shadows and
+trees; a street view out of the map. (3) Air: light shafts, height fog by look, the sun's glow on the air.
+(4) Lights and night: lamp light on stone and fronts as a term of the air pass from a grid of lamps (it has
+depth and position; no draw added, the pools' draw removed), a night sky, lit windows on the far city, car
+lamps. (5) Kerbs: ramps cut along their folds so their tops need no refining (that is the triangle count and
+the rest of the build time), the strip at Z, drops along the kerb's arc, gutters, tactile paving, tree pits
+from `treeFeet`.
 
 ### 9.5 Revised plan
 

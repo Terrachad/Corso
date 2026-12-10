@@ -117,11 +117,22 @@ for (let i = 0; i < 360 && !ready; i++) { await sleep(500); try { ready = await 
 results.loadS = Math.round((Date.now() - t0) / 100) / 10;
 if (!ready) { results.error = 'the page did not become ready in 180 s'; await finish(6); }
 log(`ready after ${results.loadS} s`);
+const readyAt = Date.now();
 results.page = await ev("({ hidden: document.hidden, visibility: document.visibilityState, focus: document.hasFocus(), w: innerWidth, h: innerHeight, dpr: devicePixelRatio, readyAtMs: Math.round(window.__readyAt ?? -1), gpu: window.__milano.stage.gpuName })");
 log('page', JSON.stringify(results.page));
 for (const j of jobs) {
   const s = Date.now();
   try {
+    // (a screenshot job: { name, shotAtS, file }: the window as shown, that many seconds after the page was ready)
+    if (j.shotAtS !== undefined) {
+      const wait = readyAt + j.shotAtS * 1000 - Date.now();
+      if (wait > 0) await sleep(wait);
+      const shot = await cdp('Page.captureScreenshot', { format: 'jpeg', quality: 90 });
+      writeFileSync(join(ROOT, j.file), Buffer.from(shot.data, 'base64'));
+      results.jobs.push({ name: j.name, atS: Math.round((Date.now() - readyAt) / 100) / 10, file: j.file });
+      log(`${j.name}: ${j.file}`);
+      continue;
+    }
     const value = await ev(j.expr, j.timeoutS ?? 120);
     const vis = await ev('document.visibilityState');
     results.jobs.push({ name: j.name, ms: Date.now() - s, visibilityAfter: vis, value });

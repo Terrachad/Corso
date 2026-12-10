@@ -12,6 +12,8 @@ import { NEXT } from '../flags';
 import { skyMaterial, AirEffect, streetProbe } from './sky';
 import { CULL } from './cull';
 import { SkyPanorama, panoramaSky } from './skyBake';
+import { atmosphereOf } from './world/atmosphere';
+import { FarCity } from './world/farCity';
 
 /**
  * Renderer + the "maquette" look: soft ambient occlusion, tilt-shift focus,
@@ -42,8 +44,11 @@ export class Stage {
   private skyU = {
     uHorizon: { value: new THREE.Color().setRGB(0.93, 0.87, 0.78, THREE.LinearSRGBColorSpace) }, uZenith: { value: new THREE.Color().setRGB(0.42, 0.58, 0.74, THREE.LinearSRGBColorSpace) },
     uSunDir: { value: new THREE.Vector3(0, 1, 0) }, uSunCol: { value: new THREE.Color(0xffffff) }, uGlow: { value: 0 },
-    uPano: { value: null as THREE.Texture | null },
+    uAlps: { value: 0 }, uGroundAir: { value: 0 },
   };
+  /** (?v=next) what stands beyond the held city and beyond the map (src/render/world/farCity.ts) */
+  private far: FarCity | null = null;
+  private streamEdge = 0;
   /** how strongly the street takes the computed sky as its fill light (the sky is physically dimmer than the painted one the materials were tuned under) */
   private get fill() { return this.pano ? 2.2 : 1; }
   /** the redesign's computed sky, one panorama per look (src/render/skyBake.ts) */
@@ -135,7 +140,7 @@ export class Stage {
         }`,
     });
     if (this.next && !this.lite) this.pano = new SkyPanorama(this.renderer);
-    this.sky = new THREE.Mesh(new THREE.SphereGeometry(5000, 48, 24), this.pano ? panoramaSky({ uNight: this.uniforms.uNight, ...this.skyU }) : this.next ? skyMaterial({ uNight: this.uniforms.uNight, ...this.skyU, uTime: this.uniforms.uTime }) : skyMat);
+    this.sky = new THREE.Mesh(new THREE.SphereGeometry(5000, 48, 24), this.pano ? panoramaSky({ uNight: this.uniforms.uNight, ...this.skyU, ...this.pano.uniforms }) : this.next ? skyMaterial({ uNight: this.uniforms.uNight, ...this.skyU, uTime: this.uniforms.uTime }) : skyMat);
     this.sky.frustumCulled = false;
     this.sky.renderOrder = -10;
     this.scene.add(this.sky);
@@ -244,8 +249,10 @@ export class Stage {
     this.skyU.uSunCol.value.setHex(this.look.sun);
     this.skyU.uGlow.value = this.look.sunGlow ?? 0;
     if (this.pano) {
-      this.skyU.uPano.value = this.pano.get(this.lookName, { sunDir: this.sunDir, sunColor: new THREE.Color(this.look.sun), sunIntensity: this.look.sunIntensity, cover: this.look.cloud ?? 0.42, gain: this.look.skyGain ?? 2, seed: this.look.cloudSeed ?? [3.7, 1.9] });
-      this.air?.setPanorama(this.skyU.uPano.value);
+      this.air?.setPanorama(this.pano.show(this.lookName, this.skyParams(this.lookName, this.look)).air.texture);
+      const atm = atmosphereOf(this.lookName, this.look);
+      this.skyU.uAlps.value = atm.alps;
+      if (this.far?.mesh) this.air?.setFar(atm.high);
     }
     this.reflectSky(this.look.reflect ?? 0);
     this.skyU.uHorizon.value.setRGB(...this.look.horizon, THREE.LinearSRGBColorSpace);
@@ -291,6 +298,7 @@ export class Stage {
       this.probeCam.updateMatrixWorld(true);
       this.probeFace = 0;
     }
+    if (this.far?.mesh) hide = [...hide, this.far.mesh];
     const vis = hide.map((o) => o.visible);
     for (const o of hide) o.visible = false;
     this.sky.position.copy(this.probeCam.position);
@@ -345,8 +353,17 @@ export class Stage {
   warmSky(name: string) {
     const L = LOOKS[name];
     if (!this.pano || !L) return;
-    this.pano.get(name, { sunDir: sunVector(L, new THREE.Vector3()), sunColor: new THREE.Color(L.sun), sunIntensity: L.sunIntensity, cover: L.cloud ?? 0.42, gain: L.skyGain ?? 2, seed: L.cloudSeed ?? [3.7, 1.9] });
+    this.pano.get(name, this.skyParams(name, L));
   }
+  private skyParams(name: string, L: Look) {
+    return { sunDir: sunVector(L, new THREE.Vector3()), sunColor: new THREE.Color(L.sun), sunIntensity: L.sunIntensity, ...atmosphereOf(name, L) };
+  }
+  /** Review: the cumulus carried on by `seconds` of wind at once, any bake under way finished (a frame of a later moment). */
+  skyAdvance(seconds: number) {
+    for (let t = 0; t < seconds && this.pano; t += 0.25) this.pano.update(Math.min(0.25, seconds - t), true, true);
+  }
+  /** Review: the cumulus held where they are (frames that must repeat), or let go. */
+  skyStill(on: boolean) { if (this.pano) this.pano.still = on; }
 
   get lookName() { return Object.keys(LOOKS).find((k) => LOOKS[k] === this.look) ?? 'afternoon'; }
 
@@ -384,14 +401,27 @@ export class Stage {
   }
 
   /** (?v=next) where the held city ends, from the camera: the air closes over the last quarter of it */
-  setStreamEdge(reach: number) { this.air?.setEdge(reach * 0.72, reach * 0.96); }
+  setStreamEdge(reach: number) {
+    this.streamEdge = reach;
+    // (with the far city behind it the held city needs no curtain: the air closes only where the far ground ends)
+    if (this.far?.mesh) this.air?.setEdge(20000, 27000); else this.air?.setEdge(reach * 0.72, reach * 0.96);
+  }
 
   /** (?v=next) draws the sky after everything solid (true), so it is shaded only where it shows; or first, as it was */
   skyLast(on: boolean) { this.sky.renderOrder = on ? 1 : -10; }
 
   /** Dissolve the world where the mapped area ends (bounds in metres: minX, minZ, maxX, maxZ). */
   setMapBounds(b: [number, number, number, number]) {
-    if (this.edgePass) return;
+    if (this.edgePass || this.far) return;
+    if (this.pano && this.air) {
+      // (the redesign: the city goes on past the map instead of sinking into a bank of cloud)
+      this.far = new FarCity(this.scene, b, () => {
+        this.skyU.uGroundAir.value = 1;
+        this.air!.setFar(atmosphereOf(this.lookName, this.look).high);
+        if (this.streamEdge) this.setStreamEdge(this.streamEdge);
+      });
+      return;
+    }
     this.edge = new EdgeFadeEffect(this.camera, b);
     this.edge.setLayers(this.quality >= 2 ? 3 : 1);
     this.edgePass = new EffectPass(this.camera, this.edge);
@@ -433,6 +463,7 @@ export class Stage {
       fog.far = dist * 4.5 + (this.look.hazeFar ?? 2600);
     }
     this.sky.position.copy(this.camera.position);
+    this.far?.setHole(this.camera.position.x, this.camera.position.z, this.streamEdge * 0.8);
   }
 
   private tmp = new THREE.Vector3();
@@ -463,6 +494,16 @@ export class Stage {
     this.hideEmpty();
     this.uniforms.uTime.value += dt;
     this.placeLights();
+    // (the far city and the plain reach to 30 km; the rig keeps the far plane where the held city ends, which is
+    // what the city's own culling is taken against, so it is moved out here, for the drawing alone)
+    if (this.far?.mesh && this.camera.far < 40000) { this.camera.far = 40000; this.camera.updateProjectionMatrix(); }
+    if (this.pano) {
+      // (the next moment of the cumulus: a strip of it, never in a frame that draws a face of the reflection probe)
+      const timed = this.stats && this.pano.baking && !this.probeBusy ? this.stats : null, was = timed?.current;
+      timed?.mark('sky');
+      this.pano.update(dt, !this.probeBusy);
+      timed?.mark(was ?? '');
+    }
     // phones at reduced quality: the shadow map is redrawn every other frame (it follows the car, half the cost)
     this.frameNo++;
     const sm = this.renderer.shadowMap;

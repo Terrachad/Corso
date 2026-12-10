@@ -439,7 +439,7 @@ export const WALLS_COLOR = /* glsl */ `#include <color_fragment>
             float hung = clamp(max(max(lace * 0.8, drape), blind), 0.0, 1.0) * (1.0 - smoothstep(0.1, 0.4, aa) * 0.5);
             // by day a room is far darker than the street; a shop has its lights on; at night some rooms are lit
             float litRoom = step(0.55, hash12(vec2(bay, s) + seedRow * 1.7));
-            float day = shop ? 0.42 : 0.12;
+            float day = shop ? 0.24 : 0.12;
             float lamp = shop ? 0.16 : litRoom * (0.9 + 0.8 * h2);   // (a shop lit at night keeps its shelves: brighter and the pane is a white sheet)
             vec3 inside = room * fall * (day * (1.0 - uNight) + lamp * uNight * 1.6) * mix(vec3(1.0), vec3(1.0, 0.82, 0.6), shop ? mix(0.12, 0.6, uNight) : uNight);
             // (lit cloth glows from the room at night)
@@ -467,7 +467,8 @@ export const WALLS_COLOR = /* glsl */ `#include <color_fragment>
               float tH = min(across / max(dot(Rw, Nw), 0.02), Rw.y < -1e-3 ? vWorld.y / -Rw.y : 1e6);
               vec3 hit = vWorld + Rw * tH;
               vec3 seen = normalize(hit - vec3(uFocus.x, 1.6, uFocus.z));
-              gMirror = normalize(mix(seen, Rw, smoothstep(14.0, 24.0, hit.y)));
+              // (far from the car the probe says nothing about this street: there the ray's own direction again)
+              gMirror = normalize(mix(seen, Rw, max(smoothstep(14.0, 24.0, hit.y), smoothstep(70.0, 130.0, distance(vWorld.xz, uFocus.xz)))));
             }
             // a grille over a ground-floor window
             if (okind > 4.5) {

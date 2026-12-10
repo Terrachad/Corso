@@ -128,10 +128,12 @@ const HEAD: [number, number] = [0.04, 2.6], TAIL: [number, number] = [0.0, 3.0];
 export function carPaint(tex: CarTextures, o: PaintOptions) {
   const m = new THREE.MeshPhysicalMaterial({
     map: tex.base, roughnessMap: tex.fx, metalnessMap: tex.fx, aoMap: tex.fx, roughness: 1, metalness: 1,
-    clearcoat: o.coat ? 1 : 0, clearcoatRoughness: 0.06, side: THREE.FrontSide,
+    // (a mirror-sharp coat shows every facet of these coarse panels as a streak of tree and sky: seen on a dark
+    // Prius in traffic, review/m2-traffic-coat-compare.png. A softer, thinner coat keeps the lacquer and reads clean)
+    clearcoat: o.coat ? 0.6 : 0, clearcoatRoughness: 0.22, side: THREE.FrontSide,
     // (the baked occlusion at part strength: in open shade everything is ambient light, and at full strength the
     // bake's grain shows as blotches on a dark car)
-    aoMapIntensity: 0.55,
+    aoMapIntensity: 0.35,
   });
   m.name = 'car-atlas';
   const lamp = { value: new THREE.Vector2(o.lamps ? HEAD[0] : 0, o.lamps ? TAIL[0] : 0) };

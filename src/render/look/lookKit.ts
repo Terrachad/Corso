@@ -3,16 +3,21 @@ import { NEXT } from '../../flags';
 import { trackPending } from '../textures';
 
 /**
- * The look work's switches and its shared textures (?v=next only).
- *   ?lw=values,hot,setts,tarmac,paving,stone,park,decals,walls   any of them, or ?lw=all; ?lw=none turns all off
+ * The look work's switches and its shared textures (?v=next only; the classic app never reads them).
+ *   Under ?v=next every switch is on unless the address says otherwise:
+ *   ?lw=-walls,-park        all but those (a minus turns one off)
+ *   ?lw=setts,tarmac        only those (any of values, hot, setts, tarmac, paving, stone, park, decals, walls)
+ *   ?lw=all                 all, as with no ?lw at all;  ?lw=none  none: the look as it was before the look work
  *   `hot` is the grade that follows `values` (the low warm light kept, the crush gone) and wins over it when
- *   both are asked for, as in ?lw=all; ?lw=hotb is its second take (hue held, warmth by balance), only by name
+ *   both are on; ?lw=hotb is its second take (hue held, warmth by balance), only by name
  *   (?look= is taken: it names a lighting look)
  * Each switch moves one thing onto the new values or the packed material arrays, so a frame can be taken with
  * and without it. What a switch does is said where it is read.
  */
 const asked = new Set((new URLSearchParams(location.search).get('lw') ?? '').split(',').filter(Boolean));
-const on = (k: string) => NEXT && !asked.has('none') && (asked.has('all') || asked.has(k));
+const named = [...asked].some((k) => !k.startsWith('-') && k !== 'hotb');
+const every = asked.has('all') || !named;
+const on = (k: string) => NEXT && !asked.has('none') && !asked.has('-' + k) && (every || asked.has(k));
 const on2 = (k: string) => NEXT && !asked.has('none') && asked.has(k);
 export const LOOK = {
   values: on('values'), hot: on('hot') || on2('hotb'), hotb: on2('hotb'), setts: on('setts'), tarmac: on('tarmac'), paving: on('paving'), stone: on('stone'), park: on('park'), decals: on('decals'), walls: on('walls'),

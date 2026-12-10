@@ -172,7 +172,7 @@ const STRIP = /* glsl */ `
       float kind = h.x < 0.2 ? 0.0 : h.x < 0.36 ? 1.0 : h.x < 0.5 ? 2.0 : 3.0;
       vec2 lidSize = kind < 1.5 ? vec2(0.68) : kind < 2.5 ? vec2(0.74) : vec2(1.2, 0.84);
       if (kind < 1.5) lay(base * 0.7 * grain, 0.5 * cover(d.x, 0.55, aaU) * cover(d.y, 0.55, aaV) * wearK, 0.8);
-      layDecal(decal(d, lidSize, kind), 0.85, wearK, 0.55);
+      layDecal(decal(d, lidSize, kind), 0.5, wearK, 0.55);   // (at 0.85 a concrete-filled lid lay on the tarmac like a pale card)
       #else
       if (h.x < 0.44) {
         float lid = cover(r, 0.305, px), collar = cover(d.x, 0.55, aaU) * cover(d.y, 0.55, aaV);

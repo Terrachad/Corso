@@ -1628,7 +1628,72 @@ arithmetic on a pane (one reflect, two divides, a normalize) and on a railing (a
   lit in the night frames (the world lead's).
 - A house in the two ruined renders still reads patchy close up (the terracotta front at S, `q2-s`).
 - The mask's sideways seam was not looked for close up.
-- Not started at this record: the lawn and parks, decals and ground in motion, the proposal of defaults.
+
+**Second milestone: the lawn and the parks** (`streetMaterial.ts`, behind `park`).
+- The lawn was one olive carpet (`g0-p3`, `g0-p5`). Now, by scale: straw patches some metres across, darker clumps,
+  tufts half a metre across, earth worn bare with an edge that follows the turf's relief, the planes' leaves in
+  drifts (single leaves near, a tint far), blades a few millimetres wide in tufts lying their own ways once a
+  pixel is under a centimetre, and a paler, more even tone seen along the ground.
+- Gravel paths: seen at last. More of the photographed grit, darker where water stands, leaves on it, its own relief.
+- Path edges are the mesh's own edges: straight and clean, no fight between surfaces in any frame. A ragged turf
+  edge needs the distance to the edge from the mesh (the worker's), not the shader.
+- No shell or fur layer: it would be draw calls. The blades are drawn in the lawn's own fragment and only show
+  within about 6 m; from the driving camera a lawn is 10 m off or more and reads by its patches.
+- Frames: before | after `review/g3-pair-park.jpg` (opened; a low view and one from above, park at -921, 47);
+  singles `g0-p2..p5`, `g3-p2..p6`, `g3-d`. `g3-p6` (2 m) was seen at half size only in its earlier take `g1-p6`.
+- Cost, counted: no draw call, sampler or fetch added (lawn 6 fetches, paths 6, as before); about ten more noise
+  reads of arithmetic on a lawn fragment, five on a path.
+
+**Third milestone: decals and the ground in motion.**
+- Lids: found from the driving camera by a drive as a contact sheet (`g2-hunt2.jpg`, frame 7; `g3-lid-drive.jpg`).
+  A concrete-filled square lay on the tarmac like a pale card; the lids' tone is 0.5 for 0.85 and it now sits in
+  the road with its rusted frame (`g4-c-lid.jpg`, before | after from above). No round lid was met in 300 m of
+  drives from A and H, so the foreign lettering was not judged; at the driving camera a lid is under 30 pixels
+  across and its letters under 4. No break in the tarmac was met either.
+- Setts: a cube nearing a pixel can only glitter, so its tilt gives way to roughness with distance (`setts`).
+  The half-pixel map does not tell fine stone from shimmer (it marks any detail near a pixel), so this rests on
+  the reasoning and on a strip, not on a figure.
+- A strip on a masselli street beside S (`g4-mo-s-setts.jpg`, six frames 1/30 s apart, opened): diagonal joints,
+  kerb stones, pavement and the base hold from frame to frame. The contact sheets show rings in the setts
+  (`g4-hunt.jpg`): that is the sheet's own shrinking, the full frames do not have them.
+- Not seen moving: the porphyry fans at S themselves (the car had left them when the strip was taken), the
+  tram bed, the lattice's seams on tarmac; the square's slabs at Z still show their patches from 13 m.
+- Cost: none counted (one smoothstep on a sett).
+
+**Fourth: the look is the default.** After the bench (`design/PERF-LOG.md`: the full look costs nothing that
+repeats; the drive from A 9.5 ms median, 13.1 at the 95th percentile, same draw calls) `?v=next` turns every switch
+on (`lookKit.ts`). `?lw=-walls` turns one off, `?lw=setts,tarmac` asks for some only, `?lw=none` gives the look
+as it was. The classic app reads none of it. Frames from one fresh load of `?v=next`: `review/d5-sheet-default.jpg`
+(A, T, S, H, M, Z; opened), against the old default `m4-sheet-default.jpg` (left column; its right column for H
+and S is the cool take described below). `?lw=none`, `?lw=-park` and the default each linked every program.
+
+**Found on the way, not mine to fix: the ground's colour depends on where the car was first placed.** Same build,
+same views, patches read from the files (r,g,b):
+
+| Patch | A shot first (`w2`, `d5`) | S or a free camera first (`g3`, `d1`..`d4`) |
+|---|---|---|
+| S, setts in shade | 35,32,27 | 43,42,48 |
+| S, setts in sun | 102,67,42 | 106,75,60 |
+| Z, tarmac in sun | 48,36,30 | 44,41,47 |
+| Z, pavement | 89,65,47 | 84,70,67 |
+| H, tarmac | 140,110,81 | 142,115,95 |
+
+The house fronts do not move by a unit. The second state is the cool one the owner does not want; it stays for
+the whole load (60 more frames, other views and back). The lights, the sky's share and the grade read the same
+in both. Something the ground's indirect light comes from is taken once, at the first placement (the sky's
+environment or the first probe: `stage.ts`, `main.ts`). The app itself starts at A, which is the warm state; what
+a drive that reaches S shows was not established. 9.4m met the same thing as a warmer shade while tuning.
+
+**Hand-off.**
+- For the world lead: the first-placement state above; a probe that is sharper or nearer the pane; lamps at night.
+- Open in the look: round lids and breaks never met; the fans and the tram bed not watched moving; night shops;
+  the patchy ruined renders; `blue` and the other looks keep the older grade; the grime mask's seam.
+- `?v=next` with no switch is now the full look: the older wall, ground and grade branches run only under
+  `?lw=none` or a minus, and can go, with the JPEG sets, once the owner has seen the default.
+- Tools: `_milano-look-tools/mk.js` (copy to `review/`, `await import('/review/mk.js')`): `multi` (strips),
+  `alias` (half-pixel map), `hunt` (a drive as a sheet), `broken` (programs that did not link). Serve with
+  `../_milano-look-tools/vite.look.config.ts`: its own dependency cache, so another server cannot blank the page.
+  Shoot A first in a load, or the ground comes out cool.
 
 ### 9.5 Revised plan
 

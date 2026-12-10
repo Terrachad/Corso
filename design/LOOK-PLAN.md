@@ -398,5 +398,8 @@ What was built and seen is DIRECTION.md 9.4q. What it changes in this plan:
   is temporal anti-aliasing's (9.5 step 7).
 - Glass follows the mirror ray to the street before reading the probe. A sharper or nearer probe is `stage.ts`.
 - Far roofs read the tile picture coarser; fading its contrast instead cost them their colour.
-- Next, in order: the lawn and parks; decals and the ground from the driving camera (the map already marks the
-  setts of the tram bed and the square's patches at Z); then which switches become the default, after the bench.
+- The lawn and paths, the lids and the setts' far relief are done, and after the bench the look is the default
+  under `?v=next` (`?lw=none` for the look before it, `?lw=-walls` to turn one off).
+- The ground's colour depends on where the car is first placed in a load (9.4q): shoot A first until it is fixed.
+- Next: the older branches and JPEG sets out once the owner has seen the default; round lids and breaks found and
+  judged; the fans and the tram bed in motion; shop rooms at night; the facade kit's second pass (9.5 step 3).

@@ -246,10 +246,47 @@ export function streetMaterial(time: { value: number }, tile: { value: THREE.Vec
           #endif
           c = mix(c, c * vec3(1.16, 1.04, 0.78), smoothstep(0.6, 0.9, big) * 0.6);
           #ifdef LOOK_PARK
-          // (the look work) worn grass and bare soil from the packed array, on the lattice of offsets; the colour stays the lawn's
+          // (the look work) a city lawn late in the year is not one green. By scale: straw patches some metres
+          // across where it dried out, darker clumps left longer, tufts half a metre across; then worn grass and
+          // bare soil from the packed array on the lattice of offsets. The colour stays the lawn's
+          float dry = smoothstep(0.4, 0.72, 0.7 * vnoise(vXZ * 0.23 + 41.0) + 0.3 * vnoise(vXZ * 1.1 + 7.0));
+          float lush = smoothstep(0.5, 0.8, vnoise(vXZ * 0.6 + 17.0)) * (1.0 - dry);
+          c = mix(c, c * vec3(1.5, 1.22, 0.7), dry * 0.75);
+          c = mix(c, c * vec3(0.66, 0.86, 0.6), lush * 0.6);
+          c *= 0.82 + 0.36 * vnoise(vXZ * 2.3 + 5.0);
           LookSample lw = lookHex(uGroundC, uGroundN, vXZ / 2.0, 10.0, 3.0);
           c = lookTint(lw.color, ${layerMean(10)}, c, 0.55) * mix(1.0, lw.aux, 0.5);
+          // worn through to the earth where feet cut across: the edge of a bare patch follows the turf's own relief
+          float bare = smoothstep(0.64, 0.72, 0.75 * vnoise(vXZ * 0.17 + 9.0) + 0.25 * vnoise(vXZ * 0.9 + 2.0) + 0.3 * (0.5 - lw.height));
+          c = mix(c, vec3(0.085, 0.068, 0.048) * (0.7 + 0.6 * lw.aux) * (0.85 + 0.3 * vnoise(vXZ * 3.7)), bare * 0.85);
           gTilt = vec2(lw.normal.x, -lw.normal.y) / max(lw.normal.z, 0.3) * 0.7;
+          // up close: tufts, each lying its own way, drawn as blades a few millimetres wide (a tuft is 14 cm)
+          {
+            vec2 tc = floor(vXZ / 0.14);
+            float ta = fh(tc) * 6.2832;
+            vec2 td = vec2(cos(ta), sin(ta));
+            float blade = fnoise(vec2(dot(vXZ, td) * 24.0, dot(vXZ, vec2(-td.y, td.x)) * 210.0));
+            float nearB = 1.0 - smoothstep(0.004, 0.014, px);
+            c *= 1.0 + nearB * (blade - 0.5) * 0.7 * (1.0 - bare);
+            gTilt += nearB * (blade - 0.5) * 0.8 * vec2(-td.y, td.x);
+          }
+          // the planes' leaves, blown into drifts: each a few centimetres, ochre to rust; far off the drift is a tint
+          {
+            float drift = smoothstep(0.5, 0.78, vnoise(vXZ * 0.31 + 23.0));
+            vec2 lc = floor(vXZ / 0.12);
+            vec2 lf = fract(vXZ / 0.12) - 0.5 - (vec2(fh(lc), fh(lc + 7.0)) - 0.5) * 0.5;
+            float la = fh(lc + 5.0) * 3.1416;
+            lf = vec2(lf.x * cos(la) + lf.y * sin(la), (lf.y * cos(la) - lf.x * sin(la)) * 1.7);
+            float nearL = 1.0 - smoothstep(0.012, 0.04, px);
+            float leaf = (1.0 - smoothstep(0.2 - px / 0.12, 0.2 + px / 0.12, length(lf))) * step(1.0 - 0.07 - 0.45 * drift, fh(lc + 3.0));
+            vec3 leafCol = mix(vec3(0.3, 0.15, 0.035), vec3(0.46, 0.31, 0.06), fh(lc + 11.0));
+            c = mix(c, mix(c * vec3(1.22, 1.0, 0.66), leafCol, nearL), mix(drift * 0.3, leaf * 0.9, nearL));
+          }
+          // seen along the ground the blades hide the soil and their tips take the light: paler, more even
+          {
+            float graze = 1.0 - abs(dot(normalize(vViewPosition), viewMatrix[1].xyz));
+            c = mix(c, vec3(lum3(c)) * vec3(1.06, 1.1, 0.78) * 1.12, 0.4 * graze * graze * (1.0 - bare));
+          }
           #else
           c *= 1.0 + close * (fnoise(vXZ * 29.0) - 0.5) * 0.5;
           #endif
@@ -299,7 +336,23 @@ export function streetMaterial(time: { value: number }, tile: { value: THREE.Vec
           #ifdef LOOK_PARK
           // (the look work) the path's grit from the packed array; its pale colour stays the palette's
           LookSample gv = lookHex(uGroundC, uGroundN, vXZ / 2.0, 11.0, 3.0);
-          gravel = lookTint(gv.color, ${layerMean(11)}, vec3(0.3, 0.262, 0.2) * (0.74 + 0.3 * big + 0.24 * (tread - 0.5)), 0.25) * mix(1.0, gv.aux, 0.5);
+          gravel = lookTint(gv.color, ${layerMean(11)}, vec3(0.27, 0.232, 0.172) * (0.74 + 0.3 * big + 0.34 * (tread - 0.5)), 0.4) * mix(1.0, gv.aux, 0.7);
+          // (rolled calcestre: paler where it has dried and been swept, darker and smoother where water stands
+          // after rain; and the planes' leaves lie on it as they do on the grass)
+          {
+            float pool = smoothstep(0.6, 0.8, vnoise(vXZ * 0.42 + 31.0));
+            gravel *= mix(1.0, 0.72, pool) * (0.94 + 0.12 * vnoise(vXZ * 2.9 + 3.0));
+            float drift = smoothstep(0.5, 0.78, vnoise(vXZ * 0.31 + 23.0));
+            vec2 lc = floor(vXZ / 0.12);
+            vec2 lf = fract(vXZ / 0.12) - 0.5 - (vec2(fh(lc), fh(lc + 7.0)) - 0.5) * 0.5;
+            float la = fh(lc + 5.0) * 3.1416;
+            lf = vec2(lf.x * cos(la) + lf.y * sin(la), (lf.y * cos(la) - lf.x * sin(la)) * 1.7);
+            float nearL = 1.0 - smoothstep(0.012, 0.04, px);
+            float leaf = (1.0 - smoothstep(0.2 - px / 0.12, 0.2 + px / 0.12, length(lf))) * step(1.0 - 0.04 - 0.3 * drift, fh(lc + 3.0));
+            vec3 leafCol = mix(vec3(0.3, 0.15, 0.035), vec3(0.46, 0.31, 0.06), fh(lc + 11.0));
+            gravel = mix(gravel, mix(gravel * vec3(1.1, 0.98, 0.8), leafCol, nearL), mix(drift * 0.2, leaf * 0.9, nearL));
+            gTilt = vec2(gv.normal.x, -gv.normal.y) / max(gv.normal.z, 0.3) * 0.6 * smoothstep(0.3, 0.7, vAux);
+          }
           #endif
           float park = smoothstep(0.3, 0.7, vAux + 0.3 * (vnoise(vXZ * 0.8) - 0.5));
           c = mix(yard(vXZ, px, big, mid, 0.0), gravel, park);
@@ -335,8 +388,11 @@ export function streetMaterial(time: { value: number }, tile: { value: THREE.Vec
           #else
           c = mix(c, lum3(c) * vec3(1.19, 0.97, 0.85), 0.85 * smoothstep(0.008, 0.03, px));
           #endif
-          gTilt = vec2(sp.normal.x, -sp.normal.y) / max(sp.normal.z, 0.3);
-          gRough = clamp(sp.rough - 0.1 * (mid - 0.5), 0.3, 1.0);
+          // (a cube is 8 cm: once it nears a pixel its tilt can only glitter, one cube catching the sun and the
+          // next not, so the relief goes into the roughness instead: the field keeps its sheen and stops sparkling)
+          float farS = smoothstep(0.012, 0.04, px);
+          gTilt = vec2(sp.normal.x, -sp.normal.y) / max(sp.normal.z, 0.3) * (1.0 - 0.85 * farS);
+          gRough = clamp(sp.rough - 0.1 * (mid - 0.5) + 0.22 * farS, 0.3, 1.0);
           #elif defined(PHOTO)
           // porphyry setts in their fans, photographed; two placements cross-faded in patches
           // (stone streets keep the light they were tuned in: the extra share of sky is the tarmac's and the paving's)

@@ -539,7 +539,8 @@ better furniture will still render with one roughness and no light. That loader 
 
 Sections 1 to 9 are the audit of 2026-12-08 and stand as written. This section is what was built after it, on
 branch `models`. Everything is behind `?v=next` and behind its own switch; without a switch the app loads the
-classic files and draws them as before. Nothing here has been seen in the app yet unless a line says so.
+classic files and draws them as before. 10.1 to 10.3 were written before the first load in the app; where 10.6
+(the app sitting) says otherwise, 10.6 is the later word.
 
 ### 10.1 Traffic and parked cars: one atlas a car (`?v=next&cars=atlas`)
 
@@ -610,7 +611,8 @@ looked at: `review/ca-punto-lods.png`, `ca-fiat_500-lods.png` (near, mid, far si
 edge). `ca-punto-faces.png` and `ca-prius-faces.png` were rendered and not opened. Cycles shows the atlas, the
 shapes and the lacquer; it does not show the app's glass, flakes, lamps at night or the wheels rolling.
 
-**Still wrong or not verified.**
+**Still wrong or not verified** (as written before the app sitting; see 10.6 for what has since run, the
+normals and the Fiat's plate).
 - Nothing above has run in the app: the loader, the shader patches (tint by mask, clear coat by mask, lamps,
   flakes, the wheels' roll), the shadow stand-in and the counts are all unverified. `tsc` passes.
 - The far copy is lumpy seen closer than about 30 m (it is used from 42 and 45 m). The Fiat's far copy has a
@@ -718,6 +720,16 @@ different neighbours in the reflections; the rims are not explained (the sheets 
 against the maps' 1; set to 1 since, not re-checked). **Not proven unchanged: the switch stays off.** The proof
 needs both heroes in one load at one held moment, which the switch as built cannot give (it is read at load).
 
+**Second sitting, one load** (`?v=next&cars=atlas`, the later bake; no console error): after seven seconds of
+driving, a traffic Prius moving at 7.5 m/s seen from 9 m (`review/m2-traffic.jpg`, looked at): its wheels sit in
+their arches, so the roll in the vertex shader holds; the steer was not seen (a straight). Its dark paint was
+blotchy: the coat at roughness 0.06 mirrors tree and sky sharply, and every facet of these coarse panels shows
+as a streak. Tried on the held frame (`m2-traffic-coat-compare.png`, looked at: as built / coat roughness 0.22
+and occlusion 0.35 / the coat also at 0.35 strength): the second reads clean and still lacquered. Now in the
+code: coat 0.6 at roughness 0.22, occlusion 0.35. A streak stays on the Prius's front door (the source mesh's
+own normals there). `m2-k-atlas.jpg` was taken and not opened. The classic cars were not put beside these again,
+so "as clean as classic" is not yet shown.
+
 **Not done in the app:** a drive (wheels rolling, level changes in motion), night (lamps), the lite tier, the
 other looks, the row trees' height clamp, timing of any kind.
 
@@ -727,4 +739,38 @@ other looks, the row trees' height clamp, timing of any kind.
   Headless, CPU only, Idle priority, 8 GB of commit headroom first.
 - Judge: `blender -b --factory-startup --python tools/blender/car_atlas_render.py -- <name> review/<file>.png
   --view lods|front|rear|side|top [--tint r,g,b] [--faces]`.
-- `src/render/models/` sits under a `models/` rule in `.gitignore`: new files there need `git add -f`.
+
+### 10.7 Hand-off (the sitting stopped here: its context was long)
+
+State: branch `models` in the worktree `D:\v.o-wt\portfolio-projects\corso-models` (junctions to the main
+checkout for `node_modules`, `public/models`, `public/textures`, `models`, `review`). The car outputs are in
+`public/models/cars` beside the classic files. Blender jobs: headless, CPU, Idle priority, 8 GB of commit
+headroom at the start, one at a time. App loads: the desk lock first (`tools/perf/desk-lock.sh`), a review
+server from the worktree on its own port (`vite ... --config vite.review.config.ts --port 5192`), a new tab per
+load, 1891 x 884.
+
+In order:
+1. **Cars, last look.** One load with `?v=next&cars=atlas`: the dark Punto after the normals fix, the Fiat's plate
+   from behind, headlamps by day, then a drive from A (wheels rolling and steering, the level changes at 20 / 45 m
+   parked and 24 / 42 m traffic) and one night frame (lamps through the mask). Then hand the coordinator the
+   bench run. The default flips only when the atlas cars read at least as clean as the classic ones close up at
+   K, at A and in motion (the coordinator, on `m1-cars-k-compare.png`: the dark Punto blotchy, the Fiat's paint
+   with orange patches; both frames are from before the normals fix).
+2. **Hero.** Two things to settle first: the merged body casts a shadow from every part (64k triangles in the
+   census against 56k: the classic path casts only parts over 0.6 m), and no classic-against-classic pair was
+   taken, so the reflection probe's state between two loads may be part of the difference (force the probe before
+   each shot). Then prove or drop: load both heroes in one page (call `mergeHero` on a clone and swap the two at one
+   held moment), compare pixel by pixel with grain off. The rims are the open difference; if it will not go to
+   zero, keep the 35 draws.
+3. **Cars, what is still wrong:** no plates on the Punto and the Prius (no plate part in the sources: add a small
+   quad front and rear in the bake); the Prius's tail lamps have no red; a taxi sign for the white Prius; a
+   tighter unwrap (the atlas is about half empty); block-compressed textures; a contact shadow under every car
+   (the look plan's item 9).
+4. **Trams** were not touched: 28 draws, the Kaohsiung livery and logo, an interior that is 59% of the triangles
+   (section 5). The same bake would take them to a few draws and is where the *giallo Milano* livery goes.
+5. **Street furniture** (milestone 2), in the brief's order: tram poles and span wires, lamps hung over the
+   roadway (which also cures the lamp heads in the plane crowns, 10.3), signals and signs, panettoni, bins, the
+   edicola, bike racks, ATM shelters. `furniture.py` exports without UVs and `loadCarModels()` flattens it to
+   vertex colours: both go first (section 8). Heights from the pavement surface, not 15 cm (10.4).
+6. **Trees:** the crown as a vase over the road (generator), the far crowns' speckle (the leaf cards' lit term on
+   far copies), bark pale high up, dithered cross-fades between levels and into the impostor.

@@ -19,6 +19,17 @@
  */
 export const BARE_PARS = /* glsl */ `
   uniform sampler2D uSigns;
+  // a box cut into the wall: what the view ray meets inside the opening at P (local metres), the opening's centre oc
+  // and half size oh, its depth dep, the ray's slide across per metre in dv: (1 the back plane, 0 a reveal; the depth
+  // met; where across)
+  vec4 boxSeen(vec2 P, vec2 oc, vec2 oh, float dep, vec2 dv) {
+    vec2 Q = P + dv * dep, lo = oc - oh, hi = oc + oh;
+    if (Q.x > lo.x && Q.x < hi.x && Q.y > lo.y && Q.y < hi.y) return vec4(1.0, dep, Q);
+    float tx = dv.x > 1e-5 ? (hi.x - P.x) / dv.x : dv.x < -1e-5 ? (lo.x - P.x) / dv.x : 1e6;
+    float ty = dv.y > 1e-5 ? (hi.y - P.y) / dv.y : dv.y < -1e-5 ? (lo.y - P.y) / dv.y : 1e6;
+    float d0 = clamp(min(tx, ty), 0.0, dep);
+    return vec4(0.0, d0, P + dv * d0);
+  }
   // where the render still holds (below thr) and where it has fallen (above): fields of 6 m, 2 m and 40 cm
   float fallField(vec2 p, float hs) {
     return 0.5 * rnoise(p * 0.17 + hs * 7.0) + 0.3 * rnoise(p * 0.55 + hs * 3.0) + 0.14 * rnoise(p * 2.3 + hs) + 0.06 * rnoise(p * 9.0);
@@ -317,12 +328,15 @@ export const STATION_WALL = /* glsl */ `
 
 /**
  * A grand station hall (its storeys' count -2), as the Centrale's: pale stone laid in courses, rusticated below
- * 6 m, a row of tall arched bays 9 m apart (iron and glass in them, the halls behind), small attic windows over the
- * arches. Lit through at night, warm.
+ * 6 m, a row of tall arched bays 9 m apart cut 0.8 m deep (iron and glass in them, the halls behind), and rows of
+ * windows over them, each cut 0.4 m into the stone inside a raised frame with a sill. On its front (its third
+ * value: the front's middle) a portico: three great arches 3 m deep, the loggia dark behind them. Lit warm through
+ * at night.
  */
 export const GRAND_HALL_WALL = /* glsl */ `
       float yG = vFacade.y, topG = vFacade.z;
       float aaG = max(aaW, 1e-4), keepG = 1.0 - smoothstep(0.05, 0.25, aaW), farG = 1.0 - smoothstep(0.9, 2.4, aaW);
+      vec2 dvG = dxy * (1.0 - smoothstep(0.12, 0.4, aaW));
       // ashlar: courses 0.6 m high, joints every 1.4 m, staggered; deeper below 6 m
       float course = floor(yG / 0.6), cy = fract(yG / 0.6) * 0.6;
       float jx = fract((um + course * 0.7) / 1.4) * 1.4;
@@ -332,29 +346,63 @@ export const GRAND_HALL_WALL = /* glsl */ `
       wallCol *= 1.0 - joint * mix(0.18, 0.4, rustic);
       wallCol = mix(wallCol, wallCol * 0.78 + dirt * 0.06, (0.2 + 0.3 * age) * blot * 0.6);
       wallRough = 0.75;
-      // the arches: 4.8 m wide, from 1.2 m up to their spring a third of the way up the wall, a round head
-      float pitch = 9.0, hwG = 2.4;
-      float bayG = floor(um / pitch), dxG = um - (bayG + 0.5) * pitch;
-      float springG = clamp(topG * 0.32, 5.0, 10.0);
-      float yy = max(yG - springG, 0.0);
-      float rG = length(vec2(dxG, yy));
+      vec3 revealG = tint * vec3(0.9, 0.86, 0.8);
+      // the portico: on the front (its middle, along the wall, carried in the third value past 100,000), three arches
+      // 10.5 m apart about the middle
+      float midG = vFac2.z - 100000.0;
+      bool portico = vFac2.z > 50000.0 && abs(um - midG) < 15.75;
+      float pitchG = portico ? 10.5 : 9.0, hwG = portico ? 4.0 : 2.4, depG = portico ? 3.0 : 0.8;
+      float springG = portico ? clamp(topG * 0.45, 8.0, 16.0) : clamp(topG * 0.32, 5.0, 10.0);
+      float uB = portico ? um - midG + pitchG * 0.5 : um;
+      float bayG = floor(uB / pitchG), dxG = uB - (bayG + 0.5) * pitchG;
+      vec2 PG = vec2(dxG, yG);
+      // the arch: a box to its spring and a round head; what is seen in it taken as in the box it stands in
+      float rG = length(vec2(dxG, max(yG - springG, 0.0)));
       float inArch = (yG > 1.2 && yG < springG + hwG) ? (yG < springG ? hwG - abs(dxG) : hwG - rG) : -1.0;
       float openA = clamp(inArch / aaG + 0.5, 0.0, 1.0) * step(1.2, yG);
-      // the arch's stone surround, 0.45 m wide, a shade darker
-      float ring = clamp((inArch + 0.45) / aaG + 0.5, 0.0, 1.0) * (1.0 - openA) * step(1.0, yG);
-      wallCol *= 1.0 - 0.12 * ring;
-      // the storeys over the arches: a window 1.4 m wide and 2.2 m tall every 4.5 m, a storey of 3.8 m apart, up to
-      // 1.8 m under the cornice
+      float ringA = clamp((inArch + 0.45) / aaG + 0.5, 0.0, 1.0) * (1.0 - openA) * step(1.0, yG);
+      wallCol *= 1.0 - 0.1 * ringA;
+      // the windows over the arches: 1.4 by 2.2 m, every 4.5 m, a storey of 3.8 m apart, up to 1.8 m under the cornice
       float atticY0 = springG + hwG + 1.6;
-      float axA = fract(um / 4.5) * 4.5 - 2.25, ayA = mod(yG - atticY0, 3.8);
-      float attic = (yG > atticY0 && yG < topG - 1.8) ? clamp((0.7 - abs(axA)) / aaG + 0.5, 0.0, 1.0) * clamp(min(ayA, 2.2 - ayA) / aaG + 0.5, 0.0, 1.0) : 0.0;
-      float glassG = max(openA, attic);
-      // iron in the arches: mullions every 0.8 m, transoms every 1.1 m
-      float mxG = (0.5 - abs(fract(dxG / 0.8) - 0.5)) * 0.8, myG = (0.5 - abs(fract(yG / 1.1) - 0.5)) * 1.1;
-      float ironG = max(1.0 - clamp((mxG - 0.035) / aaG + 0.5, 0.0, 1.0), 1.0 - clamp((myG - 0.035) / aaG + 0.5, 0.0, 1.0)) * keepG * openA;
-      openCol = mix(vec3(0.3, 0.29, 0.27), vec3(0.12, 0.12, 0.12), ironG);
-      openRough = mix(0.12, 0.6, ironG);
-      openMetal = mix(0.7, 0.4, ironG);
-      openEmit = vec3(1.0, 0.76, 0.48) * (0.2 + 0.1 * hash12(vec2(bayG, seedRow))) * (1.0 - ironG) * uNight;
-      cov = mix(0.32, glassG, farG);
+      float axA = fract(um / 4.5) * 4.5 - 2.25, rowA = floor((yG - atticY0) / 3.8), ayA = yG - atticY0 - rowA * 3.8;
+      bool upper = yG > atticY0 - 0.4 && yG < topG - 1.6 && !portico;
+      vec2 PW = vec2(axA, ayA), ocW = vec2(0.0, 1.1), ohW = vec2(0.7, 1.1);
+      float openW = upper && atticY0 + rowA * 3.8 + 2.2 < topG - 1.8 ? inRect(PW, ocW, ohW, aaG) : 0.0;
+      // its frame: a raised band 0.28 m round it, lit on top, shadowed under; its sill a shelf 0.18 m deep
+      float frameW = upper ? inRect(PW, ocW, ohW + 0.28, aaG) * (1.0 - openW) : 0.0;
+      float sillW = upper ? inRect(PW, vec2(0.0, -0.36), vec2(0.95, 0.09), aaG) : 0.0;
+      wallCol = mix(wallCol, tint * (1.08 + 0.04 * grain), frameW);
+      // (its outer edge a fine shadow, so the frame stands off the wall)
+      float edgeW = upper ? (inRect(PW, ocW, ohW + 0.31, aaG) - inRect(PW, ocW, ohW + 0.28, aaG)) : 0.0;
+      wallCol *= 1.0 - 0.45 * edgeW;
+      wallCol *= 1.0 - 0.25 * frameW * (1.0 - smoothstep(0.0, 0.06, PW.y + 0.28 - ocW.y + ohW.y));
+      wallCol = mix(wallCol, tint * 1.08, sillW);
+      wallCol *= 1.0 - 0.35 * (upper ? inRect(PW, vec2(0.0, ocW.y + ohW.y + 0.34), vec2(ohW.x + 0.28, 0.06), aaG) : 0.0);
+      // what is seen in an opening: its reveal (the stone turned in, darker as it goes) or what stands at its back
+      vec4 seenA = boxSeen(PG, vec2(0.0, (1.2 + springG + hwG) * 0.5), vec2(hwG, (springG + hwG - 1.2) * 0.5), depG, dvG);
+      vec4 seenW = boxSeen(PW, ocW, ohW, 0.4, dvG);
+      bool inW = openW > openA;
+      vec4 seen = inW ? seenW : seenA;
+      float depS = inW ? 0.4 : depG;
+      vec3 backCol;
+      if (inW) {
+        // a window: dark glass, a mullion and a transom
+        vec2 gW = seen.zw - ocW;
+        float barW = max(1.0 - clamp((abs(gW.x) - 0.04) / aaG + 0.5, 0.0, 1.0), 1.0 - clamp((abs(gW.y - 0.35) - 0.04) / aaG + 0.5, 0.0, 1.0)) * keepG;
+        backCol = mix(vec3(0.2, 0.19, 0.18), vec3(0.11, 0.1, 0.1), barW);
+      } else if (portico) {
+        // the loggia behind the portico: shade, a lit hall door at its back
+        backCol = vec3(0.12, 0.11, 0.1) * (1.0 + 1.2 * step(abs(seen.z), 1.6) * step(seen.w, 6.0));
+      } else {
+        // iron and glass in an arch: mullions every 0.8 m, transoms every 1.1 m
+        float mxG = (0.5 - abs(fract(seen.z / 0.8) - 0.5)) * 0.8, myG = (0.5 - abs(fract(seen.w / 1.1) - 0.5)) * 1.1;
+        float ironG = max(1.0 - clamp((mxG - 0.035) / aaG + 0.5, 0.0, 1.0), 1.0 - clamp((myG - 0.035) / aaG + 0.5, 0.0, 1.0)) * keepG;
+        backCol = mix(vec3(0.3, 0.29, 0.27), vec3(0.12, 0.12, 0.12), ironG);
+      }
+      openCol = seen.x > 0.5 ? backCol : revealG * (0.55 + 0.4 * (1.0 - seen.y / depS));
+      openRough = seen.x > 0.5 ? 0.3 : 0.8;
+      openMetal = seen.x > 0.5 && !portico ? 0.45 : 0.0;
+      openEmit = seen.x > 0.5 ? vec3(1.0, 0.76, 0.48) * (portico ? 0.35 : inW ? 0.08 + 0.12 * step(0.55, hash12(vec2(floor(um / 4.5), rowA) + seedRow)) : 0.2) * uNight : vec3(0.0);
+      float glassG = max(openA, openW);
+      cov = mix(0.3, glassG, farG);
 `;

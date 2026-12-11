@@ -91,7 +91,7 @@ class Sites {
   stations = new Map<number, { row: number; grand: boolean }>();
   /** every footprint, platform roofs and parts included, by 32 m cell: what stands before a station's front */
   private any = new Map<number, Ring[]>();
-  private fronts = new Map<number, [number, number, number, number, number, number, number] | null>();
+  private fronts = new Map<number, [number, number, number, number, number, number, number, number] | null>();
   constructor(readonly f: CityFile) {
     const B = f.buildings;
     const named = stationNames(f);
@@ -99,7 +99,10 @@ class Sites {
     const largest = new Map<number, [number, number]>();
     for (const st of B.stations ?? []) {
       const row = st.name ? STATION_ROW + named.indexOf(st.name) : -1;
+      // (a station building the railway no longer serves, no station near it, keeps its own house look: Porta Genova's)
+      if (row < 0 && !st.grand) continue;
       this.stations.set(st.b, { row, grand: !!st.grand });
+      if (st.grand && st.name) this.grandOf.set(st.b, st.name);
       if (row < 0) continue;
       let i = 0;
       for (let b = 0; b < st.b; b++) i += 3 + B.rings[i + 2];
@@ -192,12 +195,62 @@ class Sites {
     return false;
   }
   private squares = new Map<number, Ring[]>();
+  /** a grand hall's buildings, by its name; the front each name's halls show, once found */
+  private grandOf = new Map<number, string>();
+  private grandFronts = new Map<string, { bi: number; a: [number, number]; b: [number, number]; n: [number, number]; um: number } | null>();
+  /**
+   * A grand hall's front: of the faces of its buildings' outlines (edges facing the same way on lines within 4 m, 40 m
+   * and more from end to end), the longest times the square of how open the ground is 30 to 120 m before it, times
+   * how far it turns to the city's centre: the face over its square, as the Centrale's over Piazza Duca d'Aosta. Its portico stands in the middle of
+   * it, its pavilions at its ends. `um`: its middle along it, as the wall shader measures (x z by the wall's tangent).
+   */
+  grandFront(bi: number) {
+    const name = this.grandOf.get(bi);
+    if (!name) return null;
+    if (this.grandFronts.has(name)) return this.grandFronts.get(name)!;
+    let best: { bi: number; a: [number, number]; b: [number, number]; n: [number, number]; um: number } | null = null, bs = 0;
+    for (const [gb, gname] of this.grandOf) {
+      if (gname !== name) continue;
+      const site = this.list[gb], B = this.f.buildings, C = B.coords;
+      const r: Ring = { x: [], z: [] };
+      for (let k = 0; k < site.outerLen; k++) { r.x.push(C[(site.start + k) * 2] / 10); r.z.push(C[(site.start + k) * 2 + 1] / 10); }
+      const sign = signedArea(r) > 0 ? 1 : -1, n = r.x.length;
+      // (a front stepped in plan, its bays a metre or three proud, is one front: the edges facing the same way on lines
+      // within 4 m of each other are taken together, from the first to the last along them)
+      for (let k = 0; k < n; k++) {
+        const ax0 = r.x[k], az0 = r.z[k], l0 = Math.hypot(r.x[(k + 1) % n] - ax0, r.z[(k + 1) % n] - az0);
+        if (l0 < 8) continue;
+        const nx = (sign * (r.z[(k + 1) % n] - az0)) / l0, nz = (-sign * (r.x[(k + 1) % n] - ax0)) / l0, tx = -nz, tz = nx;
+        const off = ax0 * nx + az0 * nz;
+        let t0 = Infinity, t1 = -Infinity;
+        for (let j = 0; j < n; j++) {
+          const jx = r.x[j], jz = r.z[j], kx = r.x[(j + 1) % n], kz = r.z[(j + 1) % n], lj = Math.hypot(kx - jx, kz - jz);
+          if (lj < 1) continue;
+          const mx = (sign * (kz - jz)) / lj, mz = (-sign * (kx - jx)) / lj;
+          if (mx * nx + mz * nz < 0.98 || Math.abs(jx * nx + jz * nz - off) > 4) continue;
+          for (const [px, pz] of [[jx, jz], [kx, kz]]) { const t = px * tx + pz * tz; t0 = Math.min(t0, t); t1 = Math.max(t1, t); }
+        }
+        const len = t1 - t0;
+        if (len < 40) continue;
+        // (the front's line where its outermost edge stands)
+        const ax = tx * t0 + nx * off, az = tz * t0 + nz * off, bx = tx * t1 + nx * off, bz = tz * t1 + nz * off;
+        let probes = 0, open = 0;
+        for (const t of [0.2, 0.5, 0.8]) for (const dd of [30, 60, 90, 120]) { probes++; if (!this.standing(ax + (bx - ax) * t + nx * dd, az + (bz - az) * t + nz * dd, gb)) open++; }
+        // (and turned to the city: a terminus faces the centre it serves, the Centrale south-west to the Duomo)
+        const cx = (ax + bx) / 2, cz = (az + bz) / 2, cl = Math.hypot(cx, cz) || 1;
+        const score = len * (open / probes) ** 2 * Math.max(0.05, -(nx * cx + nz * cz) / cl);
+        if (score > bs) { bs = score; best = { bi: gb, a: [ax, az], b: [bx, bz], n: [nx, nz], um: ((ax + bx) / 2) * nz - ((az + bz) / 2) * nx }; }
+      }
+    }
+    this.grandFronts.set(name, best);
+    return best;
+  }
   /**
    * The front of a station, where its name goes, and its canopy where it has none of its own: of the walls of its
    * outline 12 m long and more, probed 4, 10 and 16 m before their quarters and middle, the one most under a roof on
    * posts (the station's own canopy, as Porta Garibaldi's on its square), then most over a square, then most open,
-   * times its length; never one with buildings before more than half of it. [ax, az, bx, bz, nx, nz, covered], or
-   * null.
+   * times its length; never one with buildings before more than half of it. [ax, az, bx, bz, nx, nz, covered, over a
+   * square], or null.
    */
   front(P: Prep) {
     if (this.fronts.has(P.bi)) return this.fronts.get(P.bi)!;
@@ -220,7 +273,7 @@ class Sites {
       }
     }
     const r = P.rings[0], sign = P.signs[0], n = r.x.length;
-    let best: [number, number, number, number, number, number, number] | null = null, bs = 0;
+    let best: [number, number, number, number, number, number, number, number] | null = null, bs = 0;
     for (let k = 0; k < n; k++) {
       const j = (k + 1) % n, ax = r.x[k], az = r.z[k], bx = r.x[j], bz = r.z[j], dx = bx - ax, dz = bz - az, len = Math.hypot(dx, dz);
       if (len < 12) continue;
@@ -233,7 +286,7 @@ class Sites {
       }
       if (built * 2 > probes) continue;
       const score = len * (2 * roofed + squared + 0.25 * (probes - built)) / probes;
-      if (score > bs) { bs = score; best = [ax, az, bx, bz, nx, nz, roofed * 3 > probes ? 1 : 0]; }
+      if (score > bs) { bs = score; best = [ax, az, bx, bz, nx, nz, roofed * 3 > probes ? 1 : 0, squared * 3 > probes ? 1 : 0]; }
     }
     this.fronts.set(P.bi, best);
     return best;
@@ -434,8 +487,14 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK): {
           // a blind wall has no bays: in their place it carries, as one negative number, its own length (eighths of a
           // metre, 1 to 2047) and the height of the neighbour it stands against (quarters of a metre, times 2048),
           // and runs in metres along. No rule reads a bay narrower than 2 m, so nothing else changes
-          // (a station's walls: the storeys' count stands in for its variant, -1 a station, -2 a grand hall)
+          // (a station's walls: the storeys' count stands in for its variant, -1 a station, -2 a grand hall; a grand
+          // hall's front over a square carries its length in place of the ground floor's height, for its portico)
           g0 = plan.seedRow + 64 * wallSalt(bi, ri, k); g1 = P.station ? -P.station : plan.floors; g2 = plan.groundH;
+          if (P.station === 2 && ri === 0) {
+            const gf = S.grandFront(bi);
+            // (an edge of the front: its normal the front's, on a line within 4 m of it)
+            if (gf && gf.bi === bi && nx * gf.n[0] + nz * gf.n[1] > 0.98 && Math.abs((ax - gf.a[0]) * gf.n[0] + (az - gf.a[1]) * gf.n[1]) < 4) g2 = 100000 + gf.um;
+          }
           g3 = blind ? -(Math.min(2047, Math.max(1, Math.round(len * 8))) + 2048 * Math.min(1023, Math.round(against * 4))) : len / bays;
           const ua = forward ? 0 : blind ? len : bays, ub = forward ? (blind ? len : bays) : 0;
           quad([[ax, mh, az], [bx, mh, bz], [bx, wallTop, bz], [ax, wallTop, az]], [nx, 0, nz], wall,
@@ -483,6 +542,35 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK): {
       }
     }
     g0 = g1 = g2 = g3 = 0;
+
+    // ---- a grand hall's front ends in two pavilions: 7 m over its roof, 0.6 m proud of the wall, as wide as a fifth
+    // of the front (24 m at most) and as deep, in its own stone and bays
+    if (P.station === 2) {
+      const gf = S.grandFront(bi);
+      if (gf && gf.bi === bi) {
+        const [ax, az] = gf.a, [bx, bz] = gf.b, [nx, nz] = gf.n, len = Math.hypot(bx - ax, bz - az), tx = (bx - ax) / len, tz = (bz - az) / len;
+        const W = Math.min(24, len * 0.2), top = h + 7, wt = top - mh;
+        const at = (u: number, y: number, o: number) => [ax + tx * u + nx * o, y, az + tz * u + nz * o];
+        g0 = plan.seedRow; g1 = -2; g2 = 0; g3 = BAY;
+        const side = (p0: number[], p1: number[], y0: number, n: [number, number, number], run: number) =>
+          quad([[p0[0], y0, p0[2]], [p1[0], y0, p1[2]], [p1[0], top, p1[2]], [p0[0], top, p0[2]]], n, wall,
+            [[0, y0 - mh, wt], [run / BAY, y0 - mh, wt], [run / BAY, wt, wt], [0, wt, wt]], 3);
+        // (each 0.6 m proud of the side wall at its corner too, so no face lies in a wall's own plane)
+        for (const [u0, u1] of [[-0.6, W], [len - W, len + 0.6]]) {
+          const f0 = at(u0, 0, 0.6), f1 = at(u1, 0, 0.6), b0 = at(u0, 0, -W), b1 = at(u1, 0, -W);
+          side(f0, f1, mh, [nx, 0, nz], u1 - u0);
+          side(at(u0, 0, -W), at(u0, 0, 0.6), mh, [-tx, 0, -tz], W + 0.6);
+          side(at(u1, 0, 0.6), at(u1, 0, -W), mh, [tx, 0, tz], W + 0.6);
+          side(b1, b0, h, [-nx, 0, -nz], u1 - u0);
+          quad([[f0[0], top, f0[2]], [f1[0], top, f1[2]], [b1[0], top, b1[2]], [b0[0], top, b0[2]]], [0, 1, 0], FLAT_ROOFS[0], Z4, 22);
+          // its cornice
+          const o = EAVE;
+          const c0 = at(u0 - o, 0, 0.6 + o), c1 = at(u1 + o, 0, 0.6 + o);
+          quad([[c0[0], top - CORNICE_H, c0[2]], [c1[0], top - CORNICE_H, c1[2]], [c1[0], top, c1[2]], [c0[0], top, c0[2]]], [nx, 0, nz], STONE, Z4, 30);
+        }
+        g0 = g1 = g2 = g3 = 0;
+      }
+    }
 
     // ---- a station's canopy, where it has none of its own: a white concrete slab 4.5 m deep over the middle of its
     // front, 3.6 to 5.2 m up

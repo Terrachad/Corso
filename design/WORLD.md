@@ -1267,3 +1267,24 @@ map check and pavement check as at the start.
 - **At HEAD**: map check findings and pavement hashes as at the start (`r13/check-map-end.log`,
   `check-pavement-end.log`); page audit 4 at every load. The desk lock is free, the review server down, no stash.
 - Commits on `world-fit` since b339b69 were rewritten once (unpushed) to bring three subjects to 50 characters.
+
+## Reported from the running app (2026-12-11): the next world list
+
+Sixteen frames taken in the app at `?v=next`, kept untracked in `review/reported-1211/` (numbered as below). None is
+fixed yet. Ranked by how much each hurts the picture, worst first.
+
+| # | Where | What is wrong | Likely area |
+|---|---|---|---|
+| 01 | Piazza Cordusio | The tram bed breaks apart where the lines cross: setts slabs overlap at odd angles, pale ground shows through the gaps, and loose patches of cobbles sit between them | tram bed meshes at crossings and switches (`roadLayer`, tram bed build in the worker) |
+| 09 | Via Melchiorre Gioia | Hundreds of lane dashes scattered across a wide road in every direction | lane-marking generation on wide or multi-way roads (`roadMarks`) |
+| 07, 14 | Viale Bianca Maria; Viale Regina Giovanna | Zebra crossings overlap and double at junctions, stop lines run across the tram bed, and the "BUS" lettering reads mirrored | road-marks placement at junction mouths; text orientation |
+| 15 | Viale Regina Giovanna | A single overhead wire runs diagonally across the whole street and frame | tram span wires between far-apart anchors (`tramWires`) |
+| 12, 02 | Bastioni di Porta Volta; Via Francesco Sforza | Large hard-edged dark wedges and rectangles on road and pavement that match no object | shadow casters left in the shadow map, or ground decals |
+| 13, 16, 06 | Via Vittorio Alfieri; Via Livorno; Via Conservatorio | Roofs: a flat beige roof meets a pitched orange one with a striped band at the join, dark outline strokes overshoot the roof corners and cross the slopes; a curved facade renders as wavy bulges | roof joins and outlines in the house builder; curved-wall handling |
+| 10, 11 | Via Melchiorre Gioia; Viale Luigi Sturzo | A roof split into a dark and a light half with an odd block joining it to the tower; a flat roof drawn as one dark green slab | roof shading and flat-roof material by type |
+| 08 | Via Ceresio | A small building (a kiosk or hut) stands on the asphalt of the junction; the zebra beside it is staggered | furniture and small-building placement against the roadway; zebra layout |
+| 02 | Via Francesco Sforza | Blue parking-bay lines broken into disjointed strokes beside the parked cars | bay-line generation (`parking`, road marks) |
+| 04, 05 | Via Francesco Sforza | Shop signs, doors and lower windows show a fine speckle, like dithering, at mid distance | the dithered level-of-detail fade or the parallax interiors on shopfronts |
+| 03 | Drive mode | The hint text runs off the right edge of the screen, and a lone "km/h" shows without its figure | interface (`hudNext`, `next.css`) |
+
+Also seen in the same frames: some ground in piazzas reads as one flat tile pattern over large areas.

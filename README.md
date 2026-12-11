@@ -1,202 +1,189 @@
-<p align="center">
-  <img src="public/brand/card-og.png" alt="Corso, Milano. A small neural network learns to drive the real streets of Milan." width="100%">
-</p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="public/brand/lockup-place-film.svg">
+  <img src="public/brand/lockup-place.svg" alt="Corso, Milano" height="40">
+</picture>
 
-<p align="center">
-  <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-5.6-1a1510?style=flat-square">
-  <img alt="three.js" src="https://img.shields.io/badge/three.js-r170-1a1510?style=flat-square">
-  <img alt="Vite" src="https://img.shields.io/badge/Vite-6-1a1510?style=flat-square">
-  <img alt="WebGL 2" src="https://img.shields.io/badge/WebGL-2-1a1510?style=flat-square">
-  <img alt="OpenStreetMap" src="https://img.shields.io/badge/map-OpenStreetMap-1a1510?style=flat-square">
-  <img alt="All rights reserved" src="https://img.shields.io/badge/licence-all%20rights%20reserved-ff5b14?style=flat-square">
-</p>
+Central Milan rebuilt in the browser from OpenStreetMap, with a car driven through it by a small neural network
+trained by neuro-evolution.
 
-**Corso** rebuilds four square kilometres of central Milan, from the Darsena to Stazione Centrale, straight from
-OpenStreetMap, and hands the wheel to a small neural network. Nobody programmed it to drive: it was evolved, trip
-after trip, on the real street graph, among traffic, trams and red lights. Everything runs in the browser, on the
-visitor's own machine: the city, the traffic and the network's every decision.
+![The first frame after the loader: the car on Bastioni di Porta Volta in the low afternoon sun, with its speed, street, destination and the live network on screen](.github/readme/opening.jpg)
 
-<p align="center">
-  <img src=".github/readme/city-from-1200m.jpg" alt="Central Milan from 1,200 m: terracotta roofs, the Parco Sempione, the Castello Sforzesco and the Arena" width="49%">
-  <img src=".github/readme/via-della-spiga.jpg" alt="Via della Spiga at street level: ochre and plaster facades, green shutters, a gelateria and a florist" width="49%">
-</p>
-<p align="center"><sub>The city from 1,200 m, and Via della Spiga at street level. Frames from the app.</sub></p>
+*The first frame after the loader, on Bastioni di Porta Volta.*
 
-## Status
+Corso builds about 3.9 × 4 km of the city, from the Darsena to Stazione Centrale, out of OpenStreetMap data: 12,461
+buildings, 5,483 streets with their widths, one-way rules and turn bans, the tram lines, and the traffic lights,
+stop signs and crossings where they are mapped. Streets, kerbs and buildings come from the map; rules place the park
+trees, the lamps and the street furniture.
 
-In active development. The redesigned city and interface run behind `?v=next`; the page without it shows the
-earlier look. A public deployment is coming.
+Rule-based traffic, trams and parked cars share those streets with one car, driven by a 27 · 24 · 2 network. A route
+planner chooses the streets; the network does the driving, steering and braking from distance rays, its speed, the
+route ahead, the next stop line and a radar for the cars around it. It is not a finished driver. It weaves on
+straight roads and sometimes stalls, and when it crashes or runs a red light the app says so and counts it.
 
-## What's in it
+Autopilot sends it to any of 18 places, or to any street you click. Evolve breeds a population of 100 networks in
+your browser, from random weights or from the trained one, and lets you hand the wheel to the best of them. Drive
+gives you the wheel while the network rides along and shows what it would do. There is no server: the city, the
+traffic and the network run on the visitor's machine.
 
-- **The real city.** 12,500 buildings with Milanese facades and terracotta roofs, 6,300 streets with their
-  widths, one-way rules and turn bans, kerbs rounded at every junction, tram tracks, the Navigli, and the
-  Cavalcavia Eugenio Bussa as a raised bridge over Porta Garibaldi's tracks.
-- **The street, by rules.** Traffic lights, stop and give-way signs, zebra crossings and stop lines where they
-  stand in the map. 11,000 trees, 2,800 lamp posts, bins, bollards and bus shelters placed by rules that keep
-  them off the road and out of the houses.
-- **A living city.** Rule-based traffic, trams on their real lines and parked cars, all sharing the road with
-  the network's car and keeping their outlines clear of each other.
-- **Three ways to drive.**
-  - *Autopilot:* send the trained network anywhere in the map and watch it drive there.
-  - *Evolve:* neuro-evolution live in the browser, 100 cars a generation on the same trip.
-  - *Drive:* take the wheel yourself while the network rides along and shows what it would do.
-- **Day and night.** A warm, low afternoon sun, and a night lit by street lamps, shop windows and headlights.
+<img src=".github/readme/drive.gif" width="100%" alt="Seven seconds of Autopilot on Corso Magenta: the car speeds up along the tram tracks under the overhead wires, the orange planned line ahead of it">
 
-## The brand
+*Seven seconds of Autopilot on Corso Magenta.*
 
-<p>
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="public/brand/lockup-place-film.svg">
-    <img src="public/brand/lockup-place.svg" alt="Corso, Milano" height="56">
-  </picture>
-</p>
+## Running it
 
-- **The mark** is a kerb line rounding two corners on the 3.5 m radius the map pipeline gives every junction.
-  The orange dot at its upper end is the car, where Bodoni puts the ball of an *r*.
-- **Type:** *Bodoni Moda* italic for names (the word, streets, places) and roman for figures. *Schibsted
-  Grotesk* for everything the interface says.
-- **Colour** is tuned to the picture's hot, low light. Orange means one thing only: the network at work, its
-  car, its planned line and what it is computing.
+The project is in development. The redesign shown here runs at `?v=next`; without the flag the page shows the
+earlier look. There is no public deployment yet.
 
-| | Token | Value | Job |
-|---|---|---|---|
-| ![](https://img.shields.io/badge/%20-%20-efe8da?style=flat-square) | Paper | `#efe8da` | The loader and the sheets: warm plaster |
-| ![](https://img.shields.io/badge/%20-%20-1a1510?style=flat-square) | Ink | `#1a1510` | Type and the kerb on paper |
-| ![](https://img.shields.io/badge/%20-%20-fbf4e6?style=flat-square) | Film | `#fbf4e6` | Type and icons over the picture |
-| ![](https://img.shields.io/badge/%20-%20-ff5b14?style=flat-square) | Signal | `#ff5b14` | The network at work |
-| ![](https://img.shields.io/badge/%20-%20-a85a3c?style=flat-square) | Cotto | `#a85a3c` | Roof clay, for charts |
-| ![](https://img.shields.io/badge/%20-%20-d8b26a?style=flat-square) | Ocra | `#d8b26a` | Giallo Milano, for charts |
-
-The full guidelines, written as checks, are in [`design/BRAND.md`](design/BRAND.md).
-
-## Stack
-
-- **App:** TypeScript, Vite and three.js on WebGL 2, with `postprocessing` and N8AO for the image.
-- **Geometry:** the city's geometry is built in Web Workers, off the main thread, with `clipper-lib` and
-  `earcut` for the polygon work.
-- **Textures:** KTX2 / Basis Universal.
-- **Offline work:** training, audits and the map pipeline run in Node with `tsx`.
-- **Models:** Blender scripts in `tools/blender/` bake the models' levels of detail.
-
-## Getting started
-
-Requirements: Node.js 20 or newer.
+It is TypeScript, three.js on WebGL 2 and Vite, with Clipper and earcut for the polygon work and no UI framework.
 
 ```bash
 npm install
-npm run dev          # http://localhost:5190, add ?v=next for the redesign
-npm run build        # type-check, then a static site in dist/
+npm run dev      # http://localhost:5190/?v=next
+npm run build    # type-check, then a static site in dist/
 ```
 
-The 3D models (`public/models/`) and photographic textures (`public/textures/`) come from third parties and are
-not in the repository. The app expects them in place; their sources and licences are credited in the app.
+Vite 6 needs Node.js 18, 20, or 22 and later.
 
-## Scripts
+The 3D models (`public/models/`) and photographic textures (`public/textures/`) come from third parties and are not
+in this repository, so a fresh clone will not look like these pictures. The loaders fall back to procedural cars and
+trees and to flat colours when a file is missing, but a checkout without them has not been tested end to end.
 
-| Script | What it does |
-|---|---|
-| `npm run dev` | The development server |
-| `npm run build` | Type-check and build the static site into `dist/` |
-| `npm run preview` | Serve the built site |
-| `npm run map` | Rebuild `public/data/milano.json` from the OpenStreetMap extracts in `data-raw/` |
-| `npm run train:full` | The long training run, resumable and checkpointed every generation |
-| `npm run train:new` | Train a new network from random weights, on trips that lengthen as it learns |
-| `npm run train:pause` / `train:resume` / `train:stop` | Control a running training run |
-| `npm run train:status` / `train:watch` | The state of the newest run, once or live |
-| `npm run drives:start` | Long test drives of the app's world, for comparing networks |
-
-## Testing and checks
-
-The simulation has no DOM and no three.js, so every check runs headless in Node:
+The simulation has no DOM and no three.js, so its checks run in Node:
 
 ```bash
-npx tsx tools/world/check-map.ts            # the whole map: every lane, house and placed object
-npx tsx tools/world/check-pavement.ts       # kerbs and pavements, against pinned hashes
-npx tsx tools/audit/overlaps-traffic.ts     # cars, trams and parked cars that overlap, level by level
-npx tsx tools/audit/determinism.ts brain.json 3   # the same network scores the same, run after run
-npx tsx tools/check-routes.ts               # every lane line lies on the drivable surface
+npx tsx tools/world/check-map.ts           # every lane, house and placed object on the map
+npx tsx tools/check-routes.ts              # 200 random trips, and how much of each route leaves the road
+npx tsx tools/audit/overlaps-traffic.ts    # cars, trams and parked cars that overlap, over headless drives
 ```
 
-In the browser, `__milano.audit()` checks what was actually placed, and `tools/perf/live-bench.mjs` times frames
-in a real, visible Chrome window.
+`npm run map` rebuilds `public/data/milano.json` from the extracts in `data-raw/`. `npm run train:full` runs the
+trainer, which can be paused and resumed (`npm run train:status` reports on it).
 
-## Project layout
+## How it works
+
+### The map
+
+`tools/build-map.mjs` turns three Overpass extracts in `data-raw/` (the city, its street furniture and its turn
+restrictions) into one file, `public/data/milano.json`, 8.1 MB and 2.9 MB gzipped. Each drivable centre line is
+buffered to its width: the `width` tag where OSM has one, otherwise the gap measured between the facades on either
+side, otherwise an estimate from its lanes and class. The buffers are unioned with Clipper and closed with a 3.5 m
+radius, which rounds the kerb at every junction; the same radius draws the logo. Buildings that stand on the ground
+then cut the roadway with 40 cm to spare, so nothing placed on the road ends up inside a wall. Bridges become decks
+raised by what passes under them and reached by ramps no steeper than 12%. Heights come from the `height` and
+`building:levels` tags; 6,449 of the buildings have neither and get an estimate: a typical height for their type, or
+17 to 24 m for an ordinary block.
+
+In the browser, three Web Workers build the city's geometry from that file while the loader runs.
+
+![The city view over the centre: Parco Sempione, the Castello Sforzesco, Brera, La Scala and the Duomo, with the ring that marks the car](.github/readme/city.jpg)
+
+*The city view, zoomed in over the centre. The ring marks the car, on Piazzale Cadorna.*
+
+### The simulation
+
+The simulation in `src/sim/` is the same code in the page and in the trainer, stepped 30 times a second. The car is
+a kinematic bicycle model, limited to 50 km/h, with a steering lock that narrows with speed. The crash rule is
+geometric: the drivable surface is rasterised at 0.5 m from the same polygons the renderer draws, and the car has
+crashed when any of five points on its body (the four corners and the middle of the nose) leaves it. Each car reads
+the surface of its own level, so a car on a bridge never collides with the street beneath. Touching another car,
+running a red light or a stop sign, making no progress for 6 s with nothing in the way and drifting 9 m off the lane
+are incidents too. The app captions each one, counts it and restarts the car a few metres back.
+
+The other cars follow rules: Stanley steering, a speed profile from the curvature ahead and the Intelligent Driver
+Model for the gap in front. At a junction each car projects its next 24 m, and whoever reaches the conflict point
+first goes, so both sides agree. Lights are actuated: a green lasts 10 to 45 s and is held while a car approaches
+within 30 m, then come 4 s of amber and an all-red that grows with the size of the junction. The timings are
+invented, since OpenStreetMap records where lights stand but not when they change. Trams run on the mapped lines and
+stop at red lights. On a desktop the app runs 130 cars within 540 m of the network's car, and 10 trams.
+
+![Corso Magenta in the afternoon: a yellow tram comes the other way on the tracks while the car follows its orange planned line](.github/readme/corso-magenta.jpg)
+
+*Corso Magenta, a tram coming the other way.*
+
+### The network
+
+The network is fully connected, with 27 inputs, 24 hidden units and 2 outputs, all tanh: 722 weights. It reads seven
+distance rays, the same rays again for cars only, its speed, the route ahead, its lane offset, the next stop line
+and the braking it would need, radar readings of the cars ahead and in its path, the next bend and a crossing
+hazard; the network card below names all 27. It outputs steering and throttle, which brakes when negative.
+
+The network in the app was evolved with the first 19 of those inputs (530 weights). It is widened as it loads: the
+new inputs start with zero weights, so it drives exactly as it was trained, and evolution can carry on from it
+(`widen` in `src/sim/brain.ts`).
+
+![The network card open during a left turn on Piazzale Cadorna: 27 named inputs, the hidden layer, and the steer bar pushed left](.github/readme/network.jpg)
+
+*The network card open during a left turn on Piazzale Cadorna.*
+
+### Evolution and validation
+
+`tools/train-par.ts` evolves populations across worker threads, on the same world the app runs: actuated lights,
+traffic, trams and parked cars. Every generation drives random trips over the street graph. The best 5% carry over
+unchanged, parents are picked by tournaments of four, and each child is a copy or a uniform crossover of its parents
+with Gaussian noise on about a fifth of its weights. The score is the distance driven and the time saved on arrival,
+less penalties for crashes, red lights, stalls, weaving, and falling behind what a careful driver would do in the
+car's place.
+
+Champions are chosen on 48 fixed trips of 0.5 to 1.4 km that are never used for fitness, half of them with a bend
+tighter than 6 m. As the trainer stands now, a candidate takes over the app only if it beats the current network on
+96 fresh trips by two standard errors, and then drives at least as well in the app's own world over the same twelve
+15-minute drives.
+
+The network in the app (generation 24, `public/brains/milano.json`) arrived on 41 of the 48 trips when it was
+promoted. Its figures in the app's Model card were last measured on 10 December 2026, under stricter road rules: 27
+of the 48 trips arrived, 20 stalled and 1 crashed, where an untrained network arrives on none; 33 incidents in 112.8
+km of city driving; and about 66 sharp swerves per km of straight road (`public/stats/model.json`). The training
+record holds 11 runs, 3,910 generations and 91.9 hours on one desktop CPU, including three later runs whose networks
+did not replace it.
+
+![Evolve in the browser: the generation figure, 30 of the 100 cars still on the road, the chart of best progress per generation, and the population spreading out behind the leading car](.github/readme/evolve.jpg)
+
+*Evolve from random weights, eight generations in, zoomed in on the leading car.*
+
+### Rendering
+
+`?v=next` draws with three.js on WebGL 2. The shader programs the first frames need are compiled in parallel behind
+the loader, so the picture does not stall when it appears. A wall is a single quad whose windows and doors are drawn
+by parallax, 14 to 45 cm deep, with a room behind the glass; what projects from it (cornices, sills, balconies,
+awnings, signs) is real geometry, built for 120 m cells around the camera. House blocks stream in 400 m cells and
+are culled against a horizon occlusion map and the frustum, and while the camera is down in the street nothing past
+the far plane is drawn. From above, the flat layers draw as single meshes and the house cells join into districts,
+which took the city view's main pass from 1,225 draw calls to under 140. Cars and trees switch between levels of
+detail baked in Blender. A governor lowers detail, then resolution, only while frames stay over budget, and gives
+them back.
+
+Of two warm afternoon lights, the app picks the one whose sun lies closer to the street's axis, so it rakes the
+facades. Night swaps it for street lamps, lit windows and headlights. On the machine it was built on (an RTX 2070,
+1891 × 884, no frame cap) a drive runs at a median of 11.4 ms between frames, about 88 fps (`design/PERF-LOG.md`, 10
+December 2026).
+
+![Largo Cairoli at night: the car turns left across a zebra crossing, its headlights on the stone, lit windows behind](.github/readme/night.jpg)
+
+*Largo Cairoli at night.*
+
+## Layout
 
 ```
 src/
-  city/      map loading, the geometry worker, placement rules, pavements, kerbs and decks
-  render/    the stage, facades, roads, trees, props, cars, trams, night lights, culling and frame pacing
-  sim/       streets and routing, the car and its sensors, the network, traffic, trams, signals, parking
-  ui/        the interface, the network view and the model card
-tools/
-  build-map.mjs   the map pipeline
-  world/          map and placement checks
-  audit/          traffic, driving and validation audits
-  perf/           frame-time harness and job lists
-  blender/        model level-of-detail bakes
-data-raw/    OpenStreetMap extracts, training champions and drive caches
-public/      the built map, the shipped network, brand files and stats
-design/      design direction, world, brand and performance records
-research/    training plans, runs and results
+  city/      map loading, the geometry workers, placement rules, pavements, kerbs, decks
+  render/    the stage, facades, roads, trees, cars, trams, night lights, culling, the frame governor
+  sim/       streets and routing, the car and its sensors, the network, traffic, trams, signals
+  ui/        the interface, the network view, the Model card
+tools/       the map pipeline, the trainer, map and traffic checks, the frame-time harness, Blender bakes
+data-raw/    OpenStreetMap extracts, training champions, drive caches
+public/      the built map, the shipped network, brand files, stats
+design/      design, world, brand and performance records
+research/    training plans and results
 ```
-
-## How the hard parts work
-
-### From OpenStreetMap to a street you can drive (`tools/build-map.mjs`)
-
-- **Roadway.** Every drivable centre line is buffered to its width, measured from the gap between facades where
-  OSM gives none. The lines are unioned and closed with a 3.5 m radius, so every junction gets a rounded kerb.
-- **Houses.** Houses that stand on the ground cut the roadway with 40 cm to spare, so no lane, lamp or parked car
-  ends up inside a wall.
-- **Bridges and ramps.** They keep their height from what passes under them, and climb from the street at a
-  bounded grade.
-- **Buildings.** They follow the Simple 3D Buildings rules, with multipolygon courtyards.
-
-### A car that has to earn its licence (`src/sim/`)
-
-- **The car.** A kinematic bicycle model with a speed-dependent steering lock and a 50 km/h limit.
-- **What it sees.** The network's 19 inputs: seven distance rays, its speed, two look-ahead angles to the route,
-  its offset from the lane, the stop line ahead and the braking it needs, and the gap and closing speed to the
-  car in front. Two outputs: steer and throttle.
-- **Crashes.** The drivable surface is rasterised at 0.5 m from the same polygons the renderer draws. Any corner
-  of the car's body leaving it, on the car's own level, counts as a crash, so a bridge never collides with the
-  street beneath it.
-- **Traffic.** Stanley steering, a curvature speed profile and the Intelligent Driver Model. At junctions, cars
-  agree on who goes first by projecting their paths.
-
-### Evolution, not instruction (`tools/train-par.ts`, `tools/train-full.mjs`)
-
-- **The method.** Elitism, tournament selection, uniform crossover and Gaussian mutation, on random trips
-  across the real street graph.
-- **The training world.** The same as the app's: live lights, traffic, trams and parked cars.
-- **Shipping.** A network replaces the shipped one only when it does better on 48 trips it never trained on,
-  scored in the same batch. When inputs are added, a trained network is widened without loss and evolution
-  goes on from it.
-
-### A whole city at frame rate (`src/render/`)
-
-- **Shaders.** The programs the opening needs are compiled behind the loader, so the first frames on screen
-  don't stall.
-- **Culling.** Horizon occlusion and a frustum check; nothing past the far plane while the camera is under the
-  roofs.
-- **Seen from above.** Each flat layer draws as one mesh and the house cells merge into 16 districts. The
-  city view went from 1,225 draw calls to 138.
-- **Levels of detail.** Cars and trees switch levels with distance, from baked level-of-detail sets with
-  filled texture borders.
-- **A governor.** It lowers detail and resolution only when frames stay over budget, and gives them back.
-
-## Deploying
-
-`npm run build` produces a static site with relative paths, so it can be served from any host or sub-path,
-with no runtime services. Serve `.glb`, `.ktx2` and `.wasm` with their content types, cache the models and
-textures for a long time, and compress the map JSON.
 
 ## Credits and licence
 
-- Map data © OpenStreetMap contributors, under the ODbL.
-- 3D models and textures by their authors, as credited in the app.
-- Built on the ideas of the [Virtual World](https://github.com/gniziemazity/virtual-world) project.
+Map data © OpenStreetMap contributors, under the ODbL. The textures are CC0 sets from Poly Haven and ambientCG
+(`public/textures/CREDITS.md`). The models are from Sketchfab under CC BY 4.0, modified: Fiat 500 x Outlaw by Subin,
+Torre Velasca by fox_emperor, Fiat Abarth 500 by Luquita, 2011 Fiat Punto by tonielpro520 and Toyota Prius 2012 by
+Doz3; the tram is JoTrain's CAF Urbos 3, under the Sketchfab Free Standard licence, repainted. The type is Bodoni
+Moda and Schibsted Grotesk, under the SIL Open Font License. The idea comes from Radu Mariescu-Istodor's Virtual
+World course; the code is written from scratch.
 
-Copyright © 2026 Vladyslav Olshevkyi. All rights reserved. See [LICENSE](LICENSE) for the terms and the
-third-party licences.
+Copyright © 2026 Vladyslav Olshevkyi. All rights reserved; see [LICENSE](LICENSE) for the terms and the third-party
+licences.

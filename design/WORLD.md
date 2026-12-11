@@ -1208,9 +1208,9 @@ sold), so both landmarks are built by rule.
 
 The moon was blue (0x8fa4d8), the sky's light navy (0x3b4a70), the ground's bounce and the haze blue-blacks. Now
 `NIGHT_MOON` 0xb59a82, `NIGHT_SKY` 0x4a3a2e, `NIGHT_GROUND` 0x1d1510, `NIGHT_HAZE` 0x110c09, the moon 0.34 (was 0.42)
-and the sky 0.38 (0.5). Flat roofs, the Centrale's piazza and its roofs read warm-dark (`r13/pairs/pair-n-centrale-300`,
+and the sky 0.38 (0.5). Flat roofs, the Centrale's piazza and its roofs read warm-dark (`r13/pairs/pairn-centrale-300`,
 `pair6-*`); walls lose their lavender. The overall brightness barely moved (the frames come out as bright: the picture
-is evened out after the light), so Corso Magenta at night still reads more dusk than night (`pairs/pair-n-magenta-st`).
+is evened out after the light), so Corso Magenta at night still reads more dusk than night (`pairs/pairn-magenta-st`).
 
 ### Remaining faults
 
@@ -1237,7 +1237,7 @@ map check and pavement check as at the start.
 - **The shed at night** still reads pale, though its zinc was darkened (0.3 to 0.17): suspected the lamp field (the
   platforms' lamps under it) lighting it by plan position; not traced.
 - **The camera**: where a wall stands right behind the car (Viale Monte Grappa's spot), it comes in to a fifth of its
-  distance and looks at a front over the car's roof (`pairs/pair-n-viale-st`). The eye-height helper can put its
+  distance and looks at a front over the car's roof (`pairs/pairn-viale-st`). The eye-height helper can put its
   camera in a house (`pair5-duomo-eye3q`: balconies seen from behind).
 - **Tree levels of detail**: at 100 to 200 m from a low camera, some crowns show as flat yellow shapes
   (`r13a-shed-end`, `r13a-shed-low`, bottom left).

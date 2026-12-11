@@ -197,18 +197,22 @@ class Sites {
   private squares = new Map<number, Ring[]>();
   /** a grand hall's buildings, by its name; the front each name's halls show, once found */
   private grandOf = new Map<number, string>();
-  private grandFronts = new Map<string, { bi: number; a: [number, number]; b: [number, number]; n: [number, number]; um: number } | null>();
+  private grandFronts = new Map<string, { bi: number; a: [number, number]; b: [number, number]; n: [number, number]; um: number; pm: number } | null>();
   /**
    * A grand hall's front: of the faces of its buildings' outlines (edges facing the same way on lines within 4 m, 40 m
-   * and more from end to end), the longest times the square of how open the ground is 30 to 120 m before it, times
-   * how far it turns to the city's centre: the face over its square, as the Centrale's over Piazza Duca d'Aosta. Its portico stands in the middle of
-   * it, its pavilions at its ends. `um`: its middle along it, as the wall shader measures (x z by the wall's tangent).
+   * and more from end to end), the longest times the square of how open the ground is 8 to 120 m before it, times
+   * how far it turns to the city's centre: the face over its square, as the Centrale's over Piazza Duca d'Aosta. Its
+   * pavilions stand at its ends, its portico in its middle, or in the middle of the block that stands proud of it
+   * there. `um` and `pm`: the front's middle and the portico's along it (x z by the front's tangent, as the wall
+   * shader measures).
+   * (the ground just before a face counts too: the Centrale's hall stands 26 to 38 m behind its front block, and a
+   * face whose ground is open only from 30 m on took the portico out of sight behind it)
    */
   grandFront(bi: number) {
     const name = this.grandOf.get(bi);
     if (!name) return null;
     if (this.grandFronts.has(name)) return this.grandFronts.get(name)!;
-    let best: { bi: number; a: [number, number]; b: [number, number]; n: [number, number]; um: number } | null = null, bs = 0;
+    let best: { bi: number; a: [number, number]; b: [number, number]; n: [number, number]; um: number; pm: number } | null = null, bs = 0;
     for (const [gb, gname] of this.grandOf) {
       if (gname !== name) continue;
       const site = this.list[gb], B = this.f.buildings, C = B.coords;
@@ -235,12 +239,35 @@ class Sites {
         // (the front's line where its outermost edge stands)
         const ax = tx * t0 + nx * off, az = tz * t0 + nz * off, bx = tx * t1 + nx * off, bz = tz * t1 + nz * off;
         let probes = 0, open = 0;
-        for (const t of [0.2, 0.5, 0.8]) for (const dd of [30, 60, 90, 120]) { probes++; if (!this.standing(ax + (bx - ax) * t + nx * dd, az + (bz - az) * t + nz * dd, gb)) open++; }
+        for (const t of [0.2, 0.5, 0.8]) for (const dd of [8, 16, 30, 60, 90, 120]) { probes++; if (!this.standing(ax + (bx - ax) * t + nx * dd, az + (bz - az) * t + nz * dd, gb)) open++; }
         // (and turned to the city: a terminus faces the centre it serves, the Centrale south-west to the Duomo)
         const cx = (ax + bx) / 2, cz = (az + bz) / 2, cl = Math.hypot(cx, cz) || 1;
         const score = len * (open / probes) ** 2 * Math.max(0.05, -(nx * cx + nz * cz) / cl);
-        if (score > bs) { bs = score; best = { bi: gb, a: [ax, az], b: [bx, bz], n: [nx, nz], um: ((ax + bx) / 2) * nz - ((az + bz) / 2) * nx }; }
+        if (score > bs) { bs = score; best = { bi: gb, a: [ax, az], b: [bx, bz], n: [nx, nz], um: ((ax + bx) / 2) * nz - ((az + bz) / 2) * nx, pm: 0 }; }
       }
+    }
+    if (best) {
+      // the portico's middle: the front's, or, where a block of the same building stands 2 to 12 m proud of the front
+      // over its middle (the Centrale's, 11 m), that block's: its edges facing the same way on lines within 4 m
+      const site = this.list[best.bi], C = this.f.buildings.coords, [nx, nz] = best.n;
+      const r: Ring = { x: [], z: [] };
+      for (let k = 0; k < site.outerLen; k++) { r.x.push(C[(site.start + k) * 2] / 10); r.z.push(C[(site.start + k) * 2 + 1] / 10); }
+      const sign = signedArea(r) > 0 ? 1 : -1, n = r.x.length, line = best.a[0] * nx + best.a[1] * nz;
+      const u = (x: number, z: number) => x * nz - z * nx;
+      const faces: { off: number; u0: number; u1: number }[] = [];
+      for (let k = 0; k < n; k++) {
+        const jx = r.x[k], jz = r.z[k], kx = r.x[(k + 1) % n], kz = r.z[(k + 1) % n], lj = Math.hypot(kx - jx, kz - jz);
+        if (lj < 1) continue;
+        const mx = (sign * (kz - jz)) / lj, mz = (-sign * (kx - jx)) / lj, off = jx * nx + jz * nz - line;
+        if (mx * nx + mz * nz < 0.98 || off < 2 || off > 12) continue;
+        const f = faces.find((q) => Math.abs(q.off - off) < 4);
+        const a = u(jx, jz), b = u(kx, kz);
+        if (f) { f.u0 = Math.min(f.u0, a, b); f.u1 = Math.max(f.u1, a, b); } else faces.push({ off, u0: Math.min(a, b), u1: Math.max(a, b) });
+      }
+      // (the most proud of them, 32 m wide or more and narrower than the front: the front's own line wanders a few metres)
+      const flen = Math.hypot(best.b[0] - best.a[0], best.b[1] - best.a[1]);
+      const over = faces.filter((q) => q.u0 < best!.um && q.u1 > best!.um && q.u1 - q.u0 >= 32 && q.u1 - q.u0 < flen * 0.7).sort((p, q) => q.off - p.off)[0];
+      best.pm = over ? (over.u0 + over.u1) / 2 : best.um;
     }
     this.grandFronts.set(name, best);
     return best;
@@ -387,6 +414,54 @@ let sites: Sites | null = null;
 const sitesOf = (f: CityFile) => (sites ??= new Sites(f));
 const cellIndex = new Map<string, Site[]>();
 
+/**
+ * A grand hall's walls measure their bays along each straight run of an outline (edges turning less than 8 degrees
+ * from the one before and 14 from the run's first) as one wall, from the run's middle. The shader measures along a
+ * wall by its own tangent, from the world's origin: two edges of one front a degree apart, 2 km out, measured some
+ * 40 m apart where they meet, and every joint of the outline cut an arch in two or set two windows side by side.
+ * Per edge: what the shader takes from its own measure to have the run's (edge `sign` as the walls are built).
+ */
+function runOffsets(r: Ring, sign: number): Float64Array {
+  const n = r.x.length, out = new Float64Array(n), L = new Float64Array(n), DX = new Float64Array(n), DZ = new Float64Array(n);
+  for (let k = 0; k < n; k++) {
+    const j = (k + 1) % n, dx = r.x[j] - r.x[k], dz = r.z[j] - r.z[k], l = Math.hypot(dx, dz);
+    L[k] = l;
+    if (l >= 0.05) { DX[k] = dx / l; DZ[k] = dz / l; }
+  }
+  const real = (k: number) => L[k] >= 0.05, dot = (a: number, b: number) => DX[a] * DX[b] + DZ[a] * DZ[b];
+  const NEXT = Math.cos((8 * Math.PI) / 180), FIRST = Math.cos((14 * Math.PI) / 180);
+  // (start at a corner, so no run is split where the outline closes; a ring with none is one run)
+  let k0 = -1;
+  for (let k = 0; k < n && k0 < 0; k++) {
+    if (!real(k)) continue;
+    let p = (k - 1 + n) % n;
+    while (p !== k && !real(p)) p = (p - 1 + n) % n;
+    if (p === k || dot(k, p) < NEXT) k0 = k;
+  }
+  if (k0 < 0) k0 = 0;
+  const runs: number[][] = [];
+  let cur: number[] = [], first = -1, last = -1;
+  for (let i = 0; i < n; i++) {
+    const k = (k0 + i) % n;
+    if (real(k) && first >= 0 && (dot(k, last) < NEXT || dot(k, first) < FIRST)) { runs.push(cur); cur = []; first = -1; }
+    cur.push(k);
+    if (real(k)) { if (first < 0) first = k; last = k; }
+  }
+  runs.push(cur);
+  for (const run of runs) {
+    let total = 0;
+    for (const k of run) total += L[k];
+    let along = 0;
+    for (const k of run) {
+      // (the wall's normal as the walls loop makes it; its measure runs along the edge for an outline turning the other way)
+      const nx = sign * DZ[k], nz = -sign * DX[k];
+      out[k] = r.x[k] * nz - r.z[k] * nx + sign * (along - total / 2);
+      along += L[k];
+    }
+  }
+  return out;
+}
+
 /** The city's building mesh for the redesign. Roofs follow the classic builder's rules. */
 /** `chunk`: the side of a cell of house blocks (m). `occluders`: every wall that stands on the ground, as drawn (ax, az, bx, bz, top). */
 export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK): { chunks: NextChunk[]; tris: number; pitched: number; cells: string[]; occluders: Float32Array } {
@@ -464,8 +539,10 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK): {
     }
 
     // ---- walls
+    const gf = P.station === 2 ? S.grandFront(bi) : null;
     for (let ri = 0; ri < rings.length; ri++) {
       const rr = rings[ri], sign = signs[ri], n = rr.x.length;
+      const runs = P.station === 2 ? runOffsets(rr, sign) : null;
       let along = 0;
       for (let k = 0; k < n; k++) {
         const j = (k + 1) % n;
@@ -488,13 +565,14 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK): {
           // a blind wall has no bays: in their place it carries, as one negative number, its own length (eighths of a
           // metre, 1 to 2047) and the height of the neighbour it stands against (quarters of a metre, times 2048),
           // and runs in metres along. No rule reads a bay narrower than 2 m, so nothing else changes
-          // (a station's walls: the storeys' count stands in for its variant, -1 a station, -2 a grand hall; a grand
-          // hall's front over a square carries its length in place of the ground floor's height, for its portico)
-          g0 = plan.seedRow + 64 * wallSalt(bi, ri, k); g1 = P.station ? -P.station : plan.floors; g2 = plan.groundH;
-          if (P.station === 2 && ri === 0) {
-            const gf = S.grandFront(bi);
-            // (an edge of the front: its normal the front's, on a line within 12 m of it: its middle block stands proud)
-            if (gf && gf.bi === bi && nx * gf.n[0] + nz * gf.n[1] > 0.98 && Math.abs((ax - gf.a[0]) * gf.n[0] + (az - gf.a[1]) * gf.n[1]) < 12) g2 = 100000 + gf.um;
+          // (a station's walls: the storeys' count stands in for its variant, -1 a station, -2 a grand hall. A grand
+          // hall's wall carries, in place of the ground floor's height, what the shader takes from its own measure
+          // along the wall to measure along the straight run it is part of, from the run's middle; on the front, past
+          // 100,000, along the front from the portico's middle)
+          g0 = plan.seedRow + 64 * wallSalt(bi, ri, k); g1 = P.station ? -P.station : plan.floors; g2 = runs ? runs[k] : plan.groundH;
+          // (an edge of the front: its normal the front's, on a line within 12 m of it: its middle block stands proud)
+          if (gf && gf.bi === bi && ri === 0 && nx * gf.n[0] + nz * gf.n[1] > 0.98 && Math.abs((ax - gf.a[0]) * gf.n[0] + (az - gf.a[1]) * gf.n[1]) < 12) {
+            g2 = 100000 + (ax * nz - az * nx) - (ax * gf.n[1] - az * gf.n[0] - gf.pm);
           }
           g3 = blind ? -(Math.min(2047, Math.max(1, Math.round(len * 8))) + 2048 * Math.min(1023, Math.round(against * 4))) : len / bays;
           const ua = forward ? 0 : blind ? len : bays, ub = forward ? (blind ? len : bays) : 0;
@@ -547,15 +625,17 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK): {
     // ---- a grand hall's front ends in two pavilions: 7 m over its roof, 0.6 m proud of the wall, as wide as a fifth
     // of the front (24 m at most) and as deep, in its own stone and bays
     if (P.station === 2) {
-      const gf = S.grandFront(bi);
       if (gf && gf.bi === bi) {
         const [ax, az] = gf.a, [bx, bz] = gf.b, [nx, nz] = gf.n, len = Math.hypot(bx - ax, bz - az), tx = (bx - ax) / len, tz = (bz - az) / len;
         const W = Math.min(24, len * 0.2), top = h + 7, wt = top - mh;
         const at = (u: number, y: number, o: number) => [ax + tx * u + nx * o, y, az + tz * u + nz * o];
-        g0 = plan.seedRow; g1 = -2; g2 = 0; g3 = BAY;
-        const side = (p0: number[], p1: number[], y0: number, n: [number, number, number], run: number) =>
+        g0 = plan.seedRow; g1 = -2; g3 = BAY;
+        // (each face measured from its own middle, so its bays stand evenly on it)
+        const side = (p0: number[], p1: number[], y0: number, n: [number, number, number], run: number) => {
+          g2 = ((p0[0] + p1[0]) / 2) * n[2] - ((p0[2] + p1[2]) / 2) * n[0];
           quad([[p0[0], y0, p0[2]], [p1[0], y0, p1[2]], [p1[0], top, p1[2]], [p0[0], top, p0[2]]], n, wall,
             [[0, y0 - mh, wt], [run / BAY, y0 - mh, wt], [run / BAY, wt, wt], [0, wt, wt]], 3);
+        };
         // (each 0.6 m proud of the side wall at its corner too, so no face lies in a wall's own plane)
         for (const [u0, u1] of [[-0.6, W], [len - W, len + 0.6]]) {
           const f0 = at(u0, 0, 0.6), f1 = at(u1, 0, 0.6), b0 = at(u0, 0, -W), b1 = at(u1, 0, -W);

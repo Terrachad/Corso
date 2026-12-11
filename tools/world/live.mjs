@@ -61,7 +61,8 @@ if (!(await up())) {
 }
 
 // ---- Chrome
-rmSync(profile, { recursive: true, force: true });
+// (the last run's Chrome can still be letting go of its profile: Windows refuses the removal for a moment)
+rmSync(profile, { recursive: true, force: true, maxRetries: 20, retryDelay: 500 });
 mkdirSync(profile, { recursive: true });
 const chrome = spawn(CHROME, [
   `--user-data-dir=${profile}`, '--remote-debugging-port=0', '--no-first-run', '--no-default-browser-check',

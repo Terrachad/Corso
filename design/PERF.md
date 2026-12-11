@@ -95,7 +95,7 @@ from the far copies forced.
 
 ### 4. The beat and the governor (`src/render/perf/governor.ts`)
 
-**The beat.** The display's refresh is read from the browser's own frame callbacks (the middle of the seven smallest
+**The beat (off by default since 2026-12-10: the frame rate is not capped; `?pace=16` turns it on).** The display's refresh is read from the browser's own frame callbacks (the middle of the seven smallest
 gaps: a callback comes on a blank, and between two beats every callback is cheap). A frame is drawn on every n-th
 callback, n the fewest blanks that hold a 16 ms frame (`?pace=<ms>`, `?pace=0` for every blank): **18.18 ms on the
 165 Hz desktop (three blanks, 55 fps)**, 16.67 ms at 60 and 120 Hz, 20.8 ms at 144 Hz. The callbacks in between draw
@@ -156,7 +156,7 @@ their meeting in one frame that drops a beat.
 
 | switch | default | as before |
 |---|---|---|
-| frames on a beat | `?pace=16` (the frame budget in ms) | `?pace=0` |
+| frames on a beat | off: every blank draws (since 2026-12-10) | `?pace=16` (the frame budget in ms) |
 | the governor | on | `?govern=0` (the old step-down) |
 | flat layers whole from 70 m up | on | `?batches=0`; `?batches=all` at every height (not proven at S) |
 | house districts from 600 m out | on | `?districts=0` |

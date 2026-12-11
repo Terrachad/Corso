@@ -175,7 +175,8 @@ if (!isMainThread) {
   if (MASK.length && !ck) { pop.forEach(masked); console.log(`inputs ${MASK.join(',')} masked: they keep zero weights`); }
 
   let champion: { arrived: number; f: number } | null = null;
-  // the reigning champion is re-scored with every batch of candidates: a single lucky evaluation never sets the bar
+  // the reigning champion drives the same fresh trips as every candidate checked against it, paired trip by trip:
+  // a single lucky evaluation never sets the bar
   let championBrain: Brain | null = null;
   // the bar to beat is always the network in OUT (the app's), also when a checkpoint is resumed: a run can only
   // ever replace it with something better

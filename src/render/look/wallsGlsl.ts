@@ -1,6 +1,6 @@
 import { LOOK_GLSL } from './lookGlsl';
 import { LOOK } from './lookKit';
-import { BARE_PARS, BARE_WALL, TOWER_WALL } from './bareGlsl';
+import { BARE_PARS, BARE_WALL, TOWER_WALL, STATION_WALL, GRAND_HALL_WALL } from './bareGlsl';
 
 /**
  * The house fronts of the look work (?lw=walls): the wall shader of src/render/facadeMaterial.ts written again on
@@ -509,6 +509,10 @@ export const WALLS_COLOR = /* glsl */ `#include <color_fragment>
         float bareLen = kind < 2.5 ? mod(pk, 2048.0) / 8.0 : vFac2.w;
         float bareFrom = kind < 2.5 ? floor(pk / 2048.0) / 4.0 : 0.0;
         ${BARE_WALL}
+      } else if (kind > 2.5 && kind < 3.5 && abs(Nw.y) < 0.5 && vFac2.y < -1.5) {
+        ${GRAND_HALL_WALL}
+      } else if (kind > 2.5 && kind < 3.5 && abs(Nw.y) < 0.5 && vFac2.y < -0.5) {
+        ${STATION_WALL}
       } else if (kind > 2.5 && kind < 3.5 && abs(Nw.y) < 0.5) {
         ${TOWER_WALL}
       } else` : ''}

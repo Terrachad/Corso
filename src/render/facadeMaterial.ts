@@ -585,7 +585,7 @@ export function detailMaterial(u: Uniforms, inp: FacadeInputs) {
           diffuseColor.rgb *= 0.9 + 0.1 * sin(vDuv.x * 48.0) * (1.0 - smoothstep(0.01, 0.05, fwidth(vDuv.x)));
         } else if (dk > 3.5) {
           // lettering: the vertex colour is the ink, drawn where the sign atlas says
-          float ink = texture2D(uSigns, vec2(vDuv.x, vDuv.y / 32.0)).r;
+          float ink = texture2D(uSigns, vec2(vDuv.x, vDuv.y / 64.0)).r;
           if (ink < 0.5) discard;
         }
         // light thrown back by the sunlit side of the street
@@ -603,10 +603,13 @@ const SHOPS = ['Bar', 'Tabacchi', 'Farmacia', 'Panetteria', 'Libreria', 'Ottica'
   'Macelleria', 'Gelateria', 'Merceria', 'Sartoria', 'Enoteca', 'Trattoria', 'Edicola', 'Calzature', 'Profumeria', 'Latteria', 'Osteria', 'Lavanderia',
   'Gioielleria', 'Salumeria', 'Erboristeria', 'Tipografia', 'Barbiere', 'Pizzeria', 'Orologeria', 'Drogheria'];
 
-/** Shop names set in the two faces of the piece (Bodoni Moda, Schibsted Grotesk), one per row, white on black. */
-export function signAtlas(): { value: THREE.Texture } {
+/**
+ * Shop names set in the two faces of the piece (Bodoni Moda, Schibsted Grotesk), one per row, white on black; from
+ * row 32 the names the stations bear (`stations`, src/city/buildingsNext.ts), in the grotesque's letter-spaced caps.
+ */
+export function signAtlas(stations: string[] = []): { value: THREE.Texture } {
   const W = 512, RH = 64, c = document.createElement('canvas');
-  c.width = W; c.height = RH * 32;
+  c.width = W; c.height = RH * 64;
   const slot = { value: new THREE.CanvasTexture(c) as THREE.Texture };
   const paint = () => {
     const g = c.getContext('2d')!;
@@ -619,8 +622,13 @@ export function signAtlas(): { value: THREE.Texture } {
       // (letter-spaced grotesque caps; the Bodoni as set)
       if (!bodoni && 'letterSpacing' in g) (g as any).letterSpacing = '5px';
       else if ('letterSpacing' in g) (g as any).letterSpacing = '0px';
-      // canvas rows run down; row i of the texture (v = (i + 0.5) / 32) is drawn from the bottom
+      // canvas rows run down; row i of the texture (v = (i + 0.5) / 64) is drawn from the bottom
       g.fillText(text, W / 2, c.height - (i + 0.5) * RH + 2, W - 40);
+    });
+    stations.slice(0, 32).forEach((name, i) => {
+      g.font = '600 40px "Schibsted Grotesk"';
+      if ('letterSpacing' in g) (g as any).letterSpacing = '3px';
+      g.fillText(name.toUpperCase(), W / 2, c.height - (32 + i + 0.5) * RH + 2, W - 16);
     });
     slot.value.needsUpdate = true;
   };
@@ -628,6 +636,6 @@ export function signAtlas(): { value: THREE.Texture } {
   slot.value.wrapS = slot.value.wrapT = THREE.ClampToEdgeWrapping;
   slot.value.anisotropy = 8;
   paint();
-  Promise.all([document.fonts.load('400 44px "Bodoni Moda"'), document.fonts.load('italic 400 44px "Bodoni Moda"'), document.fonts.load('500 34px "Schibsted Grotesk"')]).then(paint).catch(() => { /* the fallback face stays */ });
+  Promise.all([document.fonts.load('400 44px "Bodoni Moda"'), document.fonts.load('italic 400 44px "Bodoni Moda"'), document.fonts.load('500 34px "Schibsted Grotesk"'), document.fonts.load('600 40px "Schibsted Grotesk"')]).then(paint).catch(() => { /* the fallback face stays */ });
   return slot;
 }

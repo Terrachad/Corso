@@ -28,10 +28,11 @@ export interface NextKit {
   view?: View;
 }
 
-export function facadeInputs(kit: NextKit): FacadeInputs {
+/** `stations`: the names the stations bear, for their lettering (the city build's `stationNames`) */
+export function facadeInputs(kit: NextKit, stations: string[] = []): FacadeInputs {
   // (with the walls on the packed array the two older sets are not read where anything is drawn)
-  if (LOOK.walls) return { plaster: flatSet(), roof: flatSet(), sunDir: kit.sunDir, signs: signAtlas() };
-  return { plaster: photoSet('yellow_plaster_02', kit.renderer), roof: photoSet('clay_roof_tiles_02', kit.renderer), sunDir: kit.sunDir, signs: signAtlas() };
+  if (LOOK.walls) return { plaster: flatSet(), roof: flatSet(), sunDir: kit.sunDir, signs: signAtlas(stations) };
+  return { plaster: photoSet('yellow_plaster_02', kit.renderer), roof: photoSet('clay_roof_tiles_02', kit.renderer), sunDir: kit.sunDir, signs: signAtlas(stations) };
 }
 export const nextFacade = (kit: NextKit, inp: FacadeInputs) => facadeMaterial(kit.u, inp);
 

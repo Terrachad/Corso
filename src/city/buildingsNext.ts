@@ -36,6 +36,21 @@ const FORT_STONE: [number, number, number] = [158, 150, 136];
 const STONE_DARK: [number, number, number] = [186, 177, 162];
 const IRON: [number, number, number] = [34, 33, 32];
 const COPPER: [number, number, number] = [74, 58, 48];
+/** a station of the railway: white concrete and glass (Porta Garibaldi's), and a grand hall's pale stone (the Centrale's) */
+const STATION_WALL: [number, number, number] = [228, 226, 219];
+const GRAND_STONE: [number, number, number] = [222, 212, 192];
+/** a station's lettering, set on its canopy */
+const STATION_INK: [number, number, number] = [52, 54, 58];
+/** the first row of the lettering atlas that holds a station's name (src/render/facadeMaterial.ts, signAtlas) */
+export const STATION_ROW = 32;
+/** a station's canopy over its front: from u0 to u1 of the wall's length (the middle, 56 m at most), its underside
+ *  y m up the wall, depth m out */
+export function stationCanopy(len: number, wallH: number) {
+  const w = Math.min(len * 0.64, 56);
+  return { u0: 0.5 - w / len / 2, u1: 0.5 + w / len / 2, y: Math.min(5.2, Math.max(3.6, wallH * 0.42)), depth: 4.5, width: w };
+}
+/** the station names the lettering atlas holds, in its row order */
+export const stationNames = (f: CityFile): string[] => [...new Set((f.buildings.stations ?? []).map((s) => s.name).filter((n): n is string => !!n))];
 
 const CHUNK = 400;
 export const DETAIL_CELL = 120;
@@ -53,6 +68,11 @@ interface Prep {
   bare: number;
   /** the Castello's own brick walls: they end in merlons */
   crenel: boolean;
+  /** a station of the railway: 1 a station (glass walls, a canopy over its front, its name), 2 a grand station
+   *  hall, 10,000 m2 and more (pale stone and tall arched bays) */
+  station: number;
+  /** its name's row in the lettering atlas (-1: none) */
+  stationRow: number;
 }
 
 interface Site { start: number; outerLen: number; holeLens: number[]; bi: number }
@@ -67,8 +87,28 @@ class Sites {
   private forts: Ring[] = [];
   /** of those, the Castello: what is tagged historic and stands inside it, or under its walls, is part of it */
   private castle: Ring[] = [];
+  /** the railway's station buildings: the row of their name in the lettering atlas (-1: none), a grand hall's or not */
+  stations = new Map<number, { row: number; grand: boolean }>();
+  /** every footprint, platform roofs and parts included, by 32 m cell: what stands before a station's front */
+  private any = new Map<number, Ring[]>();
+  private fronts = new Map<number, [number, number, number, number, number, number, number] | null>();
   constructor(readonly f: CityFile) {
     const B = f.buildings;
+    const named = stationNames(f);
+    // (a name is lettered once, on the largest of the buildings that bear it)
+    const largest = new Map<number, [number, number]>();
+    for (const st of B.stations ?? []) {
+      const row = st.name ? STATION_ROW + named.indexOf(st.name) : -1;
+      this.stations.set(st.b, { row, grand: !!st.grand });
+      if (row < 0) continue;
+      let i = 0;
+      for (let b = 0; b < st.b; b++) i += 3 + B.rings[i + 2];
+      const r: Ring = { x: [], z: [] };
+      for (let k = 0; k < B.rings[i + 1]; k++) { r.x.push(B.coords[(B.rings[i] + k) * 2]); r.z.push(B.coords[(B.rings[i] + k) * 2 + 1]); }
+      const a = Math.abs(signedArea(r));
+      if (!largest.has(row) || largest.get(row)![1] < a) largest.set(row, [st.b, a]);
+    }
+    for (const [bi, st] of this.stations) if (st.row >= 0 && largest.get(st.row)![0] !== bi) st.row = -1;
     this.replaced = replacedBuildings(f);
     let bi = 0;
     for (let i = 0; i < B.rings.length; bi++) {
@@ -76,6 +116,24 @@ class Sites {
       const holeLens = B.rings.slice(i + 3, i + 3 + hc);
       i += 3 + hc;
       this.list.push({ start, outerLen, holeLens, bi });
+      // (every footprint, for what stands before a station's front)
+      if (this.stations.size && !this.replaced.has(bi)) {
+        const ar: Ring = { x: [], z: [] };
+        let ax0 = 1e9, ax1 = -1e9, az0 = 1e9, az1 = -1e9;
+        for (let k = 0; k < outerLen; k++) {
+          const x = B.coords[(start + k) * 2] / 10, z = B.coords[(start + k) * 2 + 1] / 10;
+          ar.x.push(x); ar.z.push(z);
+          if (x < ax0) ax0 = x; if (x > ax1) ax1 = x; if (z < az0) az0 = z; if (z > az1) az1 = z;
+        }
+        (ar as Ring & { bi?: number; roof?: boolean }).bi = bi;
+        (ar as Ring & { roof?: boolean }).roof = (B.kind[bi] & 7) === 5;
+        for (let cx = Math.floor(ax0 / 32); cx <= Math.floor(ax1 / 32); cx++) for (let cz = Math.floor(az0 / 32); cz <= Math.floor(az1 / 32); cz++) {
+          const key = (cx + 4096) * 8192 + (cz + 4096);
+          let l = this.any.get(key);
+          if (!l) this.any.set(key, (l = []));
+          l.push(ar);
+        }
+      }
       // only buildings that stand on the ground hide a neighbour's wall
       if (this.replaced.has(bi) || B.minHeight[bi] > 0 || (B.kind[bi] & 7) === 5) { this.outer.push(null); continue; }
       const r: Ring = { x: [], z: [] };
@@ -107,6 +165,74 @@ class Sites {
       if (Math.hypot(x - r.x[j] - ex * t, z - r.z[j] - ez * t) < d) return true;
     }
     return inside;
+  }
+  /** what stands at (x, z), besides building `self`: 2 a building, 1 a roof on posts (a canopy), 0 nothing */
+  private standing(x: number, z: number, self: number) {
+    let found = 0;
+    for (const r of this.any.get((Math.floor(x / 32) + 4096) * 8192 + (Math.floor(z / 32) + 4096)) ?? []) {
+      const q = r as Ring & { bi?: number; roof?: boolean };
+      if (q.bi === self) continue;
+      let inside = false;
+      for (let k = 0, j = r.x.length - 1; k < r.x.length; j = k++) if ((r.z[k] > z) !== (r.z[j] > z) && x < ((r.x[j] - r.x[k]) * (z - r.z[k])) / (r.z[j] - r.z[k]) + r.x[k]) inside = !inside;
+      if (inside) { if (!q.roof) return 2; found = 1; }
+    }
+    return found;
+  }
+  /** a square (a pedestrian area) at (x, z) */
+  private square(x: number, z: number) {
+    for (const r of this.squares.get((Math.floor(x / 64) + 4096) * 8192 + (Math.floor(z / 64) + 4096)) ?? []) {
+      let inside = false;
+      for (let k = 0, j = r.x.length - 1; k < r.x.length; j = k++) if ((r.z[k] > z) !== (r.z[j] > z) && x < ((r.x[j] - r.x[k]) * (z - r.z[k])) / (r.z[j] - r.z[k]) + r.x[k]) inside = !inside;
+      if (inside) return true;
+    }
+    return false;
+  }
+  private squares = new Map<number, Ring[]>();
+  /**
+   * The front of a station, where its name goes, and its canopy where it has none of its own: of the walls of its
+   * outline 12 m long and more, probed 4, 10 and 16 m before their quarters and middle, the one most under a roof on
+   * posts (the station's own canopy, as Porta Garibaldi's on its square), then most over a square, then most open,
+   * times its length; never one with buildings before more than half of it. [ax, az, bx, bz, nx, nz, covered], or
+   * null.
+   */
+  front(P: Prep) {
+    if (this.fronts.has(P.bi)) return this.fronts.get(P.bi)!;
+    if (!this.squares.size) {
+      const A = this.f.areas;
+      let ai = 0;
+      for (let i = 0; i < A.rings.length; ai++) {
+        const start = A.rings[i], ol = A.rings[i + 1], hc = A.rings[i + 2];
+        i += 3 + hc;
+        if (A.kind[ai] !== 0) continue;
+        const r: Ring = { x: [], z: [] };
+        let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
+        for (let k = 0; k < ol; k++) { const x = A.coords[(start + k) * 2] / 10, z = A.coords[(start + k) * 2 + 1] / 10; r.x.push(x); r.z.push(z); x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
+        for (let cx = Math.floor(x0 / 64); cx <= Math.floor(x1 / 64); cx++) for (let cz = Math.floor(z0 / 64); cz <= Math.floor(z1 / 64); cz++) {
+          const key = (cx + 4096) * 8192 + (cz + 4096);
+          let l = this.squares.get(key);
+          if (!l) this.squares.set(key, (l = []));
+          l.push(r);
+        }
+      }
+    }
+    const r = P.rings[0], sign = P.signs[0], n = r.x.length;
+    let best: [number, number, number, number, number, number, number] | null = null, bs = 0;
+    for (let k = 0; k < n; k++) {
+      const j = (k + 1) % n, ax = r.x[k], az = r.z[k], bx = r.x[j], bz = r.z[j], dx = bx - ax, dz = bz - az, len = Math.hypot(dx, dz);
+      if (len < 12) continue;
+      const nx = (sign * dz) / len, nz = (-sign * dx) / len;
+      let probes = 0, built = 0, roofed = 0, squared = 0;
+      for (const t of [0.2, 0.35, 0.5, 0.65, 0.8]) for (const d of [4, 10, 16]) {
+        const x = ax + dx * t + nx * d, z = az + dz * t + nz * d, what = this.standing(x, z, P.bi);
+        probes++;
+        if (what === 2) built++; else if (what === 1) roofed++; else if (this.square(x, z)) squared++;
+      }
+      if (built * 2 > probes) continue;
+      const score = len * (2 * roofed + squared + 0.25 * (probes - built)) / probes;
+      if (score > bs) { bs = score; best = [ax, az, bx, bz, nx, nz, roofed * 3 > probes ? 1 : 0]; }
+    }
+    this.fronts.set(P.bi, best);
+    return best;
   }
   /** height of another building standing at (x, z), or 0 */
   heightAt(x: number, z: number, self: number) {
@@ -180,14 +306,20 @@ class Sites {
     const isPart = mh > 0;
     // sheds, kiosks and garden walls carry no storeys
     const low = h - mh < 4.5;
-    const style = sacred || fortress || low ? 30 : tall ? 3 : rand(bi + 77) < 0.16 ? 2 : rand(bi + 5) < 0.5 ? 0 : 1;
-    const corniceH = tall || h < 6 ? 0 : CORNICE_H;
+    // a station of the railway reads as one: glass and white concrete, a flat parapet; a grand station hall and its
+    // wings, pale stone with tall arched bays under a cornice (src/render/look/bareGlsl.ts, STATION_WALL, GRAND_HALL_WALL)
+    const stn = this.stations.get(bi);
+    const station = !stn ? 0 : stn.grand ? 2 : 1;
+    if (station && B.wall[bi] < 0) wall = station === 2 ? GRAND_STONE : STATION_WALL;
+    const style = station ? 3 : sacred || fortress || low ? 30 : tall ? 3 : rand(bi + 77) < 0.16 ? 2 : rand(bi + 5) < 0.5 ? 0 : 1;
+    const corniceH = station === 1 || tall || h < 6 ? 0 : CORNICE_H;
     const wallTop = h - corniceH;
     return {
       bi, h, mh, kind, flags, wall, style, rings, signs, corniceH, wallTop,
       plan: planFacade(bi, style, wallTop - mh, isPart), tall, sacred, isPart, spire, canopy: kind === 5,
       // (a church given a red wall by the map is brick like a fortress)
       crenel: fortress && !greyFort && !low && this.castle.some((q) => this.within(q, rings[0].x[0], rings[0].z[0], 45)),
+      station, stationRow: stn ? stn.row : -1,
       bare: greyFort ? 2 : fortress || (sacred && wall[0] > wall[2] * 1.5 && wall[1] < wall[0] * 0.72) ? 1 : sacred ? 2 : 3,
     };
   }
@@ -211,7 +343,8 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK): {
     if (!P) continue;
     const { bi, h, mh, rings, signs, wall, style, corniceH, wallTop, plan } = P;
     const x0 = rings[0].x[0], z0 = rings[0].z[0];
-    if (!P.canopy && !P.spire && style !== 30 && style !== 3) {
+    // (a station with a name carries its lettering in the relief, and nothing else)
+    if (!P.canopy && !P.spire && style !== 30 && (style !== 3 || (P.station === 1 && P.stationRow >= 0))) {
       const ck = `${Math.floor(x0 / DETAIL_CELL)},${Math.floor(z0 / DETAIL_CELL)}`;
       let l = cellIndex.get(ck);
       if (!l) cellIndex.set(ck, (l = []));
@@ -297,7 +430,8 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK): {
           // a blind wall has no bays: in their place it carries, as one negative number, its own length (eighths of a
           // metre, 1 to 2047) and the height of the neighbour it stands against (quarters of a metre, times 2048),
           // and runs in metres along. No rule reads a bay narrower than 2 m, so nothing else changes
-          g0 = plan.seedRow + 64 * wallSalt(bi, ri, k); g1 = plan.floors; g2 = plan.groundH;
+          // (a station's walls: the storeys' count stands in for its variant, -1 a station, -2 a grand hall)
+          g0 = plan.seedRow + 64 * wallSalt(bi, ri, k); g1 = P.station ? -P.station : plan.floors; g2 = plan.groundH;
           g3 = blind ? -(Math.min(2047, Math.max(1, Math.round(len * 8))) + 2048 * Math.min(1023, Math.round(against * 4))) : len / bays;
           const ua = forward ? 0 : blind ? len : bays, ub = forward ? (blind ? len : bays) : 0;
           quad([[ax, mh, az], [bx, mh, bz], [bx, wallTop, bz], [ax, wallTop, az]], [nx, 0, nz], wall,
@@ -345,6 +479,23 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK): {
       }
     }
     g0 = g1 = g2 = g3 = 0;
+
+    // ---- a station's canopy, where it has none of its own: a white concrete slab 4.5 m deep over the middle of its
+    // front, 3.6 to 5.2 m up
+    if (P.station === 1) {
+      const fr = S.front(P);
+      if (fr && !fr[6]) {
+        const [ax, az, bx, bz, nx, nz] = fr, len = Math.hypot(bx - ax, bz - az), tx = (bx - ax) / len, tz = (bz - az) / len;
+        const c = stationCanopy(len, h - mh), y0 = mh + c.y, y1 = y0 + 0.32, D = c.depth;
+        const at = (u: number, y: number, o: number) => [ax + tx * u + nx * o, y, az + tz * u + nz * o];
+        const white: [number, number, number] = [234, 232, 226], under: [number, number, number] = [204, 202, 196];
+        quad([at(c.u0 * len, y1, 0), at(c.u1 * len, y1, 0), at(c.u1 * len, y1, D), at(c.u0 * len, y1, D)], [0, 1, 0], white, Z4, 22);
+        quad([at(c.u0 * len, y0, 0), at(c.u1 * len, y0, 0), at(c.u1 * len, y0, D), at(c.u0 * len, y0, D)], [0, -1, 0], under, Z4, 30);
+        quad([at(c.u0 * len, y0 - 0.5, D), at(c.u1 * len, y0 - 0.5, D), at(c.u1 * len, y1, D), at(c.u0 * len, y1, D)], [nx, 0, nz], white, Z4, 30);
+        quad([at(c.u0 * len, y0 - 0.5, 0), at(c.u1 * len, y0 - 0.5, 0), at(c.u1 * len, y0 - 0.5, D), at(c.u0 * len, y0 - 0.5, D)], [0, -1, 0], under, Z4, 30);
+        for (const [u, sg] of [[c.u0 * len, -1], [c.u1 * len, 1]] as const) quad([at(u, y0 - 0.5, 0), at(u, y0 - 0.5, D), at(u, y1, D), at(u, y1, 0)], [tx * sg, 0, tz * sg], white, Z4, 30);
+      }
+    }
 
     // ---- roof (the classic builder's rules, with the wider eaves)
     const seed = rand(bi * 31 + 1);
@@ -513,6 +664,23 @@ export function buildDetail(f: CityFile, key: string): DetailMesh {
     if (!P) continue;
     const { bi, h, mh, rings, signs, plan, style, corniceH, wallTop, wall } = P;
     by = mh;
+    // a station: only its name over the middle of its front, in letters standing on the roof set back 0.4 m from the
+    // wall, or, where its own canopy stands over the front, set on the wall under the parapet (a row of the atlas is
+    // eight times as wide as tall: 1 to 1.8 m tall, at most eight tenths of the wall)
+    if (P.station) {
+      const fr = P.station === 1 && P.stationRow >= 0 ? S.front(P) : null;
+      if (fr) {
+        const [ax, az, bx, bz] = fr, len = Math.hypot(bx - ax, bz - az);
+        nx = fr[4]; nz = fr[5];
+        const forward = ((bx - ax) * nz - (bz - az) * nx) > 0;
+        tx = nz; tz = -nx; ox = forward ? ax : bx; oz = forward ? az : bz;
+        const H = Math.min(1.8, Math.max(1, (len * 0.8) / 8)), W = Math.min(H * 8, len * 0.8), uc = len / 2, row = P.stationRow;
+        const y = fr[6] ? wallTop - mh - 0.35 - W / 8 : wallTop - mh + 0.02, o = fr[6] ? 0.04 : -0.4;
+        face([[uc - W / 2, y, o], [uc + W / 2, y, o], [uc + W / 2, y + W / 8, o], [uc - W / 2, y + W / 8, o]], [0, 0, 1], STATION_INK, DK.Sign, 0.6, 0,
+          [[0, row], [1, row], [1, row + 1], [0, row + 1]], !fr[6]);
+      }
+      continue;
+    }
     const top = wallTop - mh;
     const trim: [number, number, number] = style === 2 ? [Math.min(255, wall[0] * 1.06), Math.min(255, wall[1] * 1.06), Math.min(255, wall[2] * 1.06)] : STONE;
     for (let ri = 0; ri < rings.length; ri++) {

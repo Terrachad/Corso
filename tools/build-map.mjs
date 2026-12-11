@@ -2,7 +2,7 @@
 // city file the app loads (public/data/milano.json).
 // Coordinates: local equirectangular metres, x east, y south, stored as
 // integer decimetres in flat arrays.
-import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import Clipper from 'clipper-lib';
 
 const RAW = 'data-raw/milano.json';
@@ -30,6 +30,20 @@ for (const e of raw.elements) {
     if (!prev || e.tags) ways.set(e.id, e);
   } else rels.push(e);
 }
+
+// the railway stations' names and places (tools/fetch-stations.mjs; the extract has no station nodes): a station
+// building takes the name of the nearest station of the railway (not the underground's) within 250 m
+const STATIONS = existsSync('data-raw/stations.json') ? JSON.parse(readFileSync('data-raw/stations.json', 'utf8')).stations
+  .filter((s) => s.name && s.subway !== 'yes' && s.station !== 'subway' && s.lat != null)
+  .map((s) => ({ name: s.name.replace(/\s*\(.*\)\s*$/, ''), p: project(s.lat, s.lon) })) : [];
+const stationName = (ring) => {
+  let cx = 0, cy = 0;
+  for (const [x, y] of ring) { cx += x; cy += y; }
+  cx /= ring.length; cy /= ring.length;
+  let best = null, bd = 2500;
+  for (const s of STATIONS) { const d = Math.hypot(s.p[0] - cx, s.p[1] - cy); if (d < bd) { bd = d; best = s.name; } }
+  return best;
+};
 
 const P = new Map(); // node id -> [x,y] dm
 const pt = (id) => {
@@ -260,16 +274,21 @@ for (const b of buildingPolys) {
   const outer = clean(b.outer);
   if (!outer) continue;
   const holes = b.holes.map(clean).filter(Boolean);
-  const { h, mh, est } = heightOf(b.tags, b.id);
+  let { h, mh, est } = heightOf(b.tags, b.id);
+  // (a grand station hall, 10,000 m2 and more, its levels given and no height: its storeys are halls of 7.5 m, not a
+  // house's 3.3; the Centrale's four drew a 14 m block where its front stands some 30 m)
+  if ((b.tags.building || b.tags['building:part']) === 'train_station' && !(num(b.tags.height) > 0) && num(b.tags['building:levels']) > 0
+    && Math.abs(area2(outer)) / 200 >= 10000) h = Math.max(h, num(b.tags['building:levels']) * 7.5);
   // the roof's shape (flag 64: flat): as OSM gives it; without it, flat for a large block of offices, shops or
   // transport (1,500 m2 and more: Porta Garibaldi's halls by the Cavalcavia Bussa read as tiled roofs where
-  // the aerial reference shows flat ones) and for a station hall whose height is not known
+  // the aerial reference shows flat ones) and for every station building
   const roofShape = b.tags['roof:shape'], use = b.tags.building || b.tags['building:part'] || '';
   // (not a historic building: a palazzo used as offices keeps its tiles; nor works or stores, whose old sheds in town,
   // the Fabbrica del Vapore's, are pitched)
-  const flatRoof = roofShape ? roofShape === 'flat'
+  // (a round roof, a vault, is drawn flat: never a pitched one)
+  const flatRoof = roofShape ? roofShape === 'flat' || roofShape === 'round'
     : !b.tags.historic && !b.tags.heritage && !b.historicPart && !b.sacredPart
-      && ((/^(office|commercial|retail|train_station|transportation)$/.test(use) && Math.abs(area2(outer)) / 200 >= 1500) || (use === 'train_station' && est));
+      && ((/^(office|commercial|retail|train_station|transportation)$/.test(use) && Math.abs(area2(outer)) / 200 >= 1500) || use === 'train_station');
   buildings.push({
     outer: orient(outer, true),
     holes: holes.map((r) => orient(r, false)),
@@ -285,7 +304,42 @@ for (const b of buildingPolys) {
     name: b.tags.name,
     id: b.id,
     flatRoof,
+    // a station building of the railway, and the name it bears (null: none found)
+    station: use === 'train_station' ? stationName(outer) : undefined,
+    // a grand station hall, 10,000 m2 and more, or one of its wings (below)
+    grand: use === 'train_station' && Math.abs(area2(outer)) / 200 >= 10000,
+    use,
   });
+}
+
+// A grand station hall's wings: buildings standing against it (a quarter of their corners within 3 m of its outline)
+// with no use of their own (building=yes) are part of it, as the Centrale's front and side blocks are: they bear its
+// name, stand its height where they have none, and are flat-roofed
+{
+  const near = (p, ring) => {
+    let best = Infinity;
+    for (let k = 0; k < ring.length; k++) {
+      const [ax, ay] = ring[k], [bx, by] = ring[(k + 1) % ring.length], vx = bx - ax, vy = by - ay;
+      const t = Math.max(0, Math.min(1, ((p[0] - ax) * vx + (p[1] - ay) * vy) / (vx * vx + vy * vy || 1)));
+      best = Math.min(best, Math.hypot(ax + vx * t - p[0], ay + vy * t - p[1]));
+    }
+    return best;
+  };
+  const box = (r) => { let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (const [x, y] of r) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); } return [x0, y0, x1, y1]; };
+  const wingLog = [];
+  for (const hall of buildings.filter((b) => b.grand)) {
+    const hb = box(hall.outer);
+    for (const b of buildings) {
+      if (b === hall || b.station !== undefined || b.mh > 0 || b.use !== 'yes') continue;
+      const bb = box(b.outer);
+      if (bb[0] > hb[2] + 15 || bb[2] < hb[0] - 15 || bb[1] > hb[3] + 15 || bb[3] < hb[1] - 15) continue;
+      if (b.outer.filter((p) => near(p, hall.outer) < 30).length * 4 < b.outer.length) continue;
+      b.station = hall.station; b.grand = true; b.flatRoof = true;
+      if (b.est) b.h = hall.h;
+      wingLog.push(`${b.id} ${b.h} m`);
+    }
+  }
+  console.log('grand station halls\' wings:', wingLog.join(', ') || 'none');
 }
 
 // ---------- roads ----------
@@ -1405,7 +1459,10 @@ const flatRing = (r) => r.flat();
 const bOut = { c: [], o: [], h: [], m: [], w: [], r: [], k: [], n: [] };
 // b.o: per building: [vertexStart, outerCount, holeCount, ...holeCounts] encoded as separate arrays
 const bRings = [];
+// the station buildings: their index among the buildings and the name they bear
+const stationsOut = [];
 for (const b of buildings) {
+  if (b.station !== undefined) stationsOut.push({ b: bOut.h.length, name: b.station, ...(b.grand ? { grand: true } : {}) });
   const start = bOut.c.length / 2;
   bOut.c.push(...flatRing(b.outer));
   const hc = [];
@@ -1478,7 +1535,7 @@ const out = {
   bounds: [minX, minY, maxX, maxY],
   names,
   graph: { ...(RULES ? { nodes: gNodes, roads: rOut, bans } : { nodes: gNodes, roads: rOut }), lift: [...lift].flatMap(([id, h]) => [id, Math.round(h * 10)]) },
-  buildings: { coords: bOut.c, rings: bRings, height: bOut.h, minHeight: bOut.m, wall: bOut.w, roof: bOut.r, kind: bOut.k },
+  buildings: { coords: bOut.c, rings: bRings, height: bOut.h, minHeight: bOut.m, wall: bOut.w, roof: bOut.r, kind: bOut.k, stations: stationsOut },
   areas: { kind: aOut.k, coords: aOut.c, rings: aOut.rings },
   furniture,
   asphalt: { ...packPolys(asphalt), under: packPolys(under), deck: packPolys(deckAsphalt), deckSide: packPolys(deckSide), deckWalk: packPolys(deckWalk), deckCycle: packPolys(deckCycle), deckBays, deckZebras },

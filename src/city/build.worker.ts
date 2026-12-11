@@ -10,7 +10,7 @@ import { tramLines as tramLinesOf } from '../sim/appSetup';
 import { kerbDistance, settle, offRoad, neighbours, type Mouth } from './streetRules';
 import { Footprints, withFootprints, fitTree, type BuildingLayer, FOREST_CROWNS, forestKind, forestTurn, forestStretch, TREE_FOOT } from './placement';
 import { replacedBuildings } from './landmarkSites';
-import { buildBuildingsNext, buildDetail, type DetailMesh } from './buildingsNext';
+import { buildBuildingsNext, buildDetail, stationNames, type DetailMesh } from './buildingsNext';
 import { buildPavement, pavementSwitches, type Pavement } from './pavement';
 import { F32 as NextF32 } from './geomUtil';
 import { buildRoadMarks, groundAux, type RoadMarks } from './roadMarks';
@@ -63,6 +63,8 @@ export interface CityBuild {
   /** ?v=next only: raised pavements and kerbs, and the 120 m cells that have facade relief to stream */
   pavement?: Pavement;
   detailCells?: string[];
+  /** the names the stations bear, in the order the relief's lettering reads them (src/city/buildingsNext.ts) */
+  stationNames?: string[];
   /** ?v=next only: every wall that stands on the ground, as segments (ax, az, bx, bz) in metres: what a tree's crown must clear */
   walls?: Float32Array;
   /** ?v=next only: what lies on the roadway (street-aligned strips and paint), for looks alone */
@@ -1066,7 +1068,7 @@ self.onmessage = async (e: MessageEvent<{ url?: string; next?: boolean; detail?:
         kept = f;
         nextChimneys = new NextF32();
         const b = buildBuildingsNext(f, nextChimneys, e.data.chunk);
-        built = b; build.detailCells = b.cells; build.occluders = b.occluders;
+        built = b; build.detailCells = b.cells; build.occluders = b.occluders; build.stationNames = stationNames(f);
       } else built = buildBuildings(f);
       const { chunks, tris, pitched } = built;
       part('buildings');

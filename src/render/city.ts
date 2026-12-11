@@ -425,7 +425,7 @@ export function createCity(build: CityBuild, u: Uniforms, atlas: { albedo: THREE
     view?.add(skirt, box.min.x, box.min.z, box.max.x, box.max.z, box.max.y + 0.3);
   });
 
-  const inputs = next && kit ? facadeInputs(kit) : null;
+  const inputs = next && kit ? facadeInputs(kit, build.stationNames) : null;
   const bm = inputs && kit ? nextFacade(kit, inputs) : buildingMaterial(u, atlas, next ? 0.22 : 0);
   let detail: DetailStream | undefined;
   if (inputs && kit) {

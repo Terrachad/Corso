@@ -137,8 +137,8 @@ export const BARE_WALL = /* glsl */ `
           vec2 sp = (vec2(vFacade.x, yB) - sc) / vec2(sw, shh) * vec2(alongB, 1.0);
           if (abs(sp.x) < 0.56 && abs(sp.y) < 0.75) {
             float row = floor(fract(hs * 97.0) * 32.0);
-            vec2 suv = vec2(sp.x + 0.5, (row + clamp(sp.y + 0.5, 0.04, 0.96)) / 32.0);
-            float ink = textureGrad(uSigns, suv, vec2(gdx.x / sw, gdx.y / shh / 32.0), vec2(gdy.x / sw, gdy.y / shh / 32.0)).r * step(abs(sp.x), 0.5) * step(abs(sp.y), 0.5);
+            vec2 suv = vec2(sp.x + 0.5, (row + clamp(sp.y + 0.5, 0.04, 0.96)) / 64.0);
+            float ink = textureGrad(uSigns, suv, vec2(gdx.x / sw, gdx.y / shh / 64.0), vec2(gdy.x / sw, gdy.y / shh / 64.0)).r * step(abs(sp.x), 0.5) * step(abs(sp.y), 0.5);
             float panel = inRect(sp * vec2(sw, shh), vec2(0.0), vec2(sw * 0.53, shh * 0.68), max(aaW, 0.01));
             float border = panel - inRect(sp * vec2(sw, shh), vec2(0.0), vec2(sw * 0.53 - 0.09, shh * 0.68 - 0.09), max(aaW, 0.01));
             // what is left of the paint: worn through in patches, most where the rain runs
@@ -270,4 +270,91 @@ export const TOWER_WALL = /* glsl */ `
       openEmit = mix(vec3(1.0, 0.8, 0.52), vec3(0.94, 0.9, 0.76), step(0.5, fract(hT3 * 7.3))) * (0.1 + 0.12 * hT1) * litT * uNight * (1.0 - 0.6 * shade);
       // (seen from far a storey is under a pixel: the wall is its mean, six tenths glass)
       cov = mix(0.6 * (1.0 - parapet), glassT, keepF);
+`;
+
+/**
+ * A station of the railway (its storeys' count -1, src/city/buildingsNext.ts): a 1960s hall in white concrete and
+ * glass, as Porta Garibaldi's. A stone plinth; the hall glazed from it to 5 m (to its head where lower), mullions
+ * every 1.6 m and a transom at 2.6 m; above, ribbon windows between white spandrels a storey apart; a white parapet.
+ * Lit through at night, a warm hall.
+ */
+export const STATION_WALL = /* glsl */ `
+      float yS = vFacade.y, topS = vFacade.z;
+      float hallS = min(5.0, max(2.6, topS - 1.4));
+      float parS = 1.0 - smoothstep(1.1 - aaW, 1.1 + aaW, topS - yS);
+      float aaS = max(aaW, 1e-4);
+      float keepS = 1.0 - smoothstep(0.12, 0.4, aaW), farS = 1.0 - smoothstep(0.7, 1.8, aaW);
+      float bxS = um / 1.6, mxS = (0.5 - abs(fract(bxS) - 0.5)) * 1.6;
+      float glassS, frameS;
+      if (yS < hallS) {
+        // the hall: glass from the plinth to its head, a transom at 2.6 m
+        float plinth = 1.0 - smoothstep(0.35 - aaS, 0.35 + aaS, yS);
+        frameS = max(1.0 - clamp((mxS - 0.08) / aaS + 0.5, 0.0, 1.0), 1.0 - clamp((abs(yS - 2.6) - 0.07) / aaS + 0.5, 0.0, 1.0)) * keepS;
+        frameS = max(frameS, 1.0 - clamp((hallS - yS - 0.12) / aaS + 0.5, 0.0, 1.0));
+        glassS = (1.0 - plinth) * (1.0 - frameS);
+        wallCol = mix(tint * 0.86, vec3(0.42, 0.4, 0.37) * (0.9 + 0.1 * grain), plinth);
+      } else {
+        // above: a ribbon of glass in each 3.4 m storey, over a white spandrel 1.2 m high
+        float fyS = mod(yS - hallS, 3.4);
+        float band = (1.0 - smoothstep(1.2 - aaS, 1.2 + aaS, fyS)) + parS;
+        frameS = (1.0 - clamp((mxS - 0.06) / aaS + 0.5, 0.0, 1.0)) * keepS;
+        glassS = (1.0 - clamp(band, 0.0, 1.0)) * (1.0 - frameS);
+        wallCol = tint * (0.94 + 0.06 * grain);
+        wallCol = mix(wallCol, wallCol * 0.72 + dirt * 0.05, (0.15 + 0.25 * age) * (1.0 - smoothstep(0.0, 0.4, fyS - 1.2 + 0.4)) * (0.4 + 0.6 * blot) * (1.0 - parS));
+      }
+      wallCol = mix(wallCol, vec3(0.16, 0.16, 0.17), frameS * (1.0 - glassS));
+      wallRough = 0.55;
+      vec2 pidS = vec2(floor(bxS), floor((yS - hallS) / 3.4)) + seedRow;
+      float hS1 = hash12(pidS), hS2 = hash12(pidS + 7.0);
+      // clear glass: the hall's own dusk seen through it more than the sky given back (a mirror read as a blank grey
+      // wall under the canopy); lit through at night, warm
+      openCol = mix(vec3(0.17, 0.165, 0.155), tint * 0.3, 0.2) * (0.9 + 0.16 * hS2);
+      openRough = mix(0.1, 0.35, smoothstep(0.08, 1.0, aaW));
+      openMetal = 0.45;
+      openEmit = vec3(1.0, 0.78, 0.5) * (yS < hallS ? 0.22 : 0.08 + 0.1 * step(0.6, hS1)) * uNight;
+      cov = mix(0.55 * (1.0 - parS), glassS, farS);
+`;
+
+/**
+ * A grand station hall (its storeys' count -2), as the Centrale's: pale stone laid in courses, rusticated below
+ * 6 m, a row of tall arched bays 9 m apart (iron and glass in them, the halls behind), small attic windows over the
+ * arches. Lit through at night, warm.
+ */
+export const GRAND_HALL_WALL = /* glsl */ `
+      float yG = vFacade.y, topG = vFacade.z;
+      float aaG = max(aaW, 1e-4), keepG = 1.0 - smoothstep(0.05, 0.25, aaW), farG = 1.0 - smoothstep(0.9, 2.4, aaW);
+      // ashlar: courses 0.6 m high, joints every 1.4 m, staggered; deeper below 6 m
+      float course = floor(yG / 0.6), cy = fract(yG / 0.6) * 0.6;
+      float jx = fract((um + course * 0.7) / 1.4) * 1.4;
+      float joint = max(1.0 - clamp((min(cy, 0.6 - cy) - 0.012) / aaG + 0.5, 0.0, 1.0), 1.0 - clamp((min(jx, 1.4 - jx) - 0.012) / aaG + 0.5, 0.0, 1.0)) * keepG;
+      float rustic = 1.0 - smoothstep(5.9, 6.1, yG);
+      wallCol = tint * (0.93 + 0.09 * grain + 0.04 * (hash12(vec2(floor((um + course * 0.7) / 1.4), course)) - 0.5));
+      wallCol *= 1.0 - joint * mix(0.18, 0.4, rustic);
+      wallCol = mix(wallCol, wallCol * 0.78 + dirt * 0.06, (0.2 + 0.3 * age) * blot * 0.6);
+      wallRough = 0.75;
+      // the arches: 4.8 m wide, from 1.2 m up to their spring a third of the way up the wall, a round head
+      float pitch = 9.0, hwG = 2.4;
+      float bayG = floor(um / pitch), dxG = um - (bayG + 0.5) * pitch;
+      float springG = clamp(topG * 0.32, 5.0, 10.0);
+      float yy = max(yG - springG, 0.0);
+      float rG = length(vec2(dxG, yy));
+      float inArch = (yG > 1.2 && yG < springG + hwG) ? (yG < springG ? hwG - abs(dxG) : hwG - rG) : -1.0;
+      float openA = clamp(inArch / aaG + 0.5, 0.0, 1.0) * step(1.2, yG);
+      // the arch's stone surround, 0.45 m wide, a shade darker
+      float ring = clamp((inArch + 0.45) / aaG + 0.5, 0.0, 1.0) * (1.0 - openA) * step(1.0, yG);
+      wallCol *= 1.0 - 0.12 * ring;
+      // the storeys over the arches: a window 1.4 m wide and 2.2 m tall every 4.5 m, a storey of 3.8 m apart, up to
+      // 1.8 m under the cornice
+      float atticY0 = springG + hwG + 1.6;
+      float axA = fract(um / 4.5) * 4.5 - 2.25, ayA = mod(yG - atticY0, 3.8);
+      float attic = (yG > atticY0 && yG < topG - 1.8) ? clamp((0.7 - abs(axA)) / aaG + 0.5, 0.0, 1.0) * clamp(min(ayA, 2.2 - ayA) / aaG + 0.5, 0.0, 1.0) : 0.0;
+      float glassG = max(openA, attic);
+      // iron in the arches: mullions every 0.8 m, transoms every 1.1 m
+      float mxG = (0.5 - abs(fract(dxG / 0.8) - 0.5)) * 0.8, myG = (0.5 - abs(fract(yG / 1.1) - 0.5)) * 1.1;
+      float ironG = max(1.0 - clamp((mxG - 0.035) / aaG + 0.5, 0.0, 1.0), 1.0 - clamp((myG - 0.035) / aaG + 0.5, 0.0, 1.0)) * keepG * openA;
+      openCol = mix(vec3(0.3, 0.29, 0.27), vec3(0.12, 0.12, 0.12), ironG);
+      openRough = mix(0.12, 0.6, ironG);
+      openMetal = mix(0.7, 0.4, ironG);
+      openEmit = vec3(1.0, 0.76, 0.48) * (0.2 + 0.1 * hash12(vec2(bayG, seedRow))) * (1.0 - ironG) * uNight;
+      cov = mix(0.32, glassG, farG);
 `;

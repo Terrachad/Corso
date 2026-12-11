@@ -920,6 +920,7 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
   };
   const deadCol = new THREE.Color(0x8b857c);
   const ghostCol = new THREE.Color(ACCENT);
+  const ghostSpots = new Map<number, number>();
   const arrivedCol = new THREE.Color(0xfff2e0);
   // the modelled car keeps its own paint (a crash dulls it); the procedural one wears the accent
   const heroMat = (hero.userData.paint ?? hero.material) as THREE.MeshStandardMaterial;
@@ -973,10 +974,17 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
     ghosts.begin(stage.camera.position);
     if (underground) ghosts.add(x, z, h, ghostCol);
     if (world.mode === 'evolve') {
+      // (ghosts standing on one another, as a generation sets off together, are drawn two to a spot of 2.5 m: thirty
+      // translucent cars summed to an opaque pile in a still; and none on the car the camera follows)
+      ghostSpots.clear();
       for (const a of world.population) {
         if (a === f) continue;
-        const k = a.car;
-        ghosts.add(k.px + (k.x - k.px) * alpha, k.py + (k.y - k.py) * alpha, lerpAngle(k.ph, k.h, alpha), a.alive ? ghostCol : a.fate === Fate.Arrived ? arrivedCol : deadCol, 'hatch', 1, 0, 0, a.route ? a.route.zAt(a.progress) : 0);
+        const k = a.car, gx = k.px + (k.x - k.px) * alpha, gz = k.py + (k.y - k.py) * alpha;
+        if (hyp(gx - x, gz - z) < 2.5) continue;
+        const spot = Math.round(gx / 2.5) * 4099 + Math.round(gz / 2.5), n = ghostSpots.get(spot) ?? 0;
+        if (n >= 2) continue;
+        ghostSpots.set(spot, n + 1);
+        ghosts.add(gx, gz, lerpAngle(k.ph, k.h, alpha), a.alive ? ghostCol : a.fate === Fate.Arrived ? arrivedCol : deadCol, 'hatch', 1, 0, 0, a.route ? a.route.zAt(a.progress) : 0);
       }
     }
     ghosts.end();

@@ -608,7 +608,7 @@ export const WALLS_COLOR = /* glsl */ `#include <color_fragment>
       float ac = c.y / max(vFacade.z, 1.0);
       float glassV = smoothstep(0.24, 0.26, ac) * (1.0 - smoothstep(0.74, 0.76, ac));
       float ironV = max(rib, max(pur, bar * glassV));
-      vec3 zincV = vec3(0.3, 0.31, 0.31) * weather;
+      vec3 zincV = vec3(0.17, 0.175, 0.18) * weather;
       diffuseColor.rgb = mix(mix(zincV, vec3(0.05, 0.055, 0.06), glassV), vec3(0.035, 0.034, 0.033), ironV);
       float paneV = glassV * (1.0 - ironV);
       gRough = mix(0.5, 0.08, paneV); gMetal = mix(0.4, 0.0, paneV);

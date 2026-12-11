@@ -1177,3 +1177,69 @@ nothing; they now save as `tour-day-a-st` and a refusal says NOT SAVED), ca8d0c9
 145620a (the train shed), 6223893, 28a5945 (hung lamps), f9608a8 (the camera out of the houses), 2ff2fc5 (trams),
 e7e41e9 (ghosts), e415cb0 (beacon). Checks: the map check's findings are those of the start (`r13/check-map-*.log`),
 the pavement check's hashes unchanged; the page audit 4 (panettone 1, contact wire 2, parked car 1), as before.
+
+### The Duomo, the Castello, the monument (`buildingsNext.ts`, `bareGlsl.ts`)
+
+No modelled Duomo under CC BY downloadable without signing in was found (Sketchfab needs an account; the rest are
+sold), so both landmarks are built by rule.
+
+- **The Duomo** (`Sites.cathedral`: the building of the landmark wall over 5,000 m2 holding the landmark named
+  Duomo; `CATH_H`): its outline is the outer aisles, 26 m; over them the inner aisles, 34 m wide, to 35 m, and the
+  nave, 17 m wide, to 43 m under a slab roof ridged at 48 m, along the nave (its middle line the outline's oriented
+  rectangle's) and across the transept (the crossing where the outline is widest, 89 m against 64). Each band runs as
+  far as the outline does on its middle line, cut 4 to 8 m short of the apse; the front is the nave's end further
+  from the crossing. Pinnacles, a square marble shaft and its spire, every 9.4 m round the outer walls (1.6 m wide,
+  12.5 m), on the inner aisles' edges and across the transept (1.4 m, 11 m), taller at the front (16 m) and two of
+  21 m where the nave's walls meet the front. The map's own spire parts, the tiburio and the Madonnina's spire stay.
+  Frames, before over after: `r13/pair5-duomo-300` (from the west), `pair5-duomo-300se`, `pair5-duomo-eye`
+  (1.7 m in the piazza); `r13/sheet-landmarks.jpg`.
+- **The monument before it** (Vittorio Emanuele II, four tagged parts) stood as a house with a laundry's sign and a
+  tiled roof. A tagged part under 150 m2 and 15 m in a square, not a church's or a landmark's, is now plain stone,
+  flat, nothing on it; a green one is bronze (seven parts in the map: this monument's four, three small parts by
+  Piazza Gae Aulenti).
+- **The Castello.** Its own walls (fortress within 45 m of it) end in a corbel table 1.1 m deep and 0.8 m out, and
+  merlons; the two round towers (grey stone, `bare` 4) are included now, their merlons laid round the whole ring
+  (their outlines are short edges), and no longer pitched (a cone). Their stone is rusticated: courses of 62 cm,
+  blocks of 1.25 m breaking joint measured round the tower (the wall's metres along the outline, not the edge's
+  tangent), deep joints, chamfered and pitted faces, a warmer, deeper grey. The wings keep their tiled roofs.
+  Frames: `r13/pair5-castello-300a`, `pair5-castello-tower` (eye height), `pair5-castello-300`.
+
+### Night colour (`src/render/stage.ts`)
+
+The moon was blue (0x8fa4d8), the sky's light navy (0x3b4a70), the ground's bounce and the haze blue-blacks. Now
+`NIGHT_MOON` 0xb59a82, `NIGHT_SKY` 0x4a3a2e, `NIGHT_GROUND` 0x1d1510, `NIGHT_HAZE` 0x110c09, the moon 0.34 (was 0.42)
+and the sky 0.38 (0.5). Flat roofs, the Centrale's piazza and its roofs read warm-dark (`r13/pairs/pair-n-centrale-300`,
+`pair6-*`); walls lose their lavender. The overall brightness barely moved (the frames come out as bright: the picture
+is evened out after the light), so Corso Magenta at night still reads more dusk than night (`pairs/pair-n-magenta-st`).
+
+### Remaining faults
+
+- **Large palazzi as brick fortresses.** Every historic building over 2,500 m2 was a fortress: bare brick, no
+  opening. The 35 taken for their size alone (Corso Magenta's at -896, 292, Via Manzoni's at -29, 120 and 56, 290)
+  are palazzi again; a fortress is now what stands by the Castello or rises over 30 m. Frames:
+  `r13/pairs/pair-palazzo-*` (before over after).
+- **The diagonal wire on Via Torino** was not found: the tour's `torino` spot (-200, 850) is a narrow street off it
+  with no wires, and its 300 m view shows none. It needs the frame it was seen in.
+
+### Re-shoot (item 8)
+
+Every frame of the start (`r13/before/`: the seven hero views, the twenty spots at street level and from 300 m, the
+night set, the Centrale's piazza) against the end (`r13/z/`, same cameras and looks), side by side in `r13/pairs/`
+(62 pairs) and `r13/sheet-hero.jpg` (the hero views: unchanged, as they should be: none of them is in a narrow
+street, under a hung lamp or by a landmark). Page audit 4 (panettone 1, contact wire 2, parked car 1) at every load;
+map check and pavement check as at the start.
+
+### Left
+
+- **The Duomo** at street level: its front is a plain stepped screen of white stone with pinnacles; no portals, no
+  pointed windows, no buttresses on the front (a shader's work, like the grand hall's). From 300 m its roof terraces
+  read light grey-beige.
+- **The shed at night** still reads pale, though its zinc was darkened (0.3 to 0.17): suspected the lamp field (the
+  platforms' lamps under it) lighting it by plan position; not traced.
+- **The camera**: where a wall stands right behind the car (Viale Monte Grappa's spot), it comes in to a fifth of its
+  distance and looks at a front over the car's roof (`pairs/pair-n-viale-st`). The eye-height helper can put its
+  camera in a house (`pair5-duomo-eye3q`: balconies seen from behind).
+- **Tree levels of detail**: at 100 to 200 m from a low camera, some crowns show as flat yellow shapes
+  (`r13a-shed-end`, `r13a-shed-low`, bottom left).
+- The beacon's slab was not reproduced in a still before the fix (only in the README's city frame).
+- Not done: the lighter tier and the plain app use the older builder: none of the landmark work is there.

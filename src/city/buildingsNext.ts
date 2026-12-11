@@ -558,7 +558,9 @@ class Sites {
     const station = !stn ? 0 : stn.grand ? 2 : 1;
     if (station && B.wall[bi] < 0) wall = station === 2 ? GRAND_STONE : STATION_WALL;
     if (monument) wall = B.wall[bi] >= 0 && hex(B.wall[bi])[1] > hex(B.wall[bi])[0] * 1.2 ? BRONZE : FORT_STONE;
-    const style = station ? 3 : monument || sacred || fortress || low ? 30 : tall ? 3 : rand(bi + 77) < 0.16 ? 2 : rand(bi + 5) < 0.5 ? 0 : 1;
+    // (a historic palazzo never takes the plain modern front, style 2, and its flat roof of gravel: one by Cordusio
+    // went from tiles to gravel when it stopped being taken for a fortress)
+    const style = station ? 3 : monument || sacred || fortress || low ? 30 : tall ? 3 : !historic && rand(bi + 77) < 0.16 ? 2 : rand(bi + 5) < 0.5 ? 0 : 1;
     // (the Castello's own walls end in a corbel table and merlons: its brick curtain walls and its two round towers of
     // grey stone, which stood as pale silos under a cone)
     const castello = fortress && !low && this.castle.some((q) => this.within(q, rings[0].x[0], rings[0].z[0], 45));

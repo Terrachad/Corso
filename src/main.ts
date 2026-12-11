@@ -1412,12 +1412,12 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
     if (look !== undefined) { reviewLook = look || null; if (look) { stage.setLook(look); probe.force = true; } }
     const h = place(view);
     advance(0);
-    return `${name} ${await capture(name, scale)} look ${stage.lookName} hero ${h.x.toFixed(0)},${h.y.toFixed(0)}`;
+    return `${name} ${await capture(name, scale)} look ${stage.lookName} hero ${h.x.toFixed(0)},${h.y.toFixed(0)}${typeof view !== 'string' && view.at && world.placeFail ? ` (not placed: ${world.placeFail})` : ''}`;
   };
   /** puts the car and the camera where a named view has them */
   const place = (view: string | (typeof VIEWS)[string]) => {
     const v = typeof view === 'string' ? VIEWS[view] : view;
-    if (v.at) world.placeHero(v.at[0], v.at[1], v.at[2] ?? 1, v.at[3] ?? 0);
+    if (v.at && !world.placeHero(v.at[0], v.at[1], v.at[2] ?? 1, v.at[3] ?? 0)) console.warn(`the car was not placed at ${v.at[0]}, ${v.at[1]}: ${world.placeFail}`);
     const h = world.hero;
     if (v.cam) {
       // (a sixth value: the height the view stands at, a deck's)

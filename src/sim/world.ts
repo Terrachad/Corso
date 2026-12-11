@@ -242,29 +242,43 @@ export class World {
    * matches (dx, dy) (one-way streets only their way), stopped; it then carries on to its destination.
    * Returns the street name, or null when there's no street within 30 m.
    */
+  /** why the last placement found no street (null: it did) */
+  placeFail: string | null = null;
+
+  /**
+   * Puts the hero on the street nearest (x, y), facing (dx, dy) where the street allows. Tries the nearest pieces of
+   * street within 60 m, nearest first, each way it may be driven, until one has a route on: a piece that cannot be
+   * driven from (a one-way street's wrong end, a dead end) or a square with no street at hand no longer leaves the
+   * car where it was without a word (`placeFail` says why).
+   */
   placeHero(x: number, y: number, dx: number, dy: number): string | null {
     const st = this.streets;
-    let best = -1, bd = 30 * 30;
+    const near: [number, number][] = [];
     for (let k = 0; k < st.segA.length; k++) {
       const a = st.segA[k], b = st.segB[k];
       const ax = st.x[a], ay = st.y[a], ux = st.x[b] - ax, uy = st.y[b] - ay, ll = ux * ux + uy * uy;
       if (!ll) continue;
       const t = Math.max(0, Math.min(1, ((x - ax) * ux + (y - ay) * uy) / ll));
       const d = (ax + ux * t - x) ** 2 + (ay + uy * t - y) ** 2;
-      if (d < bd) { bd = d; best = k; }
+      if (d < 60 * 60) near.push([d, k]);
     }
-    if (best < 0) return null;
+    near.sort((p, q) => p[0] - q[0]);
+    if (!near.length) { this.placeFail = 'no street within 60 m'; return null; }
     const edge = (u: number, v: number) => { for (let e = st.off[u]; e < st.off[u + 1]; e++) if (st.adj[e] === v) return true; return false; };
-    let a = st.segA[best], b = st.segB[best];
-    const canAB = edge(a, b), canBA = edge(b, a);
-    let forward = (st.x[b] - st.x[a]) * dx + (st.y[b] - st.y[a]) * dy >= 0;
-    if (forward && !canAB) forward = false;
-    if (!forward && !canBA) forward = true;
-    if (!(forward ? canAB : canBA)) return null;
-    if (!forward) [a, b] = [b, a];
     const d = this.destination ?? this.nextCruiseStop();
-    const route = this.plan(b, d.x, d.y, [a, b], a);
-    if (!route) return null;
+    let a = -1, b = -1, route: ReturnType<World['plan']> = null;
+    for (const [, k] of near.slice(0, 16)) {
+      const sa = st.segA[k], sb = st.segB[k];
+      const forward = (st.x[sb] - st.x[sa]) * dx + (st.y[sb] - st.y[sa]) * dy >= 0;
+      for (const [u, v] of forward ? [[sa, sb], [sb, sa]] : [[sb, sa], [sa, sb]]) {
+        if (!edge(u, v)) continue;
+        route = this.plan(v, d.x, d.y, [u, v], u);
+        if (route) { a = u; b = v; break; }
+      }
+      if (route) break;
+    }
+    if (!route) { this.placeFail = `no route on from the ${Math.min(16, near.length)} pieces of street within 60 m`; return null; }
+    this.placeFail = null;
     const p = { s: 0, lat: 0, i: 0 };
     route.project(x, y, 0, p);
     // only a car literally where the driver put theirs makes room

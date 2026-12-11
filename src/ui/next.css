@@ -261,7 +261,8 @@
 .v-next .c-net-host { position: relative; height: 112px; margin-top: 10px; transition: height var(--t-open) var(--curve-open); }
 .v-next .c-net-host .net-canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .v-next .c-net-note { display: none; margin: 10px 0 0; font: 400 var(--s-label)/1.5 var(--f-sans); color: var(--c-film-2); }
-.v-next .c-net.c-open { width: 356px; }
+/* (open, the card carries 27 labels and a note: a denser ground keeps the street's windows from showing through them) */
+.v-next .c-net.c-open { width: 356px; background: rgba(var(--c-shade), 0.94); }
 .v-next .c-net.c-open .c-net-host { height: min(348px, 46vh); }
 .v-next .c-net.c-open .c-net-layout { display: block; }
 .v-next .c-net.c-open .c-net-note { display: block; }

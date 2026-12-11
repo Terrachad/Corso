@@ -1393,8 +1393,11 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
       shot.getContext('2d')!.drawImage(canvas, 0, 0, shot.width, shot.height);
     }
     const blob = await new Promise<Blob | null>((r) => shot.toBlob(r, 'image/jpeg', 0.93));
-    const res = await fetch(`/__capture/${name}.jpg`, { method: 'POST', body: blob });
-    return `${canvas.width}x${canvas.height} ${await res.text()} gpu ${stage.gpu.ms.toFixed(1)} ms`;
+    // (the review server takes lower-case names only: a view's letter, as in 'tour-day-A-st', is saved lower-cased)
+    const file = name.toLowerCase();
+    const res = await fetch(`/__capture/${file}.jpg`, { method: 'POST', body: blob });
+    const said = res.ok ? await res.text() : `NOT SAVED (${res.status}${res.status === 403 ? ': a name of a-z, 0-9 and -, 61 at most' : ''})`;
+    return `${canvas.width}x${canvas.height} ${said} as ${file}.jpg gpu ${stage.gpu.ms.toFixed(1)} ms`;
   };
   /** Review helper: the acceptance views by name (design/DIRECTION.md, section 6) and a shot of one of them, or of any { at, cam | follow }. */
   const VIEWS: Record<string, { at?: number[]; cam?: number[]; follow?: { d: number; p: number; az?: number } }> = {

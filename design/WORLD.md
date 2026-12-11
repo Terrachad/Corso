@@ -1171,12 +1171,12 @@ left; now the balconies and awnings read whole), `pair-cam-t-st` (a side view: u
 
 ### Milestone (items 0 to 4)
 
-Commits on `world-fit`: 4c65c73 (the modern-office rule written down), 74fc61f (stills saved lower-cased: the hero
-views' captures were refused by the review server, whose names are `[a-z0-9-]`, with an empty 403, so `shot` said
-nothing; they now save as `tour-day-a-st` and a refusal says NOT SAVED), ca8d0c9 (the Centrale's front and portico),
-145620a (the train shed), 6223893, 28a5945 (hung lamps), f9608a8 (the camera out of the houses), 2ff2fc5 (trams),
-e7e41e9 (ghosts), e415cb0 (beacon). Checks: the map check's findings are those of the start (`r13/check-map-*.log`),
-the pavement check's hashes unchanged; the page audit 4 (panettone 1, contact wire 2, parked car 1), as before.
+Commits on `world-fit` (see `git log b339b69..`): the modern-office rule written down; stills saved lower-cased (the
+hero views' captures were refused by the review server, whose names are `[a-z0-9-]`, with an empty 403, so `shot` said
+nothing; they now save as `tour-day-a-st`, and a refusal says NOT SAVED); the Centrale's front and portico; the train
+shed; hung lamps; the camera out of the houses; trams; ghosts; the beacon. Checks: the map check's findings are those
+of the start (`r13/check-map-*.log`), the pavement check's hashes unchanged; the page audit 4 (panettone 1, contact
+wire 2, parked car 1), as before.
 
 ### The Duomo, the Castello, the monument (`buildingsNext.ts`, `bareGlsl.ts`)
 

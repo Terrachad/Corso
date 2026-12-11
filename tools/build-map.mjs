@@ -285,8 +285,7 @@ for (const b of buildingPolys) {
   const roofShape = b.tags['roof:shape'], use = b.tags.building || b.tags['building:part'] || '';
   // (not a historic building: a palazzo used as offices keeps its tiles; nor works or stores, whose old sheds in town,
   // the Fabbrica del Vapore's, are pitched)
-  // (a round roof, a vault, is drawn flat: never a pitched one)
-  const flatRoof = roofShape ? roofShape === 'flat' || roofShape === 'round'
+  const flatRoof = roofShape ? roofShape === 'flat'
     : !b.tags.historic && !b.tags.heritage && !b.historicPart && !b.sacredPart
       && ((/^(office|commercial|retail|train_station|transportation)$/.test(use) && Math.abs(area2(outer)) / 200 >= 1500) || use === 'train_station');
   buildings.push({

@@ -1,5 +1,8 @@
 import type { Brain } from '../sim/brain';
-import { INPUT_LABELS, OUTPUT_LABELS } from '../sim/brain';
+import { INPUT_LABELS, HONEST_LABELS, OUTPUT_LABELS } from '../sim/brain';
+
+/** every input's name: the 27, the honest sensors' 18, then the sat-nav's speed limit and give-way (47 in all) */
+const ALL_LABELS = [...INPUT_LABELS, ...HONEST_LABELS, 'speed limit ahead', 'give way ahead'];
 import { NEXT } from '../flags';
 
 const ACCENT = [255, 91, 20];
@@ -104,7 +107,7 @@ export class NetworkView {
         if (l === 0 && !compact) {
           ctx.textAlign = 'right';
           ctx.fillStyle = 'rgba(239,234,226,0.55)';
-          ctx.fillText(INPUT_LABELS[i], x - 9, y);
+          ctx.fillText(ALL_LABELS[i] ?? '', x - 9, y);
         }
       }
     }

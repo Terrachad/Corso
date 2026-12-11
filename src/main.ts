@@ -25,8 +25,8 @@ import { RouteLine, Rays, Beacon, Halo } from './render/overlays';
 import type { CityBuild, CityMap, WorkerMsg } from './city/build.worker';
 import type { DetailMesh } from './city/buildingsNext';
 import { World, STEP, type Mode, type Destination, type WorldEvent } from './sim/world';
-import { Brain } from './sim/brain';
-import { RAY_ANGLES, RAY_LEN, Fate } from './sim/agent';
+import { Brain, useInputs } from './sim/brain';
+import { RAY_ANGLES, RAY_LEN, Fate, SENSORS } from './sim/agent';
 import type { Route } from './sim/route';
 import { buildHud, fmtDistance } from './ui/hud';
 import { NetworkView } from './ui/networkView';
@@ -225,6 +225,10 @@ function buildHash(build: CityBuild) {
 
 function loadPilot(file: any): { brain: Brain; source: 'saved' | 'shipped' | 'preview' | 'none' } {
   if (previewBrain) {
+    // (a network trained on the honest sensors, 45 inputs or more, drives with them on, as it was trained:
+    // research/driving/PLAN.md 3.1, tools/session-env.mjs stage B arm b2)
+    const ni = file?.brain?.layout?.[0];
+    if (typeof ni === 'number' && ni >= 45) { useInputs(ni); SENSORS.honest = true; SENSORS.radar = 'path'; }
     const b = file ? Brain.fromJSON(file.brain) : null;
     return b ? { brain: b, source: 'preview' } : { brain: new Brain(), source: 'none' };
   }
@@ -261,6 +265,8 @@ async function startWorld(map: CityMap) {
   setupLikeApp(world, map.trams, stage.phone, Number(params.get('trams') ?? (stage.lite ? 8 : 10)), stage.lite ? (stage.phone ? 55 : 95) : undefined);
   // (trams spaced as a timetable spaces them, not nose to tail: src/sim/trams.ts)
   if (world.trams) world.trams.headway = 180;
+  // (the honest sensors' sat-nav knows the tram tracks, as in training: tools/train-world.ts)
+  if (SENSORS.honest && world.trams) { const t = world.trams; SENSORS.nearTrack = (x, y) => t.nearTrack(x, y, 2.0); }
   // (two route searches a simulation step for traffic, the rest wait a step: a step stays a few milliseconds in a
   // frame instead of 10 to 30 when a car tries goal after goal; ?plans=N, 0 for as many as needed)
   world.traffic.planBudget = Number(params.get('plans') ?? 2) || Infinity;

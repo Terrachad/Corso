@@ -398,7 +398,7 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
   // (the houses, and the decks as solids from the ground to above their railings: nothing stands under a deck's edge)
   const houses = new Footprints(withDecks(build.houses, build.asphalt.deck, new Decks(build.graph), build.asphalt.deckSide, build.deckTop));
   const placeOn = placementRaster(groundMap.raster(world.surface), houses);
-  const kit = nextCity && streetKit() ? kitBatches(streetKit()!, stage.uniforms.uNight) : undefined;
+  const kit = nextCity && streetKit() ? kitBatches(streetKit()!, stage.uniforms.uNight, stage.uniforms.uFocus) : undefined;
   await breathe();
   // (models: the house fronts, so a shelter never stands in a house)
   const furniture = new StreetFurniture(world.streets, world.signals, placeOn, build.furniture.busStops ?? [], kit, nextCity ? build.walls : undefined);

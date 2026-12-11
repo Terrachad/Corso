@@ -55,24 +55,55 @@ const PICK_VERTEX = `
     if (abs(kitPart - instanceColor.r) > 0.5) gl_Position = vec4(0.0, 0.0, 2.0, 1.0);
   #endif`;
 
-/** The kit's material. `pick`: for a KitBatch; `glass`: see-through where the mask says so (the shelter). */
-export function kitMaterial(kit: StreetKit, uNight: { value: number }, o: { pick?: boolean; glass?: boolean } = {}) {
+/**
+ * A lamp hung over the street that comes near the follow camera, or stands on its line of sight to the car, gives way:
+ * hung at the camera's own height over a tram street, one filled a quarter of the frame. It is thinned out over 4 m,
+ * from 13 m to 9 m from the camera, and within 1.8 to 3 m of the line from the camera to the car (the uFocus the
+ * facades' cutaway keeps in sight), its whole copy at once by its hanging point, by the same ordered dither as the
+ * cutaway. Its shadow stays.
+ */
+const CLEAR_VERTEX = `
+  #ifdef KIT_CLEAR
+    vKitClear = 1.0;
+    if (abs(kitPart - float(KIT_CLEAR)) < 0.5) {
+      vec3 o = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+      vec3 seg = uFocus - cameraPosition;
+      float L = max(length(seg), 1e-3);
+      vec3 dir = seg / L;
+      float t = clamp(dot(o - cameraPosition, dir), 0.0, L);
+      vKitClear = min(smoothstep(9.0, 13.0, distance(o, cameraPosition)), smoothstep(1.8, 3.0, length(o - cameraPosition - dir * t)));
+    }
+  #endif`;
+
+/** The kit's material. `pick`: for a KitBatch; `glass`: see-through where the mask says so (the shelter); `clear`:
+ *  the part (its number in the batch) that gives way to the follow camera, with `uFocus` the point it keeps in sight. */
+export function kitMaterial(kit: StreetKit, uNight: { value: number }, o: { pick?: boolean; glass?: boolean; clear?: number; uFocus?: { value: THREE.Vector3 } } = {}) {
   const m = new THREE.MeshStandardMaterial({
     map: kit.base, aoMap: kit.fx, roughnessMap: kit.fx, metalnessMap: kit.fx, roughness: 1, metalness: 1, aoMapIntensity: 0.6,
     transparent: !!o.glass, alphaMap: o.glass ? kit.mask : null,
   });
   m.name = 'street-kit';
-  m.defines = { ...(m.defines ?? {}), ...(o.pick ? { KIT_PICK: '' } : {}) };
+  const clear = o.clear !== undefined && o.uFocus && o.pick;
+  m.defines = { ...(m.defines ?? {}), ...(o.pick ? { KIT_PICK: '' } : {}), ...(clear ? { KIT_CLEAR: o.clear } : {}) };
   m.onBeforeCompile = (s) => {
     s.uniforms.kitMask = { value: kit.mask };
     s.uniforms.uNight = uNight;
+    if (clear) s.uniforms.uFocus = o.uFocus!;
     s.vertexShader = s.vertexShader
-      .replace('#include <common>', '#include <common>\n#ifdef KIT_PICK\nattribute float kitPart;\n#endif')
+      .replace('#include <common>', '#include <common>\n#ifdef KIT_PICK\nattribute float kitPart;\n#endif\n#ifdef KIT_CLEAR\nuniform vec3 uFocus;\nvarying float vKitClear;\n#endif')
       // (the instance colour is the part's number, not a colour)
       .replace('#include <color_vertex>', '#if defined( USE_COLOR ) || defined( USE_INSTANCING_COLOR )\n  vColor = vec3( 1.0 );\n#endif')
-      .replace('#include <project_vertex>', '#include <project_vertex>' + PICK_VERTEX);
+      .replace('#include <project_vertex>', '#include <project_vertex>' + PICK_VERTEX + CLEAR_VERTEX);
     s.fragmentShader = s.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform sampler2D kitMask;\nuniform float uNight;')
+      .replace('#include <common>', '#include <common>\nuniform sampler2D kitMask;\nuniform float uNight;\n#ifdef KIT_CLEAR\nvarying float vKitClear;\n#endif')
+      .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
+        #ifdef KIT_CLEAR
+          {
+            vec2 q = mod(floor(gl_FragCoord.xy), 4.0);
+            float i = q.x + q.y * 4.0;
+            if (mod(i * 7.0 + floor(i / 4.0) * 5.0, 16.0) / 16.0 + 1.0 / 32.0 > vKitClear) discard;
+          }
+        #endif`)
       // painted iron is paint, not metal: the bake gave paint on iron a metalness of 0.2 to 0.6, by which it read
       // black in shade (half its colour taken away, the rest only as bright as the street it mirrors). Lifted a
       // third and no darker than 0.04 (a black-grey paint), so cast iron keeps its form in shade. Galvanised steel
@@ -87,7 +118,7 @@ export function kitMaterial(kit: StreetKit, uNight: { value: number }, o: { pick
       // lamp bowls: pale glass by day, lit at night
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance += diffuseColor.rgb * texture2D( kitMask, vMapUv ).r * mix( 0.12, 3.2, uNight );');
   };
-  m.customProgramCacheKey = () => `street-kit-v2-${o.pick ? 'p' : ''}${o.glass ? 'g' : ''}`;
+  m.customProgramCacheKey = () => `street-kit-v2-${o.pick ? 'p' : ''}${o.glass ? 'g' : ''}${clear ? `c${o.clear}` : ''}`;
   return m;
 }
 
@@ -114,7 +145,7 @@ export class KitBatch {
   /** copies of each part, for the record */
   readonly counts: Record<string, number> = {};
 
-  constructor(private kit: StreetKit, names: string[], private uNight: { value: number }) {
+  constructor(private kit: StreetKit, names: string[], private uNight: { value: number }, private uFocus?: { value: THREE.Vector3 }) {
     const gs: THREE.BufferGeometry[] = [];
     names.forEach((name, k) => {
       const src = kit.parts.get(name);
@@ -141,7 +172,7 @@ export class KitBatch {
 
   build(name: string) {
     const n = this.kinds.length;
-    const mesh = new THREE.InstancedMesh(this.geometry, kitMaterial(this.kit, this.uNight, { pick: true }), Math.max(1, n));
+    const mesh = new THREE.InstancedMesh(this.geometry, kitMaterial(this.kit, this.uNight, { pick: true, clear: this.index.get('hung_lamp'), uFocus: this.uFocus }), Math.max(1, n));
     mesh.name = name;
     (mesh.instanceMatrix.array as Float32Array).set(this.mats);
     const col = new Float32Array(Math.max(1, n) * 3);
@@ -162,6 +193,7 @@ export interface StreetKitBatches { tall: KitBatch; kerb: KitBatch; kit: StreetK
 export const KIT_Y = 0.15;
 export const TALL = ['tram_pole', 'hung_lamp', 'lampione', 'signal', 'edicola'];
 export const KERB = ['bollard', 'panettone', 'bin', 'rack', 'sign_stop', 'sign_precedenza', 'sign_sosta', 'sign_pedoni', 'sign_trenta', 'sign_dritto'];
-export function kitBatches(kit: StreetKit, uNight: { value: number }): StreetKitBatches {
-  return { tall: new KitBatch(kit, TALL, uNight), kerb: new KitBatch(kit, KERB, uNight), kit, uNight };
+/** `uFocus`: the point the follow camera keeps in sight (the car), for the hung lamps that give way to it */
+export function kitBatches(kit: StreetKit, uNight: { value: number }, uFocus?: { value: THREE.Vector3 }): StreetKitBatches {
+  return { tall: new KitBatch(kit, TALL, uNight, uFocus), kerb: new KitBatch(kit, KERB, uNight), kit, uNight };
 }

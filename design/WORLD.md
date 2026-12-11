@@ -1059,3 +1059,23 @@ Branch `world-fit`, on `main` at d267207. Frames in `review/round2/` (after) aga
 - An overhead wire runs diagonally through the frame on Via Torino; blank brick walls on Corso Magenta and Via
   Manzoni were not yet traced (the Gae Aulenti one was the fortress rule).
 - The Centrale's portico is not yet seen in a frame; its shed is still a flat slab 5 m up.
+
+## Thirteenth sitting (2026-12-11): the modern offices written down, the Centrale's portico
+
+Branch `world-fit`, on `main` at b339b69. Frames in `review/r13/` (1891 x 884), against `review/round2/` and
+`review/tour/` (before).
+
+### The modern offices (b339b69, recorded here)
+
+Porta Nuova's offices took the palazzo's bays, balconies and shop awnings. The map now flags a modern office (bit
+128 of a building's kind, `tools/build-map.mjs`): a building used as an office, a shop or commercial premises, not
+tagged historic, that has any of
+
+- walls of glass, steel or metal (`building:material`);
+- a height of 40 m or more;
+- a name with Porta Nuova or Varesine in it;
+- its outline's first corner within 350 m of Piazza Gae Aulenti (the towers' district).
+
+29 buildings in the map. All three builders (`buildingsNext.ts`, the older `build.worker.ts`, the far city's
+`farCityBuild.ts`) draw such a building with the towers' curtain wall, whatever its height, as they do a tower
+(style 3) or anything over 45 m. A church or a castle never gets one.

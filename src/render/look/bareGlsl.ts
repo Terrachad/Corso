@@ -59,7 +59,8 @@ export const BARE_PARS = /* glsl */ `
 /**
  * The bare wall's own colour, relief and light. Reads what the wall shader has set up before it (wuv, um, vm, gdx,
  * gdy, aaW, tint, house, age, rel, grain, pl, dirt, stone, foot, footM, dxy, sunSlope, St) and writes wallCol,
- * wallN, wallRough, wallSun, wallAo. `bareMat`: 0 a party wall, 1 brick, 2 stone, 3 a low rendered wall;
+ * wallN, wallRough, wallSun, wallAo. `bareMat`: 0 a party wall, 1 brick, 2 stone, 3 a low rendered wall, 4 rusticated
+ * stone (the Castello's round towers);
  * `bareLen`: the wall's length; `bareFrom`: the height of the neighbour's roof (0: the wall shows from its foot).
  */
 export const BARE_WALL = /* glsl */ `
@@ -96,7 +97,7 @@ export const BARE_WALL = /* glsl */ `
       float soot = (1.0 - smoothstep(0.0, 1.1 + 1.2 * f7, underB)) * (0.3 + 0.4 * age);
       float splash = bareFrom > 0.5 ? (1.0 - smoothstep(0.0, 0.5 + 1.1 * f2, above)) * smoothstep(-1.2, 0.0, yB - bareFrom) : 0.0;
       float dampB = bareFrom > 0.5 ? 0.0 : clamp(footM.b * (1.0 - smoothstep(1.0, 2.4, foot)) * (0.5 + 0.5 * age) + 0.22 * (1.0 - smoothstep(0.0, 1.1, foot)), 0.0, 1.0);
-      if (bareMat < 0.5 || bareMat > 2.5) {
+      if (bareMat < 0.5 || (bareMat > 2.5 && bareMat < 3.5)) {
         // ---- render over brick
         float old = bareMat > 2.5 ? 0.35 + 0.65 * age : 0.45 + 0.55 * age;     // a wall nobody looks at is never fresh
         vec3 render = tint * mix(vec3(grain), rel, 0.3) * mix(1.02, 0.8, old);
@@ -214,14 +215,18 @@ export const BARE_WALL = /* glsl */ `
         wallN = mix(wallN, vec3(0.0, clamp((yB - (min(6.4, topB * 0.33) + 0.6 * fract(hs * 43.0))) / 0.17, -1.0, 1.0) * 0.8, 1.0), cordon);
         wallRough = mix(wallRough, 0.8, cordon);
       } else {
-        // ---- dressed stone: courses 46 cm high, blocks of their own length and tone, a fine joint
-        float rowS = floor(yB / 0.46);
-        float xsS = um + hash12(vec2(rowS, seedRow)) * 1.3;
-        float bw = 0.95;
+        // ---- dressed stone: courses 46 cm high, blocks of their own length and tone, a fine joint. Rusticated (the
+        // Castello's round towers): courses of 62 cm, blocks of 1.25 m breaking joint, measured round the tower (the
+        // wall's metres along its outline: a round tower is short edges, each with its own tangent), a deep joint, and
+        // each block's face rough and chamfered back to it, so the low sun draws every course
+        bool rustS = bareMat > 3.5;
+        float chS = rustS ? 0.62 : 0.46, bw = rustS ? 1.25 : 0.95;
+        float rowS = floor(yB / chS);
+        float xsS = rustS ? vFacade.x + 0.5 * bw * mod(rowS, 2.0) : um + hash12(vec2(rowS, seedRow)) * 1.3;
         vec2 bid = vec2(floor(xsS / bw), rowS);
-        float jyS = (0.5 - abs(fract(yB / 0.46) - 0.5)) * 0.46, jxS = (0.5 - abs(fract(xsS / bw) - 0.5)) * bw;
+        float jyS = (0.5 - abs(fract(yB / chS) - 0.5)) * chS, jxS = (0.5 - abs(fract(xsS / bw) - 0.5)) * bw;
         float keepS = 1.0 - smoothstep(0.02, 0.07, aaW);
-        float jointS = (1.0 - clamp((min(jyS, jxS) - 0.004) / max(aaW, 1e-4) + 0.5, 0.0, 1.0)) * keepS;
+        float jointS = (1.0 - clamp((min(jyS, jxS) - (rustS ? 0.03 : 0.004)) / max(aaW, 1e-4) + 0.5, 0.0, 1.0)) * (rustS ? max(keepS, 0.35) : keepS);
         float bt = hash12(bid + seedRow);
         // (no photographed render here: its stains are a plasterer's, and they repeat)
         wallCol = tint * (0.93 + 0.1 * rnoise(wp * 13.0) * nearK + 0.06 * rnoise(wp * 3.1)) * (0.86 + 0.2 * f22) * (1.0 + keepS * (0.16 * bt - 0.08));
@@ -235,6 +240,15 @@ export const BARE_WALL = /* glsl */ `
         wallN = vec3(pl.normal.xy * 0.4, 1.0);
         wallRough = 0.8;
         wallAo *= 1.0 - 0.3 * jointS;
+        if (rustS) {
+          // the chamfer: within 14 cm of a joint the face turns toward it; the face itself pitted
+          vec2 lS = vec2(fract(xsS / bw) - 0.5, fract(yB / chS) - 0.5) * vec2(bw, chS);
+          vec2 eS = smoothstep(vec2(bw, chS) * 0.5 - 0.14, vec2(bw, chS) * 0.5 - 0.02, abs(lS)) * sign(lS) * keepS;
+          wallN = normalize(vec3(eS.x * 0.85 * alongB + (rnoise(wp * 9.0) - 0.5) * 0.3 * nearK, eS.y * 0.85 + (rnoise(wp * 9.0 + 5.0) - 0.5) * 0.3 * nearK, 1.0));
+          // (the towers' stone a warmer, deeper grey than dressed stone's: in the afternoon sun it read as pale silos)
+          wallCol *= (0.92 + 0.12 * hash12(bid + 3.0)) * vec3(0.84, 0.8, 0.74);
+          wallAo *= 1.0 - 0.25 * length(eS);
+        }
       }
       // a wall too low for a cornice ends in a coping of cement or stone, a hand high, with its line of shadow
       if (topB < 5.4 && bareMat > 0.5) {

@@ -36,6 +36,7 @@ const FORT_STONE: [number, number, number] = [158, 150, 136];
 const STONE_DARK: [number, number, number] = [186, 177, 162];
 const IRON: [number, number, number] = [34, 33, 32];
 const COPPER: [number, number, number] = [74, 58, 48];
+const BRONZE: [number, number, number] = [62, 70, 58];
 /** a station of the railway: white concrete and glass (Porta Garibaldi's), and a grand hall's pale stone (the Centrale's) */
 const STATION_WALL: [number, number, number] = [228, 226, 219];
 const GRAND_STONE: [number, number, number] = [222, 212, 192];
@@ -57,6 +58,12 @@ export const DETAIL_CELL = 120;
 /** how far the cornice and the eaves stand out from the wall (m) */
 const EAVE = 0.5;
 const CORNICE_H = 0.55;
+/** the Castello's corbel table: deeper and further out than a cornice, its machicolations a band of shadow under it */
+const CORBEL_H = 1.1, CORBEL_OUT = 0.8;
+/** a merlon's width and the pitch merlons stand at */
+const M_W = 1.5, M_PITCH = 2.5;
+/** the Duomo's heights: the outer aisles (its outline), the inner aisles, the nave's walls, the nave's ridge */
+const CATH_H = [26, 35, 43, 48];
 
 interface Prep {
   bi: number; h: number; mh: number; kind: number; flags: number;
@@ -71,6 +78,10 @@ interface Prep {
   /** a station of the railway: 1 a station (glass walls, a canopy over its front, its name), 2 a grand station
    *  hall, 10,000 m2 and more (pale stone and tall arched bays) */
   station: number;
+  /** the Duomo: its nave, aisles and transept stand over its outline (Sites.cathedral) */
+  cathedral: Cathedral | null;
+  /** a monument in a square: plain stone or bronze, flat, nothing on it */
+  monument: boolean;
   /** its name's row in the lettering atlas (-1: none) */
   stationRow: number;
 }
@@ -79,6 +90,9 @@ interface Site { start: number; outerLen: number; holeLens: number[]; bi: number
 /** a part of a train shed: its vaults run along (ux, uz) from a0 to a1, and stand side by side between the `cuts`
  *  across (measured along (-uz, ux)); `tagged`: its height in the map, 0 where none is given */
 interface Shed { ux: number; uz: number; a0: number; a1: number; cuts: number[]; tagged: number }
+/** the Duomo's bands: the nave's middle line at vc across, the crossing at ut along; each band's extent along its
+ *  own length (the nave's and the inner aisles' along, the transept's across) */
+interface Cathedral { ux: number; uz: number; vc: number; ut: number; hiFront: boolean; nave: [number, number]; inner: [number, number]; tNave: [number, number]; tInner: [number, number] }
 
 class Sites {
   list: Site[] = [];
@@ -275,6 +289,69 @@ class Sites {
     this.grandFronts.set(name, best);
     return best;
   }
+  private cathedrals = new Map<number, Cathedral | null>();
+  /**
+   * The Duomo as a Gothic cathedral, in place of a white block 45 m high: its outline (the building of the landmark
+   * wall over 5,000 m2 that holds the landmark named Duomo) is the outer aisles, 26 m high; over them the inner aisles
+   * stand 34 m wide to 35 m and the nave 17 m wide to 43 m under a roof ridged at 48 m, along the nave and across the
+   * transept (where the outline is widest, the crossing). Each band runs as far as the outline does on its middle
+   * line. In the frame of the outline's oriented rectangle: along (ux, uz), across (-uz, ux).
+   */
+  cathedral(bi: number): Cathedral | null {
+    if (this.cathedrals.has(bi)) return this.cathedrals.get(bi)!;
+    let out: Cathedral | null = null;
+    const B = this.f.buildings, site = this.list[bi];
+    if (B.wall[bi] !== 0xece6dc) { this.cathedrals.set(bi, null); return null; }
+    const C = B.coords, r: Ring = { x: [], z: [] };
+    for (let k = 0; k < site.outerLen; k++) { r.x.push(C[(site.start + k) * 2] / 10); r.z.push(C[(site.start + k) * 2 + 1] / 10); }
+    const area = Math.abs(signedArea(r)), n = r.x.length;
+    if (B.wall[bi] === 0xece6dc && area > 5000 && this.f.landmarks.some(([name, lx, lz]) => name.startsWith('Duomo') && this.within(r, lx / 10, lz / 10, 0))) {
+      let ux = 1, uz = 0, ba = Infinity;
+      for (let k = 0; k < n; k++) {
+        const dx = r.x[(k + 1) % n] - r.x[k], dz = r.z[(k + 1) % n] - r.z[k], l = Math.hypot(dx, dz);
+        if (l < 1) continue;
+        const ex = dx / l, ez = dz / l;
+        let a0 = Infinity, a1 = -Infinity, b0 = Infinity, b1 = -Infinity;
+        for (let j = 0; j < n; j++) { const a = r.x[j] * ex + r.z[j] * ez, b = -r.x[j] * ez + r.z[j] * ex; a0 = Math.min(a0, a); a1 = Math.max(a1, a); b0 = Math.min(b0, b); b1 = Math.max(b1, b); }
+        const ar = (a1 - a0) * (b1 - b0);
+        if (ar < ba) { ba = ar; if (a1 - a0 >= b1 - b0) { ux = ex; uz = ez; } else { ux = -ez; uz = ex; } }
+      }
+      // (where a line in the frame crosses the outline: the first and last crossing along it)
+      const span = (fixed: number, alongU: boolean): [number, number] => {
+        let lo = Infinity, hi = -Infinity;
+        for (let k = 0; k < n; k++) {
+          const j = (k + 1) % n;
+          const pa = [r.x[k] * ux + r.z[k] * uz, -r.x[k] * uz + r.z[k] * ux], pb = [r.x[j] * ux + r.z[j] * uz, -r.x[j] * uz + r.z[j] * ux];
+          const [fa, fb, ga, gb] = alongU ? [pa[1], pb[1], pa[0], pb[0]] : [pa[0], pb[0], pa[1], pb[1]];
+          if ((fa > fixed) === (fb > fixed)) continue;
+          const g = ga + ((fixed - fa) / (fb - fa)) * (gb - ga);
+          lo = Math.min(lo, g); hi = Math.max(hi, g);
+        }
+        return [lo, hi];
+      };
+      let b0 = Infinity, b1 = -Infinity, a0 = Infinity, a1 = -Infinity;
+      for (let j = 0; j < n; j++) { const a = r.x[j] * ux + r.z[j] * uz, b = -r.x[j] * uz + r.z[j] * ux; a0 = Math.min(a0, a); a1 = Math.max(a1, a); b0 = Math.min(b0, b); b1 = Math.max(b1, b); }
+      const vc = (b0 + b1) / 2;
+      // (the crossing: where the outline is widest across, the middle of that stretch)
+      let wMax = 0;
+      const widths: [number, number][] = [];
+      for (let a = a0 + 1; a < a1; a += 1) { const [lo, hi] = span(a, false); const w = hi > lo ? hi - lo : 0; widths.push([a, w]); wMax = Math.max(wMax, w); }
+      const wide = widths.filter(([, w]) => w > wMax * 0.85).map(([a]) => a);
+      const ut = wide.length ? (wide[0] + wide[wide.length - 1]) / 2 : (a0 + a1) / 2;
+      const nave = span(vc, true), inner = [span(vc - 17, true), span(vc + 17, true)];
+      const tr = span(ut, false), trIn = [span(ut - 17, false), span(ut + 17, false)];
+      // (the front: the end of the nave further from the crossing; the apse's round end is cut short of the bands)
+      const hiFront = Math.abs(ut - nave[1]) > Math.abs(ut - nave[0]);
+      const i0 = Math.max(inner[0][0], inner[1][0]), i1 = Math.min(inner[0][1], inner[1][1]);
+      out = {
+        ux, uz, vc, ut, hiFront,
+        nave: hiFront ? [nave[0] + 8, nave[1] - 0.5] : [nave[0] + 0.5, nave[1] - 8], inner: hiFront ? [i0 + 4, i1 - 0.5] : [i0 + 0.5, i1 - 4],
+        tNave: [tr[0] + 0.5, tr[1] - 0.5], tInner: [Math.max(trIn[0][0], trIn[1][0]) + 0.5, Math.min(trIn[0][1], trIn[1][1]) - 0.5],
+      };
+    }
+    this.cathedrals.set(bi, out);
+    return out;
+  }
   private sheds: Map<number, Shed> | null = null;
   /**
    * A grand station's train shed, as vaults of iron and glass in place of the flat roof a roof on posts gets. The shed:
@@ -428,7 +505,8 @@ class Sites {
   prep(s: Site): Prep | null {
     const B = this.f.buildings, C = B.coords, bi = s.bi;
     if (this.replaced.has(bi)) return null;
-    const h = B.height[bi] / 10, mh = B.minHeight[bi] / 10;
+    const cathedral = this.cathedral(bi);
+    const h = cathedral ? CATH_H[0] : B.height[bi] / 10, mh = B.minHeight[bi] / 10;
     const kind = B.kind[bi] & 7, flags = B.kind[bi];
     const r = rand(bi * 7919 + 13);
     const rings: Ring[] = [], signs: number[] = [];
@@ -466,21 +544,31 @@ class Sites {
     const isPart = mh > 0;
     // sheds, kiosks and garden walls carry no storeys
     const low = h - mh < 4.5;
+    // a monument: a tagged part under 150 m2 and 15 m standing in a square, not a church's or a landmark's (the
+    // equestrian king before the Duomo, mapped as four parts, stood as a house with a laundry's sign and a roof of
+    // tiles): plain stone, flat, its bronze as bronze
+    let mx = 0, mz = 0;
+    for (let k = 0; k < rings[0].x.length; k++) { mx += rings[0].x[k]; mz += rings[0].z[k]; }
+    const monument = taggedPart && area < 150 && h <= 15 && kind !== 1 && B.wall[bi] !== 0xece6dc && this.square(mx / rings[0].x.length, mz / rings[0].z.length);
     // a station of the railway reads as one: glass and white concrete, a flat parapet; a grand station hall and its
     // wings, pale stone with tall arched bays under a cornice (src/render/look/bareGlsl.ts, STATION_WALL, GRAND_HALL_WALL)
     const stn = this.stations.get(bi);
     const station = !stn ? 0 : stn.grand ? 2 : 1;
     if (station && B.wall[bi] < 0) wall = station === 2 ? GRAND_STONE : STATION_WALL;
-    const style = station ? 3 : sacred || fortress || low ? 30 : tall ? 3 : rand(bi + 77) < 0.16 ? 2 : rand(bi + 5) < 0.5 ? 0 : 1;
-    const corniceH = station === 1 || tall || h < 6 ? 0 : CORNICE_H;
+    if (monument) wall = B.wall[bi] >= 0 && hex(B.wall[bi])[1] > hex(B.wall[bi])[0] * 1.2 ? BRONZE : FORT_STONE;
+    const style = station ? 3 : monument || sacred || fortress || low ? 30 : tall ? 3 : rand(bi + 77) < 0.16 ? 2 : rand(bi + 5) < 0.5 ? 0 : 1;
+    // (the Castello's own walls end in a corbel table and merlons: its brick curtain walls and its two round towers of
+    // grey stone, which stood as pale silos under a cone)
+    const castello = fortress && !low && this.castle.some((q) => this.within(q, rings[0].x[0], rings[0].z[0], 45));
+    const corniceH = station === 1 || tall || h < 6 ? 0 : castello ? CORBEL_H : CORNICE_H;
     const wallTop = h - corniceH;
     return {
       bi, h, mh, kind, flags, wall, style, rings, signs, corniceH, wallTop,
       plan: planFacade(bi, style, wallTop - mh, isPart), tall, sacred, isPart, spire, canopy: kind === 5,
       // (a church given a red wall by the map is brick like a fortress)
-      crenel: fortress && !greyFort && !low && this.castle.some((q) => this.within(q, rings[0].x[0], rings[0].z[0], 45)),
-      station, stationRow: stn ? stn.row : -1,
-      bare: greyFort ? 2 : fortress || (sacred && wall[0] > wall[2] * 1.5 && wall[1] < wall[0] * 0.72) ? 1 : sacred ? 2 : 3,
+      crenel: castello,
+      station, stationRow: stn ? stn.row : -1, cathedral, monument,
+      bare: greyFort ? (castello ? 4 : 2) : fortress || (sacred && wall[0] > wall[2] * 1.5 && wall[1] < wall[0] * 0.72) ? 1 : sacred || monument ? 2 : 3,
     };
   }
 }
@@ -659,11 +747,41 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK): {
       continue;
     }
 
+    // Ghibelline merlons along the wall's head: 1.5 m wide and half a metre thick, a metre apart, each ending in a
+    // swallow tail. They read the wall's own brick or stone (the same row and material as the wall under them). One
+    // stands at u0 along the edge from (ax, az), tangent (tx, tz), its face o out along (nx, nz)
+    const merlon = (ax: number, az: number, tx: number, tz: number, nx: number, nz: number, o: number, u0: number, along: number, len: number) => {
+      const MT = 0.5, MH = 1.95, TAIL = 0.6;
+      const fy0 = h - mh, ftop = fy0 + MH;
+      g0 = plan.seedRow + 64 * P.bare; g3 = len;
+      const at = (u: number, y: number, d: number) => [ax + tx * u + nx * (o - d), y, az + tz * u + nz * (o - d)];
+      const fa = (u: number, y: number) => [along + u, fy0 + (y - h), ftop];
+      const slope = Math.hypot(M_W / 2, TAIL);
+      const u1 = u0 + M_W, uc = (u0 + u1) / 2, yt = h + MH, ym = yt - TAIL;
+      for (const [d, sg] of [[0, 1], [MT, -1]]) {
+        const nn: [number, number, number] = [nx * sg, 0, nz * sg];
+        tri3([at(u0, h, d), at(u1, h, d), at(uc, ym, d)], nn, wall, [fa(u0, h), fa(u1, h), fa(uc, ym)], 30);
+        tri3([at(u1, h, d), at(u1, yt, d), at(uc, ym, d)], nn, wall, [fa(u1, h), fa(u1, yt), fa(uc, ym)], 30);
+        tri3([at(u0, h, d), at(uc, ym, d), at(u0, yt, d)], nn, wall, [fa(u0, h), fa(uc, ym), fa(u0, yt)], 30);
+      }
+      for (const [u, sg] of [[u0, -1], [u1, 1]]) {
+        quad([at(u, h, MT), at(u, h, 0), at(u, yt, 0), at(u, yt, MT)], [tx * sg, 0, tz * sg], wall, [[0, fy0, ftop], [MT, fy0, ftop], [MT, ftop, ftop], [0, ftop, ftop]], 30);
+        // the tail's slope on this side, falling to the middle
+        quad([at(u, yt, 0), at(u, yt, MT), at(uc, ym, MT), at(uc, ym, 0)], [(-sg * tx * TAIL) / slope, M_W / 2 / slope, (-sg * tz * TAIL) / slope], wall, [[0, 0, 0], [MT, 0, 0], [MT, 1, 0], [0, 1, 0]], 30);
+      }
+      g0 = g1 = g2 = g3 = 0;
+    };
+
     // ---- walls
     const gf = P.station === 2 ? S.grandFront(bi) : null;
     for (let ri = 0; ri < rings.length; ri++) {
       const rr = rings[ri], sign = signs[ri], n = rr.x.length;
       const runs = P.station === 2 ? runOffsets(rr, sign) : null;
+      // (a round tower's outline is short edges: its merlons are laid along the whole round, not edge by edge)
+      let short = 0, perim = 0;
+      for (let k = 0; k < n; k++) { const l = Math.hypot(rr.x[(k + 1) % n] - rr.x[k], rr.z[(k + 1) % n] - rr.z[k]); perim += l; if (l < 3.4) short += l; }
+      const round = P.crenel && short > perim * 0.6;
+      const eave = P.crenel ? CORBEL_OUT : EAVE;
       let along = 0;
       for (let k = 0; k < n; k++) {
         const j = (k + 1) % n;
@@ -702,7 +820,7 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK): {
         }
         g0 = g1 = g2 = g3 = 0;
         if (corniceH > 0) {
-          const o = EAVE;
+          const o = eave;
           const cax = ax + nx * o, caz = az + nz * o, cbx = bx + nx * o, cbz = bz + nz * o;
           // (the Castello's is the corbel table its merlons stand on, in the wall's own brick)
           quad([[cax, wallTop, caz], [cbx, wallTop, cbz], [cbx, h, cbz], [cax, h, caz]], [nx, 0, nz], P.crenel ? wall : STONE,
@@ -710,35 +828,25 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK): {
           quad([[ax, wallTop, az], [bx, wallTop, bz], [cbx, wallTop, cbz], [cax, wallTop, caz]], [0, -1, 0], P.crenel ? [wall[0] * 0.6, wall[1] * 0.6, wall[2] * 0.6] : STONE_DARK,
             [[along, 0, 0], [along + len, 0, 0], [along + len, o, 0], [along, o, 0]], 30);
         }
-        if (P.crenel && len > 3.4) {
-          // Ghibelline merlons along the wall's head: 1.5 m wide and half a metre thick, a metre apart, each ending
-          // in a swallow tail. They read the wall's own brick (the same row and material as the wall under them)
-          const MW = 1.5, PITCH = 2.5, MT = 0.5, MH = 1.95, TAIL = 0.6;
-          const count = Math.floor((len - 0.9 + (PITCH - MW)) / PITCH);
-          const tx = dx / len, tz = dz / len, o = corniceH > 0 ? EAVE : 0;
-          const first = (len - (count * PITCH - (PITCH - MW))) / 2;
-          const fy0 = h - mh, ftop = fy0 + MH;
-          g0 = plan.seedRow + 64 * P.bare; g3 = len;
-          const at = (u: number, y: number, d: number) => [ax + tx * u + nx * (o - d), y, az + tz * u + nz * (o - d)];
-          const fa = (u: number, y: number) => [along + u, fy0 + (y - h), ftop];
-          const slope = Math.hypot(MW / 2, TAIL);
-          for (let m = 0; m < count; m++) {
-            const u0 = first + m * PITCH, u1 = u0 + MW, uc = (u0 + u1) / 2, yt = h + MH, ym = yt - TAIL;
-            for (const [d, sg] of [[0, 1], [MT, -1]]) {
-              const nn: [number, number, number] = [nx * sg, 0, nz * sg];
-              tri3([at(u0, h, d), at(u1, h, d), at(uc, ym, d)], nn, wall, [fa(u0, h), fa(u1, h), fa(uc, ym)], 30);
-              tri3([at(u1, h, d), at(u1, yt, d), at(uc, ym, d)], nn, wall, [fa(u1, h), fa(u1, yt), fa(uc, ym)], 30);
-              tri3([at(u0, h, d), at(uc, ym, d), at(u0, yt, d)], nn, wall, [fa(u0, h), fa(uc, ym), fa(u0, yt)], 30);
-            }
-            for (const [u, sg] of [[u0, -1], [u1, 1]]) {
-              quad([at(u, h, MT), at(u, h, 0), at(u, yt, 0), at(u, yt, MT)], [tx * sg, 0, tz * sg], wall, [[0, fy0, ftop], [MT, fy0, ftop], [MT, ftop, ftop], [0, ftop, ftop]], 30);
-              // the tail's slope on this side, falling to the middle
-              quad([at(u, yt, 0), at(u, yt, MT), at(uc, ym, MT), at(uc, ym, 0)], [(-sg * tx * TAIL) / slope, MW / 2 / slope, (-sg * tz * TAIL) / slope], wall, [[0, 0, 0], [MT, 0, 0], [MT, 1, 0], [0, 1, 0]], 30);
-            }
-          }
-          g0 = g1 = g2 = g3 = 0;
+        if (P.crenel && len > 3.4 && !round) {
+          const count = Math.floor((len - 0.9 + (M_PITCH - M_W)) / M_PITCH);
+          const first = (len - (count * M_PITCH - (M_PITCH - M_W))) / 2;
+          for (let m = 0; m < count; m++) merlon(ax, az, dx / len, dz / len, nx, nz, corniceH > 0 ? eave : 0, first + m * M_PITCH, along, len);
         }
         along += len;
+      }
+      if (round) {
+        // (round the whole ring, evenly, each merlon set square to the edge its middle falls on)
+        const count = Math.floor(perim / M_PITCH), step = perim / count;
+        let k = 0, at0 = 0;
+        for (let m = 0; m < count; m++) {
+          const c = m * step + step / 2;
+          let l = Math.hypot(rr.x[(k + 1) % n] - rr.x[k], rr.z[(k + 1) % n] - rr.z[k]);
+          while (at0 + l < c && k < n - 1) { at0 += l; k++; l = Math.hypot(rr.x[(k + 1) % n] - rr.x[k], rr.z[(k + 1) % n] - rr.z[k]); }
+          if (l < 0.05) continue;
+          const tx = (rr.x[(k + 1) % n] - rr.x[k]) / l, tz = (rr.z[(k + 1) % n] - rr.z[k]) / l;
+          merlon(rr.x[k], rr.z[k], tx, tz, sign * tz, -sign * tx, corniceH > 0 ? eave : 0, c - at0 - M_W / 2, at0, l);
+        }
       }
     }
     g0 = g1 = g2 = g3 = 0;
@@ -772,6 +880,84 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK): {
         }
         g0 = g1 = g2 = g3 = 0;
       }
+    }
+
+    // ---- the Duomo: over its outline (the outer aisles) the inner aisles and the nave stand in steps, along the nave
+    // and across the transept, the nave under a roof of marble slabs; a forest of pinnacles on every step's edge and
+    // along the outer walls, taller on the front. Its stepped front is these steps' ends
+    if (P.cathedral) {
+      const K = P.cathedral, { ux, uz } = K, vx = -uz, vz = ux;
+      const marble: [number, number, number] = [236, 232, 222], slab: [number, number, number] = [228, 224, 214];
+      // (a band: along (lx, lz) from s0 to s1, w either side of the line at c across, walls from y0 to y1, a ridge at yr)
+      const band = (lx: number, lz: number, cx: number, cz: number, s0: number, s1: number, w: number, y0: number, y1: number, yr: number) => {
+        const wx = -lz, wz = lx;
+        const P3 = (sv: number, t: number, y: number) => [cx + lx * sv + wx * t, y, cz + lz * sv + wz * t];
+        g0 = plan.seedRow + 64 * 2;
+        for (const sg of [-1, 1]) {
+          g3 = s1 - s0;
+          quad([P3(s0, sg * w, y0), P3(s1, sg * w, y0), P3(s1, sg * w, y1), P3(s0, sg * w, y1)], [wx * sg, 0, wz * sg], marble,
+            [[0, 0, y1 - y0], [s1 - s0, 0, y1 - y0], [s1 - s0, y1 - y0, y1 - y0], [0, y1 - y0, y1 - y0]], 30);
+          const se = sg < 0 ? s0 : s1;
+          g3 = 2 * w;
+          quad([P3(se, -w, y0), P3(se, w, y0), P3(se, w, y1), P3(se, -w, y1)], [lx * sg, 0, lz * sg], marble,
+            [[0, 0, y1 - y0], [2 * w, 0, y1 - y0], [2 * w, y1 - y0, y1 - y0], [0, y1 - y0, y1 - y0]], 30);
+          // its gable's end, over the wall
+          if (yr > y1) tri3([P3(se, -w, y1), P3(se, w, y1), P3(se, 0, yr)], [lx * sg, 0, lz * sg], marble, [[0, 0, 0], [0, 0, 0], [0, 0, 0]], 30);
+        }
+        g0 = g1 = g2 = g3 = 0;
+        if (yr > y1) {
+          const sl = Math.hypot(w, yr - y1);
+          for (const sg of [-1, 1]) quad([P3(s0, sg * w, y1), P3(s1, sg * w, y1), P3(s1, 0, yr), P3(s0, 0, yr)], [(wx * sg * (yr - y1)) / sl, w / sl, (wz * sg * (yr - y1)) / sl], slab, Z4, 22);
+        } else {
+          quad([P3(s0, -w, y1), P3(s1, -w, y1), P3(s1, w, y1), P3(s0, w, y1)], [0, 1, 0], slab, Z4, 22);
+        }
+      };
+      const [H1, H2, H3, HR] = CATH_H;
+      // the nave and its inner aisles, along; the transept, across
+      band(ux, uz, vx * K.vc, vz * K.vc, K.inner[0], K.inner[1], 17, H1, H2, H2);
+      band(ux, uz, vx * K.vc, vz * K.vc, K.nave[0], K.nave[1], 8.5, H2, H3, HR);
+      band(vx, vz, ux * K.ut, uz * K.ut, K.tInner[0], K.tInner[1], 17, H1, H2, H2);
+      band(vx, vz, ux * K.ut, uz * K.ut, K.tNave[0], K.tNave[1], 8.5, H2, H3, HR);
+      // a pinnacle: a square shaft of white marble and its spire
+      const pin = (x: number, z: number, y: number, hw: number, shaft: number, tip: number) => {
+        const c = [[-hw, -hw], [hw, -hw], [hw, hw], [-hw, hw]];
+        for (let q = 0; q < 4; q++) {
+          const [ax, az] = c[q], [bx, bz] = c[(q + 1) % 4], nx = Math.sign(ax + bx), nz = Math.sign(az + bz);
+          quad([[x + ax, y, z + az], [x + bx, y, z + bz], [x + bx, y + shaft, z + bz], [x + ax, y + shaft, z + az]], [nx, 0, nz], marble, Z4, 30);
+          const l = Math.hypot(tip, hw);
+          tri3([[x + ax, y + shaft, z + az], [x + bx, y + shaft, z + bz], [x, y + shaft + tip, z]], [(nx * tip) / l, hw / l, (nz * tip) / l], marble, [[0, 0, 0], [0, 0, 0], [0, 0, 0]], 30);
+        }
+      };
+      // along the outer walls, every 9.4 m round the outline, 0.9 m in
+      {
+        const rr = rings[0], n = rr.x.length, sign = signs[0];
+        let perim = 0;
+        for (let k = 0; k < n; k++) perim += Math.hypot(rr.x[(k + 1) % n] - rr.x[k], rr.z[(k + 1) % n] - rr.z[k]);
+        const count = Math.floor(perim / 9.4), step = perim / count;
+        let k = 0, at0 = 0;
+        for (let m = 0; m < count; m++) {
+          const c = m * step;
+          let l = Math.hypot(rr.x[(k + 1) % n] - rr.x[k], rr.z[(k + 1) % n] - rr.z[k]);
+          while (at0 + l < c && k < n - 1) { at0 += l; k++; l = Math.hypot(rr.x[(k + 1) % n] - rr.x[k], rr.z[(k + 1) % n] - rr.z[k]); }
+          if (l < 0.05) continue;
+          const tx = (rr.x[(k + 1) % n] - rr.x[k]) / l, tz = (rr.z[(k + 1) % n] - rr.z[k]) / l, u = c - at0;
+          pin(rr.x[k] + tx * u - sign * tz * 1.1, rr.z[k] + tz * u + sign * tx * 1.1, h, 0.8, 8, 4.5);
+        }
+      }
+      // on the steps' edges, every 9.4 m; on the front, at the steps' ends, taller
+      // (`front`: the end of s1 (1) or s0 (-1) that is the front, its pinnacles taller; 0: none)
+      const edge = (lx: number, lz: number, cx: number, cz: number, s0: number, s1: number, w: number, y: number, front: number) => {
+        const wx = -lz, wz = lx, count = Math.max(1, Math.round((s1 - s0) / 9.4));
+        for (const sg of [-1, 1]) for (let m = 0; m <= count; m++) {
+          const sv = s0 + ((s1 - s0) * m) / count, t = sg * (w - 1), tall = (front > 0 && m === count) || (front < 0 && m === 0);
+          pin(cx + lx * sv + wx * t, cz + lz * sv + wz * t, y, tall ? 0.9 : 0.7, tall ? 11 : 7, tall ? 5 : 4);
+        }
+      };
+      edge(ux, uz, vx * K.vc, vz * K.vc, K.inner[0], K.inner[1], 17, H2, K.hiFront ? 1 : -1);
+      edge(vx, vz, ux * K.ut, uz * K.ut, K.tInner[0], K.tInner[1], 17, H2, 0);
+      // the front's two tallest, where the nave's walls meet it
+      const fs0 = K.hiFront ? K.nave[1] : K.nave[0];
+      for (const sg of [-1, 1]) pin(ux * fs0 + vx * (K.vc + sg * 7.8), uz * fs0 + vz * (K.vc + sg * 7.8), H3, 0.8, 11, 5);
     }
 
     // ---- a station's canopy, where it has none of its own: a white concrete slab 4.5 m deep over the middle of its
@@ -828,7 +1014,7 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK): {
     const styleOld = P.sacred || P.kind === 4 ? 30 : P.tall ? 3 : rand(bi + 77) < 0.16 ? 2 : 0;
     // (flag 64: the map says the roof is flat: OSM's roof:shape, or a large block of offices, shops or transport, or a
     // station hall of unknown height, tools/build-map.mjs; Porta Garibaldi's read as houses with tiles)
-    const wantPitch = !P.tall && !P.isPart && !(P.flags & 64) && h >= 6 && styleOld !== 2 && !(P.sacred && h > 30) && thickness > 2.2 && rand(bi + 41) < 0.92;
+    const wantPitch = !P.monument && !P.cathedral && !(P.crenel && P.bare === 4) && !P.tall && !P.isPart && !(P.flags & 64) && h >= 6 && styleOld !== 2 && !(P.sacred && h > 30) && thickness > 2.2 && rand(bi + 41) < 0.92;
     const overhang = corniceH > 0 ? EAVE : 0;
     const eaves = rings.map((rr, ri) => offsetRing(rr, signs[ri], overhang));
     let depth = 0;

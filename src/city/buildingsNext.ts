@@ -126,7 +126,11 @@ class Sites {
           if (x < ax0) ax0 = x; if (x > ax1) ax1 = x; if (z < az0) az0 = z; if (z > az1) az1 = z;
         }
         (ar as Ring & { bi?: number; roof?: boolean }).bi = bi;
-        (ar as Ring & { roof?: boolean }).roof = (B.kind[bi] & 7) === 5;
+        // (a roof on posts that is not a platform's: compact, not long and narrow, perimeter squared over sixteen times
+        // its area under 1.7, as a canopy over a station's square; a platform's runs ten times its width)
+        let per = 0;
+        for (let k = 0; k < ar.x.length; k++) { const j = (k + 1) % ar.x.length; per += Math.hypot(ar.x[j] - ar.x[k], ar.z[j] - ar.z[k]); }
+        (ar as Ring & { roof?: boolean }).roof = (B.kind[bi] & 7) === 5 && (per * per) / (16 * Math.max(1, Math.abs(signedArea(ar)))) < 1.7;
         for (let cx = Math.floor(ax0 / 32); cx <= Math.floor(ax1 / 32); cx++) for (let cz = Math.floor(az0 / 32); cz <= Math.floor(az1 / 32); cz++) {
           const key = (cx + 4096) * 8192 + (cz + 4096);
           let l = this.any.get(key);
@@ -166,7 +170,7 @@ class Sites {
     }
     return inside;
   }
-  /** what stands at (x, z), besides building `self`: 2 a building, 1 a roof on posts (a canopy), 0 nothing */
+  /** what stands at (x, z), besides building `self`: 2 a building or a platform's roof, 1 a canopy on posts, 0 nothing */
   private standing(x: number, z: number, self: number) {
     let found = 0;
     for (const r of this.any.get((Math.floor(x / 32) + 4096) * 8192 + (Math.floor(z / 32) + 4096)) ?? []) {

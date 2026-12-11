@@ -1026,3 +1026,36 @@ air: what comes back is that air, not the bank.
 - **The lighter tier and the plain app** build houses with the older builder: their stations still read as houses.
 - **Station names** come from an Overpass instance (`tools/fetch-stations.mjs` lists three); one answered a request
   without a client name with a ban notice, and the request with one.
+
+## Twelfth sitting (2026-12-11): the Centrale's front, Porta Genova, the audit begun
+
+Branch `world-fit`, on `main` at d267207. Frames in `review/round2/` (after) against `review/fin/` and
+`review/stations/` (before), the tour in `review/tour/` (1891 x 884, by day; a few at night).
+
+- **The Centrale** (`GRAND_HALL_WALL`, `Sites.grandFront`): windows cut 0.4 m into the stone inside a raised frame
+  with a shadow edge and a sill, arches 0.8 m deep, each seen in its own box (`boxSeen`); the front, the face of its
+  buildings over the most open ground and turned to the city's centre (a stepped face taken as one), ends in two
+  pavilions 7 m over the roof, and carries a portico of three great arches 3 m deep at its middle. From 300 m the
+  pavilions show at the front's ends (`r3-centrale-300`); the portico was not caught in a frame yet.
+- **Porta Genova** keeps its 1870s house look and its roof: a station building with no railway station near it now.
+- **A glass office block at Gae Aulenti** ("Porta Nuova - Edificio E1 E2") and a hotel stood as fortresses of bare
+  brick, a long blank brick wall along the street: the fortress test read Porta Nuova anywhere in a name; the gates
+  are matched by their whole name now (`r2-aulenti-*` against `tour/tour-day-aulenti-*`).
+- **The car's placement** failed without a word where the nearest piece of street could not be driven from (seen at
+  Centrale, Cordusio, the east edge and on Corso Magenta): it now tries the nearest 16 pieces within 60 m and says why
+  when none will do. Squares with no street within 60 m (Piazza del Duomo, the Castello, Brera) still refuse.
+
+### Left, from the tour and the README captures, worst first
+
+- Suspended lamps over tram streets hang in front of the follow camera (`tour/tour-day-edge-w-st`).
+- In narrow streets the follow camera stands among balconies and awnings (`tour/tour-day-edge-n-st`,
+  `tour/tour-day-manzoni-st`); in Evolve it goes inside facades when low.
+- Trams bunch nose to tail on one street (Evolve); the ghost cars pile in a still; the destination beacon reads as an
+  orange slab over the roofs from above.
+- The Duomo reads as a white stepped block with a spire from 300 m (`tour/tour-day-duomo-300`); the Castello's round
+  towers read as pale silos in the afternoon sun (`tour/tour-day-castello-300`).
+- At night flat roofs, squares and the ground before the stations read navy (`fin/st-fn-*`); some streets read grey
+  dusk.
+- An overhead wire runs diagonally through the frame on Via Torino; blank brick walls on Corso Magenta and Via
+  Manzoni were not yet traced (the Gae Aulenti one was the fortress rule).
+- The Centrale's portico is not yet seen in a frame; its shed is still a flat slab 5 m up.

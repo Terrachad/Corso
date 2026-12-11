@@ -231,9 +231,14 @@ export class Beacon {
     const beamMat = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
       uniforms: { uColor: { value: new THREE.Color(color) } },
-      vertexShader: 'varying float vY; void main(){ vY = position.y; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
-      fragmentShader: `uniform vec3 uColor; varying float vY;
-        void main(){ float a = (1.0 - smoothstep(0.0, 140.0, vY)) * 0.55; gl_FragColor = vec4(uColor * a, a);
+      vertexShader: 'varying float vY; varying vec3 vW; void main(){ vY = position.y; vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
+      // (seen from above, the column lay along the roofs as an orange slab: it gives way as the view steepens, to the
+      // ring and the dot at its foot; along the street it stands as it did)
+      fragmentShader: `uniform vec3 uColor; varying float vY; varying vec3 vW;
+        void main(){
+          float down = -normalize(vW - cameraPosition).y;
+          float a = (1.0 - smoothstep(0.0, 140.0, vY)) * 0.55 * (1.0 - 0.85 * smoothstep(0.3, 0.7, down));
+          gl_FragColor = vec4(uColor * a, a);
         #include <colorspace_fragment>
         }`,
     });

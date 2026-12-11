@@ -16,6 +16,7 @@ import { TramView } from './render/tramView';
 import { setupLikeApp, tramLines } from './sim/appSetup';
 import { createFacadeAtlas } from './render/facadeAtlas';
 import { CameraRig } from './render/cameraRig';
+import { CameraClear } from './render/cameraClear';
 import { kitBatches, loadStreetKit, streetKit } from './render/models/streetKit';
 import { Fleet, heroMesh, loadCarModels, loadHeroModel, poseWheels, WHEEL_R } from './render/vehicles';
 import { setCarNight } from './render/carLamps';
@@ -514,6 +515,8 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
   await breathe();
   mark('boot: camera, interface');
   const rig = new CameraRig(stage.camera, canvas);
+  // (the follow camera keeps out of the houses: their walls, as for the view)
+  if (nextCity && build.occluders) rig.clear = new CameraClear(build.occluders);
   if (NEXT) {
     rig.lift = 1.7;
     // foliage sits in the late light as dusty olive, not as fresh paint

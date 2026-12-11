@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { CameraClear } from './cameraClear';
 
 /**
  * One camera, three behaviours that blend into each other:
@@ -37,6 +38,13 @@ export class CameraRig {
   private plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
   private hit = new THREE.Vector3();
   bounds = { minX: -2500, maxX: 2500, minZ: -2500, maxZ: 2500 };
+  /** the city's walls, which the following camera keeps out of (src/render/cameraClear.ts) */
+  clear: CameraClear | null = null;
+  /** where the walls have moved the camera from where the rig would have it, eased */
+  private clearOff = new THREE.Vector3();
+  private clearVel = new THREE.Vector3();
+  private clearAsk = new THREE.Vector3();
+  private clearCar = new THREE.Vector3();
 
   constructor(readonly camera: THREE.PerspectiveCamera, readonly el: HTMLElement) {
     el.addEventListener('pointerdown', this.down);
@@ -56,7 +64,7 @@ export class CameraRig {
 
   panTo(x: number, z: number) { this.goalTarget.set(x, 0, z); }
 
-  jumpTo(x: number, z: number) { this.target.set(x, 0, z); this.goalTarget.set(x, 0, z); }
+  jumpTo(x: number, z: number) { this.target.set(x, 0, z); this.goalTarget.set(x, 0, z); this.clearOff.set(0, 0, 0); this.clearVel.set(0, 0, 0); }
 
   follow() { this.following = true; this.userIdle = 99; }
 
@@ -171,6 +179,22 @@ export class CameraRig {
       Math.cos(this.polar) * this.distance + lookY + this.raise,
       this.target.z - Math.sin(this.azimuth) * sp * this.distance,
     );
+    // (out of the houses: a critically damped spring toward what the walls ask, so the camera's own speed never
+    // jumps; in within about half a second, back out over about one)
+    this.clearAsk.set(0, 0, 0);
+    if (this.clear && this.following && this.distance < 300) {
+      this.clearCar.set(this.target.x, 1.2 + this.raise, this.target.z);
+      this.clear.solve(this.camera.position, this.clearCar, this.clearAsk);
+      this.clearAsk.sub(this.camera.position);
+    }
+    const inward = this.clearAsk.lengthSq() > this.clearOff.lengthSq();
+    const om = 2 / (inward ? 0.28 : 0.6), x = om * dt, e = 1 / (1 + x + 0.48 * x * x + 0.235 * x * x * x);
+    for (const c of ['x', 'y', 'z'] as const) {
+      const change = this.clearOff[c] - this.clearAsk[c], temp = (this.clearVel[c] + om * change) * dt;
+      this.clearVel[c] = (this.clearVel[c] - om * temp) * e;
+      this.clearOff[c] = this.clearAsk[c] + (change + temp) * e;
+    }
+    this.camera.position.add(this.clearOff);
     this.camera.lookAt(this.target.x, lookY * 0.6 + this.lift + this.raise, this.target.z);
     const far = Math.max(2500, this.distance * 3 + 2000);
     const near = Math.max(0.5, this.distance * 0.02);

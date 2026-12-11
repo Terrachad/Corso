@@ -348,7 +348,8 @@ class Sites {
     const fortress = historic && (area > 2500 || h > 30 || this.castle.some((q) => this.within(q, rings[0].x[0], rings[0].z[0], 45)));
     // (the map gives a fortress's stone towers a grey: those are dressed stone, not brick)
     const greyFort = fortress && B.wall[bi] >= 0 && hex(B.wall[bi])[0] < hex(B.wall[bi])[2] * 1.4;
-    const tall = !historic && kind !== 1 && (kind === 3 || h > 45);
+    // (a modern office, flag 128 from the map, has the towers' glass walls whatever its height)
+    const tall = !historic && kind !== 1 && (kind === 3 || h > 45 || (flags & 128) !== 0);
     const taggedPart = (flags & 16) !== 0;
     const spire = kind === 1 && taggedPart && area < 45 && h > 14;
     const sacred = kind === 1 || B.wall[bi] === 0xece6dc;
@@ -492,8 +493,8 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK): {
           g0 = plan.seedRow + 64 * wallSalt(bi, ri, k); g1 = P.station ? -P.station : plan.floors; g2 = plan.groundH;
           if (P.station === 2 && ri === 0) {
             const gf = S.grandFront(bi);
-            // (an edge of the front: its normal the front's, on a line within 4 m of it)
-            if (gf && gf.bi === bi && nx * gf.n[0] + nz * gf.n[1] > 0.98 && Math.abs((ax - gf.a[0]) * gf.n[0] + (az - gf.a[1]) * gf.n[1]) < 4) g2 = 100000 + gf.um;
+            // (an edge of the front: its normal the front's, on a line within 12 m of it: its middle block stands proud)
+            if (gf && gf.bi === bi && nx * gf.n[0] + nz * gf.n[1] > 0.98 && Math.abs((ax - gf.a[0]) * gf.n[0] + (az - gf.a[1]) * gf.n[1]) < 12) g2 = 100000 + gf.um;
           }
           g3 = blind ? -(Math.min(2047, Math.max(1, Math.round(len * 8))) + 2048 * Math.min(1023, Math.round(against * 4))) : len / bays;
           const ua = forward ? 0 : blind ? len : bays, ub = forward ? (blind ? len : bays) : 0;

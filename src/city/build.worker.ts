@@ -248,7 +248,7 @@ function buildBuildings(f: CityFile): { chunks: BuildingChunk[]; tris: number; p
     const r = rand(bi * 7919 + 13);
     const historic = kind === 4;
     // glass curtain walls are for modern towers only, never castles or churches
-    const tall = !historic && kind !== 1 && (kind === 3 || h > 45);
+    const tall = !historic && kind !== 1 && (kind === 3 || h > 45 || (B.kind[bi] & 128) !== 0);
     const isPart = mh > 0;
 
     let areaEarly = 0;

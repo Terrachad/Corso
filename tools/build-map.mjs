@@ -31,6 +31,8 @@ for (const e of raw.elements) {
   } else rels.push(e);
 }
 
+// the towers' district: Piazza Gae Aulenti (dm)
+const GAE = project(45.4838, 9.1886);
 // the railway stations' names and places (tools/fetch-stations.mjs; the extract has no station nodes): a station
 // building takes the name of the nearest station of the railway (not the underground's) within 250 m
 const STATIONS = existsSync('data-raw/stations.json') ? JSON.parse(readFileSync('data-raw/stations.json', 'utf8')).stations
@@ -308,6 +310,12 @@ for (const b of buildingPolys) {
     flatRoof,
     // a station building of the railway, and the name it bears (null: none found)
     station: use === 'train_station' ? stationName(outer) : undefined,
+    // a modern office (flag 128: glass walls, src/city/buildingsNext.ts): an office, shop or commercial block in glass,
+    // steel or metal, 40 m and more, named for Porta Nuova or Varesine, or in the towers' district (within 350 m of
+    // Piazza Gae Aulenti), where the palazzo's bays, balconies and awnings read wrong
+    modern: /^(office|commercial|retail)$/.test(use) && !b.tags.historic
+      && (/glass|steel|metal/.test(b.tags['building:material'] || '') || num(b.tags.height) >= 40 || /Porta Nuova|Varesine/i.test(b.tags.name || '')
+        || Math.hypot(...((p) => [p[0] - GAE[0], p[1] - GAE[1]])(outer[0])) < 3500),
     // a grand station hall, 10,000 m2 and more, or one of its wings (below)
     grand: use === 'train_station' && Math.abs(area2(outer)) / 200 >= 10000,
     use,
@@ -1476,7 +1484,7 @@ for (const b of buildings) {
   bOut.r.push(b.roof);
   const kind = b.canopy ? 5 : /church|cathedral|basilica|chapel/.test(b.kind) ? 1 : /castle|palace|historic|fort/.test(b.kind) ? 4 : /train_station|transportation/.test(b.kind) ? 2 : b.h > 60 ? 3 : 0;
   // bit 32: a part standing inside an outline that is still drawn
-  bOut.k.push(kind + (b.est ? 8 : 0) + (b.isPart ? 16 : 0) + (b.isPart && b.host && b.host.keptWithParts ? 32 : 0) + (b.flatRoof ? 64 : 0));
+  bOut.k.push(kind + (b.est ? 8 : 0) + (b.isPart ? 16 : 0) + (b.isPart && b.host && b.host.keptWithParts ? 32 : 0) + (b.flatRoof ? 64 : 0) + (b.modern ? 128 : 0));
 }
 const aOut = { k: [], c: [], rings: [] };
 for (const a of areas) {

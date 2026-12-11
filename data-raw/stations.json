@@ -1,0 +1,467 @@
+{
+ "source": "https://overpass-api.de/api/interpreter",
+ "fetched": "2026-12-11T00:52:35Z",
+ "attribution": "OpenStreetMap contributors, ODbL",
+ "stations": [
+  {
+   "id": "node/21226369",
+   "name": "Milano Cadorna",
+   "lat": 45.4684048,
+   "lon": 9.175523,
+   "railway": "station",
+   "station": null,
+   "train": "yes",
+   "subway": null
+  },
+  {
+   "id": "node/257900144",
+   "name": "Milano Repubblica",
+   "lat": 45.4803739,
+   "lon": 9.1988454,
+   "railway": "station",
+   "station": null,
+   "train": "yes",
+   "subway": null
+  },
+  {
+   "id": "node/2344518513",
+   "name": "Milano Porta Garibaldi (passante)",
+   "lat": 45.4840444,
+   "lon": 9.1866425,
+   "railway": "station",
+   "station": null,
+   "train": "yes",
+   "subway": null
+  },
+  {
+   "id": "node/2344518540",
+   "name": "Milano Porta Venezia",
+   "lat": 45.4757916,
+   "lon": 9.2087419,
+   "railway": "station",
+   "station": null,
+   "train": "yes",
+   "subway": null
+  },
+  {
+   "id": "node/3935647345",
+   "name": "Garibaldi FS",
+   "lat": 45.4835188,
+   "lon": 9.1877146,
+   "railway": "station",
+   "station": "subway",
+   "train": null,
+   "subway": "yes"
+  },
+  {
+   "id": "node/4942466113",
+   "name": "Porta Venezia",
+   "lat": 45.4753258,
+   "lon": 9.2058895,
+   "railway": "station",
+   "station": "subway",
+   "train": null,
+   "subway": "yes"
+  },
+  {
+   "id": "node/5216248523",
+   "name": "Duomo",
+   "lat": 45.4641385,
+   "lon": 9.1885548,
+   "railway": "station",
+   "station": "subway",
+   "train": null,
+   "subway": "yes"
+  },
+  {
+   "id": "node/6067258870",
+   "name": "Milano Centrale",
+   "lat": 45.4858786,
+   "lon": 9.2042617,
+   "railway": "station",
+   "station": "train",
+   "train": "yes",
+   "subway": null
+  },
+  {
+   "id": "node/9836271854",
+   "name": "Turati",
+   "lat": 45.4746191,
+   "lon": 9.1947419,
+   "railway": "station",
+   "station": "subway",
+   "train": null,
+   "subway": "yes"
+  },
+  {
+   "id": "node/9836271855",
+   "name": "Montenapoleone",
+   "lat": 45.4700892,
+   "lon": 9.1927671,
+   "railway": "station",
+   "station": "subway",
+   "train": null,
+   "subway": "yes"
+  },
+  {
+   "id": "node/9836271858",
+   "name": "Repubblica",
+   "lat": 45.4794372,
+   "lon": 9.1979411,
+   "railway": "station",
+   "station": "subway",
+   "train": null,
+   "subway": "yes"
+  },
+  {
+   "id": "node/9836271873",
+   "name": "Centrale FS",
+   "lat": 45.4845016,
+   "lon": 9.2032043,
+   "railway": "station",
+   "station": "subway",
+   "train": null,
+   "subway": "yes"
+  },
+  {
+   "id": "node/9836271874",
+   "name": "Centrale FS",
+   "lat": 45.4848114,
+   "lon": 9.2026336,
+   "railway": "station",
+   "station": "subway",
+   "train": null,
+   "subway": "yes"
+  },
+  {
+   "id": "node/9850493691",
+   "name": "Crocetta",
+   "lat": 45.4562736,
+   "lon": 9.1955754,
+   "railway": "station",
+   "station": "subway",
+   "train": null,
+   "subway": "yes"
+  },
+  {
+   "id": "node/9850493693",
+   "name": "Missori",
+   "lat": 45.4600659,
+   "lon": 9.1891428,
+   "railway": "station",
+   "station": "subway",
+   "train": null,
+   "subway": "yes"
+  },
+  {
+   "id": "node/9850493699",
+   "name": "Duomo",
+   "lat": 45.464656,
+   "lon": 9.1894751,
+   "railway": "station",
+   "station": "subway",
+   "train": null,
+   "subway": "yes"
+  },
+  {
+   "id": "node/9853414543",
+   "name": "Gioia",
+   "lat": 45.4848401,
+   "lon": 9.1947909,
+   "railway": "station",
+   "station": "subway",
+   "train": null,
+   "subway": "yes"
+  },
+  {
+   "id": "node/9853414544",
+   "name": "Garibaldi FS",
+   "lat": 45.4835639,
+   "lon": 9.1867087,
+   "railway": "station",
+   "station": "subway",
+   "train": null,
+   "subway": "yes"
+  },
+  {
+   "id": "node/9853414565",
+   "name": "Caiazzo",
+   "lat": 45.4853047,
+   "lon": 9.2094139,
+   "railway": "station",
+   "station": "subway",
+   "train": null,
+   "subway": "yes"
+  },
+  {
+   "id": "node/9887508374",
+   "name": "Porta Genova",
+   "lat": 45.4520244,
+   "lon": 9.1693602,
+   "railway": "station",
+   "station": "subway",
+   "train": null,
+   "subway": "yes"
+  },
+  {
+   "id": "node/9887508375",
+   "name": "Sant'Agostino",
+   "lat": 45.4585981,
+   "lon": 9.1698098,
+   "railway": "station",
+   "station": "subway",
+   "train": null,
+   "subway": "yes"
+  },
+  {
+   "id": "node/9887508376",
+   "name": "Sant'Ambrogio",
+   "lat": 45.4616424,
+   "lon": 9.1732394,
+   "railway": "station",
+   "station": "subway",
+   "train": null,
+   "subway": "yes"
+  },
+  {
+   "id": "node/9887508378",
+   "name": "Cadorna FN",
+   "lat": 45.4682326,
+   "lon": 9.176463,
+   "railway": "station",
+   "station": "subway",
+   "train": null,
+   "subway": "yes"
+  },
+  {
+   "id": "node/9887508379",
+   "name": "Cadorna FN",
+   "lat": 45.4681452,
+   "lon": 9.1771272,
+   "railway": "station",
+   "station": "subway",
+   "train": null,
+   "subway": "yes"
+  },
+  {
+   "id": "node/9887508382",
+   "name": "Lanza",
+   "lat": 45.4718013,
+   "lon": 9.1823052,
+   "railway": "station",
+   "station": "subway",
+   "train": null,
+   "subway": "yes"
+  },
+  {
+   "id": "node/9887508384",
+   "name": "Moscova",
+   "lat": 45.4770858,
+   "lon": 9.1843685,
+   "railway": "station",
+   "station": "subway",
+   "train": null,
+   "subway": "yes"
+  },
+  {
+   "id": "node/9897478706",
+   "name": "San Babila",
+   "lat": 45.4666474,
+   "lon": 9.197568,
+   "railway": "station",
+   "station": "subway",
+   "train": null,
+   "subway": "yes"
+  },
+  {
+   "id": "node/9897478707",
+   "name": "Palestro",
+   "lat": 45.4716297,
+   "lon": 9.2021428,
+   "railway": "station",
+   "station": "subway",
+   "train": null,
+   "subway": "yes"
+  },
+  {
+   "id": "node/9897478708",
+   "name": "Lima",
+   "lat": 45.480357,
+   "lon": 9.2109589,
+   "railway": "station",
+   "station": "subway",
+   "train": null,
+   "subway": "yes"
+  },
+  {
+   "id": "node/9897478713",
+   "name": "Cairoli",
+   "lat": 45.4684915,
+   "lon": 9.1819853,
+   "railway": "station",
+   "station": "subway",
+   "train": null,
+   "subway": "yes"
+  },
+  {
+   "id": "node/9897478714",
+   "name": "Cordusio",
+   "lat": 45.4655495,
+   "lon": 9.1862299,
+   "railway": "station",
+   "station": "subway",
+   "train": null,
+   "subway": "yes"
+  },
+  {
+   "id": "node/9914785181",
+   "name": "Conciliazione",
+   "lat": 45.467522,
+   "lon": 9.1666054,
+   "railway": "station",
+   "station": "subway",
+   "train": null,
+   "subway": "yes"
+  },
+  {
+   "id": "node/10036502939",
+   "name": "Gerusalemme",
+   "lat": 45.4844616,
+   "lon": 9.1666565,
+   "railway": "station",
+   "station": "subway",
+   "train": null,
+   "subway": "yes"
+  },
+  {
+   "id": "node/10036502940",
+   "name": "Cenisio",
+   "lat": 45.4874537,
+   "lon": 9.172262,
+   "railway": "station",
+   "station": "subway",
+   "train": null,
+   "subway": "yes"
+  },
+  {
+   "id": "node/10036502941",
+   "name": "Monumentale",
+   "lat": 45.4851181,
+   "lon": 9.1804883,
+   "railway": "station",
+   "station": "subway",
+   "train": null,
+   "subway": "yes"
+  },
+  {
+   "id": "node/10036502952",
+   "name": "Isola",
+   "lat": 45.487612,
+   "lon": 9.1912938,
+   "railway": "station",
+   "station": "subway",
+   "train": null,
+   "subway": "yes"
+  },
+  {
+   "id": "node/10942881307",
+   "name": "Tricolore",
+   "lat": 45.4678966,
+   "lon": 9.2077653,
+   "railway": "station",
+   "station": "subway",
+   "train": null,
+   "subway": "yes"
+  },
+  {
+   "id": "node/10945877646",
+   "name": "San Babila",
+   "lat": 45.4659916,
+   "lon": 9.1976944,
+   "railway": "station",
+   "station": "subway",
+   "train": null,
+   "subway": "yes"
+  },
+  {
+   "id": "node/11635678177",
+   "name": "Milano Porta Garibaldi (superficie)",
+   "lat": 45.4845605,
+   "lon": 9.1873439,
+   "railway": "station",
+   "station": null,
+   "train": "yes",
+   "subway": null
+  },
+  {
+   "id": "node/11638880258",
+   "name": "De Amicis",
+   "lat": 45.4591231,
+   "lon": 9.177399,
+   "railway": "station",
+   "station": "subway",
+   "train": null,
+   "subway": "yes"
+  },
+  {
+   "id": "node/11638880259",
+   "name": "Vetra",
+   "lat": 45.4572551,
+   "lon": 9.1825442,
+   "railway": "station",
+   "station": "subway",
+   "train": null,
+   "subway": "yes"
+  },
+  {
+   "id": "node/11638882004",
+   "name": "Sant'Ambrogio",
+   "lat": 45.4625663,
+   "lon": 9.1729177,
+   "railway": "station",
+   "station": "subway",
+   "train": null,
+   "subway": "yes"
+  },
+  {
+   "id": "node/11638913870",
+   "name": "Santa Sofia",
+   "lat": 45.4563886,
+   "lon": 9.1884362,
+   "railway": "station",
+   "station": "subway",
+   "train": null,
+   "subway": "yes"
+  },
+  {
+   "id": "node/11638913897",
+   "name": "Sforza-Policlinico",
+   "lat": 45.4586155,
+   "lon": 9.1942928,
+   "railway": "station",
+   "station": "subway",
+   "train": null,
+   "subway": "yes"
+  },
+  {
+   "id": "node/11705098350",
+   "name": "Coni Zugna",
+   "lat": 45.4591563,
+   "lon": 9.1650741,
+   "railway": "station",
+   "station": "subway",
+   "train": null,
+   "subway": "yes"
+  },
+  {
+   "id": "relation/18231605",
+   "name": "Milano Centrale",
+   "lat": 45.4863668,
+   "lon": 9.2047967,
+   "railway": "station",
+   "station": null,
+   "train": "yes",
+   "subway": null
+  }
+ ]
+}

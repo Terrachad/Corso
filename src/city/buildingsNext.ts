@@ -524,8 +524,10 @@ class Sites {
     const historic = kind === 4;
     // a fortress is bare brick, and so are the Castello's outworks (what stands in its courts or within 45 m of its
     // walls: it stands alone in its park; round any other fortress 45 m reaches the houses across the street);
-    // an ordinary old house tagged historic is a palazzo like its neighbours
-    const fortress = historic && (area > 2500 || h > 30 || this.castle.some((q) => this.within(q, rings[0].x[0], rings[0].z[0], 45)));
+    // an ordinary old house tagged historic is a palazzo like its neighbours, however large: taken as a fortress for its
+    // 2,500 m2, a palazzo on Corso Magenta or Via Manzoni stood as a long blank wall of brick along the street (the 35
+    // of the 76 taken for their size alone; a tall one, over 30 m, is still a tower of brick)
+    const fortress = historic && (h > 30 || this.castle.some((q) => this.within(q, rings[0].x[0], rings[0].z[0], 45)));
     // (the map gives a fortress's stone towers a grey: those are dressed stone, not brick)
     const greyFort = fortress && B.wall[bi] >= 0 && hex(B.wall[bi])[0] < hex(B.wall[bi])[2] * 1.4;
     // (a modern office, flag 128 from the map, has the towers' glass walls whatever its height)

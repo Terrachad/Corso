@@ -1288,3 +1288,15 @@ fixed yet. Ranked by how much each hurts the picture, worst first.
 | 03 | Drive mode | The hint text runs off the right edge of the screen, and a lone "km/h" shows without its figure | interface (`hudNext`, `next.css`) |
 
 Also seen in the same frames: some ground in piazzas reads as one flat tile pattern over large areas.
+
+More frames from the same session (17 to 21), folded into the ranking:
+
+| # | Where | What is wrong | Likely area |
+|---|---|---|---|
+| 21 | Piazza Sempione | The Arco della Pace is drawn as a block of flats with balconies, and the two toll houses beside it as apartment towers on round bases. The worst of all: the city's triumphal arch reads as housing | landmark handling: the arch and the Caselli need their own forms, not the house builder |
+| 20 | Largo Paolo D'Ancona | Where several tram lines meet, the overhead wires cross in a tangle and the bed shows pale gaps and jagged edges; poles stand in the bed | tram wires at junctions (`tramWires`); bed edges (`roadLayer`) |
+| 19 | Viale Emilio Caldara | Zebra crossings stacked several deep and laid at odd angles across a large junction; scattered lane dashes again | junction mouths in `roadMarks` (same family as 07 and 09) |
+| 17, 18 | Via Carlo Freguglia; Via della Commenda | Wide streets read as empty asphalt fields cut by long hard shadow wedges, with stray lane dashes; flat roofs read as plain beige slabs | street width and marking density; flat-roof material |
+
+With these the order of work is: 21, 01 and 20 (the tram beds and wires), 09, 07 and 19 (the road marks), 15, 12 and 17
+(wires and shadows), then the roofs, placements and the interface.

@@ -42,7 +42,7 @@ npm run dev      # http://localhost:5190/?v=next
 npm run build    # type-check, then a static site in dist/
 ```
 
-Vite 6 needs Node.js 18, 20, or 22 and later.
+It needs Node.js 18, 20 or 22 and later, as Vite 6 does.
 
 The 3D models (`public/models/`) and photographic textures (`public/textures/`) come from third parties and are not
 in this repository, so a fresh clone will not look like these pictures. The loaders fall back to procedural cars and
@@ -136,10 +136,6 @@ km of city driving; and about 66 sharp swerves per km of straight road (`public/
 record holds 11 runs, 3,910 generations and 91.9 hours on one desktop CPU, including three later runs whose networks
 did not replace it.
 
-![Evolve in the browser: the generation figure, 30 of the 100 cars still on the road, the chart of best progress per generation, and the population spreading out behind the leading car](.github/readme/evolve.jpg)
-
-*Evolve from random weights, eight generations in, zoomed in on the leading car.*
-
 ### Rendering
 
 `?v=next` draws with three.js on WebGL 2. The shader programs the first frames need are compiled in parallel behind
@@ -182,8 +178,8 @@ Map data © OpenStreetMap contributors, under the ODbL. The textures are CC0 set
 (`public/textures/CREDITS.md`). The models are from Sketchfab under CC BY 4.0, modified: Fiat 500 x Outlaw by Subin,
 Torre Velasca by fox_emperor, Fiat Abarth 500 by Luquita, 2011 Fiat Punto by tonielpro520 and Toyota Prius 2012 by
 Doz3; the tram is JoTrain's CAF Urbos 3, under the Sketchfab Free Standard licence, repainted. The type is Bodoni
-Moda and Schibsted Grotesk, under the SIL Open Font License. The idea comes from Radu Mariescu-Istodor's Virtual
-World course; the code is written from scratch.
+Moda and Schibsted Grotesk, under the SIL Open Font License. It builds on the ideas of the
+[Virtual World](https://github.com/gniziemazity/virtual-world) project.
 
 Copyright © 2026 Vladyslav Olshevkyi. All rights reserved; see [LICENSE](LICENSE) for the terms and the third-party
 licences.

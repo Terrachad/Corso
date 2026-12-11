@@ -21,6 +21,15 @@ import { hyp } from '../sim/fmath';
 const LAMP_LIGHT = new THREE.Color(1, 0.66, 0.34), LAMP_GAIN = 14;
 /** air too deep to see through at night: the city's own light on its haze */
 const NIGHT_AIR = new THREE.Color(0.05, 0.036, 0.025);
+/**
+ * The night's own light on what no lamp reaches. It was the moon's blue (0x8fa4d8) and a navy sky (0x3b4a70): flat
+ * roofs, squares and the ground before the stations read navy, streets beyond the lamps grey dusk. The night is
+ * warm like the day: the moon through the city's haze a warm grey, the sky's light the city's own glow given back by
+ * its haze, a dark amber; the ground's bounce and the far haze warm blacks. Only the sky itself stays blue-black. Both
+ * lights a little lower than they were (moon 0.34 for 0.42, sky 0.38 for 0.5), so a street away from its lamps is
+ * night and not a grey dusk, and the lamps' pools read.
+ */
+const NIGHT_MOON = new THREE.Color(0xb59a82), NIGHT_SKY = new THREE.Color(0x4a3a2e), NIGHT_GROUND = new THREE.Color(0x1d1510), NIGHT_HAZE = new THREE.Color(0x110c09);
 
 /**
  * ?world=shafts: the sun's glow on the air is cut by the shadows near the camera (twelve reads of the shadow map a
@@ -413,15 +422,15 @@ export class Stage {
     this.uniforms.uNight.value = t;
     const d = 1 - t;
     const atm0 = this.pano ? atmosphereOf(this.lookName, L) : null;
-    this.sun.intensity = L.sunIntensity * (atm0?.sunGain ?? 1) * d + (this.pano ? 0.42 : 0.25) * t;
-    this.sun.color.setHex(L.sun).lerp(new THREE.Color(0x8fa4d8), t);
-    this.hemi.intensity = L.hemiIntensity * (atm0?.fill ?? 1) * d + (this.pano ? 0.5 : 0.22) * t;
-    this.hemi.color.setHex(L.sky).lerp(new THREE.Color(0x3b4a70), t);
-    this.hemi.groundColor.setHex(L.ground).lerp(new THREE.Color(0x15141a), t);
-    const hazeNow = new THREE.Color(L.haze).lerp(new THREE.Color(0x0c0e14), t);
+    this.sun.intensity = L.sunIntensity * (atm0?.sunGain ?? 1) * d + (this.pano ? 0.34 : 0.25) * t;
+    this.sun.color.setHex(L.sun).lerp(NIGHT_MOON, t);
+    this.hemi.intensity = L.hemiIntensity * (atm0?.fill ?? 1) * d + (this.pano ? 0.38 : 0.22) * t;
+    this.hemi.color.setHex(L.sky).lerp(NIGHT_SKY, t);
+    this.hemi.groundColor.setHex(L.ground).lerp(NIGHT_GROUND, t);
+    const hazeNow = new THREE.Color(L.haze).lerp(NIGHT_HAZE, t);
     (this.scene.fog as THREE.Fog | null)?.color.copy(hazeNow);
     if (this.edge) this.edge.haze = hazeNow;
-    if (this.air) { this.air.uniforms.get('uPanoMix')!.value = this.pano ? d : 0; this.air.uniforms.get('uGlow')!.value = (L.sunGlow ?? 0) * d; (this.air.uniforms.get('uHaze')!.value as THREE.Color).setRGB(...L.horizon, THREE.LinearSRGBColorSpace).multiplyScalar(1.5).lerp(this.far?.mesh ? NIGHT_AIR : new THREE.Color(0x0c0e14), t); this.air.setLamps(LAMP_FIELD.texture, LAMP_FIELD.box, this.lampNow.copy(LAMP_LIGHT).multiplyScalar(LAMP_GAIN * t)); }
+    if (this.air) { this.air.uniforms.get('uPanoMix')!.value = this.pano ? d : 0; this.air.uniforms.get('uGlow')!.value = (L.sunGlow ?? 0) * d; (this.air.uniforms.get('uHaze')!.value as THREE.Color).setRGB(...L.horizon, THREE.LinearSRGBColorSpace).multiplyScalar(1.5).lerp(this.far?.mesh ? NIGHT_AIR : NIGHT_HAZE, t); this.air.setLamps(LAMP_FIELD.texture, LAMP_FIELD.box, this.lampNow.copy(LAMP_LIGHT).multiplyScalar(LAMP_GAIN * t)); }
     this.bloom.intensity = this.bloomAllowed ? Math.max(t, L.name === 'Ora blu' ? 0.6 : 0, L.glare ?? 0) * 1.4 : 0;
     this.ao.configuration.intensity = L.aoIntensity * d + 1.2 * t;
     this.grade.set(L.grade, t, this.next);

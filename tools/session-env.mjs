@@ -32,9 +32,11 @@ export const CURRENT = 'session2';
 //   other trip across tram tracks, inputs 14-15 from an ACC radar on the predicted path (RADAR=path) instead of
 //   fading them out: fading to 0.9 alone raised cand3's crashes 40% and close calls 4x, while the ACC radar drives
 //   the same (research/driving/plan/stage-b-prep.md).
+// Session 3 prices hanging back at 1.5 instead of 1 in every arm (research/driving/session2/review.md, the proposal
+// for session 3). The second yardstick is read from the tracked copy of session 2's cand3.
 const stageB = {
-  ...SESSIONS.session2, POP: '64', THREADS: '4', VAL_BASE: '2900000',
-  INIT_FROM: 'research/driving/session2/ckpt.json', REF2: 'research/driving/session2/review/cand-3.json',
+  ...SESSIONS.session2, POP: '64', THREADS: '4', VAL_BASE: '2900000', LAG: '1.5',
+  INIT_FROM: 'research/driving/session2/ckpt.json', REF2: 'research/driving/session2/cand-3.json',
 };
 export const ARMS = {
   b0: { ...stageB, DIR: 'research/driving/stageB/b0', SEED: '9301' },

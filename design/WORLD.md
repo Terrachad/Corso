@@ -1079,3 +1079,44 @@ tagged historic, that has any of
 29 buildings in the map. All three builders (`buildingsNext.ts`, the older `build.worker.ts`, the far city's
 `farCityBuild.ts`) draw such a building with the towers' curtain wall, whatever its height, as they do a tower
 (style 3) or anything over 45 m. A church or a castle never gets one.
+
+### The Centrale's portico (`src/city/buildingsNext.ts`, `src/render/look/bareGlsl.ts`)
+
+Read back from the builder run headless (the walls' second facade attribute, vertex by vertex), two faults:
+
+- **The wrong front.** The front was taken on the hall (building 12443), whose face over Piazza Duca d'Aosta stands
+  26 to 38 m behind the front block (12441, same name). Its ground was probed from 30 m on, where the front block's
+  recessed sides (26 to 28 m deep) leave it open: 11 of 12 probes open, and 215 m long against the block's 176 m, it
+  won. The portico was coded on that hidden wall. The probes now start at 8 m, and the front is the block's face.
+  The portico stands in the middle of the block that stands 2 to 12 m proud of the front over its middle (the
+  Centrale's, 11 m proud, 51 m wide), the most proud one when several do; the pavilions stand at the block's ends.
+- **The measure along a wall.** The shader measured along each wall by that wall's own tangent from the world's
+  origin. The Centrale's front is fourteen edges whose normals differ by up to 5 degrees; 2 km from the origin, two
+  edges meeting at one corner measured 3.4 and -42.9 there. Every joint cut an arch in two or set two windows side
+  by side (`round2/r5-portico-1`), and the portico's middle fell on one edge's measure only. A grand hall's wall now
+  carries, in its second facade attribute's third value, what turns its own measure into its straight run's (edges
+  turning under 8 degrees from the one before and 14 from the run's first), from the run's middle; on the front, past
+  100,000, the front's, from the portico's middle. Checked headless: every joint of a run agrees within 0.2 m; three
+  joints between two buildings' walls (a wing against the hall) do not, being two runs.
+- **The front's bays** stand evenly either side of the portico (a pier of 4.6 m between); windows over the portico in
+  the same storeys as the rest, three to an arch, from the first storey clear of its heads; in the loggia a glazed
+  door 3.2 by 6 m in a stone surround in each arch, lit warm at night. A pavilion's faces are measured from their
+  own middles.
+
+Frames (`review/r13/`, 1891 x 884, look `afternoon`): `before/r13b-portico-wide` and `round2/r5-portico-wide` |
+`r13a-portico-wide`; `before/r13b-portico-eye` | `r13a-portico-eye` (18 m up); at eye height, 1.7 m in the piazza,
+`r13a-portico-eye-far` (90 m), `-near` (40 m), `-oblique`. The eye-height stills hold the camera where the follow rig
+cannot go (it keeps its polar under 1.36): `review/r13/eye.js` wraps the rig's update for one still.
+
+### The train shed (`buildingsNext.ts`, `src/render/look/wallsGlsl.ts`, style 24)
+
+A roof on posts of 20,000 m2 and more within 40 m of a grand hall, its outline within a tenth of its oriented
+rectangle and twice as long as wide, is a train shed (the Centrale's, 161 by 343 m, no height in the map); a roof on
+posts of that shape lying along it, a long side within 4 m of one of its own, is part of it (its outer vaults, 22 and
+25 m across, 190 m long, tagged 15 m). Each stands as barrel vaults along the tracks: springing 6 m up, a circular
+segment rising 0.38 of its span, or to the map's height for a single vault; a shed over 90 m across stands on three,
+the middle one 1.6 times as wide as its neighbours (45, 72 and 45 m; the middle 33 m high). Inside and outside faces,
+each end framed by an iron band 1.4 m deep; 416 vertices in all. The shader: iron ribs every 14.4 m (widening to a
+pixel from afar), purlins every 2.6 m of arc, glass over the middle half of each arc in 1.2 m panes, zinc either
+side, the glass lit from under at night. Frames: `before/r13b-centrale-300` | `r13a-centrale-300`; `r13a-shed-end`,
+`r13a-shed-low`. Not seen at night yet.

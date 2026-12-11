@@ -964,3 +964,65 @@ Sempione, Largo Quinto Alpini). One run each; the kerbside cars laid afresh send
 Before: position b0b66d31, index bad07e75, surf 7d487513, color b931ef57, outline ec67cbd3. After: position a83d44f4,
 index 9e048fd0, surf 4480368f, color 8be151a5, outline f432fddf (Quadrio's and Pepe's moved roadways). Pavement,
 kerb and bed meshes sound, none in a ramp.
+
+## Eleventh sitting (2026-12-11): the haze over the map's edge, the railway's stations
+
+Branch `world-fit`, on `main` at d55b57e. Two faults named after the Bussa round: Porta Garibaldi's station looked
+like an ordinary building, and the map's edge no longer faded into haze. Frames in `review/` (1891 x 884): the
+edge as `fog-a-*` (before) and `fog-c-*`, `fin/fog-d-*` (after, the review look and the app's own); the stations as
+`stations/st-a-*` (before) and `fin/st-f-*`, `fin/st-fn-*` (after, day and night); the search as `bisect/`.
+
+### The haze (`src/render/sky.ts`, the air pass)
+
+Found by frames, not by reasoning. The performance switches (`?districts=0`, `?batches=0`, `?cull=-reach`,
+`?govern=0`) changed nothing at the edge; the same five cameras on older commits (a side worktree, the current
+harness) put the loss between 622afbf, hazed from 2,500 m, and b3575da, "Light the blue hour and the night", clear.
+The air pass's uniforms read the same on both; the commit had made the low street mist thin faster with height (11
+m, was 30 m), and the pass integrated haze and mist as the density at the camera times a growth along the ray. From
+a camera about a kilometre up, a ray down to the street grew past what a float holds (exp(159)), the product came
+out undefined, and the whole haze dropped: the city stood hard and clear from the City view (2,700 m), the edge
+included, and blue at night. Set live in the page, the older mist brought the haze back (`fog-m-*`). The integral
+now takes the density at the ray's two ends, whose exponents are never positive. The street, 300 m and 1,200 m
+views are as they were (no overflow there); from 2,500 m and the City view the edge fades into haze again, warm at
+night (`fin/fog-d-*`). 39d3ba2 itself had replaced the cloud bank the map once ended in with the far city and the
+air: what comes back is that air, not the bank.
+
+### Stations (`tools/build-map.mjs`, `src/city/buildingsNext.ts`, `src/render/look/bareGlsl.ts`)
+
+- **Names.** The extract has no station nodes; `tools/fetch-stations.mjs` keeps the railway's stations in the
+  map's box (`data-raw/stations.json`, OpenStreetMap). A `building=train_station` takes the name of the nearest
+  station within 250 m (the underground's left out): Milano Porta Garibaldi (two buildings), Milano Cadorna, Milano
+  Centrale; Porta Genova's, closed, finds none.
+- **Roofs.** Every station building is flat-roofed (Porta Genova's was the one left pitched). A grand station hall,
+  10,000 m2 and more with its levels given and no height, has storeys of 7.5 m: the Centrale from 14.4 to 30 m. Its
+  plain neighbours (`building=yes`, a quarter of their corners within 3 m of it) are its wings: its front block
+  (21.6 m guessed, now 30 m) and its two side blocks. Nothing else changed roof or height (listed against the map
+  before).
+- **A station** (Porta Garibaldi's two, Cadorna, Porta Genova) is drawn in white concrete and clear glass, its
+  storeys' count standing for the variant: a stone plinth, the hall glazed to 5 m with mullions every 1.6 m and a
+  transom, ribbon windows between white spandrels above, a flat parapet; no relief (no shutters, balconies or
+  awnings); lit warm through the glass at night. Its front is the wall under its own canopy (a compact roof on
+  posts before it, not a platform's), else over a square, else the most open; where it has no canopy of its own a
+  white slab 4.5 m deep is added over the middle of the front (the low Garibaldi building, Cadorna, Porta Genova),
+  and the name is lettered once per station, on its largest building: on the roof over the front, or under the
+  parapet where its own canopy stands before it (Porta Garibaldi, `fin/st-f-garibaldi-under`).
+- **A grand hall** (the Centrale and its wings) is pale stone in 0.6 m courses, rusticated below 6 m, a row of
+  arched bays 4.8 m wide every 9 m with iron and glass in them, rows of windows over them, a cornice; lit warm at
+  night.
+- **The far city** (`src/render/world/farCityBuild.ts`) stood a prism for every mapped building under the real
+  blocks; a roof on posts has only its thin roof, so its prism stood as a solid block (the canopy on Porta
+  Garibaldi's square, the platform roofs, the Centrale's shed). Roofs on posts are left out of the prisms; from
+  1,200 m the yard's roofs still show, with and without the districts (`fin/can-*`).
+- Programs: 103 at ready; the review look's switch compiles the same 15 as before, no more. Page audit 4
+  (panettone 1, contact wire 2, parked car 1), the lighter tier and the plain app 1 each, as before; the checker's
+  counts and the ground's hashes unchanged.
+
+### Left
+
+- **The Centrale** reads as a monumental stone hall, not its own building: no central portico, no sculpture, and
+  its shed (54,502 m2 of roof, no height in OSM) is a flat slab 5 m up where five iron and glass vaults stand.
+- **Porta Genova**, closed and nineteenth-century, is drawn as a modern station; **Cadorna**'s low hall was not
+  seen close (the camera before its front stood in a house).
+- **The lighter tier and the plain app** build houses with the older builder: their stations still read as houses.
+- **Station names** come from an Overpass instance (`tools/fetch-stations.mjs` lists three); one answered a request
+  without a client name with a ban notice, and the request with one.

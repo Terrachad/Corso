@@ -1075,9 +1075,10 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK): {
       }
       const tri = earcut(flat, holesIdx, 2);
       // (a roof the map gives as flat, flag 64, in gravel or metal like a modern block's, not terracotta)
-      const mat = P.sacred ? 23 : P.tall || style === 2 || P.isPart || P.flags & 64 ? (rand(bi + 19) < 0.7 ? 22 : 23) : 21;
+      // (the Duomo's terraces are marble slabs, as its nave's roof)
+      const mat = P.cathedral ? 22 : P.sacred ? 23 : P.tall || style === 2 || P.isPart || P.flags & 64 ? (rand(bi + 19) < 0.7 ? 22 : 23) : 21;
       const base = A.p.n / 3;
-      const roofTint = mat === 21 ? tileCol : FLAT_ROOFS[Math.floor(rand(bi + 9) * FLAT_ROOFS.length)];
+      const roofTint: [number, number, number] = P.cathedral ? [228, 224, 214] : mat === 21 ? tileCol : FLAT_ROOFS[Math.floor(rand(bi + 9) * FLAT_ROOFS.length)];
       for (let k = 0; k < flat.length / 2; k++) v(flat[k * 2], h, flat[k * 2 + 1], 0, 1, 0, roofTint, flat[k * 2], flat[k * 2 + 1], seed, mat);
       pushUp(A.idx, tri, flat, base);
       tris += tri.length / 3;

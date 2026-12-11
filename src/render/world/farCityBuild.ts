@@ -105,6 +105,16 @@ export interface FarCity {
   counts: { mapped: number; blocks: number; trees: number; triangles: number };
 }
 
+/** (x, z) inside the outline of `len` points from `start` in the coordinates (decimetres) */
+function inside(K: ArrayLike<number>, start: number, len: number, x: number, z: number) {
+  let r = false;
+  for (let k = 0, j = len - 1; k < len; j = k++) {
+    const xk = K[(start + k) * 2] / 10, zk = K[(start + k) * 2 + 1] / 10, xj = K[(start + j) * 2] / 10, zj = K[(start + j) * 2 + 1] / 10;
+    if ((zk > z) !== (zj > z) && x < ((xj - xk) * (z - zk)) / (zj - zk) + xk) r = !r;
+  }
+  return r;
+}
+
 export function buildFarCity(f: CityFile): FarCity {
   const P = new F32(), C = new U8(), N = new U8(), I = new U32();
   let nv = 0;
@@ -135,7 +145,11 @@ export function buildFarCity(f: CityFile): FarCity {
     const start = B.rings[i], outerLen = B.rings[i + 1], hc = B.rings[i + 2];
     const lens = [outerLen, ...B.rings.slice(i + 3, i + 3 + hc)];
     i += 3 + hc;
-    const h = B.height[bi] / 10, mh = B.minHeight[bi] / 10;
+    let h = B.height[bi] / 10;
+    const mh = B.minHeight[bi] / 10;
+    // (the Duomo's outline is its outer aisles, 26 m: the nave and the inner aisles stand over it only in the city's
+    // own mesh, src/city/buildingsNext.ts, CATH_H. At the map's 45 m its prism stood above them as a white block)
+    if (B.wall[bi] === 0xece6dc && h > 26 && f.landmarks.some(([name, lx, lz]) => name.startsWith('Duomo') && inside(K, start, outerLen, lx / 10, lz / 10))) h = 26;
     for (let k = 0; k < outerLen; k++) {
       // (its outline, a point every few metres)
       const j = (k + 1) % outerLen, ax = K[(start + k) * 2] / 10, az = K[(start + k) * 2 + 1] / 10, bx = K[(start + j) * 2] / 10, bz = K[(start + j) * 2 + 1] / 10;

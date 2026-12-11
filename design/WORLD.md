@@ -1120,3 +1120,60 @@ each end framed by an iron band 1.4 m deep; 416 vertices in all. The shader: iro
 pixel from afar), purlins every 2.6 m of arc, glass over the middle half of each arc in 1.2 m panes, zinc either
 side, the glass lit from under at night. Frames: `before/r13b-centrale-300` | `r13a-centrale-300`; `r13a-shed-end`,
 `r13a-shed-low`. Not seen at night yet.
+
+### Hung lamps before the follow camera (`src/render/models/streetKit.ts`)
+
+A lamp hung over a tram street hangs at the follow camera's height (`tour/tour-day-edge-w-st`, the Corso Magenta
+frame of the README). A hung lamp (the tall batch's `hung_lamp` part, `KIT_CLEAR`) now thins out by the cutaway's
+ordered dither from 13 to 9 m from the camera, and within 1.8 to 3 m of the line from the camera to the car (the
+`uFocus` the facades' cutaway keeps in sight), its whole copy at once, measured at its hanging point in the vertex
+shader; its shadow stays (the depth material is untouched). Frames: `r13/pair-lamp-edge-w-st` (before over after:
+the lamp at the upper right is gone, the lamps down the street stay).
+
+### The follow camera out of the houses (`src/render/cameraClear.ts`, `src/render/cameraRig.ts`)
+
+The city's walls (`build.occluders`: every wall standing on the ground, as drawn, with its top) in cells of 8 m.
+
+- **Pulled in.** Where a wall stands on the line from the car (1.2 m up) to the camera, below the line, the camera
+  comes in along it to 1.5 m short of the wall (and so lower). Lines turned 6 and 12 degrees either side ask for
+  three fifths and a fifth of that, so a wall coming toward the line draws the camera in by degrees.
+- **Kept clear.** From every wall that reaches within a metre of its height, the camera keeps 3.4 m on plan (a
+  balcony or an awning stands 1.2 to 1.5 m out), pushed straight out from where it was nearest; in a street under
+  7 m it stands in the middle.
+- **Smooth.** The rig takes the offset with a critically damped spring (smooth time 0.28 s in, 0.6 s out; the
+  speed never jumps). Measured in the page, 20 s of driving stepped at 30 frames a second from four places, the
+  largest change of the camera's step from one frame to the next: Via Manzoni 0.074 m (0.02 without the rule),
+  the narrow street at 150, 300 0.107 m (0.014), Corso Magenta 0.013 (0.015), the west edge 0.010 (0.010). A first
+  take eased the offset directly and jumped 3 to 4 m in a frame where a corner cut the line of sight.
+- Only while following, under 300 m: the review views by `cam` and from the side are as they were. Evolve uses the
+  same rig: brought low, it keeps out of the fronts the same way.
+
+Frames, before over after: `r13/pair-cam-manzoni-st` (the camera stood against the balconies, dithered by the
+cutaway; now in the street, lower and nearer), `pair-cam-narrow-st` (a dithered block of balcony filled the upper
+left; now the balconies and awnings read whole), `pair-cam-t-st` (a side view: unchanged).
+
+### Trams, ghost cars, the beacon
+
+- **Trams** (`src/sim/trams.ts`, `headway`; the app sets 180 m in `main.ts`, the trainer and the tools keep 0). A
+  tram running behind another the same way (within 6 m of the line ahead of its front, headings within 32 degrees)
+  eases off to stand no nearer than a third of the headway behind its rear; out of sight (past `hideBeyond`), one
+  within two thirds of it leaves and appears elsewhere; none appears within the headway of another. In the page, two
+  minutes of driving from A, the gaps behind the nearest same-way tram ahead: 8, 8, 8, 83, 95, 201 m before (three
+  queued nose to tail, eight of ten trams within 300 m of the car); none within 400 m after, four within 300 m.
+  Evolve, a minute and three on: 17 and 62 m before, none after. Frames: `r13/pair-trams` (before: four trams nose
+  to tail on one street).
+- **Ghost cars** (`main.ts`, `drawCars`): drawn at most two to a spot of 2.5 m, and none within 2.5 m of the
+  followed car: a generation sets off together, and its translucent cars summed to an opaque orange fan on the
+  leader (`r13/e/r13e-evolve-start`; after, a different trip, `r13/f/r13f-evolve-start`).
+- **The beacon** (`src/render/overlays.ts`): its 140 m column thins to a seventh as the view steepens from 17 to 44
+  degrees down; the ring and dot at its foot stay. The slab was seen in the city view (README `city.jpg`, by the
+  Duomo); in the 450 m and 900 m stills here it was faint before and is fainter now (`r13/e|f/r13?-beacon-*`).
+
+### Milestone (items 0 to 4)
+
+Commits on `world-fit`: 4c65c73 (the modern-office rule written down), 74fc61f (stills saved lower-cased: the hero
+views' captures were refused by the review server, whose names are `[a-z0-9-]`, with an empty 403, so `shot` said
+nothing; they now save as `tour-day-a-st` and a refusal says NOT SAVED), ca8d0c9 (the Centrale's front and portico),
+145620a (the train shed), 6223893, 28a5945 (hung lamps), f9608a8 (the camera out of the houses), 2ff2fc5 (trams),
+e7e41e9 (ghosts), e415cb0 (beacon). Checks: the map check's findings are those of the start (`r13/check-map-*.log`),
+the pavement check's hashes unchanged; the page audit 4 (panettone 1, contact wire 2, parked car 1), as before.

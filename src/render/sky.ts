@@ -149,12 +149,14 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth,
   vec3 ray = world - uCamPos;
   float dist = length(ray);
   vec3 dir = ray / max(dist, 1e-3);
-  // haze that thins exponentially with height, integrated along the ray
-  float a = uDensity * exp(-uFall * max(uCamPos.y, 0.0));
+  // haze that thins exponentially with height, integrated along the ray: the density at the ray's two ends, so no
+  // exponent is ever positive (as the density at the camera times a growth along the ray, a high camera's ray down to
+  // the street overflowed in the low mist, exp(159), and the whole haze came out undefined: none from 1 km up)
+  float y0 = max(uCamPos.y, 0.0), y1 = max(world.y, 0.0);
   float dy = dir.y * dist * uFall;
-  float od = a * dist * (abs(dy) > 1e-3 ? (1.0 - exp(-dy)) / dy : 1.0) + uHigh * dist;
+  float od = uDensity * (abs(dy) > 1e-3 ? (exp(-uFall * y0) - exp(-uFall * y1)) / (uFall * dir.y) : exp(-uFall * y0) * dist) + uHigh * dist;
   float my = dir.y * dist * uMist.y;
-  od += uMist.x * exp(-uMist.y * max(uCamPos.y, 0.0)) * dist * (abs(my) > 1e-3 ? (1.0 - exp(-my)) / my : 1.0);
+  od += uMist.x * (abs(my) > 1e-3 ? (exp(-uMist.y * y0) - exp(-uMist.y * y1)) / (uMist.y * dir.y) : exp(-uMist.y * y0) * dist);
   float f = 1.0 - exp(-od);
   // (nothing is drawn past the far edge: the air is closed just inside it)
   f = max(f, smoothstep(uEdge.x, uEdge.y, length(ray.xz)));

@@ -76,6 +76,9 @@ interface Prep {
 }
 
 interface Site { start: number; outerLen: number; holeLens: number[]; bi: number }
+/** a part of a train shed: its vaults run along (ux, uz) from a0 to a1, and stand side by side between the `cuts`
+ *  across (measured along (-uz, ux)); `tagged`: its height in the map, 0 where none is given */
+interface Shed { ux: number; uz: number; a0: number; a1: number; cuts: number[]; tagged: number }
 
 class Sites {
   list: Site[] = [];
@@ -271,6 +274,78 @@ class Sites {
     }
     this.grandFronts.set(name, best);
     return best;
+  }
+  private sheds: Map<number, Shed> | null = null;
+  /**
+   * A grand station's train shed, as vaults of iron and glass in place of the flat roof a roof on posts gets. The shed:
+   * a roof on posts of 20,000 m2 and more, within 40 m of a grand hall, its outline within a tenth of its oriented
+   * rectangle and twice as long as it is wide (the Centrale's, 161 by 343 m, no height in the map). Its parts: roofs
+   * on posts of that shape lying along it, a long side within 4 m of one of its own (the Centrale's two outer vaults,
+   * 22 and 25 m across, tagged 15 m). The vaults run along the tracks; a shed over 90 m across stands on three, the
+   * middle one 1.6 times as wide as its neighbours (161 m: 45, 72, 45).
+   */
+  shed(bi: number): Shed | null {
+    if (!this.sheds) {
+      this.sheds = new Map();
+      const B = this.f.buildings, C = B.coords;
+      const ringOf = (s: Site) => {
+        const r: Ring = { x: [], z: [] };
+        for (let k = 0; k < s.outerLen; k++) { r.x.push(C[(s.start + k) * 2] / 10); r.z.push(C[(s.start + k) * 2 + 1] / 10); }
+        return r;
+      };
+      const halls = [...this.grandOf.keys()].map((gb) => ringOf(this.list[gb]));
+      if (!halls.length) return null;
+      type Cand = { bi: number; r: Ring; area: number; ux: number; uz: number; a0: number; a1: number; b0: number; b1: number };
+      const cands: Cand[] = [];
+      for (const s of this.list) {
+        if ((B.kind[s.bi] & 7) !== 5) continue;
+        const r = ringOf(s), n = r.x.length, area = Math.abs(signedArea(r));
+        if (area < 2000) continue;
+        let best: Cand | null = null, ba = Infinity;
+        for (let k = 0; k < n; k++) {
+          const dx = r.x[(k + 1) % n] - r.x[k], dz = r.z[(k + 1) % n] - r.z[k], l = Math.hypot(dx, dz);
+          if (l < 1) continue;
+          const ux = dx / l, uz = dz / l;
+          let a0 = Infinity, a1 = -Infinity, b0 = Infinity, b1 = -Infinity;
+          for (let j = 0; j < n; j++) {
+            const a = r.x[j] * ux + r.z[j] * uz, b = -r.x[j] * uz + r.z[j] * ux;
+            a0 = Math.min(a0, a); a1 = Math.max(a1, a); b0 = Math.min(b0, b); b1 = Math.max(b1, b);
+          }
+          if ((a1 - a0) * (b1 - b0) < ba) { ba = (a1 - a0) * (b1 - b0); best = { bi: s.bi, r, area, ux, uz, a0, a1, b0, b1 }; }
+        }
+        if (!best || area / ba < 0.9) continue;
+        // (the long side along the first axis: the tracks')
+        if (best.b1 - best.b0 > best.a1 - best.a0) best = { ...best, ux: -best.uz, uz: best.ux, a0: best.b0, a1: best.b1, b0: -best.a1, b1: -best.a0 };
+        if (best.a1 - best.a0 >= 2 * (best.b1 - best.b0)) cands.push(best);
+      }
+      const plan = (c: Cand, ux: number, uz: number, spans: number[]): Shed => {
+        // (measured in the shed's own frame: along ux, uz and across its normal)
+        let a0 = Infinity, a1 = -Infinity, b0 = Infinity, b1 = -Infinity;
+        for (let j = 0; j < c.r.x.length; j++) {
+          const a = c.r.x[j] * ux + c.r.z[j] * uz, b = -c.r.x[j] * uz + c.r.z[j] * ux;
+          a0 = Math.min(a0, a); a1 = Math.max(a1, a); b0 = Math.min(b0, b); b1 = Math.max(b1, b);
+        }
+        const w = b1 - b0, total = spans.reduce((p, q) => p + q, 0);
+        const cuts = [b0];
+        for (const s of spans) cuts.push(cuts[cuts.length - 1] + (s / total) * w);
+        const tagged = (B.kind[c.bi] & 8) === 0 ? B.height[c.bi] / 10 : 0;
+        return { ux, uz, a0, a1, cuts, tagged };
+      };
+      for (const m of cands) {
+        if (m.area < 20000 || !halls.some((q) => m.r.x.some((x, j) => this.within(q, x, m.r.z[j], 40)))) continue;
+        const wide = m.b1 - m.b0 > 90;
+        this.sheds.set(m.bi, plan(m, m.ux, m.uz, wide ? [5, 8, 5] : [1]));
+        for (const p of cands) {
+          if (p === m || Math.abs(p.ux * m.ux + p.uz * m.uz) < 0.99) continue;
+          // (its across range in the shed's frame touches the shed's, and the two overlap along it)
+          const pp = plan(p, m.ux, m.uz, [1]);
+          const pb0 = pp.cuts[0], pb1 = pp.cuts[1];
+          const touch = Math.abs(pb0 - m.b1) < 4 || Math.abs(pb1 - m.b0) < 4;
+          if (touch && pp.a1 > m.a0 && pp.a0 < m.a1) this.sheds.set(p.bi, pp);
+        }
+      }
+    }
+    return this.sheds.get(bi) ?? null;
   }
   /**
    * The front of a station, where its name goes, and its canopy where it has none of its own: of the walls of its
@@ -512,6 +587,52 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK): {
       tris++;
     };
     const Z4 = [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]];
+
+    const shed = P.canopy ? S.shed(bi) : null;
+    if (shed) {
+      // ---- a train shed: barrel vaults of iron and glass along the tracks, springing 6 m up, their rise 0.38 of their
+      // span (the Centrale's middle vault, 72 m across, 33 m high), or up to the height the map gives a single vault;
+      // each end framed by an iron band 1.4 m deep. Drawn outside and in: the shader (style 24) lays the ribs and the glass
+      const { ux, uz, a0, a1, cuts } = shed, vx = -uz, vz = ux, Y0 = 6, D = 1.4;
+      const zinc: [number, number, number] = [120, 122, 124];
+      const at = (a: number, b: number, y: number) => [ux * a + vx * b, y, uz * a + vz * b];
+      // (a quad with a normal at each corner; wound to face the way its normals do)
+      const face = (p: number[][], n: number[][], fc: number[][], fw: number, c: [number, number, number]) => {
+        const ids = p.map((q, k) => v(q[0], q[1], q[2], n[k][0], n[k][1], n[k][2], c, fc[k][0], fc[k][1], fc[k][2], fw));
+        const e1 = [p[1][0] - p[0][0], p[1][1] - p[0][1], p[1][2] - p[0][2]], e2 = [p[2][0] - p[0][0], p[2][1] - p[0][1], p[2][2] - p[0][2]];
+        const g = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]];
+        const m = [0, 1, 2].map((d) => n[0][d] + n[1][d] + n[2][d] + n[3][d]);
+        if (g[0] * m[0] + g[1] * m[1] + g[2] * m[2] >= 0) A.idx.quad(ids[0], ids[1], ids[2], ids[3]); else A.idx.quad(ids[0], ids[3], ids[2], ids[1]);
+        tris += 2;
+      };
+      for (let j = 0; j + 1 < cuts.length; j++) {
+        const s = (cuts[j + 1] - cuts[j]) / 2, cc = (cuts[j] + cuts[j + 1]) / 2;
+        const rise = cuts.length === 2 && shed.tagged > Y0 + s * 0.4 ? shed.tagged - Y0 : 0.76 * s;
+        const R = (s * s + rise * rise) / (2 * rise), yc = Y0 + rise - R, th = Math.asin(Math.min(1, s / R));
+        const N = Math.max(6, Math.min(20, Math.round(s / 2)));
+        const xs: number[] = [], ys: number[] = [], ns: number[][] = [], cs: number[] = [];
+        for (let i = 0; i <= N; i++) {
+          const t = -th + (2 * th * i) / N;
+          xs.push(cc + R * Math.sin(t)); ys.push(yc + R * Math.cos(t));
+          ns.push([vx * Math.sin(t), Math.cos(t), vz * Math.sin(t)]);
+          cs.push(i === 0 ? 0 : cs[i - 1] + Math.hypot(xs[i] - xs[i - 1], ys[i] - ys[i - 1]));
+        }
+        const arc = cs[N];
+        for (let i = 0; i < N; i++) {
+          const p = [at(a0, xs[i], ys[i]), at(a1, xs[i], ys[i]), at(a1, xs[i + 1], ys[i + 1]), at(a0, xs[i + 1], ys[i + 1])];
+          const fc = [[0, cs[i], arc], [a1 - a0, cs[i], arc], [a1 - a0, cs[i + 1], arc], [0, cs[i + 1], arc]];
+          const n = [ns[i], ns[i], ns[i + 1], ns[i + 1]];
+          face(p, n, fc, 24, zinc);
+          face(p, n.map((q) => [-q[0], -q[1], -q[2]]), fc, 24, zinc);
+          // its ends' iron bands, faced both ways
+          for (const [a, sg] of [[a0, -1], [a1, 1]] as const) {
+            const q = [at(a, xs[i], ys[i]), at(a, xs[i + 1], ys[i + 1]), at(a, xs[i + 1], ys[i + 1] - D), at(a, xs[i], ys[i] - D)];
+            for (const k of [sg, -sg]) face(q, [0, 1, 2, 3].map(() => [ux * k, 0, uz * k]), Z4, 23, IRON);
+          }
+        }
+      }
+      continue;
+    }
 
     if (P.canopy) {
       const top = h, bottom = Math.max(mh, h - 0.3);

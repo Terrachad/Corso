@@ -590,10 +590,28 @@ export const WALLS_COLOR = /* glsl */ `#include <color_fragment>
       gRough = clamp(t.rough + 0.1 * (1.0 - nearT), 0.65, 1.0);
     } else if (kind < 22.5) {
       diffuseColor.rgb *= weather * (0.95 + 0.08 * (1.0 - smoothstep(0.25, 0.5, fwM * 2.7)) * (rnoise(vWorld.xz * 2.7) - 0.5));
-    } else {
+    } else if (kind < 23.5) {
       float seam = fract(vWorld.x / 0.6);
       float fw2 = fwidth(vWorld.x / 0.6);
       diffuseColor.rgb *= weather * (1.0 - 0.12 * (1.0 - smoothstep(0.0, 0.08 + fw2, seam)) * (1.0 - smoothstep(0.2, 0.5, fw2)));
       gRough = 0.5; gMetal = 0.5;
+    } else {
+      // a train shed's vault (src/city/buildingsNext.ts): c.x metres along it, c.y along its arc from the springing,
+      // vFacade.z the whole arc. Iron ribs every 14.4 m, purlins every 2.6 m of arc, glass over the middle half of the
+      // arc in panes 1.2 m wide, zinc either side; the glass lit from under at night. A rib widens to a pixel from
+      // afar instead of going; the finer iron gives way to its mean
+      float fwV = max(fwidth(c.x), fwidth(c.y));
+      float keepV = 1.0 - smoothstep(0.15, 0.6, fwV);
+      float rib = 1.0 - smoothstep(0.3, 0.3 + fwV, abs(fract(c.x / 14.4 + 0.5) - 0.5) * 14.4);
+      float pur = (1.0 - smoothstep(0.05, 0.05 + fwV, abs(fract(c.y / 2.6 + 0.5) - 0.5) * 2.6)) * keepV;
+      float bar = (1.0 - smoothstep(0.03, 0.03 + fwV, abs(fract(c.x / 1.2 + 0.5) - 0.5) * 1.2)) * keepV;
+      float ac = c.y / max(vFacade.z, 1.0);
+      float glassV = smoothstep(0.24, 0.26, ac) * (1.0 - smoothstep(0.74, 0.76, ac));
+      float ironV = max(rib, max(pur, bar * glassV));
+      vec3 zincV = vec3(0.3, 0.31, 0.31) * weather;
+      diffuseColor.rgb = mix(mix(zincV, vec3(0.05, 0.055, 0.06), glassV), vec3(0.035, 0.034, 0.033), ironV);
+      float paneV = glassV * (1.0 - ironV);
+      gRough = mix(0.5, 0.08, paneV); gMetal = mix(0.4, 0.0, paneV);
+      gEmit += vec3(1.0, 0.8, 0.55) * 0.08 * paneV * uNight;
     }
   }`;

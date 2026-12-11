@@ -1243,3 +1243,27 @@ map check and pavement check as at the start.
   (`r13a-shed-end`, `r13a-shed-low`, bottom left).
 - The beacon's slab was not reproduced in a still before the fix (only in the README's city frame).
 - Not done: the lighter tier and the plain app use the older builder: none of the landmark work is there.
+
+### Closing checks (after a review of the above)
+
+- **The Duomo's far block.** The far city stood its prism at the map's 45 m, and in the 300 m views it rose over the
+  stepped aisles and nave as one white block (the first take's frames, `r13/i/`, show its walls carrying on above the
+  aisles' cornice). The far prism now stands at 26 m (`farCityBuild.ts`), and the terraces are the nave roof's pale
+  slabs. `r13/sheet-duomo.jpg` (before, after: from the west, from the south-east, at eye height) is the state now;
+  `r13/crop-duomo-pair.jpg` shows the two takes.
+- **The camera's clearance** acts under 45 m only, and a wall pulls the camera in only where it reaches within a metre
+  of the camera's height. Over 20 s from Via Manzoni and the narrow street at 150, 300: no pull at Evolve's 170 m nor
+  Drive's 60 m; at the chase camera 309 and 137 frames pulled, the largest frame-to-frame change of the camera's step
+  0.145 and 0.107 m; brought to 30 m, 0.27 m. The opening descent was not filmed.
+- **Historic palazzi** no longer take the plain modern front (style 2) and its gravel roof: one by Cordusio went from
+  tiles to gravel when it stopped being a fortress (`r13/sheet-cordusio.jpg`). This touches every historic house that
+  drew style 2, not only the 35.
+- **Via Torino**, the follow camera on the street itself (four places, `r13/sheet-viatorino.jpg`): the span wires run
+  from facade to facade, some at a slant where their anchors stand far apart along the street. No single wire across
+  the frame stands out; without the frame it was reported in, not traced.
+- **Every pair looked at**: `r13/contact-00.jpg` to `-07.jpg` (62 pairs, labelled; before left). Besides what is
+  written above: the hero views, the edges, Aulenti, Brera, Buenos Aires, the Darsena and Sempione are unchanged; at
+  night the Centrale, its piazza and the narrow streets lose their blue; the Castello's towers are darker with crowns.
+- **At HEAD**: map check findings and pavement hashes as at the start (`r13/check-map-end.log`,
+  `check-pavement-end.log`); page audit 4 at every load. The desk lock is free, the review server down, no stash.
+- Commits on `world-fit` since b339b69 were rewritten once (unpushed) to bring three subjects to 50 characters.

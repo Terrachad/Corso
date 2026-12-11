@@ -6,6 +6,9 @@
 //   node tools/perf/live-bench.mjs <query> <jobs.json> <out.json>   (e.g. "v=next" tools/perf/jobs-default.json review/live.json)
 //     query: the page's query string, e.g. "v=next" or "v=next&cull=0"
 //     jobs.json: [{ "name": "...", "expr": "<JS evaluated in the page, may return a promise>", "timeoutS": 120 }]
+//     A job with "file" also saves the window as shown, interface included (.png or .jpg), once its expression has
+//     resolved or "shotAtS" seconds after the page was ready. A job with "clip": { "seconds", "dir" } records the
+//     window's frames for that long after its expression, as numbered JPEGs with their times in dir/frames.json.
 //
 // It refuses to start when commit headroom is under 6 GB or bf6.exe is running.
 import { spawn, spawnSync } from 'node:child_process';
@@ -91,11 +94,17 @@ const finish = async (code) => {
 
 let ws, browserWs, seq = 0;
 const waiting = new Map();
+// (the page's events by method: the screencast's frames arrive this way)
+const listeners = new Map();
 const open = (url) => new Promise((res, rej) => {
   const s = new WebSocket(url);
   s.onopen = () => res(s);
   s.onerror = (e) => rej(e);
-  s.onmessage = (m) => { const d = JSON.parse(m.data); if (d.id && waiting.has(d.id)) { waiting.get(d.id)(d); waiting.delete(d.id); } };
+  s.onmessage = (m) => {
+    const d = JSON.parse(m.data);
+    if (d.id && waiting.has(d.id)) { waiting.get(d.id)(d); waiting.delete(d.id); }
+    else if (d.method) listeners.get(d.method)?.(d.params);
+  };
 });
 const cdp = (method, params = {}, browser = false, timeoutMs = 60000) => new Promise((res, rej) => {
   const id = ++seq;
@@ -137,15 +146,39 @@ results.page = await ev("({ hidden: document.hidden, visibility: document.visibi
 log('page', JSON.stringify(results.page));
 // (the load's own account: every stage's mark, and with ?perf=load what the graphics side held the thread for)
 try { results.marks = await ev('window.__loadMarks'); results.load = await ev('window.__loadReport ? window.__loadReport() : null'); } catch (e) { results.loadError = String(e.message ?? e); }
+/** the window as shown, interface and all (the page's own helpers read the canvas only) */
+const picture = async (file) => {
+  const png = file.endsWith('.png');
+  const shot = await cdp('Page.captureScreenshot', png ? { format: 'png' } : { format: 'jpeg', quality: 90 });
+  mkdirSync(dirname(join(ROOT, file)), { recursive: true });
+  writeFileSync(join(ROOT, file), Buffer.from(shot.data, 'base64'));
+};
+/** the window's frames as the compositor hands them over, for `seconds`; each frame is acknowledged at once so the
+ *  next one comes, and its time is kept so the frames can be laid out on a steady clock afterwards */
+const clip = async (seconds, dir) => {
+  mkdirSync(join(ROOT, dir), { recursive: true });
+  const frames = [];
+  listeners.set('Page.screencastFrame', (p) => {
+    const file = `${String(frames.length).padStart(4, '0')}.jpg`;
+    writeFileSync(join(ROOT, dir, file), Buffer.from(p.data, 'base64'));
+    frames.push({ file, t: p.metadata.timestamp });
+    cdp('Page.screencastFrameAck', { sessionId: p.sessionId }).catch(() => {});
+  });
+  await cdp('Page.startScreencast', { format: 'jpeg', quality: 92, everyNthFrame: 1 });
+  await sleep(seconds * 1000);
+  await cdp('Page.stopScreencast');
+  listeners.delete('Page.screencastFrame');
+  writeFileSync(join(ROOT, dir, 'frames.json'), JSON.stringify(frames));
+  return frames.length;
+};
 for (const j of jobs) {
   const s = Date.now();
   try {
-    // (a screenshot job: { name, shotAtS, file }: the window as shown, that many seconds after the page was ready)
-    if (j.shotAtS !== undefined) {
+    // (a picture job without an expression: the window that many seconds after the page was ready)
+    if (j.shotAtS !== undefined && !j.expr) {
       const wait = readyAt + j.shotAtS * 1000 - Date.now();
       if (wait > 0) await sleep(wait);
-      const shot = await cdp('Page.captureScreenshot', { format: 'jpeg', quality: 90 });
-      writeFileSync(join(ROOT, j.file), Buffer.from(shot.data, 'base64'));
+      await picture(j.file);
       results.jobs.push({ name: j.name, atS: Math.round((Date.now() - readyAt) / 100) / 10, file: j.file });
       log(`${j.name}: ${j.file}`);
       continue;
@@ -172,9 +205,11 @@ for (const j of jobs) {
       writeFileSync(outFile, JSON.stringify(results, null, 2));
       continue;
     }
-    const value = await ev(j.expr, j.timeoutS ?? 120);
+    const value = j.expr ? await ev(j.expr, j.timeoutS ?? 120) : null;
+    if (j.file) await picture(j.file);
+    const frames = j.clip ? await clip(j.clip.seconds, j.clip.dir) : undefined;
     const vis = await ev('document.visibilityState');
-    results.jobs.push({ name: j.name, ms: Date.now() - s, visibilityAfter: vis, value });
+    results.jobs.push({ name: j.name, ms: Date.now() - s, visibilityAfter: vis, value, ...(j.file && { file: j.file }), ...(j.clip && { frames }) });
     log(`${j.name}: done in ${Math.round((Date.now() - s) / 1000)} s (${vis})`);
   } catch (e) {
     results.jobs.push({ name: j.name, ms: Date.now() - s, error: String(e.message ?? e) });

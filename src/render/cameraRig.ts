@@ -182,7 +182,8 @@ export class CameraRig {
     // (out of the houses: a critically damped spring toward what the walls ask, so the camera's own speed never
     // jumps; in within about half a second, back out over about one)
     this.clearAsk.set(0, 0, 0);
-    if (this.clear && this.following && this.distance < 300) {
+    // (the follow camera only: from Evolve's 170 m or Drive's 60 m a house by the car stands under the line of sight)
+    if (this.clear && this.following && this.distance < 45) {
       this.clearCar.set(this.target.x, 1.2 + this.raise, this.target.z);
       this.clear.solve(this.camera.position, this.clearCar, this.clearAsk);
       this.clearAsk.sub(this.camera.position);

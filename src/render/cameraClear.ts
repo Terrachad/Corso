@@ -4,9 +4,10 @@ import * as THREE from 'three';
 // and awnings of a narrow street (it follows the car, which keeps to its side of the street), and where the street
 // turned it stood inside the fronts, which the cutaway then dissolved. The walls are the city's own (every wall that
 // stands on the ground, as drawn: ax, az, bx, bz, top), in cells of 8 m.
-//  - Pulled in: where a wall stands on the line from the car to the camera, below the line, the camera comes in along
-//    that line to 1.5 m short of it (and so lower). Lines turned 6 and 12 degrees either side ask for a part of that
-//    (three fifths, a fifth), so a wall coming toward the line of sight draws the camera in by degrees, not at once.
+//  - Pulled in: where a wall reaching the camera's height stands on the line from the car to the camera, below the
+//    line, the camera comes in along that line to 1.5 m short of it (and so lower). Lines turned 6 and 12 degrees
+//    either side ask for a part of that (three fifths, a fifth), so a wall coming toward the line of sight draws the
+//    camera in by degrees, not at once.
 //  - Kept clear: from every wall that reaches within a metre of its height, the camera keeps 3.4 m on plan (a balcony
 //    or an awning stands 1.2 to 1.5 m out from its wall), pushed straight out from where it was nearest: in a street
 //    under 7 m wide it stands in the middle.
@@ -81,7 +82,9 @@ export class CameraClear {
         const fx = ax - focus.x, fz = az - focus.z;
         const t = (fx * ez - fz * ex) / den, u = (fx * rz - fz * rx) / den;
         if (t <= 0 || t >= tmin || u < 0 || u > 1) continue;
-        if (focus.y + (cam.y - focus.y) * t < W[i * 5 + 4] + 0.5) tmin = t;
+        // (a wall that stands below the line, and reaches within a metre of the camera's own height: a lower one is
+        // looked over)
+        if (focus.y + (cam.y - focus.y) * t < W[i * 5 + 4] + 0.5 && W[i * 5 + 4] > cam.y - 1) tmin = t;
       }
       if (tmin < 1) want = Math.min(want, len - w * (len - Math.max(0, tmin * len - SHORT)));
     }

@@ -296,7 +296,9 @@ for (const b of buildingPolys) {
     wall: isDuomo(b.tags) || b.duomoPart ? 0xece6dc : toInt(colour(b.tags['building:colour'])),
     roof: toInt(colour(b.tags['roof:colour'])),
     kind: b.sacredPart ? 'church' : b.historicPart || b.tags.historic || /^(tower|castle|fort)$/.test(b.tags.building || b.tags['building:part'] || '')
-      || /Torrion|Rocchetta|Torre di Bona|Torre del Filarete|Corte Ducale|Pusterla|Porta Nuova|Porta Ticinese|Porta Garibaldi$/i.test(b.tags.name || '') ? 'castle' : b.tags.building || b.tags['building:part'],
+      // (the old gates by their whole name: "Porta Nuova - Edificio E1 E2", a glass office block, and a hotel named
+      // for the district stood as fortresses of bare brick over Gae Aulenti and Via Manzoni)
+      || /Torrion|Rocchetta|Torre di Bona|Torre del Filarete|Corte Ducale|Pusterla|^Porta (Nuova|Ticinese|Garibaldi)$/i.test(b.tags.name || '') ? 'castle' : b.tags.building || b.tags['building:part'],
     duomoPart: !!b.duomoPart,
     isPart: !!(b.part || b.tags['building:part']),
     host: b.insideHost || null,

@@ -95,6 +95,14 @@ export class Trams {
   retireBeyond = 200;
   /** trams appear and leave only this far from the focus, out of sight of the chase camera */
   hideBeyond = 220;
+  /**
+   * (the app only: 0 leaves the trainer's trams as they were) the spacing, in metres, kept between trams running
+   * the same way on one street. Ten trams within 650 m of the car, none overtaking, closed up behind whichever dwelt
+   * longest and ran nose to tail, four or five to a street. A tram this close behind another eases off, to stand no
+   * nearer than a third of it; out of sight, one closer than two thirds of it leaves and appears elsewhere; and none
+   * appears within it of another.
+   */
+  headway = 0;
   /** the traffic lights, once obeySignals is called */
   private sig: Signals | null = null;
   private fx = 0;
@@ -453,6 +461,21 @@ export class Trams {
    *  points, -1 against, 0 both), for Streets.markTramLanes. */
   tracks() { return { lines: this.lines, way: this.way }; }
 
+  /** How far ahead (m, along its heading) the nearest tram running the same way stands, within the headway and 6 m
+   *  of the line ahead of the front at (x, y) heading (hx, hy); Infinity when none does. */
+  private leadGap(t: Tram, x: number, y: number, hx: number, hy: number) {
+    let best = Infinity;
+    for (const o of this.trams) {
+      if (o === t || !o.active) continue;
+      const b = o.bodies[o.bodies.length - 1];
+      if (Math.cos(o.bodies[0].h - t.bodies[0].h) < 0.85) continue;
+      const ox = b.x - x, oy = b.y - y, along = ox * hx + oy * hy;
+      if (along <= 0 || along >= Math.min(best, this.headway) || Math.abs(-ox * hy + oy * hx) > 6) continue;
+      best = along;
+    }
+    return best;
+  }
+
   /** Points along the track ahead of a tram's front, every `step` m for 24 m (within its current piece). */
   private pathAhead(t: Tram, out: Float64Array, step: number) {
     const l = this.lines[t.line];
@@ -497,8 +520,8 @@ export class Trams {
       const i = cands[this.rng.int(cands.length)];
       const l = this.lines[i];
       const mid = l.x.length >> 1;
-      // not on top of another tram
-      if (this.trams.some((o) => o.active && hyp(o.bodies[0].x - l.x[mid], o.bodies[0].y - l.y[mid]) < 80)) continue;
+      // not on top of another tram (nor, with a headway, within it)
+      if (this.trams.some((o) => o.active && hyp(o.bodies[0].x - l.x[mid], o.bodies[0].y - l.y[mid]) < Math.max(80, this.headway))) continue;
       t.line = i; t.dir = this.way[i] || (this.rng.next() < 0.5 ? 1 : -1);
       t.s = t.dir > 0 ? TRAM_LENGTH + 2 + this.rng.range(0, l.len - TRAM_LENGTH - 4) : this.rng.range(2, l.len - TRAM_LENGTH - 2);
       // the front and the whole body out of sight: a tram never appears in view
@@ -707,6 +730,11 @@ export class Trams {
       const wf = t.v < 0.2 ? t.waitOn : 0;
       for (const b of t.bodies) b.waitingFor = wf;
       let target = VMAX;
+      if (this.headway > 0) {
+        const g = this.leadGap(t, p.x, p.y, hx, hy);
+        if (g < this.headway * 0.67 && hyp(p.x - fx, p.y - fy) > this.hideBeyond) { t.active = false; continue; }
+        if (g < this.headway) target = VMAX * Math.min(1, Math.max(0, (g - this.headway / 3) / (this.headway * 0.67)));
+      }
       if (t.dwell > 0) { t.dwell -= dt; target = 0; }
       else if (t.nextStop < 30) target = Math.min(target, Math.sqrt(2 * DEC * Math.max(0, t.nextStop - 2)));
       target = Math.min(target, Math.sqrt(2 * DEC * Math.max(0, gap - 4)));

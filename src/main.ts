@@ -259,6 +259,8 @@ async function startWorld(map: CityMap) {
   // denser traffic and trams on the real lines (src/sim/appSetup.ts: the measuring tools use the same setup)
   // weak GPUs (lite tier): a little less traffic and fewer trams in the bubble around the car
   setupLikeApp(world, map.trams, stage.phone, Number(params.get('trams') ?? (stage.lite ? 8 : 10)), stage.lite ? (stage.phone ? 55 : 95) : undefined);
+  // (trams spaced as a timetable spaces them, not nose to tail: src/sim/trams.ts)
+  if (world.trams) world.trams.headway = 180;
   // (two route searches a simulation step for traffic, the rest wait a step: a step stays a few milliseconds in a
   // frame instead of 10 to 30 when a car tries goal after goal; ?plans=N, 0 for as many as needed)
   world.traffic.planBudget = Number(params.get('plans') ?? 2) || Infinity;

@@ -95,6 +95,16 @@ export class TrafficCar implements Body {
   giveWayTo = 0;
   giveWayFor = 0;
   backed = 0;
+  /** making room (see the ring breaker): backing off for a tram that waits on me, or for the car in front of me that
+   *  backs off and finds me behind it. For whom (a tram's body or a car), seconds left, metres backed and the most */
+  roomFor = 0;
+  roomLeft = 0;
+  roomBacked = 0;
+  roomMax = 0;
+  /** when this car last made room for a tram (Traffic's clock): not asked again within 30 s while another can be */
+  roomAt = -Infinity;
+  /** metres backed off in this step (drive undoes the step if it runs into a body behind) */
+  backStep = 0;
   /** seconds left in which this car stops predicting the network's car's path (to clear a junction) */
   goFirst = 0;
   /** in a tunnel (Obstacles.add sets it) */
@@ -194,6 +204,11 @@ const ENV = (globalThis as any).process?.env ?? {};
 const SOLID = ENV.SOLID !== '0', IN_WAY = ENV.IN_WAY !== '0';
 /** A/B switch: BACK_OFF=0: two cars standing in each other's way wait (see driveStep) */
 const BACK_OFF = ENV.BACK_OFF !== '0';
+/** A/B switches (on in the app): TRAM_CLEAR=0: a ring that runs through a tram waits (see the ring breaker);
+ *  ROOM_CASCADE=0: a car that backs off into the car behind it stands (see drive) */
+const TRAM_CLEAR = ENV.TRAM_CLEAR !== '0', ROOM_CASCADE = ENV.ROOM_CASCADE !== '0';
+/** how fast a car backs off to clear a tram's way (m/s), and how far at most (m) */
+const ROOM_PACE = 0.8, ROOM_MAX = 6;
 const STAND_TRAM = ENV.STAND_TRAM !== '0', KEEP_CLEAR = ENV.KEEP_CLEAR !== '0', TRAM_FACING = ENV.TRAM_FACING !== '0', TRAM_RING = ENV.TRAM_RING !== '0', HERO_SQUEEZE = ENV.HERO_SQUEEZE !== '0', HERO_BODY = ENV.HERO_BODY !== '0', HERO_SOLID = ENV.HERO_SOLID !== '0';
 /** metres from the focus beyond which a car may leave the road unseen */
 const OUT_OF_SIGHT = 160;               // lateral distance within which another car is in my path
@@ -243,6 +258,8 @@ export class Traffic {
   private byId = new Map<number, TrafficCar>();
   private stopsOf = new WeakMap<Route, ReturnType<Signals['stopsFor']>>();
   private stamp = 0;
+  /** seconds since this traffic began (see roomAt) */
+  private clock = 0;
   private pool: Pool;
   /** focus of the last update, for measuring where removals happen */
   private fx = 0; private fy = 0;
@@ -311,7 +328,7 @@ export class Traffic {
       if (!clear) continue;
       if (SPAWN_RULES && !this.spawnFits(c, r, s, i, x, y, obstacles)) continue;
       r.at(s + 2, tmp, i);
-      c.route = r; c.idx = i; c.idxF = i; c.progress = s; c.stuck = 0; c.pressed = 0; c.backed = 0; c.giveWayFor = 0; c.blocker = 0; c.ignore = 0; c.ignoreFor = 0; c.nextTry = 0; c.aside = 0; c.goFirst = 0; c.faceHero = 0;
+      c.route = r; c.idx = i; c.idxF = i; c.progress = s; c.stuck = 0; c.pressed = 0; c.backed = 0; c.giveWayFor = 0; c.roomLeft = 0; c.blocker = 0; c.ignore = 0; c.ignoreFor = 0; c.nextTry = 0; c.aside = 0; c.goFirst = 0; c.faceHero = 0;
       // include stop lines just ahead, and arrive slowly enough to honour them
       let stops = this.stopsOf.get(r);
       if (!stops) { stops = this.sig ? this.sig.stopsFor(r) : []; this.stopsOf.set(r, stops); }
@@ -452,6 +469,7 @@ export class Traffic {
 
   update(dt: number, fx: number, fy: number, obstacles: Obstacles) {
     this.stamp++;
+    this.clock += dt;
     this.searches.left = this.planBudget;
     this.fx = fx; this.fy = fy;
     // how long the network's car (at the focus) has stood still
@@ -617,7 +635,14 @@ export class Traffic {
     return free;
   }
 
-  /** Fills a car's path cache (next 24 m) and its bounding box for this step. */
+  /** A body of the tram that `bodyId` belongs to lies within 9 m of (x, y). */
+  private tramBy(bodyId: number, x: number, y: number, obstacles: Obstacles) {
+    const base = Math.floor(bodyId / 16) * 16;
+    let by = false;
+    obstacles.near(x, y, 10, (b) => { if (!by && b.id >= base && b.id < base + 16 && hyp(b.x - x, b.y - y) < 9) by = true; });
+    return by;
+  }
+
   /** Nothing stands where this car's outline will be over the next 3 m of its way (see inWay): see the ring breaker.
    *  (Until 2026-12-10: no body centre within 2 m of the next 8 m of its lane line, a test that passed cars wedged
    *  against another's corner, when passing still meant driving through.) */
@@ -626,6 +651,7 @@ export class Traffic {
     return !w.id || w.gap > 3;
   }
 
+  /** Fills a car's path cache (next 24 m) and its bounding box for this step. */
   private pathOf(c: TrafficCar) {
     const n = pathAhead(c.route, c.progress, c.idx, c.path);
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
@@ -651,6 +677,7 @@ export class Traffic {
    */
   private drive(c: TrafficCar, dt: number, obstacles: Obstacles, distToFocus: number) {
     const car = c.car, x0 = car.x, y0 = car.y, h0 = car.h;
+    c.backStep = 0;
     this.driveStep(c, dt, obstacles, distToFocus);
     if (!c.active || (car.x === x0 && car.y === y0 && car.h === h0)) return;
     let undo = 0;
@@ -666,6 +693,13 @@ export class Traffic {
       this.guarded[kind] = (this.guarded[kind] ?? 0) + 1;
       this.onGuard?.(c, undo);
       car.x = car.px = x0; car.y = car.py = y0; car.h = car.ph = h0; car.v = 0;
+      // backing off into the car behind: not a metre backed, and that car makes room in turn, as a queue backs off from
+      // its head (a car with a car behind it could never back off, and the knot it should have opened stood)
+      if (c.backStep > 0) {
+        if (c.roomLeft > 0) c.roomBacked -= c.backStep; else c.backed -= c.backStep;
+        const o = ROOM_CASCADE && undo >= 1_000_000 && undo < PARKED_IDS ? this.byId.get(undo) : undefined;
+        if (o && o.roomLeft <= 0 && o.giveWayFor <= 0) { o.roomFor = c.id; o.roomLeft = 10; o.roomBacked = 0; o.roomMax = 3; }
+      }
       // I wait on the network's car (a merge into its lane beside it): said, so the ring breaker sees a ring through
       // it (at Via Manzoni the car beside it stood with nothing "ahead", the queue in front gave way to it, and the
       // network's car waited on that queue: 90 s, drive 36)
@@ -1087,6 +1121,7 @@ export class Traffic {
       const canPass = (o: TrafficCar) => o.blocker < TRAM_IDS && o.blocker >= 1_000_000 && o.blocker < PARKED_IDS && !o.boxWait;
       let x = c.blocker, lowest = canPass(c) ? c.id : Infinity, ring = false;
       const members: TrafficCar[] = [c];
+      let tw = 0;
       // (followed up to 24 cars: a knot round a junction full of trams closed a loop of 14, which 6 never saw)
       // ... and through standing trams to what they wait behind: a queue on the tracks, the tram behind it, and a car
       // across the tracks waiting for that tram, for which the head of the queue waited in turn, stood for good in
@@ -1103,7 +1138,10 @@ export class Traffic {
         }
         if (x >= TRAM_IDS) {
           if (!TRAM_RING || !this.tramWaitOn) break;
+          const t = x;
           x = this.tramWaitOn(x);
+          // (the trams of the ring and the cars they wait on: see below)
+          if (x >= 1_000_000 && x < PARKED_IDS && tw < TW.length) { TW[tw++] = t; TW[tw++] = x; }
           if (x === c.id) { ring = true; break; }
           continue;
         }
@@ -1142,13 +1180,31 @@ export class Traffic {
           let giver: TrafficCar | null = null, taker: TrafficCar | null = null;
           let room = false;
           for (const m of members) {
-            if (m.giveWayFor > 0) { giver = null; break; }
+            if (m.giveWayFor > 0 || m.roomLeft > 0) { giver = null; break; }
             const w = members.find((o) => o.blocker === m.id);
             if (!w) continue;
             const r = this.roomBehind(m, obstacles);
             if (!giver || (r !== room ? r : m.id > giver.id)) { giver = m; taker = w; room = r; }
           }
           if (giver === c && taker) { c.giveWayTo = taker.id; c.giveWayFor = 8; c.backed = 0; taker.ignore = c.id; taker.ignoreFor = 6; }
+        }
+        // ... and a ring that runs through a tram: a car waits on a tram across its way, the tram on a car in its way,
+        // that car on another tram, which waits on the first car (two trams on the two tracks through Piazzale
+        // Biancamano, each with its body across one carriageway and its nose at a car standing on its track in the
+        // other: nobody waited on a car, so nobody could pass, and nobody had a car to back off for; it stood for good,
+        // tools/audit/start-knots.ts). A tram can neither swerve nor give way: after 6 s one of the cars a tram of the
+        // ring waits on backs off out of its way (ROOM_PACE, at most ROOM_MAX m) and stands until it has gone by. Of
+        // them, one that has not done so in the last 30 s, then one with room behind it, then the higher id; the cars
+        // behind it make room in turn (see drive)
+        if (TRAM_CLEAR && pick === Infinity && tw && c.stuck > 6 && members.every((m) => m.giveWayFor <= 0 && m.roomLeft <= 0)) {
+          let who: TrafficCar | null = null, tram = 0, fresh = false, room = false;
+          for (let q = 0; q < tw; q += 2) {
+            const o = this.byId.get(TW[q + 1]);
+            if (!o || !o.active || o.roomLeft > 0 || o.giveWayFor > 0) continue;
+            const f = this.clock - o.roomAt > 30, r = this.roomBehind(o, obstacles);
+            if (!who || (f !== fresh ? f : r !== room ? r : o.id > who.id)) { who = o; tram = TW[q]; fresh = f; room = r; }
+          }
+          if (who) { who.roomFor = tram; who.roomLeft = 15; who.roomBacked = 0; who.roomMax = ROOM_MAX; who.roomAt = this.clock; }
         }
       }
     }
@@ -1194,9 +1250,24 @@ export class Traffic {
       const o = this.byId.get(c.giveWayTo);
       if (!o || !o.active || hyp(o.x - car.x, o.y - car.y) > 12) c.giveWayFor = 0;
       else {
-        if (c.backed < 3) { const d = 0.5 * dt; car.x -= Math.cos(car.h) * d; car.y -= Math.sin(car.h) * d; c.backed += d; }
+        if (c.backed < 3) { const d = 0.5 * dt; car.x -= Math.cos(car.h) * d; car.y -= Math.sin(car.h) * d; c.backed += d; c.backStep = d; }
         car.v = 0;
         c.blocker = o.id; c.soft = true;
+      }
+    }
+    // making room (see the ring breaker, and drive for the car behind one that backs off): back off while it is still
+    // needed (the tram still waits on me; the car in front still backs off), then stand until the tram has gone by
+    if (c.roomLeft > 0) {
+      c.roomLeft -= dt;
+      const f = c.roomFor;
+      let need = false;
+      if (f >= TRAM_IDS) need = !!this.tramWaitOn && this.tramWaitOn(f) === c.id;
+      else { const o = this.byId.get(f); need = !!o && o.active && ((o.roomLeft > 0 && o.roomBacked < o.roomMax) || (o.giveWayFor > 0 && o.backed < 3)); }
+      if (!need && (f < TRAM_IDS || !this.tramBy(f, car.x, car.y, obstacles))) c.roomLeft = 0;
+      else {
+        if (need && c.roomBacked < c.roomMax) { const d = ROOM_PACE * dt; car.x -= Math.cos(car.h) * d; car.y -= Math.sin(car.h) * d; c.roomBacked += d; c.backStep = d; }
+        car.v = 0;
+        c.blocker = f; c.soft = true;
       }
     }
     // safety net: a car that has lost its lane by more than half a road width leaves (never drives through buildings)
@@ -1255,6 +1326,8 @@ export class Traffic {
 }
 
 const bufB = new Float64Array(26);
+/** the ring breaker's trams and the cars they wait on (pairs of ids) */
+const TW = new Float64Array(16);
 /** inWay's outline centres along the lane (x, y, heading and distance on, at most 26) and along the arc steered now
  *  (every half metre for 3 m), the bodies it looks at, and its answer */
 const W = new Float64Array(26 * 4), ARC = new Float64Array(6 * 3);

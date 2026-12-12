@@ -84,6 +84,10 @@ const crossings = (ax: number, ay: number, bx: number, by: number) => {
 type Kind = 'bothLitApart' | 'bothLitSameGroup' | 'bothLitOtherCtrl' | 'carLitOnly' | 'tramLitOnly' | 'sign' | 'none';
 const kinds: Record<Kind, number> = { bothLitApart: 0, bothLitSameGroup: 0, bothLitOtherCtrl: 0, carLitOnly: 0, tramLitOnly: 0, sign: 0, none: 0 };
 const kindItems: Record<Kind, Item[]> = { bothLitApart: [], bothLitSameGroup: [], bothLitOtherCtrl: [], carLitOnly: [], tramLitOnly: [], sign: [], none: [] };
+/** of each kind, the crossings the car makes while turning (over 35 degrees within 12 m either side): a turn across
+ *  a track that runs along its own street, with the trams coming from behind or ahead */
+const turning: Record<Kind, number> = { bothLitApart: 0, bothLitSameGroup: 0, bothLitOtherCtrl: 0, carLitOnly: 0, tramLitOnly: 0, sign: 0, none: 0 };
+const ta = { x: 0, y: 0 }, tb = { x: 0, y: 0 }, tc = { x: 0, y: 0 };
 let crossEvents = 0, tripsCrossing = 0, tripsUnruled = 0, alongOncoming = 0, alongSamples = 0, tripsOncoming = 0;
 const oncomingItems: Item[] = [];
 const a = { x: 0, y: 0 }, b = { x: 0, y: 0 };
@@ -112,7 +116,10 @@ gen.forEach((r) => {
       else if (carSign) k = 'sign';
       else k = 'none';
       kinds[k]++;
-      kindItems[k].push({ x: P.x, y: P.y, note: `${Math.round((Math.acos(cs) * 180) / Math.PI)}°` });
+      r.at(Math.max(0, s - 12), ta); r.at(s, tb); r.at(Math.min(r.length, s + 12), tc);
+      const turn = Math.abs(Math.atan2((tb.x - ta.x) * (tc.y - tb.y) - (tb.y - ta.y) * (tc.x - tb.x), (tb.x - ta.x) * (tc.x - tb.x) + (tb.y - ta.y) * (tc.y - tb.y)));
+      if (turn > 0.61) turning[k]++;
+      kindItems[k].push({ x: P.x, y: P.y, note: `${Math.round((Math.acos(cs) * 180) / Math.PI)}°${turn > 0.61 ? ', turning' : ''}` });
       if (k === 'none' || k === 'tramLitOnly' || k === 'bothLitSameGroup') unruled = true;
     }
     // along a track whose trams come the other way (or either way), within a tram's half width and a car's of it
@@ -205,7 +212,7 @@ const spots = (m: Record<string, Item[]>, n = 10) => Object.fromEntries(Object.e
 const out = {
   when: new Date().toISOString(), trips: gen.length,
   trackKm: fmt(trackM / 1000, 2), lines: lines.length, bothWayMetres: Math.round(L.reduce((acc, l, i) => acc + (way[i] ? 0 : l.len), 0)),
-  crossings: { events: crossEvents, perTrip: fmt(crossEvents / gen.length, 2), tripsCrossing: pct(tripsCrossing, gen.length), tripsWithUnruledCrossing: pct(tripsUnruled, gen.length), kinds, share: Object.fromEntries(Object.entries(kinds).map(([k, v]) => [k, pct(v, crossEvents)])), spots: spots(kindItems, 12) },
+  crossings: { events: crossEvents, perTrip: fmt(crossEvents / gen.length, 2), tripsCrossing: pct(tripsCrossing, gen.length), tripsWithUnruledCrossing: pct(tripsUnruled, gen.length), kinds, turning, share: Object.fromEntries(Object.entries(kinds).map(([k, v]) => [k, pct(v, crossEvents)])), spots: spots(kindItems, 12) },
   alongOncomingTrack: { samples: alongSamples, on: alongOncoming, share: pct(alongOncoming, alongSamples), trips: pct(tripsOncoming, gen.length), spots: cluster(oncomingItems, 25).slice(0, 12) },
   redStops: { places: redStops, noseInOwnBox: noseInBox, tailAcrossAnotherJunction: tailOverJunction, noseSpots: cluster(noseItems, 15).slice(0, 10), tailSpots: cluster(tailItems, 15).slice(0, 12) },
   dwell: { positions: dwellPos, inBox: pct(dwellInBox, dwellPos), inLitBox: pct(dwellInLitBox, dwellPos), spots: cluster(dwellItems, 20).slice(0, 10) },

@@ -92,7 +92,7 @@ interface Site { start: number; outerLen: number; holeLens: number[]; bi: number
 interface Shed { ux: number; uz: number; a0: number; a1: number; cuts: number[]; tagged: number }
 /** the Duomo's bands: the nave's middle line at vc across, the crossing at ut along; each band's extent along its
  *  own length (the nave's and the inner aisles' along, the transept's across) */
-interface Cathedral { ux: number; uz: number; vc: number; ut: number; hiFront: boolean; nave: [number, number]; inner: [number, number]; tNave: [number, number]; tInner: [number, number] }
+interface Cathedral { ux: number; uz: number; vc: number; ut: number; hiFront: boolean; front: number; nave: [number, number]; inner: [number, number]; tNave: [number, number]; tInner: [number, number] }
 
 class Sites {
   list: Site[] = [];
@@ -343,9 +343,10 @@ class Sites {
       // (the front: the end of the nave further from the crossing; the apse's round end is cut short of the bands)
       const hiFront = Math.abs(ut - nave[1]) > Math.abs(ut - nave[0]);
       const i0 = Math.max(inner[0][0], inner[1][0]), i1 = Math.min(inner[0][1], inner[1][1]);
+      // (the bands' front ends stand in the front's own plane: one stepped front, its gable over the nave)
       out = {
-        ux, uz, vc, ut, hiFront,
-        nave: hiFront ? [nave[0] + 8, nave[1] - 0.5] : [nave[0] + 0.5, nave[1] - 8], inner: hiFront ? [i0 + 4, i1 - 0.5] : [i0 + 0.5, i1 - 4],
+        ux, uz, vc, ut, hiFront, front: hiFront ? nave[1] : nave[0],
+        nave: hiFront ? [nave[0] + 8, nave[1] - 0.05] : [nave[0] + 0.05, nave[1] - 8], inner: hiFront ? [i0 + 4, i1 - 0.05] : [i0 + 0.05, i1 - 4],
         tNave: [tr[0] + 0.5, tr[1] - 0.5], tInner: [Math.max(trIn[0][0], trIn[1][0]) + 0.5, Math.min(trIn[0][1], trIn[1][1]) - 0.5],
       };
     }
@@ -800,8 +801,18 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK): {
           // building's row (1 bare brick, 2 dressed stone, 3 a low rendered wall); the shader of the older look reads none of it
           g0 = plan.seedRow + 64 * P.bare; g1 = g2 = 0; g3 = len;
           const ua = forward ? along : along + len, ub = forward ? along + len : along;
-          quad([[ax, mh, az], [bx, mh, bz], [bx, wallTop, bz], [ax, wallTop, az]], [nx, 0, nz], wall,
-            [[ua, 0, wallTop - mh], [ub, 0, wallTop - mh], [ub, wallTop - mh, wallTop - mh], [ua, wallTop - mh, wallTop - mh]], 30);
+          const K = P.cathedral, fd = K ? (K.hiFront ? 1 : -1) : 0;
+          if (K && (nx * K.ux + nz * K.uz) * fd > 0.9 && Math.abs(((ax + bx) / 2) * K.ux + ((az + bz) / 2) * K.uz - K.front) < 3) {
+            // (the Duomo's front: its portals, windows and piers drawn by the shader, bareMat 5, across from the nave's
+            // middle line and up from the ground)
+            g0 = plan.seedRow + 64 * 5;
+            const xa = -ax * K.uz + az * K.ux - K.vc, xb = -bx * K.uz + bz * K.ux - K.vc;
+            quad([[ax, mh, az], [bx, mh, bz], [bx, wallTop, bz], [ax, wallTop, az]], [nx, 0, nz], wall,
+              [[xa, mh, wallTop], [xb, mh, wallTop], [xb, wallTop, wallTop], [xa, wallTop, wallTop]], 30);
+          } else {
+            quad([[ax, mh, az], [bx, mh, bz], [bx, wallTop, bz], [ax, wallTop, az]], [nx, 0, nz], wall,
+              [[ua, 0, wallTop - mh], [ub, 0, wallTop - mh], [ub, wallTop - mh, wallTop - mh], [ua, wallTop - mh, wallTop - mh]], 30);
+          }
         } else {
           const bays = Math.max(1, Math.round(len / BAY));
           const against = P.isPart ? 0 : S.against(P, ax, az, bx, bz, nx, nz), blind = against > 0;
@@ -893,7 +904,8 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK): {
       const K = P.cathedral, { ux, uz } = K, vx = -uz, vz = ux;
       const marble: [number, number, number] = [236, 232, 222], slab: [number, number, number] = [228, 224, 214];
       // (a band: along (lx, lz) from s0 to s1, w either side of the line at c across, walls from y0 to y1, a ridge at yr)
-      const band = (lx: number, lz: number, cx: number, cz: number, s0: number, s1: number, w: number, y0: number, y1: number, yr: number) => {
+      // (`front`: the end, s0 (-1) or s1 (1), that stands in the front: drawn as the front, bareMat 5; 0 none)
+      const band = (lx: number, lz: number, cx: number, cz: number, s0: number, s1: number, w: number, y0: number, y1: number, yr: number, front = 0) => {
         const wx = -lz, wz = lx;
         const P3 = (sv: number, t: number, y: number) => [cx + lx * sv + wx * t, y, cz + lz * sv + wz * t];
         g0 = plan.seedRow + 64 * 2;
@@ -903,8 +915,15 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK): {
             [[0, 0, y1 - y0], [s1 - s0, 0, y1 - y0], [s1 - s0, y1 - y0, y1 - y0], [0, y1 - y0, y1 - y0]], 30);
           const se = sg < 0 ? s0 : s1;
           g3 = 2 * w;
-          quad([P3(se, -w, y0), P3(se, w, y0), P3(se, w, y1), P3(se, -w, y1)], [lx * sg, 0, lz * sg], marble,
-            [[0, 0, y1 - y0], [2 * w, 0, y1 - y0], [2 * w, y1 - y0, y1 - y0], [0, y1 - y0, y1 - y0]], 30);
+          if (sg === front) {
+            g0 = plan.seedRow + 64 * 5;
+            quad([P3(se, -w, y0), P3(se, w, y0), P3(se, w, y1), P3(se, -w, y1)], [lx * sg, 0, lz * sg], marble,
+              [[-w, y0, y1], [w, y0, y1], [w, y1, y1], [-w, y1, y1]], 30);
+            g0 = plan.seedRow + 64 * 2;
+          } else {
+            quad([P3(se, -w, y0), P3(se, w, y0), P3(se, w, y1), P3(se, -w, y1)], [lx * sg, 0, lz * sg], marble,
+              [[0, 0, y1 - y0], [2 * w, 0, y1 - y0], [2 * w, y1 - y0, y1 - y0], [0, y1 - y0, y1 - y0]], 30);
+          }
           // its gable's end, over the wall
           if (yr > y1) tri3([P3(se, -w, y1), P3(se, w, y1), P3(se, 0, yr)], [lx * sg, 0, lz * sg], marble, [[0, 0, 0], [0, 0, 0], [0, 0, 0]], 30);
         }
@@ -918,8 +937,8 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK): {
       };
       const [H1, H2, H3, HR] = CATH_H;
       // the nave and its inner aisles, along; the transept, across
-      band(ux, uz, vx * K.vc, vz * K.vc, K.inner[0], K.inner[1], 17, H1, H2, H2);
-      band(ux, uz, vx * K.vc, vz * K.vc, K.nave[0], K.nave[1], 8.5, H2, H3, HR);
+      band(ux, uz, vx * K.vc, vz * K.vc, K.inner[0], K.inner[1], 17, H1, H2, H2, K.hiFront ? 1 : -1);
+      band(ux, uz, vx * K.vc, vz * K.vc, K.nave[0], K.nave[1], 8.5, H2, H3, HR, K.hiFront ? 1 : -1);
       band(vx, vz, ux * K.ut, uz * K.ut, K.tInner[0], K.tInner[1], 17, H1, H2, H2);
       band(vx, vz, ux * K.ut, uz * K.ut, K.tNave[0], K.tNave[1], 8.5, H2, H3, HR);
       // a pinnacle: a square shaft of white marble and its spire
@@ -945,7 +964,7 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK): {
           while (at0 + l < c && k < n - 1) { at0 += l; k++; l = Math.hypot(rr.x[(k + 1) % n] - rr.x[k], rr.z[(k + 1) % n] - rr.z[k]); }
           if (l < 0.05) continue;
           const tx = (rr.x[(k + 1) % n] - rr.x[k]) / l, tz = (rr.z[(k + 1) % n] - rr.z[k]) / l, u = c - at0;
-          pin(rr.x[k] + tx * u - sign * tz * 1.1, rr.z[k] + tz * u + sign * tx * 1.1, h, 0.8, 8, 4.5);
+          pin(rr.x[k] + tx * u - sign * tz * 1.1, rr.z[k] + tz * u + sign * tx * 1.1, h, 0.5, 8, 4.5);
         }
       }
       // on the steps' edges, every 9.4 m; on the front, at the steps' ends, taller
@@ -954,14 +973,17 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK): {
         const wx = -lz, wz = lx, count = Math.max(1, Math.round((s1 - s0) / 9.4));
         for (const sg of [-1, 1]) for (let m = 0; m <= count; m++) {
           const sv = s0 + ((s1 - s0) * m) / count, t = sg * (w - 1), tall = (front > 0 && m === count) || (front < 0 && m === 0);
-          pin(cx + lx * sv + wx * t, cz + lz * sv + wz * t, y, tall ? 0.9 : 0.7, tall ? 11 : 7, tall ? 5 : 4);
+          pin(cx + lx * sv + wx * t, cz + lz * sv + wz * t, y, tall ? 0.55 : 0.45, tall ? 11 : 7, tall ? 5 : 4);
         }
       };
       edge(ux, uz, vx * K.vc, vz * K.vc, K.inner[0], K.inner[1], 17, H2, K.hiFront ? 1 : -1);
       edge(vx, vz, ux * K.ut, uz * K.ut, K.tInner[0], K.tInner[1], 17, H2, 0);
       // the front's two tallest, where the nave's walls meet it
       const fs0 = K.hiFront ? K.nave[1] : K.nave[0];
-      for (const sg of [-1, 1]) pin(ux * fs0 + vx * (K.vc + sg * 7.8), uz * fs0 + vz * (K.vc + sg * 7.8), H3, 0.8, 11, 5);
+      for (const sg of [-1, 1]) pin(ux * fs0 + vx * (K.vc + sg * 7.8), uz * fs0 + vz * (K.vc + sg * 7.8), H3, 0.55, 11, 5);
+      // and on its outer piers, over the aisles
+      const fin = K.front - (K.hiFront ? 1.2 : -1.2);
+      for (const sg of [-1, 1]) pin(ux * fin + vx * (K.vc + sg * 30.35), uz * fin + vz * (K.vc + sg * 30.35), h, 0.6, 10, 4.5);
     }
 
     // ---- a station's canopy, where it has none of its own: a white concrete slab 4.5 m deep over the middle of its

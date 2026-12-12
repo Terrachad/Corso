@@ -83,7 +83,8 @@ const SAVED_KEY = 'milano-autopilot:brain:v4';
 /** where the redesign opens: Bastioni di Porta Volta, heading south (x, z, dx, dz) */
 const HERO_START = [-634, -1160, -0.23, 0.97];
 const CHASE = NEXT ? { d: 19, p: 1.33 } : { d: 140, p: 0.7 };
-const DRIVE_CAM = { d: 60, p: 0.95 };
+// (?v=next: Drive's chase camera, right behind the car: src/render/cameraRig.ts chase)
+const DRIVE_CAM = NEXT ? { d: 9.5, p: 1.3 } : { d: 60, p: 0.95 };
 const EVO_CAM = { d: 170, p: 0.68 };
 const CITY_CAM = { d: 2700, p: 0.6 };
 
@@ -725,6 +726,7 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
       c.px = c.x; c.py = c.y; c.ph = c.h;
     }
     world.setMode(m);
+    rig.chase = m === 'drive';
     ui.modes.querySelectorAll('button').forEach((b) => setPressed(b, b.dataset.mode === m));
     moveInk();
     ui.evoBox.hidden = m !== 'evolve';
@@ -1403,7 +1405,7 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
       beacon.place(currentRoute.x[e], currentRoute.y[e]);
     }
 
-    rig.update(dt, pose.x, pose.z, pose.h);
+    rig.update(dt, pose.x, pose.z, pose.h, world.mode === 'drive' ? world.hero.v : 0);
     night += (nightGoal - night) * Math.min(1, dt * (reduceMotion ? 20 : 1.8));
     // (the street's reflections are taken again once the night, or the day, has fully come: a capture from before it lit the street with the other's light)
     if (night !== nightGoal && Math.abs(night - nightGoal) < 0.002) { night = nightGoal; probe.force = true; }

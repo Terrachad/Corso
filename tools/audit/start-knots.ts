@@ -79,7 +79,6 @@ for (const seed of SEEDS) {
     w.begin(byName('Castello'), byName('Duomo'));
     if (START === 'next' || START === 'nextb') {
       w.placeHero(HERO_START[0], HERO_START[1], HERO_START[2], HERO_START[3]);
-      // (A/B: RESCATTER=1 scatters the traffic round the new place, as begin does)
       // (the world puts the traffic down round the new place itself since 2026-12-11; RESCATTER=0 does not)
       if (START === 'nextb') {
         const n = S.nearest(-690, -850, 60);

@@ -25,6 +25,7 @@ import { RouteLine, Rays, Beacon, Halo } from './render/overlays';
 import type { CityBuild, CityMap, WorkerMsg } from './city/build.worker';
 import type { DetailMesh } from './city/buildingsNext';
 import { World, STEP, type Mode, type Destination, type WorldEvent } from './sim/world';
+import { CAR } from './sim/vehicle';
 import { Brain, useInputs } from './sim/brain';
 import { RAY_ANGLES, RAY_LEN, Fate, SENSORS } from './sim/agent';
 import type { Route } from './sim/route';
@@ -1793,5 +1794,47 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
       wires: overhead?.wires ?? null, parked: world.parked?.spots, parkedHouses: new Footprints(build.houses),
     });
   };
-  (window as any).__milano = { draws, flat, flatLayers, cull: CULL, view, world, stage, rig, city, build, perf, setMode, ui, advance, hold, capture, shot, place, bench, census, ab, abDrive, trial, worstFrames, spreadOf, audit, avenueRows: avenue, hero, THREE_: THREE, VIEWS, ROAD, roadLayer, LOOKS, overhead, life, parked, modelTraffic, tramView, groundMap, furniture, lampPosts, culler, avenue, avenueStats };
+  /**
+   * Review helper (Drive): plays a timeline of key presses (`keys`: [second, key, down]) or of a virtual pad
+   * (`pad`: [second, steer, gas, brake], held until the next row) and records, every frame, the car as drawn and as
+   * simulated: [ms, drawn x, drawn z, drawn heading, x, y, heading, speed, wheel, lateral m/s2, crashes]. `at`
+   * ([x, y, dx, dy]) starts it there, stopped; `clear` takes the traffic off the streets first. A key row with a
+   * fourth value of 1 is timed from the moment the car first reaches `mark` km/h.
+   */
+  const drivePlay = (o: { at?: number[]; clear?: boolean; seconds: number; mark?: number; keys?: [number, string, boolean, number?][]; pad?: [number, number, number, number][] }) => new Promise<{ rows: number[][]; placed: string | null; markMs: number; events: (number | string | boolean)[][] }>((done) => {
+    let placed: string | null = null;
+    if (o.at) placed = world.placeHero(o.at[0], o.at[1], o.at[2] ?? 1, o.at[3] ?? 0);
+    if (o.clear) world.traffic.setCount(0);
+    setMode('drive');
+    const press = (key: string, down: boolean) => document.body.dispatchEvent(new KeyboardEvent(down ? 'keydown' : 'keyup', { key, bubbles: true }));
+    const keys = (o.keys ?? []).filter((e) => !e[3]), later = (o.keys ?? []).filter((e) => e[3]), pad = o.pad ?? [];
+    const events: (number | string | boolean)[][] = [];
+    let markT = Infinity, li = 0;
+    const getPads = navigator.getGamepads?.bind(navigator);
+    const fake = { id: 'probe', index: 0, connected: true, mapping: 'standard', timestamp: 0, axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false, touched: false, value: 0 })) };
+    if (pad.length) (navigator as any).getGamepads = () => [fake];
+    const rows: number[][] = [];
+    const r3 = (v: number) => Math.round(v * 1000) / 1000;
+    let ki = 0, pi = 0;
+    const t0 = performance.now();
+    const tick = () => {
+      const t = (performance.now() - t0) / 1000;
+      if (markT === Infinity && o.mark !== undefined && Math.abs(world.hero.v) * 3.6 >= o.mark) markT = t;
+      while (ki < keys.length && keys[ki][0] <= t) { press(keys[ki][1], keys[ki][2]); events.push([Math.round((performance.now() - t0) * 10) / 10, rows.length, keys[ki][1], keys[ki][2]]); ki++; }
+      while (li < later.length && markT + later[li][0] <= t) { press(later[li][1], later[li][2]); events.push([Math.round((performance.now() - t0) * 10) / 10, rows.length, later[li][1], later[li][2]]); li++; }
+      while (pi < pad.length && pad[pi][0] <= t) {
+        const [, s, g, b] = pad[pi++];
+        fake.axes[0] = s; fake.buttons[7].value = g; fake.buttons[7].pressed = g > 0.1; fake.buttons[6].value = b; fake.buttons[6].pressed = b > 0.1; fake.timestamp++;
+      }
+      const c = world.hero.car;
+      const lat = (c as any).hand?.ay ?? (c.v * c.v * Math.tan(c.wheel)) / CAR.wheelbase;
+      rows.push([Math.round(performance.now() - t0), r3(hero.position.x), r3(hero.position.z), r3(-hero.rotation.y), r3(c.x), r3(c.y), r3(c.h), r3(c.v), r3(c.wheel), r3(lat), world.stats.crashes]);
+      if (t < o.seconds) { requestAnimationFrame(tick); return; }
+      for (const k of new Set([...keys, ...later].map((e) => e[1]))) press(k, false);
+      if (pad.length) (navigator as any).getGamepads = getPads;
+      done({ rows, placed, markMs: Math.round(markT * 1000), events });
+    };
+    requestAnimationFrame(tick);
+  });
+  (window as any).__milano = { draws, flat, flatLayers, cull: CULL, view, world, stage, rig, city, build, perf, setMode, ui, advance, hold, capture, shot, place, bench, census, ab, abDrive, trial, worstFrames, spreadOf, audit, avenueRows: avenue, hero, THREE_: THREE, VIEWS, ROAD, roadLayer, LOOKS, overhead, life, parked, modelTraffic, tramView, groundMap, furniture, lampPosts, culler, avenue, avenueStats, drivePlay };
 }

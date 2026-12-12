@@ -6,4 +6,4 @@ import base from '../../vite.config';
 // read outside the root (the fonts are there).
 //   node node_modules/vite/bin/vite.js --config tools/world/vite.config.ts
 const root = resolve(__dirname, '../..');
-export default { ...base, root, cacheDir: resolve(root, 'review/.vite-world'), server: { ...base.server, port: 5197, strictPort: true, hmr: false, fs: { strict: false } } };
+export default { ...base, root, cacheDir: resolve(root, 'review/.vite-world'), server: { ...base.server, port: Number(process.env.CORSO_SITE_PORT ?? 5197), strictPort: true, hmr: false, fs: { strict: false } } };

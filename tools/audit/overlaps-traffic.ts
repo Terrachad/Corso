@@ -168,10 +168,15 @@ for (const seed of SEEDS) {
     g.n++; g.t1 = w.time;
   };
   const steps = Math.round((MIN * 60) / STEP);
+  // (the network's own: the distance it drove and its incidents by reason)
+  let heroM = 0;
+  const why = {};
+  w.on((e) => { if (e.type === 'crashed') why[e.reason] = (why[e.reason] ?? 0) + 1; });
   let tScatter = 0;
   for (let k = 0; k < steps; k++) {
     if (!placed && w.time >= atT - 1e-6) place();
     w.step(STEP);
+    if (w.hero.fate === Fate.Driving) heroM += w.hero.v * STEP;
     const t = w.time;
     totals.steps++;
     // ---- the bodies drawn: the network's car, traffic, tram modules, parked cars (all as rectangles)
@@ -318,7 +323,7 @@ for (const seed of SEEDS) {
   for (const e of open.values()) eps.push(e);
   for (const g of openD.values()) epsD.push(g);
   for (const g of gRuns.values()) guardRuns.push(g);
-  console.log(`seed ${seed}: ${MIN} min, ${eps.filter((e) => e.seed === seed && e.max >= DEPTH).length} overlaps (>= ${DEPTH} m), hero crashes ${w.stats.crashes}${T.guarded ? `, steps undone (would have driven into): ${JSON.stringify(T.guarded)}` : ''}`);
+  console.log(`seed ${seed}: ${MIN} min, ${eps.filter((e) => e.seed === seed && e.max >= DEPTH).length} overlaps (>= ${DEPTH} m), hero crashes ${w.stats.crashes} ${JSON.stringify(why)} in ${(heroM / 1000).toFixed(1)} km${T.guarded ? `, steps undone (would have driven into): ${JSON.stringify(T.guarded)}` : ''}`);
   for (const [k, n] of Object.entries(T.guarded ?? {})) guardedAll[k] = (guardedAll[k] ?? 0) + n;
 }
 

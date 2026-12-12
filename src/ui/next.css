@@ -179,6 +179,11 @@
 }
 .v-next .c-figure span { min-width: 1.05em; }
 .v-next .c-figure small { font: 500 var(--s-label)/1 var(--f-sans); letter-spacing: 0; color: var(--c-film-2); }
+/* reverse, on the speedo; the street's limit beside it in Drive (the car is no longer held to it) */
+.v-next .c-gear { margin-right: 6px; font-weight: 600; color: var(--c-signal); }
+.v-next .c-gear:empty { display: none; }
+.v-next .c-figure .c-limit { margin-left: -4px; }
+.v-next .c-figure .c-limit.over { color: var(--c-signal); }
 .v-next .c-street {
   margin-top: 20px !important; font: italic 400 var(--s-title)/1.1 var(--f-serif); letter-spacing: -0.02em;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-bottom: 2px;

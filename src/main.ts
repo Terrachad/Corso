@@ -26,6 +26,7 @@ import type { CityBuild, CityMap, WorkerMsg } from './city/build.worker';
 import type { DetailMesh } from './city/buildingsNext';
 import { World, STEP, type Mode, type Destination, type WorldEvent } from './sim/world';
 import { CAR } from './sim/vehicle';
+import { Handling, KeyCurves, stickCurve } from './sim/handling';
 import { Brain, useInputs } from './sim/brain';
 import { RAY_ANGLES, RAY_LEN, Fate, SENSORS } from './sim/agent';
 import type { Route } from './sim/route';
@@ -703,6 +704,10 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
     ui.modesInk.style.width = `${active.offsetWidth}px`;
     ui.modesInk.style.transform = `translateX(${active.offsetLeft}px)`;
   }
+  /** the key curves for the car you drive, and when the keys and the pad were last used (the later one drives) */
+  const keyCurves = new KeyCurves();
+  let keyAt = 0, padAt = -1;
+  const DRIVE_KEYS = new Set(['w', 'a', 's', 'd', ' ', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright']);
   const notes: Record<Mode, string> = {
     autopilot: 'Seven rays measure free road ahead; two inputs aim at the route. Lines are weights: orange positive, blue negative.',
     evolve: 'Each ghost car carries its own mutated copy of this network. After every generation the best become the parents of the next.',
@@ -710,6 +715,15 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
   };
   function setMode(m: Mode) {
     const prev = world.mode;
+    // into Drive, your car takes the network's over as it is going; out of it, the network's car takes yours back
+    // where it is, at a speed it knows (no reverse, nothing past its top) and with its wheel within its own lock
+    if (m === 'drive' && prev !== 'drive') { world.manual.take(world.hero, world.time); keyCurves.reset(); }
+    if (prev === 'drive' && m !== 'drive') {
+      const c = world.hero.car;
+      c.v = Math.max(0, Math.min(CAR.vmax, c.v));
+      c.wheel = Math.max(-0.62, Math.min(0.62, c.wheel));
+      c.px = c.x; c.py = c.y; c.ph = c.h;
+    }
     world.setMode(m);
     ui.modes.querySelectorAll('button').forEach((b) => setPressed(b, b.dataset.mode === m));
     moveInk();
@@ -829,6 +843,7 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
     if ((e.target as HTMLElement).closest('input, textarea, select, dialog[open]')) return;
     const k = e.key.toLowerCase();
     keys.add(k);
+    if (DRIVE_KEYS.has(k)) keyAt = performance.now();
     if (world.mode === 'drive' && ['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(k)) e.preventDefault();
     if (e.repeat) return;
     if (k === '1') setMode('autopilot');
@@ -841,26 +856,47 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
     else if (k === 'p') paused = !paused;
     else if (k === '`') ui.perf.hidden = !ui.perf.hidden;
   });
-  window.addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
+  window.addEventListener('keyup', (e) => { keys.delete(e.key.toLowerCase()); keyAt = performance.now(); });
   window.addEventListener('blur', () => keys.clear());
   ui.touchPad.querySelectorAll<HTMLButtonElement>('button').forEach((b) => {
     const k = b.dataset.k as keyof typeof touch;
-    const on = (v: boolean) => (e: Event) => { e.preventDefault(); touch[k] = v; };
+    const on = (v: boolean) => (e: Event) => { e.preventDefault(); touch[k] = v; keyAt = performance.now(); };
     b.addEventListener('pointerdown', on(true));
     b.addEventListener('pointerup', on(false));
     b.addEventListener('pointerleave', on(false));
     b.addEventListener('pointercancel', on(false));
   });
-  let steerSmooth = 0;
+  /**
+   * The wheel and pedals for the car you drive (src/sim/handling.ts), from whichever was used last: a gamepad
+   * (standard mapping: left stick steers, right trigger is the gas, left trigger the brake and then reverse once
+   * stopped), or the keys and the touch pad (W A S D or the arrows; S held at a standstill reverses; space brakes and
+   * holds), which go through the key curves.
+   */
   function readManual(dt: number) {
+    const inp = world.manual.input;
     const left = keys.has('a') || keys.has('arrowleft') || touch.left;
     const right = keys.has('d') || keys.has('arrowright') || touch.right;
     const gas = keys.has('w') || keys.has('arrowup') || touch.gas;
-    const brake = keys.has('s') || keys.has('arrowdown') || keys.has(' ') || touch.brake;
-    const target = (right ? 1 : 0) - (left ? 1 : 0);
-    steerSmooth += (target - steerSmooth) * Math.min(1, dt * 7);
-    world.manual.steer = steerSmooth;
-    world.manual.throttle = brake ? -1 : gas ? 0.85 : -0.05;
+    const brake = keys.has('s') || keys.has('arrowdown') || touch.brake, hold = keys.has(' ');
+    keyCurves.update(dt, left, right, gas, brake || hold, world.manual.model.u);
+    const pad = readPad();
+    if (pad && pad.active) padAt = performance.now();
+    if (pad && padAt > keyAt) {
+      inp.steer = pad.steer; inp.gas = pad.gas; inp.brake = pad.brake; inp.hold = 0;
+    } else {
+      inp.steer = keyCurves.steer; inp.gas = keyCurves.gas;
+      inp.brake = brake ? keyCurves.brake : 0; inp.hold = hold ? keyCurves.brake : 0;
+    }
+  }
+  /** the first standard-mapped pad's stick and triggers (null: none connected) */
+  function readPad() {
+    const pads = navigator.getGamepads?.() ?? [];
+    for (const p of pads) {
+      if (!p || !p.connected) continue;
+      const x = p.axes[0] ?? 0, g = p.buttons[7]?.value ?? 0, b = p.buttons[6]?.value ?? 0;
+      return { steer: stickCurve(x), gas: g < 0.04 ? 0 : g, brake: b < 0.04 ? 0 : b, active: Math.abs(x) > 0.12 || g > 0.05 || b > 0.05 };
+    }
+    return null;
   }
 
   // --- captions (film-subtitle style)
@@ -1006,8 +1042,18 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
   const chart = ui.chart as HTMLCanvasElement;
   function updateHud() {
     const f = world.focus;
-    ui.speed.textContent = String(Math.round(f.v * 3.6));
+    // (the car you drive reverses and has a real car's top speed: the figure is the speed either way, an R says
+    // reverse, and the street's limit stays a rule beside it)
+    const driving = world.mode === 'drive';
+    ui.speed.textContent = String(Math.round(Math.abs(f.v) * 3.6));
+    ui.gear.textContent = driving && world.manual.model.reversing ? 'R' : '';
     const r = f.route;
+    if (driving && r) {
+      const lim = r.vlim[r.sampleAt(Math.min(r.length, f.progress + CAR.length / 2))];
+      ui.limit.textContent = `limit ${Math.round((lim * 3.6) / 5) * 5}`;
+      ui.limit.classList.toggle('over', Math.abs(f.v) > lim + 5 / 3.6);
+    }
+    ui.limit.hidden = !(driving && r);
     let street = '—';
     if (r) {
       const k = Math.min(r.nodes.length - 2, Math.max(0, r.nodeAhead(f.progress, 0) - 1));
@@ -1324,6 +1370,12 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
     if (!paused) {
       const turbo = world.mode === 'evolve' && speed >= 999;
       acc += dt * (world.mode === 'evolve' ? (turbo ? 0 : speed) : 1);
+      // the car you drive moves with the frame, not with the simulation's 30 Hz step: what you do shows in the frame
+      // it is read in (the world's steps below only read it: src/sim/handling.ts)
+      if (world.mode === 'drive') {
+        world.manual.drive(dt, world.hero, world.surface, world.obstacles);
+        world.manual.clock = world.time + acc;
+      }
       const t0 = performance.now();
       let steps = 0;
       if (turbo) {
@@ -1798,11 +1850,13 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
    * Review helper (Drive): plays a timeline of key presses (`keys`: [second, key, down]) or of a virtual pad
    * (`pad`: [second, steer, gas, brake], held until the next row) and records, every frame, the car as drawn and as
    * simulated: [ms, drawn x, drawn z, drawn heading, x, y, heading, speed, wheel, lateral m/s2, crashes]. `at`
-   * ([x, y, dx, dy]) starts it there, stopped; `clear` takes the traffic off the streets first. A key row with a
-   * fourth value of 1 is timed from the moment the car first reaches `mark` km/h.
+   * ([x, y, dx, dy]) starts it there, stopped (`dest`: on the way to the landmark of that name); `clear` takes the
+   * traffic off the streets first. A key row with a fourth value of 1 is timed from the moment the car first reaches
+   * `mark` km/h. `bot` drives the virtual pad along the route at up to `kmh`, slowing for the bends.
    */
-  const drivePlay = (o: { at?: number[]; clear?: boolean; seconds: number; mark?: number; keys?: [number, string, boolean, number?][]; pad?: [number, number, number, number][] }) => new Promise<{ rows: number[][]; placed: string | null; markMs: number; events: (number | string | boolean)[][] }>((done) => {
+  const drivePlay = (o: { at?: number[]; clear?: boolean; seconds: number; mark?: number; dest?: string; bot?: { kmh: number }; keys?: [number, string, boolean, number?][]; pad?: [number, number, number, number][] }) => new Promise<{ rows: number[][]; placed: string | null; markMs: number; events: (number | string | boolean)[][] }>((done) => {
     let placed: string | null = null;
+    if (o.dest) world.destination = landmarks.find((l) => l.label.includes(o.dest!)) ?? world.destination;
     if (o.at) placed = world.placeHero(o.at[0], o.at[1], o.at[2] ?? 1, o.at[3] ?? 0);
     if (o.clear) world.traffic.setCount(0);
     setMode('drive');
@@ -1812,7 +1866,32 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
     let markT = Infinity, li = 0;
     const getPads = navigator.getGamepads?.bind(navigator);
     const fake = { id: 'probe', index: 0, connected: true, mapping: 'standard', timestamp: 0, axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false, touched: false, value: 0 })) };
-    if (pad.length) (navigator as any).getGamepads = () => [fake];
+    if (pad.length || o.bot) (navigator as any).getGamepads = () => [fake];
+    const aim = { x: 0, y: 0 }, a3 = { x: 0, y: 0 }, b3 = { x: 0, y: 0 };
+    const bot = () => {
+      const h = world.hero, r = h.route, m = world.manual.model;
+      if (!r || !o.bot) return;
+      const u = Math.max(0, m.u);
+      // pure pursuit on the lane line, a look-ahead growing with the speed
+      const look = 5 + u * 0.5;
+      r.at(h.progress + look, aim, h.idx);
+      let a = Math.atan2(aim.y - h.y, aim.x - h.x) - h.h;
+      while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI;
+      const ld = Math.max(2, Math.hypot(aim.x - h.x, aim.y - h.y));
+      const steer = Math.max(-1, Math.min(1, Math.atan((2 * CAR.wheelbase * Math.sin(a)) / ld) / Handling.lockAt(u)));
+      // the speed every bend in the next 50 m allows (0.55 g across, braking at 0.5 g to it)
+      let vt = o.bot.kmh / 3.6;
+      for (let d = 2; d < 50; d += 2) {
+        r.at(h.progress + d - 3, a3, h.idx); r.at(h.progress + d, aim, h.idx); r.at(h.progress + d + 3, b3, h.idx);
+        const area = Math.abs((aim.x - a3.x) * (b3.y - a3.y) - (aim.y - a3.y) * (b3.x - a3.x));
+        if (area < 1e-4) continue;
+        const R = (Math.hypot(aim.x - a3.x, aim.y - a3.y) * Math.hypot(b3.x - aim.x, b3.y - aim.y) * Math.hypot(a3.x - b3.x, a3.y - b3.y)) / (2 * area);
+        vt = Math.min(vt, Math.sqrt(0.55 * 9.81 * R + 2 * 4.9 * Math.max(0, d - 4)));
+      }
+      fake.axes[0] = steer;
+      const g = Math.max(0, Math.min(1, (vt - u) * 0.6)), b = Math.max(0, Math.min(1, (u - vt) * 0.5));
+      fake.buttons[7].value = g; fake.buttons[7].pressed = g > 0.1; fake.buttons[6].value = b; fake.buttons[6].pressed = b > 0.1; fake.timestamp++;
+    };
     const rows: number[][] = [];
     const r3 = (v: number) => Math.round(v * 1000) / 1000;
     let ki = 0, pi = 0;
@@ -1826,12 +1905,13 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
         const [, s, g, b] = pad[pi++];
         fake.axes[0] = s; fake.buttons[7].value = g; fake.buttons[7].pressed = g > 0.1; fake.buttons[6].value = b; fake.buttons[6].pressed = b > 0.1; fake.timestamp++;
       }
+      bot();
       const c = world.hero.car;
-      const lat = (c as any).hand?.ay ?? (c.v * c.v * Math.tan(c.wheel)) / CAR.wheelbase;
+      const lat = world.mode === 'drive' ? world.manual.model.ay : (c.v * c.v * Math.tan(c.wheel)) / CAR.wheelbase;
       rows.push([Math.round(performance.now() - t0), r3(hero.position.x), r3(hero.position.z), r3(-hero.rotation.y), r3(c.x), r3(c.y), r3(c.h), r3(c.v), r3(c.wheel), r3(lat), world.stats.crashes]);
       if (t < o.seconds) { requestAnimationFrame(tick); return; }
       for (const k of new Set([...keys, ...later].map((e) => e[1]))) press(k, false);
-      if (pad.length) (navigator as any).getGamepads = getPads;
+      if (pad.length || o.bot) (navigator as any).getGamepads = getPads;
       done({ rows, placed, markMs: Math.round(markT * 1000), events });
     };
     requestAnimationFrame(tick);

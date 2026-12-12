@@ -9,6 +9,7 @@ import { Rng } from './rng';
 import { Brain } from './brain';
 import { Agent, Fate, CRASH_OUTLINE } from './agent';
 import { CAR } from './vehicle';
+import { HandDrive } from './handling';
 import { Route, setRouteSurface } from './route';
 import { randomTrip, type Bounds } from './trips';
 import { Signals, StopKind, type Furniture } from './signals';
@@ -73,7 +74,8 @@ export class World {
   destination: Destination | null = null;
   cruise = true;
   stats = { trips: 0, metres: 0, crashes: 0 };
-  manual = { steer: 0, throttle: 0 };
+  /** the car you drive yourself (Drive): its model, its pedals and wheel, its rules (src/sim/handling.ts) */
+  readonly manual = new HandDrive();
   /** seconds left in a pause after arriving/crashing */
   private hold = 0;
   private holdAction: (() => void) | null = null;
@@ -441,25 +443,25 @@ export class World {
     }
     if (!h.route || h.fate !== Fate.Driving) return;
     if (this.mode === 'drive') {
+      // the car you drive moves with each frame (main.ts); here it is caught up for any time no frame drove it (a
+      // helper stepping the world), then its route, its sensors and its rules are read
+      const hand = this.manual;
+      hand.catchUp(this.clock, h, this.surface, this.obstacles);
+      // (the network riding along and the route see the speeds the network knows: no reverse, nothing past its top)
+      const v = h.car.v;
+      h.car.v = Math.max(0, Math.min(CAR.vmax, v));
       h.sense(this.surface, this.obstacles);
       h.brain.forward(); // co-pilot opinion, shown but not applied
-      h.car.step(dt, this.manual.steer, this.manual.throttle);
       h.time += dt;
       h.track(dt);
+      h.car.v = v;
       const f0 = h.fate as Fate;
       if (f0 === Fate.OffRoute || f0 === Fate.Stalled || f0 === Fate.RanSignal) h.fate = Fate.Driving; // humans may wander
-      if (h.fate === Fate.Driving && !h.onRoad(this.surface)) h.fate = Fate.Crashed;
-      if (h.fate === Fate.Driving) {
-        // driving into a car ahead is a collision for humans too
-        const other = this.obstacles.overlapping(h.x, h.y, h.h, h.id);
-        if (other) {
-          const fx = Math.cos(h.h), fy = Math.sin(h.h);
-          let ahead = false;
-          this.obstacles.near(h.x, h.y, 6, (b) => { if (b.id === other && (b.x - h.x) * fx + (b.y - h.y) * fy > 0.8) ahead = true; });
-          // (a car that touched it from the side or behind stays where it is: nothing vanishes, nobody reverses)
-          if (ahead) h.fate = Fate.Crashed;
-        }
-      }
+      // a kerb is a jolt, not a crash: the car's middle off the road is, and its leading end into another car (a car
+      // that touched it from the side or behind stays where it is: nothing vanishes, nobody reverses)
+      if (h.fate === Fate.Driving && hand.crashed) h.fate = Fate.Crashed;
+      // (the line after this branch adds h.v · dt: the driven car's metres are the ones it drove, reversing included)
+      this.stats.metres += hand.takeMetres() - h.v * dt;
     } else {
       h.step(dt, this.surface, this.obstacles);
       // a car that touched the network's car from the side or behind stays where it is (it used to be removed, in

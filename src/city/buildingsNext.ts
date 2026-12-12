@@ -592,6 +592,42 @@ const sitesOf = (f: CityFile) => (sites ??= new Sites(f));
 const cellIndex = new Map<string, Site[]>();
 
 /**
+ * Where the eave over edge k (from vertex k to k + 1 of ring r, `sign` as the walls are built) begins and ends, in
+ * metres along the wall as the detail is laid (from the edge's start, or its end where `forward` is false): the
+ * corners of the eave line EAVE out, mitred with the edges either side. A convex right angle reaches EAVE past the
+ * corner, an inner one stops EAVE short of it, a straight joint at the corner itself.
+ */
+/** A ring offset outward by its own distance at each edge (edge k from vertex k to k + 1), corners mitred */
+function offsetRingEdges(r: Ring, sign: number, d: number[]): Ring {
+  const n = r.x.length, ox: number[] = [], oz: number[] = [];
+  const nrm = (k: number) => {
+    const j = (k + 1) % n, ex = r.x[j] - r.x[k], ez = r.z[j] - r.z[k], l = Math.hypot(ex, ez) || 1;
+    return [(sign * ez) / l, (-sign * ex) / l];
+  };
+  for (let i = 0; i < n; i++) {
+    const p = (i - 1 + n) % n, [ax, az] = nrm(p), [bx, bz] = nrm(i);
+    // (the point where the two edges' offset lines meet: n_p . x = n_p . v + d_p, n_i . x = n_i . v + d_i)
+    const det = ax * bz - az * bx;
+    if (Math.abs(det) < 0.05) { const m = Math.max(d[p], d[i]); ox.push(r.x[i] + bx * m); oz.push(r.z[i] + bz * m); continue; }
+    const ox0 = (d[p] * bz - d[i] * az) / det, oz0 = (ax * d[i] - bx * d[p]) / det;
+    ox.push(r.x[i] + ox0); oz.push(r.z[i] + oz0);
+  }
+  return { x: ox, z: oz };
+}
+
+function eaveSpan(r: Ring, sign: number, k: number, len: number, forward: boolean): [number, number] {
+  const n = r.x.length, j = (k + 1) % n, p = (k - 1 + n) % n, q = (j + 1) % n;
+  const dx = (r.x[j] - r.x[k]) / len, dz = (r.z[j] - r.z[k]) / len, nx = sign * dz, nz = -sign * dx;
+  const normal = (a: number, b: number) => {
+    const ex = r.x[b] - r.x[a], ez = r.z[b] - r.z[a], l = Math.hypot(ex, ez) || 1;
+    return [(sign * ez) / l, (-sign * ex) / l];
+  };
+  const miter = (m: number[]) => { const c = 1 + m[0] * nx + m[1] * nz; return c < 0.15 ? 0 : (EAVE * (m[0] * dx + m[1] * dz)) / c; };
+  const ta = Math.max(-3 * EAVE, Math.min(len / 2, miter(normal(p, k)))), tb = Math.max(-len / 2, Math.min(3 * EAVE, miter(normal(j, q))));
+  return forward ? [ta, len + tb] : [-tb, len - ta];
+}
+
+/**
  * A grand hall's walls measure their bays along each straight run of an outline (edges turning less than 8 degrees
  * from the one before and 14 from the run's first) as one wall, from the run's middle. The shader measures along a
  * wall by its own tangent, from the world's origin: two edges of one front a degree apart, 2 km out, measured some
@@ -1187,7 +1223,20 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK): {
     // station hall of unknown height, tools/build-map.mjs; Porta Garibaldi's read as houses with tiles)
     const wantPitch = !P.sempione && !P.monument && !P.cathedral && !(P.crenel && P.bare === 4) && !P.tall && !P.isPart && !(P.flags & 64) && h >= 6 && styleOld !== 2 && !(P.sacred && h > 30) && thickness > 2.2 && rand(bi + 41) < 0.92;
     const overhang = corniceH > 0 ? EAVE : 0;
-    const eaves = rings.map((rr, ri) => offsetRing(rr, signs[ri], overhang));
+    // (no eave over a neighbour whose roof stands within 2 m of this one's: the overhang lay on its roof, the two drawn
+    // in one plane, and where a pitched roof met a flat one they fought in stripes along the join)
+    const eaves = rings.map((rr, ri) => {
+      if (!overhang) return rr;
+      const n = rr.x.length, d: number[] = [];
+      for (let k = 0; k < n; k++) {
+        const j = (k + 1) % n, ex = rr.x[j] - rr.x[k], ez = rr.z[j] - rr.z[k], l = Math.hypot(ex, ez) || 1;
+        const nx = (signs[ri] * ez) / l, nz = (-signs[ri] * ex) / l;
+        let over = overhang;
+        for (const t of [0.25, 0.5, 0.75]) if (S.heightAt(rr.x[k] + ex * t + nx * 0.6, rr.z[k] + ez * t + nz * 0.6, bi) > h - 2) { over = 0; break; }
+        d.push(over);
+      }
+      return d.every((x) => x === overhang) ? offsetRing(rr, signs[ri], overhang) : offsetRingEdges(rr, signs[ri], d);
+    });
     let depth = 0;
     let inset: Ring[] = [];
     if (wantPitch) {
@@ -1366,8 +1415,11 @@ export function buildDetail(f: CityFile, key: string): DetailMesh {
               box(u - 0.09, u + 0.09, top - 0.22, top, 0, 0.4, STONE_DARK);
             }
           }
-          // gutter along the eave, in weathered copper
-          box(-EAVE, len + EAVE, h - mh - 0.11, h - mh + 0.02, EAVE, EAVE + 0.13, COPPER, DK.Metal, 0.45, 0.8);
+          // gutter along the eave, in weathered copper, from eave corner to eave corner (it ran EAVE past both ends of
+          // every wall: past each corner of a building it stood out as a dark stroke, at an inner corner it ran into the
+          // roof, and along a bow window it stood in short crossed pieces)
+          const [g0u, g1u] = eaveSpan(rr, sign, k, len, forward);
+          box(g0u, g1u, h - mh - 0.11, h - mh + 0.02, EAVE, EAVE + 0.13, COPPER, DK.Metal, 0.45, 0.8);
           if (len > 5 && rand(bi * 131 + k * 7 + ri) < 0.45) {
             box(0.16, 0.27, 0.0, top - 0.36, 0.02, 0.13, COPPER, DK.Metal, 0.45, 0.8);
             box(0.16, 0.27, top - 0.36, h - mh - 0.11, 0.1, EAVE + 0.1, COPPER, DK.Metal, 0.45, 0.8);

@@ -207,6 +207,8 @@ const BACK_OFF = ENV.BACK_OFF !== '0';
 /** A/B switches (on in the app): TRAM_CLEAR=0: a ring that runs through a tram waits (see the ring breaker);
  *  ROOM_CASCADE=0: a car that backs off into the car behind it stands (see drive) */
 const TRAM_CLEAR = ENV.TRAM_CLEAR !== '0', ROOM_CASCADE = ENV.ROOM_CASCADE !== '0';
+/** A/B switch (on in the app): HERO_ROOM=0: a car and the network's car standing in each other's way wait (see driveStep) */
+const HERO_ROOM = ENV.HERO_ROOM !== '0';
 /** how fast a car backs off to clear a tram's way (m/s), and how far at most (m) */
 const ROOM_PACE = 0.8, ROOM_MAX = 6;
 const STAND_TRAM = ENV.STAND_TRAM !== '0', KEEP_CLEAR = ENV.KEEP_CLEAR !== '0', TRAM_FACING = ENV.TRAM_FACING !== '0', TRAM_RING = ENV.TRAM_RING !== '0', HERO_SQUEEZE = ENV.HERO_SQUEEZE !== '0', HERO_BODY = ENV.HERO_BODY !== '0', HERO_SOLID = ENV.HERO_SOLID !== '0';
@@ -1245,6 +1247,14 @@ export class Traffic {
         if (mine !== theirs ? mine : c.id > o.id) { c.giveWayTo = o.id; c.giveWayFor = 8; c.backed = 0; o.ignore = c.id; o.ignoreFor = 6; }
       }
     }
+    // the network's car and I stand in each other's way (it stands behind me, Traffic.heroLead, and its body is in mine:
+    // face to face or across, as it turns): after 8 s I back off out of its way, up to 4 m (the cars behind me make room
+    // in turn), and stand while it still stands there. Pulled aside 1.3 m to my kerb, a car still had the network's car's
+    // corner in its way, the network's car braked for it, and the two stood until it counted as stalled (90 s, the
+    // ?v=next start, seed 10, tools/audit/start-knots.ts)
+    if (HERO_ROOM && c.roomLeft <= 0 && c.giveWayFor <= 0 && waitingOnCar && blocker > 0 && blocker < 1_000_000 && this.heroLead === c.id && c.stuck > 8 && this.heroStill > 8 && this.clock - c.roomAt > 20) {
+      c.roomFor = blocker; c.roomLeft = 12; c.roomBacked = 0; c.roomMax = 4; c.roomAt = this.clock;
+    }
     if (c.giveWayFor > 0) {
       c.giveWayFor -= dt;
       const o = this.byId.get(c.giveWayTo);
@@ -1255,13 +1265,15 @@ export class Traffic {
         c.blocker = o.id; c.soft = true;
       }
     }
-    // making room (see the ring breaker, and drive for the car behind one that backs off): back off while it is still
-    // needed (the tram still waits on me; the car in front still backs off), then stand until the tram has gone by
+    // making room (see the ring breaker, the network's car above, and drive for the car behind one that backs off): back
+    // off while it is still needed (the tram still waits on me; the network's car still stands behind me; the car in
+    // front still backs off), then stand until the tram has gone by
     if (c.roomLeft > 0) {
       c.roomLeft -= dt;
       const f = c.roomFor;
       let need = false;
       if (f >= TRAM_IDS) need = !!this.tramWaitOn && this.tramWaitOn(f) === c.id;
+      else if (f < 1_000_000) need = this.heroLead === c.id;
       else { const o = this.byId.get(f); need = !!o && o.active && ((o.roomLeft > 0 && o.roomBacked < o.roomMax) || (o.giveWayFor > 0 && o.backed < 3)); }
       if (!need && (f < TRAM_IDS || !this.tramBy(f, car.x, car.y, obstacles))) c.roomLeft = 0;
       else {

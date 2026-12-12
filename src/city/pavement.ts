@@ -713,26 +713,263 @@ export function buildPavement(f: CityFile, tramLines: number[][], crossings: num
       }
     }
   }
-  // ---- the tram bed: granite blocks (masselli) laid across the track, in three strips that leave the rails and
-  // their grooves showing. A coordinate along the track and one across it let the blocks follow every curve.
+  const pv = pave.out(), kb = kerb.out();
+  return { pave: pv, kerb: kb, bed: trackBed(tramLines).mesh.out(), gutter: { position: gp.out(), alpha: ga.out(), index: gi.out() }, stats: { paveTris: pv.index.length / 3, kerbTris: kb.index.length / 3 } };
+}
+
+/** the tram bed's half-width; half the widest gap between two beds that is paved over; a rail's groove band (centre, half-width) */
+const BED_HW = 1.5, BED_CLOSE = 1.0, RAIL_OFF = 0.7225, RAIL_HW = 0.0775;
+
+/**
+ * The tram bed: granite blocks (masselli) laid across the track, one continuous surface over every track, as Milan
+ * paves its crossings and switches. Each piece of track owns a quad joined to its neighbours by mitres; where tracks
+ * overlap (crossings, switches, one line drawn over another) the longer line owns the ground and the others give way,
+ * so no two pieces lie on each other. The gaps narrower than 2 * BED_CLOSE between beds (the vee of a switch, a
+ * double track drawn apart, the outside of a sharp bend) are paved too, each by the nearest longer line's blocks
+ * carried on. Every rail's groove is cut out of whatever piece it runs through, so the rails of every track show at
+ * a crossing. A coordinate along the track and one across it (metres) let the blocks follow each curve; the stone's
+ * shading reads them as before. Built in 50 m tiles, so each cut is local.
+ */
+export function trackBed(lines: number[][]) {
+  const C = ClipperLib, S = 1000; // (millimetres)
   const bed = new Mesh();
-  for (const l of tramLines) {
+  const stats = { pieces: 0, fillM2: 0, bedM2: 0 };
+  // ---- the pieces of track, longest lines first, each with its mitres
+  type Seg = { ax: number; az: number; bx: number; bz: number; ux: number; uz: number; len: number; ma: [number, number]; mb: [number, number]; along: number; first: boolean; last: boolean; line: number; k: number; sharp: boolean };
+  const segs: Seg[] = [];
+  const order = lines.map((l, i) => {
+    let len = 0;
+    for (let k = 0; k + 3 < l.length; k += 2) len += Math.hypot(l[k + 2] - l[k], l[k + 3] - l[k + 1]);
+    return { i, len };
+  }).sort((a, b) => b.len - a.len || a.i - b.i);
+  for (const { i } of order) {
+    const l = lines[i], px: number[] = [], pz: number[] = [];
+    for (let k = 0; k + 1 < l.length; k += 2) if (!px.length || Math.hypot(l[k] - px[px.length - 1], l[k + 1] - pz[pz.length - 1]) > 0.01) { px.push(l[k]); pz.push(l[k + 1]); }
+    const n = px.length;
+    if (n < 2) continue;
+    const ux: number[] = [], uz: number[] = [], len: number[] = [];
+    for (let k = 0; k + 1 < n; k++) { const d = Math.hypot(px[k + 1] - px[k], pz[k + 1] - pz[k]); len.push(d); ux.push((px[k + 1] - px[k]) / d); uz.push((pz[k + 1] - pz[k]) / d); }
+    // the offset direction at each point (a point o across lies at p + m * o): the mitre where two pieces meet at a
+    // bend under 37 degrees, each piece's own normal elsewhere (the outside of a sharper turn is paved by the fill)
+    const mitre = (k: number, seg: number): [number, number] => {
+      const own: [number, number] = [-uz[seg], ux[seg]];
+      if (k === 0 || k === n - 1) return own;
+      const ax = -uz[k - 1] - uz[k], az = ux[k - 1] + ux[k], al = Math.hypot(ax, az);
+      if (al < 1e-6) return own;
+      const cos = (ax / al) * -uz[k] + (az / al) * ux[k];
+      return cos < 0.95 ? own : [ax / al / cos, az / al / cos];
+    };
     let along = 0;
-    for (let k = 0; k + 3 < l.length; k += 2) {
-      const ax = l[k], az = l[k + 1], bx = l[k + 2], bz = l[k + 3];
-      const len = Math.hypot(bx - ax, bz - az);
-      if (len < 0.01) continue;
-      const px = -(bz - az) / len, pz = (bx - ax) / len;
-      for (const [o0, o1] of [[-1.5, -0.8], [-0.645, 0.645], [0.8, 1.5]]) {
-        const Y = 0.004;
-        const i0 = bed.v(ax + px * o0, Y, az + pz * o0, 0, 1, 0, along, o0, 5), i1 = bed.v(bx + px * o0, Y, bz + pz * o0, 0, 1, 0, along + len, o0, 5);
-        const i2 = bed.v(bx + px * o1, Y, bz + pz * o1, 0, 1, 0, along + len, o1, 5), i3 = bed.v(ax + px * o1, Y, az + pz * o1, 0, 1, 0, along, o1, 5);
-        const e1x = bx - ax, e1z = bz - az, e2x = bx + px * o1 - ax - px * o0, e2z = bz + pz * o1 - az - pz * o0;
-        if (e1z * e2x - e1x * e2z > 0) bed.idx.quad(i0, i1, i2, i3); else bed.idx.quad(i0, i3, i2, i1);
-      }
-      along += len;
+    for (let k = 0; k + 1 < n; k++) {
+      const ma = mitre(k, k), mb = mitre(k + 1, k);
+      // (a joint left unmitred, the turn sharper than the mitre's limit: the outside of the bend is the fill's)
+      const bent = (j: number) => j > 0 && j < n - 1 && ux[j - 1] * ux[j] + uz[j - 1] * uz[j] < 0.805;
+      const sharp = bent(k) || bent(k + 1);
+      segs.push({ ax: px[k], az: pz[k], bx: px[k + 1], bz: pz[k + 1], ux: ux[k], uz: uz[k], len: len[k], ma, mb, along, first: k === 0, last: k === n - 2, line: i, k, sharp });
+      along += len[k];
     }
   }
-  const pv = pave.out(), kb = kerb.out();
-  return { pave: pv, kerb: kb, bed: bed.out(), gutter: { position: gp.out(), alpha: ga.out(), index: gi.out() }, stats: { paveTris: pv.index.length / 3, kerbTris: kb.index.length / 3 } };
+  /** a piece's corners o metres either side of its track, in mm (ext: carried on past the line's own ends), in a
+   *  fixed order: -o at the start, -o at the end, +o at the end, +o at the start */
+  const cornersOf = (s: Seg, o: number, ext = 0): Pt[] => {
+    const a0 = s.first ? ext : 0, b0 = s.last ? ext : 0;
+    const ax = s.ax - s.ux * a0, az = s.az - s.uz * a0, bx = s.bx + s.ux * b0, bz = s.bz + s.uz * b0;
+    const at = (x: number, z: number, m: [number, number], d: number): Pt => ({ X: Math.round((x + m[0] * d) * S), Y: Math.round((z + m[1] * d) * S) });
+    return [at(ax, az, s.ma, -o), at(bx, bz, s.mb, -o), at(bx, bz, s.mb, o), at(ax, az, s.ma, o)];
+  };
+  /** (every polygon is cut with one winding: under the non-zero rule two that overlap with opposite windings cancel) */
+  const ccw = (p: Pt[]) => (C.Clipper.Area(p) < 0 ? p.slice().reverse() : p);
+  const quadOf = (s: Seg, o: number, ext = 0) => ccw(cornersOf(s, o, ext));
+  /** (along, across) at a point inside the piece's quad of half-width o: the quad's bilinear map, inverted */
+  const uvOf = (s: Seg, o: number, ext: number, x: number, z: number): [number, number] => {
+    const a0 = s.first ? ext : 0, b0 = s.last ? ext : 0;
+    const ax = s.ax - s.ux * a0, az = s.az - s.uz * a0, bx = s.bx + s.ux * b0, bz = s.bz + s.uz * b0;
+    const at = (u: number, t: number) => {
+      const mx = s.ma[0] + (s.mb[0] - s.ma[0]) * u, mz = s.ma[1] + (s.mb[1] - s.ma[1]) * u, d = -o + 2 * o * t;
+      return [ax + (bx - ax) * u + mx * d, az + (bz - az) * u + mz * d];
+    };
+    const L = s.len + a0 + b0;
+    let u = ((x - ax) * s.ux + (z - az) * s.uz) / L, t = (((x - ax) * -s.uz + (z - az) * s.ux) / o + 1) / 2;
+    for (let it = 0; it < 4; it++) {
+      const [fx, fz] = at(u, t), h = 1e-4;
+      const [ux1, uz1] = at(u + h, t), [tx1, tz1] = at(u, t + h);
+      const j11 = (ux1 - fx) / h, j21 = (uz1 - fz) / h, j12 = (tx1 - fx) / h, j22 = (tz1 - fz) / h, det = j11 * j22 - j12 * j21;
+      if (Math.abs(det) < 1e-9) break;
+      const ex = x - fx, ez = z - fz;
+      u += (j22 * ex - j12 * ez) / det; t += (-j21 * ex + j11 * ez) / det;
+    }
+    return [s.along - a0 + u * L, -o + 2 * o * t];
+  };
+  // ---- which pieces meet anything: another line's piece, or a piece of their own line other than the next and the
+  // one before, nearer than both beds and the widest gap paved over (or a sharp bend of their own). The others, most
+  // of the network, are laid straight away as three strips either side of the rails; only the rest are cut
+  const NEAR = 2 * BED_HW + 2 * BED_CLOSE;
+  const grid = new Map<number, number[]>();
+  const gk = (i: number, j: number) => (i + 4096) * 8192 + j + 4096;
+  segs.forEach((s, si) => {
+    for (let i = Math.floor((Math.min(s.ax, s.bx) - NEAR) / 20); i <= Math.floor((Math.max(s.ax, s.bx) + NEAR) / 20); i++)
+      for (let j = Math.floor((Math.min(s.az, s.bz) - NEAR) / 20); j <= Math.floor((Math.max(s.az, s.bz) + NEAR) / 20); j++) {
+        const k = gk(i, j);
+        let l = grid.get(k);
+        if (!l) grid.set(k, (l = []));
+        l.push(si);
+      }
+  });
+  /** the nearest two pieces of track come to each other (m) */
+  const gap = (a: Seg, b: Seg) => {
+    const pt = (px: number, pz: number, s: Seg) => { const t = Math.max(0, Math.min(1, ((px - s.ax) * s.ux + (pz - s.az) * s.uz) / s.len)); return Math.hypot(s.ax + s.ux * s.len * t - px, s.az + s.uz * s.len * t - pz); };
+    const d1 = (a.bx - a.ax) * (b.az - a.az) - (a.bz - a.az) * (b.ax - a.ax), d2 = (a.bx - a.ax) * (b.bz - a.az) - (a.bz - a.az) * (b.bx - a.ax);
+    const d3 = (b.bx - b.ax) * (a.az - b.az) - (b.bz - b.az) * (a.ax - b.ax), d4 = (b.bx - b.ax) * (a.bz - b.az) - (b.bz - b.az) * (a.bx - b.ax);
+    if (d1 * d2 < 0 && d3 * d4 < 0) return 0;
+    return Math.min(pt(b.ax, b.az, a), pt(b.bx, b.bz, a), pt(a.ax, a.az, b), pt(a.bx, a.bz, b));
+  };
+  // (busy: a gap beside it to pave, or something to cut it; cut: another piece lies on it, or a rail runs through it)
+  const cut = new Uint8Array(segs.length);
+  /** (a short piece on a tight curve whose mitred edge runs backwards somewhere across the bed: twisted) */
+  const twisted = (s: Seg) => [-BED_HW, BED_HW].some((o) => (s.bx + s.mb[0] * o - s.ax - s.ma[0] * o) * s.ux + (s.bz + s.mb[1] * o - s.az - s.ma[1] * o) * s.uz < 0.02);
+  const busy = segs.map((s, si) => {
+    if (s.sharp || twisted(s)) { cut[si] = 1; return true; }
+    let near = false;
+    const seen = new Set<number>();
+    for (let i = Math.floor(Math.min(s.ax, s.bx) / 20); i <= Math.floor(Math.max(s.ax, s.bx) / 20); i++)
+      for (let j = Math.floor(Math.min(s.az, s.bz) / 20); j <= Math.floor(Math.max(s.az, s.bz) / 20); j++)
+        for (const o of grid.get(gk(i, j)) ?? []) {
+          if (o === si || seen.has(o)) continue;
+          seen.add(o);
+          const t = segs[o];
+          if (t.line === s.line && Math.abs(t.k - s.k) <= 1) continue;
+          const d = gap(s, t);
+          if (d < 2 * BED_HW - 0.05) { cut[si] = 1; return true; }
+          // (double track laid at its spacing: two beds side by side that only touch)
+          if (d <= 2 * BED_HW + 0.05 && Math.abs(s.ux * t.ux + s.uz * t.uz) > 0.995) continue;
+          if (d < NEAR) near = true;
+        }
+    return near;
+  });
+  const strip = (s: Seg, o0: number, o1: number) => {
+    const at = (m: [number, number], x: number, z: number, d: number) => [x + m[0] * d, z + m[1] * d];
+    const p = [at(s.ma, s.ax, s.az, o0), at(s.mb, s.bx, s.bz, o0), at(s.mb, s.bx, s.bz, o1), at(s.ma, s.ax, s.az, o1)].map((q) => q.map(Math.fround));
+    const uv = [[s.along, o0], [s.along + s.len, o0], [s.along + s.len, o1], [s.along, o1]];
+    const i = p.map((q, n) => bed.v(q[0], 0.004, q[1], 0, 1, 0, uv[n][0], uv[n][1], 5));
+    // (each triangle turned to face up on its own)
+    for (const [a, b, c] of [[0, 1, 2], [0, 2, 3]]) {
+      const cross = (p[b][1] - p[a][1]) * (p[c][0] - p[a][0]) - (p[b][0] - p[a][0]) * (p[c][1] - p[a][1]);
+      if (Math.abs(cross) < 1e-5) continue;
+      if (cross > 0) bed.idx.p3(i[a], i[b], i[c]); else bed.idx.p3(i[a], i[c], i[b]);
+    }
+  };
+  segs.forEach((s, si) => {
+    if (cut[si]) return;
+    for (const [o0, o1] of [[-BED_HW, -RAIL_OFF - RAIL_HW], [-RAIL_OFF + RAIL_HW, RAIL_OFF - RAIL_HW], [RAIL_OFF + RAIL_HW, BED_HW]]) strip(s, o0, o1);
+    stats.bedM2 += s.len * 2 * (BED_HW - 2 * RAIL_HW);
+  });
+  // ---- tiles: each piece that meets something, in every tile its widest quad reaches, with what lies near it
+  const T = 50, tiles = new Map<number, number[]>();
+  const tkey = (i: number, j: number) => (i + 4096) * 8192 + j + 4096;
+  const reach = BED_HW + 2 * BED_CLOSE + 0.5;
+  segs.forEach((s, si) => {
+    const x0 = Math.min(s.ax, s.bx) - reach, x1 = Math.max(s.ax, s.bx) + reach, z0 = Math.min(s.az, s.bz) - reach, z1 = Math.max(s.az, s.bz) + reach;
+    for (let i = Math.floor(x0 / T); i <= Math.floor(x1 / T); i++) for (let j = Math.floor(z0 / T); j <= Math.floor(z1 / T); j++) {
+      const k = tkey(i, j);
+      let l = tiles.get(k);
+      if (!l) tiles.set(k, (l = []));
+      l.push(si);
+    }
+  });
+  const run = (type: number, subj: Pt[][], clip: Pt[][]) => {
+    const c = new C.Clipper();
+    c.AddPaths(subj, C.PolyType.ptSubject, true);
+    if (clip.length) c.AddPaths(clip, C.PolyType.ptClip, true);
+    const out = new C.Paths();
+    c.Execute(type, out, C.PolyFillType.pftNonZero, C.PolyFillType.pftNonZero);
+    return out as Pt[][];
+  };
+  const areaOf = (p: Pt[][]) => p.reduce((a, r) => a + C.Clipper.Area(r), 0) / (S * S);
+  const bbox = (p: Pt[]) => { let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (const q of p) { if (q.X < x0) x0 = q.X; if (q.X > x1) x1 = q.X; if (q.Y < y0) y0 = q.Y; if (q.Y > y1) y1 = q.Y; } return [x0, y0, x1, y1]; };
+  const meets = (a: number[], b: number[]) => a[0] <= b[2] && b[0] <= a[2] && a[1] <= b[3] && b[1] <= a[3];
+  /** lays a piece: its polygons triangulated, each vertex given the owning piece's coordinates */
+  const lay = (paths: Pt[][], s: Seg, o: number, ext: number) => {
+    const tree = new C.PolyTree();
+    const c = new C.Clipper();
+    c.AddPaths(paths, C.PolyType.ptSubject, true);
+    c.Execute(C.ClipType.ctUnion, tree, C.PolyFillType.pftNonZero, C.PolyFillType.pftNonZero);
+    for (const poly of C.JS.PolyTreeToExPolygons(tree) as ExPoly[]) {
+      if (Math.abs(C.Clipper.Area(poly.outer)) < 2000) continue; // (under 20 cm2: a sliver)
+      const flat: number[] = [], holes: number[] = [];
+      // (as the buffer will hold them: a sliver's turn is decided on the same numbers the card draws)
+      [poly.outer, ...poly.holes].forEach((r, ri) => { if (ri > 0) holes.push(flat.length / 2); for (const p of r) flat.push(Math.fround(p.X / S), Math.fround(p.Y / S)); });
+      const tri = earcut(flat, holes, 2);
+      const base = bed.p.n / 3;
+      for (let k = 0; k < flat.length; k += 2) { const [u, w] = uvOf(s, o, ext, flat[k], flat[k + 1]); bed.v(flat[k], 0.004, flat[k + 1], 0, 1, 0, u, w, 5); }
+      for (let k = 0; k < tri.length; k += 3) {
+        const t0 = tri[k], t1 = tri[k + 1], t2 = tri[k + 2];
+        const cross = (flat[t1 * 2 + 1] - flat[t0 * 2 + 1]) * (flat[t2 * 2] - flat[t0 * 2]) - (flat[t1 * 2] - flat[t0 * 2]) * (flat[t2 * 2 + 1] - flat[t0 * 2 + 1]);
+        if (Math.abs(cross) < 1e-5) continue;
+        if (cross > 0) bed.idx.p3(base + t0, base + t1, base + t2); else bed.idx.p3(base + t0, base + t2, base + t1);
+      }
+      stats.pieces++;
+    }
+  };
+  for (const [key, list] of tiles) {
+    if (!list.some((si) => busy[si])) continue;
+    const ti = Math.floor(key / 8192) - 4096, tj = (key % 8192) - 4096;
+    const box: Pt[] = ccw([{ X: ti * T * S, Y: tj * T * S }, { X: (ti + 1) * T * S, Y: tj * T * S }, { X: (ti + 1) * T * S, Y: (tj + 1) * T * S }, { X: ti * T * S, Y: (tj + 1) * T * S }]);
+    const boxB = [ti * T * S, tj * T * S, (ti + 1) * T * S, (tj + 1) * T * S];
+    const inside = (b: number[]) => b[0] >= boxB[0] && b[1] >= boxB[1] && b[2] <= boxB[2] && b[3] <= boxB[3];
+    list.sort((a, b) => a - b);
+    // every rail's groove band near this tile, carried 5 cm past both ends of its piece so that it cuts the piece
+    // through (a band ending on the piece's own end leaves a ring that touches itself, and the triangulation bridges it)
+    const rails: { p: Pt[]; b: number[] }[] = [];
+    for (const si of list) for (const side of [-1, 1]) {
+      const s = { ...segs[si], first: true, last: true };
+      const inner = cornersOf(s, side * (RAIL_OFF - RAIL_HW), 0.05), outer = cornersOf(s, side * (RAIL_OFF + RAIL_HW), 0.05);
+      const p = ccw([inner[0], inner[1], outer[1], outer[0]]);
+      rails.push({ p, b: bbox(p) });
+    }
+    const railsNear = (b: number[]) => rails.filter((r) => meets(r.b, b)).map((r) => r.p);
+    // 1) each piece's own bed, less what longer lines (and earlier pieces of its own) have laid
+    const laid: { p: Pt[]; b: number[] }[] = [];
+    for (const si of list) {
+      const s = segs[si], q = quadOf(s, BED_HW), b = bbox(q);
+      const before = laid.filter((l) => meets(l.b, b)).map((l) => l.p);
+      laid.push({ p: q, b });
+      if (!cut[si] || !meets(b, boxB)) continue;
+      const inBox = inside(b) ? [q] : run(C.ClipType.ctIntersection, [q], [box]);
+      if (!inBox.length) continue;
+      const piece = run(C.ClipType.ctDifference, inBox, [...before, ...railsNear(b)]);
+      if (!piece.length) continue;
+      lay(piece, s, BED_HW, 0);
+      stats.bedM2 += areaOf(piece);
+    }
+    // 2) the gaps narrower than 2 * BED_CLOSE between beds: closed over, then shared out among the pieces in the same
+    // order, each taking what lies within BED_HW + BED_CLOSE of its track (carried on past a line's end)
+    const all = run(C.ClipType.ctUnion, laid.map((l) => l.p), []);
+    const co = new C.ClipperOffset(2, 0.25 * S);
+    co.AddPaths(all, C.JoinType.jtRound, C.EndType.etClosedPolygon);
+    const grown = new C.Paths();
+    co.Execute(grown, BED_CLOSE * S);
+    const co2 = new C.ClipperOffset(2, 0.25 * S);
+    co2.AddPaths(grown, C.JoinType.jtRound, C.EndType.etClosedPolygon);
+    const closed = new C.Paths();
+    co2.Execute(closed, -BED_CLOSE * S);
+    const fill = run(C.ClipType.ctDifference, run(C.ClipType.ctIntersection, closed, [box]), all);
+    if (!fill.length || areaOf(fill) < 0.01) continue;
+    const fillBs = fill.map(bbox);
+    const fillB = fillBs.reduce((a, b) => [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])]);
+    const given: { p: Pt[]; b: number[] }[] = [];
+    for (const si of list) {
+      const s = segs[si], q = quadOf(s, BED_HW + BED_CLOSE, BED_CLOSE), b = bbox(q);
+      const before = given.filter((g) => meets(g.b, b)).map((g) => g.p);
+      given.push({ p: q, b });
+      if (!busy[si] || !meets(b, fillB)) continue;
+      // (the fill's outer rings near this quad, with every hole: a hole's ring lies inside its outer's box)
+      const part = fill.filter((f, n) => meets(fillBs[n], b));
+      if (!part.length) continue;
+      const mine = run(C.ClipType.ctDifference, run(C.ClipType.ctIntersection, part, [q]), [...before, ...railsNear(b)]);
+      if (!mine.length) continue;
+      lay(mine, s, BED_HW + BED_CLOSE, BED_CLOSE);
+      stats.fillM2 += areaOf(mine);
+    }
+  }
+  return { mesh: bed, stats };
 }

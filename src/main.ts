@@ -18,7 +18,7 @@ import { createFacadeAtlas } from './render/facadeAtlas';
 import { CameraRig } from './render/cameraRig';
 import { CameraClear } from './render/cameraClear';
 import { kitBatches, loadStreetKit, streetKit } from './render/models/streetKit';
-import { Fleet, heroMesh, loadCarModels, loadHeroModel, poseWheels, WHEEL_R } from './render/vehicles';
+import { Fleet, heroMesh, loadCarModels, loadHeroModel, poseBody, poseWheels, WHEEL_R } from './render/vehicles';
 import { setCarNight } from './render/carLamps';
 import { loadTreeModels } from './render/props';
 import { RouteLine, Rays, Beacon, Halo } from './render/overlays';
@@ -26,7 +26,7 @@ import type { CityBuild, CityMap, WorkerMsg } from './city/build.worker';
 import type { DetailMesh } from './city/buildingsNext';
 import { World, STEP, type Mode, type Destination, type WorldEvent } from './sim/world';
 import { CAR } from './sim/vehicle';
-import { Handling, KeyCurves, stickCurve } from './sim/handling';
+import { Handling, KeyCurves, Sway, stickCurve } from './sim/handling';
 import { Brain, useInputs } from './sim/brain';
 import { RAY_ANGLES, RAY_LEN, Fate, SENSORS } from './sim/agent';
 import type { Route } from './sim/route';
@@ -972,6 +972,7 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
   const heroBase = (heroMat.userData.base as THREE.Color | undefined) ?? new THREE.Color(ACCENT);
   const crashedTint = new THREE.Color(0x8b5a3a);
 
+  const sway = new Sway();
   function drawCars(alpha: number) {
     tramView.update(world.trams);
     parked.update(stage.uniforms.uTime.value as number, rig.target.x, rig.target.z, stage.camera.position);
@@ -985,6 +986,9 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
     // (pitched with the road on a ramp: about its own across axis, after its heading)
     hero.rotation.set(0, -h, rampPitch(f.route, f.progress));
     poseWheels(hero, c.odo, c.wheel);
+    // the body on its springs: the car you drive carries its own; the network's car sways with its speed and turn
+    if (world.mode === 'drive') { const m = world.manual.model; poseBody(hero, m.pitch, m.roll, m.heave); }
+    else { sway.feed(c); poseBody(hero, sway.pitch, sway.roll, 0); }
     // in a tunnel the car is out of sight: only a faint outline shows where it is under the street
     const underground = !!f.under;
     hero.visible = !underground;

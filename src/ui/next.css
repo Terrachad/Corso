@@ -274,7 +274,10 @@
 
 .v-next .c-help {
   position: fixed; z-index: 5; left: 50%; top: calc(var(--c-edge) + 62px); translate: -50% 0;
-  font: 400 var(--s-text)/1.4 var(--f-sans); color: var(--c-film); text-align: center; white-space: nowrap;
+  /* (as wide as its words, never wider than the window: a fixed box from the middle is only half the window wide,
+     and a line that would not wrap ran off its right edge) */
+  width: max-content; max-width: min(620px, calc(100vw - 2 * var(--c-edge)));
+  font: 400 var(--s-text)/1.4 var(--f-sans); color: var(--c-film); text-align: center; text-wrap: balance;
 }
 .v-next .c-help p { margin: 0; }
 .v-next .c-pad { display: none; }

@@ -197,6 +197,11 @@ const BACK_OFF = ENV.BACK_OFF !== '0';
 const STAND_TRAM = ENV.STAND_TRAM !== '0', KEEP_CLEAR = ENV.KEEP_CLEAR !== '0', TRAM_FACING = ENV.TRAM_FACING !== '0', TRAM_RING = ENV.TRAM_RING !== '0', HERO_SQUEEZE = ENV.HERO_SQUEEZE !== '0', HERO_BODY = ENV.HERO_BODY !== '0', HERO_SOLID = ENV.HERO_SOLID !== '0';
 /** metres from the focus beyond which a car may leave the road unseen */
 const OUT_OF_SIGHT = 160;               // lateral distance within which another car is in my path
+/** A/B switch: SPAWN_RULES=0 puts cars down wherever there is 12 m round them, as before 2026-12-11 (see spawnFits) */
+const SPAWN_RULES = ENV.SPAWN_RULES !== '0';
+/** a car is never put down this close (m, along its way) to a node where three or more streets meet */
+const SPAWN_BOX = 10;
+const spawnProj = { s: 0, lat: 0, i: 0 };
 
 export class Traffic {
   readonly cars: TrafficCar[] = [];
@@ -304,6 +309,7 @@ export class Traffic {
       let clear = true;
       obstacles.near(x, y, 14, (b) => { if (hyp(b.x - x, b.y - y) < 12) clear = false; });
       if (!clear) continue;
+      if (SPAWN_RULES && !this.spawnFits(c, r, s, i, x, y, obstacles)) continue;
       r.at(s + 2, tmp, i);
       c.route = r; c.idx = i; c.idxF = i; c.progress = s; c.stuck = 0; c.pressed = 0; c.backed = 0; c.giveWayFor = 0; c.blocker = 0; c.ignore = 0; c.ignoreFor = 0; c.nextTry = 0; c.aside = 0; c.goFirst = 0; c.faceHero = 0;
       // include stop lines just ahead, and arrive slowly enough to honour them
@@ -322,6 +328,42 @@ export class Traffic {
       return;
     }
     c.active = false;
+  }
+
+  /**
+   * Whether a car may be put down on route r at s (the point x, y; its sample i): never where it would stand in
+   * others' way from its first step. Not in a junction's box (within 10 m of a node where three or more streets meet,
+   * along its way: put down there it stands across the crossing traffic, and no rule of entering ever held it out),
+   * not on tram tracks (a car there holds the trams, which hold the queues across them), not short of a body standing
+   * in its lane within 30 m (it arrives at the tail of a queue at speed), and not on a route two other cars drive
+   * already. Moved 1.1 km at the start of `?v=next` (main.ts HERO_START), the network's car took the whole traffic
+   * with it: 130 cars came on the road round it in 2 s, on 26 routes planned round the Castello that run through
+   * Piazzale Biancamano (22 cars on one of them), 29 of them within 120 m of the piazzale, which locked for minutes
+   * (tools/audit/start-knots.ts; see also World.placeHero).
+   */
+  private spawnFits(c: TrafficCar, r: Route, s: number, i: number, x: number, y: number, obstacles: Obstacles) {
+    if (this.sig) {
+      for (let k = r.nodeAhead(s - SPAWN_BOX, 0); k < r.nodes.length; k++) {
+        const d = r.s[r.nodeSample[k]] - s;
+        if (d > SPAWN_BOX) break;
+        if (d >= -SPAWN_BOX && this.sig.degree[r.nodes[k]] >= 3) return false;
+      }
+    }
+    if (this.onTrack) {
+      const h = headingAt(r, s, i), ex = Math.cos(h) * CAR.length / 2, ey = Math.sin(h) * CAR.length / 2;
+      if (this.onTrack(x, y) || this.onTrack(x + ex, y + ey) || this.onTrack(x - ex, y - ey)) return false;
+    }
+    let queue = false;
+    obstacles.near(x, y, 32, (b) => {
+      if (queue || b.id === c.id || b.v > 1 || (b.id >= PARKED_IDS && b.id < TRAM_IDS)) return;
+      if (hyp(b.x - x, b.y - y) > 32) return;
+      r.project(b.x, b.y, i, spawnProj);
+      if (spawnProj.s > s && spawnProj.s - s < 30 && Math.abs(spawnProj.lat) < CORRIDOR) queue = true;
+    });
+    if (queue) return false;
+    let on = 0;
+    for (const o of this.cars) if (o !== c && o.active && o.route === r && ++on >= 2) return false;
+    return true;
   }
 
   /** Extends a car's trip from its route's last junction to a new goal, keeping the stretch it is on. */

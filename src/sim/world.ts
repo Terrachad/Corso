@@ -18,6 +18,8 @@ import { hyp } from './fmath';
 
 /** tightest lane-line radius (m) the cars can follow; tighter plans are re-planned */
 const DRIVABLE = 3.5;
+/** A/B switch: RESCATTER=0 leaves the traffic where it is when the network's car is put down far away (see placeHero) */
+const RESCATTER = (globalThis as any).process?.env?.RESCATTER !== '0';
 
 /** samples of a route where the lane line bends tighter than DRIVABLE (circle through samples two apart, as
  *  Route.minRadius measures it) */
@@ -192,9 +194,15 @@ export class World {
       this.tripStart = this.clock;
       this.emit({ type: 'route', route });
     }
+    this.scatterTraffic();
+  }
+
+  /** Puts the whole traffic down round the network's car, as at the start of a drive. */
+  private scatterTraffic() {
     this.obstacles.clear();
-    // (the network's car is there already: no car of traffic is put down on it)
+    // (the network's car is there already, and the trams that run: no car of traffic is put down on them)
     if (this.hero.route) this.obstacles.add(this.hero);
+    this.trams?.addTo(this.obstacles);
     this.traffic.scatter(this.hero.x, this.hero.y, this.obstacles);
   }
 
@@ -281,9 +289,16 @@ export class World {
     this.placeFail = null;
     const p = { s: 0, lat: 0, i: 0 };
     route.project(x, y, 0, p);
+    const ox = this.hero.x, oy = this.hero.y, had = !!this.hero.route;
     // only a car literally where the driver put theirs makes room
     this.traffic.clearAround(x, y, 6);
     this.hero.start(route, Math.max(0, Math.min(route.length - 12, p.s)));
+    // ... unless the car was put down further away than the traffic round it reaches: then the traffic is put down round
+    // it anew, as at the start. Left to come back by itself, all of it came on the road in the next two seconds, on
+    // the few routes planned so far near the new place, and packed the junctions there (at the start of ?v=next, the
+    // car put on the bastione 1.1 km from the Castello: Piazzale Biancamano locked in 9 starts of 12,
+    // tools/audit/start-knots.ts)
+    if (RESCATTER && (!had || hyp(this.hero.x - ox, this.hero.y - oy) > this.traffic.bubble)) this.scatterTraffic();
     this.destination = d;
     this.hold = 0; this.holdAction = null;
     this.lastFail = { x: 0, y: 0, count: 0 }; this.respawnTries = 0;

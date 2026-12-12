@@ -19,7 +19,11 @@ const cls = {}; const spots = {}; let samples = 0, carSamples = 0;
 for (const seed of SEEDS) {
   const w = new World(city.graph, city.asphalt, city.furniture, city.names, Brain.fromJSON(bj), lm, seed, city.bounds.map((v) => v / 10));
   setupLikeApp(w, city.trams);
+  // START=next: as the app opens at ?v=next (src/main.ts): trams 180 m apart, two route searches a step, and after the
+  // first trip is set the car put on the bastione (HERO_START), 1.1 km from the Castello (tools/audit/start-knots.ts)
+  if (process.env.START === 'next') { if (w.trams) w.trams.headway = 180; w.traffic.planBudget = 2; }
   w.begin(lm.find((l) => l.label.includes('Castello')), lm.find((l) => l.label.includes('Duomo')));
+  if (process.env.START === 'next') w.placeHero(-634, -1160, -0.23, 0.97);
   const steps = Math.round(MIN * 60 / STEP);
   for (let k = 0; k < steps; k++) {
     w.step(STEP);

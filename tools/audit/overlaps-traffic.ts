@@ -111,7 +111,11 @@ for (const seed of SEEDS) {
     a = lm[seed % lm.length]; b = lm[(seed * 7 + 3) % lm.length];
     for (let k = 1; Math.hypot(a.x - b.x, a.y - b.y) < 500 && k < lm.length; k++) b = lm[(seed * 7 + 3 + k) % lm.length];
   }
+  // START=next: as the app opens at ?v=next (src/main.ts): trams 180 m apart, two route searches a step, and after the
+  // first trip is set the car put on the bastione (HERO_START), 1.1 km from the Castello (tools/audit/start-knots.ts)
+  if (process.env.START === 'next') { if (w.trams) w.trams.headway = 180; w.traffic.planBudget = 2; }
   w.begin(a, b);
+  if (process.env.START === 'next') w.placeHero(-634, -1160, -0.23, 0.97);
   // AT=x,y[,dx,dy]: the network's car put on the street there (as the app's Place does) after AT_T s, traffic scattered
   // round it (in the page: hold, step to AT_T, world.placeHero and world.traffic.scatter, as tools/audit/_at.ts)
   const atT = Number(process.env.AT_T ?? 0);

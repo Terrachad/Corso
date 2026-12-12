@@ -8,7 +8,7 @@
 //     for one 120 m cell at a time, so only the streets near the camera carry it.
 import earcut from 'earcut';
 import type { CityFile } from './data';
-import { replacedBuildings } from './landmarkSites';
+import { replacedBuildings, sempioneSites, PAVILION_ROOF, type Sempione } from './landmarkSites';
 import { F32, U8, U32, rand, hex, offsetRing, signedArea, ringsTangle, pushUp, type Ring } from './geomUtil';
 import { BAY, planFacade, wallSalt, openingAt, AWNINGS, type FacadePlan } from './facadeRules';
 
@@ -64,6 +64,9 @@ const CORBEL_H = 1.1, CORBEL_OUT = 0.8;
 const M_W = 1.5, M_PITCH = 2.5;
 /** the Duomo's heights: the outer aisles (its outline), the inner aisles, the nave's walls, the nave's ridge */
 const CATH_H = [26, 35, 43, 48];
+/** Porta Sempione: the arch's marble, the toll houses' pavilions' stone, their pyramids' height and copper */
+const ARCH_STONE: [number, number, number] = [234, 228, 214], PAVILION_STONE: [number, number, number] = [230, 220, 200];
+const COPPER_GREEN: [number, number, number] = [92, 108, 96];
 
 interface Prep {
   bi: number; h: number; mh: number; kind: number; flags: number;
@@ -82,6 +85,8 @@ interface Prep {
   cathedral: Cathedral | null;
   /** a monument in a square: plain stone or bronze, flat, nothing on it */
   monument: boolean;
+  /** Porta Sempione's arch, its statues and its toll houses (Sites.site) */
+  sempione: Sempione | null;
   /** its name's row in the lettering atlas (-1: none) */
   stationRow: number;
 }
@@ -353,6 +358,8 @@ class Sites {
     this.cathedrals.set(bi, out);
     return out;
   }
+  /** Porta Sempione's arch, statues and toll houses (src/city/landmarkSites.ts) */
+  site(bi: number): Sempione | null { return sempioneSites(this.f).get(bi) ?? null; }
   private sheds: Map<number, Shed> | null = null;
   /**
    * A grand station's train shed, as vaults of iron and glass in place of the flat roof a roof on posts gets. The shed:
@@ -506,8 +513,9 @@ class Sites {
   prep(s: Site): Prep | null {
     const B = this.f.buildings, C = B.coords, bi = s.bi;
     if (this.replaced.has(bi)) return null;
-    const cathedral = this.cathedral(bi);
-    const h = cathedral ? CATH_H[0] : B.height[bi] / 10, mh = B.minHeight[bi] / 10;
+    const cathedral = this.cathedral(bi), sem = this.site(bi);
+    // (a toll house's pavilion: its walls stop under the copper pyramid the part's height includes)
+    const h = cathedral ? CATH_H[0] : sem?.kind === 'pavilion' ? B.height[bi] / 10 - PAVILION_ROOF : B.height[bi] / 10, mh = B.minHeight[bi] / 10;
     const kind = B.kind[bi] & 7, flags = B.kind[bi];
     const r = rand(bi * 7919 + 13);
     const rings: Ring[] = [], signs: number[] = [];
@@ -559,21 +567,22 @@ class Sites {
     const station = !stn ? 0 : stn.grand ? 2 : 1;
     if (station && B.wall[bi] < 0) wall = station === 2 ? GRAND_STONE : STATION_WALL;
     if (monument) wall = B.wall[bi] >= 0 && hex(B.wall[bi])[1] > hex(B.wall[bi])[0] * 1.2 ? BRONZE : FORT_STONE;
+    if (sem) wall = sem.kind === 'pavilion' ? PAVILION_STONE : ARCH_STONE;
     // (a historic palazzo never takes the plain modern front, style 2, and its flat roof of gravel: one by Cordusio
     // went from tiles to gravel when it stopped being taken for a fortress)
-    const style = station ? 3 : monument || sacred || fortress || low ? 30 : tall ? 3 : !historic && rand(bi + 77) < 0.16 ? 2 : rand(bi + 5) < 0.5 ? 0 : 1;
+    const style = station || sem?.kind === 'pavilion' ? 3 : sem || monument || sacred || fortress || low ? 30 : tall ? 3 : !historic && rand(bi + 77) < 0.16 ? 2 : rand(bi + 5) < 0.5 ? 0 : 1;
     // (the Castello's own walls end in a corbel table and merlons: its brick curtain walls and its two round towers of
     // grey stone, which stood as pale silos under a cone)
     const castello = fortress && !low && this.castle.some((q) => this.within(q, rings[0].x[0], rings[0].z[0], 45));
-    const corniceH = station === 1 || tall || h < 6 ? 0 : castello ? CORBEL_H : CORNICE_H;
+    const corniceH = sem?.kind === 'portico' ? CORNICE_H : station === 1 || tall || h < 6 ? 0 : castello ? CORBEL_H : CORNICE_H;
     const wallTop = h - corniceH;
     return {
       bi, h, mh, kind, flags, wall, style, rings, signs, corniceH, wallTop,
       plan: planFacade(bi, style, wallTop - mh, isPart), tall, sacred, isPart, spire, canopy: kind === 5,
       // (a church given a red wall by the map is brick like a fortress)
       crenel: castello,
-      station, stationRow: stn ? stn.row : -1, cathedral, monument,
-      bare: greyFort ? (castello ? 4 : 2) : fortress || (sacred && wall[0] > wall[2] * 1.5 && wall[1] < wall[0] * 0.72) ? 1 : sacred || monument ? 2 : 3,
+      station, stationRow: stn ? stn.row : -1, cathedral, monument, sempione: sem,
+      bare: greyFort ? (castello ? 4 : 2) : fortress || (sacred && wall[0] > wall[2] * 1.5 && wall[1] < wall[0] * 0.72) ? 1 : sem?.kind === 'portico' ? 4 : sacred || monument || sem ? 2 : 3,
     };
   }
 }
@@ -641,7 +650,7 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK): {
 
   for (const site of S.list) {
     const P = S.prep(site);
-    if (!P) continue;
+    if (!P || P.sempione?.kind === 'statue') continue;
     const { bi, h, mh, rings, signs, wall, style, corniceH, wallTop, plan } = P;
     const x0 = rings[0].x[0], z0 = rings[0].z[0];
     // (a station with a name carries its lettering in the relief, and nothing else)
@@ -680,6 +689,139 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK): {
       tris++;
     };
     const Z4 = [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]];
+
+    const sem = P.sempione;
+    if (sem && sem.kind === 'arch') {
+      // ---- the Arco della Pace, a triumphal arch of white marble: three passages through a body 12 m deep, the middle
+      // one 6.8 m wide and 14 m high under a round vault, the side ones 3.2 by 8.2 m; on each face four colossal
+      // columns on pedestals, standing in the outline's front 1.6 m, with capitals and the entablature breaking forward
+      // over them; an attic with relief panels and the inscription's panel under a cornice; on it the bronze six-horse
+      // chariot of Peace and a Victory on horseback at each corner. Measured across from the middle (u) and along the
+      // passages (a, the front toward the city), in metres
+      const { cx, cz, tx, tz, nx, nz, W, D } = sem;
+      const DB = D - 1.6, HE = 16.4, HB = 18.4, HA = 24, HC = 24.6;
+      const OPEN: [number, number, number][] = [[-8.4, 1.6, 6.6], [0, 3.4, 10.6], [8.4, 1.6, 6.6]];
+      const COLS = [-11.6, -5.2, 5.2, 11.6];
+      const marble = ARCH_STONE, relief: [number, number, number] = [214, 204, 186], bronze: [number, number, number] = [72, 84, 70];
+      const P3 = (u: number, a: number, y: number) => [cx + tx * u + nx * a, y, cz + tz * u + nz * a];
+      const N3 = (nu: number, na: number, ny: number): [number, number, number] => [tx * nu + nx * na, ny, tz * nu + nz * na];
+      // (a polygon in a plane: its points, its normal; wound to face the way the normal does)
+      const poly = (pts: number[][], n: [number, number, number], c: [number, number, number], fc: number[][], fw: number) => {
+        const flat: number[] = [];
+        // (laid out in the plane's own two axes for earcut: across and up, or across and along for a level face)
+        for (const p of pts) flat.push(p[3], p[4]);
+        const tri = earcut(flat, [], 2), base = A.p.n / 3;
+        pts.forEach((p, k) => v(p[0], p[1], p[2], n[0], n[1], n[2], c, fc[k][0], fc[k][1], fc[k][2], fw));
+        for (let k = 0; k < tri.length; k += 3) {
+          const a = pts[tri[k]], b = pts[tri[k + 1]], d = pts[tri[k + 2]];
+          const e1 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], e2 = [d[0] - a[0], d[1] - a[1], d[2] - a[2]];
+          const gx = e1[1] * e2[2] - e1[2] * e2[1], gy = e1[2] * e2[0] - e1[0] * e2[2], gz = e1[0] * e2[1] - e1[1] * e2[0];
+          if (gx * n[0] + gy * n[1] + gz * n[2] >= 0) A.idx.p3(base + tri[k], base + tri[k + 1], base + tri[k + 2]);
+          else A.idx.p3(base + tri[k], base + tri[k + 2], base + tri[k + 1]);
+        }
+        tris += tri.length / 3;
+      };
+      // (an axis-aligned box in the arch's frame, its sides in dressed stone measured in metres, its top level)
+      const box = (u0: number, u1: number, a0: number, a1: number, y0: number, y1: number, c: [number, number, number], stone = true) => {
+        const sides: [number, number, number, number, number, number][] = [[u0, a1, u1, a1, 0, 1], [u1, a0, u0, a0, 0, -1], [u1, a1, u1, a0, 1, 0], [u0, a0, u0, a1, -1, 0]];
+        g0 = plan.seedRow + 64 * 2;
+        for (const [pu, pa, qu, qa, nu, na] of sides) {
+          const len = Math.hypot(qu - pu, qa - pa);
+          g3 = len;
+          quad([P3(pu, pa, y0), P3(qu, qa, y0), P3(qu, qa, y1), P3(pu, pa, y1)], N3(nu, na, 0), c,
+            stone ? [[0, y0, y1], [len, y0, y1], [len, y1, y1], [0, y1, y1]] : Z4, stone ? 30 : 22);
+        }
+        g0 = g3 = 0;
+        quad([P3(u0, a0, y1), P3(u1, a0, y1), P3(u1, a1, y1), P3(u0, a1, y1)], [0, 1, 0], c, Z4, 22);
+      };
+      // the two faces, each one polygon round its three openings (round-headed: a box to the spring, a half circle)
+      for (const sg of [1, -1]) {
+        const pts: number[][] = [];
+        const at = (u: number, y: number) => { const p = P3(u, sg * DB, y); pts.push([p[0], p[1], p[2], u, y]); };
+        at(-W, 0);
+        for (const [c, hw, sp] of OPEN) {
+          at(c - hw, 0); at(c - hw, sp);
+          for (let i = 1; i < 16; i++) { const t = Math.PI - (Math.PI * i) / 16; at(c + hw * Math.cos(t), sp + hw * Math.sin(t)); }
+          at(c + hw, sp); at(c + hw, 0);
+        }
+        at(W, 0); at(W, HB); at(-W, HB);
+        g0 = plan.seedRow + 64 * 2; g3 = 2 * W;
+        poly(pts, N3(0, sg, 0), marble, pts.map((p) => [p[3] + W, p[4], HB]), 30);
+        g0 = g3 = 0;
+      }
+      // the passages: their sides and their vaults, facing in
+      for (const [c, hw, sp] of OPEN) {
+        g0 = plan.seedRow + 64 * 2; g3 = 2 * DB;
+        for (const s of [-1, 1]) {
+          quad([P3(c + s * hw, -DB, 0), P3(c + s * hw, DB, 0), P3(c + s * hw, DB, sp), P3(c + s * hw, -DB, sp)], N3(-s, 0, 0), marble,
+            [[0, 0, sp], [2 * DB, 0, sp], [2 * DB, sp, sp], [0, sp, sp]], 30);
+        }
+        for (let i = 0; i < 16; i++) {
+          const t0 = (Math.PI * i) / 16, t1 = (Math.PI * (i + 1)) / 16;
+          const u0 = c + hw * Math.cos(t0), y0 = sp + hw * Math.sin(t0), u1 = c + hw * Math.cos(t1), y1 = sp + hw * Math.sin(t1);
+          const tm = (t0 + t1) / 2;
+          // (the vault's coffers: every other course of the arc a shade deeper)
+          quad([P3(u0, -DB, y0), P3(u0, DB, y0), P3(u1, DB, y1), P3(u1, -DB, y1)], N3(-Math.cos(tm), 0, -Math.sin(tm)), i % 2 ? relief : marble,
+            [[0, y0, HB], [2 * DB, y0, HB], [2 * DB, y1, HB], [0, y1, HB]], 30);
+        }
+        g0 = g3 = 0;
+      }
+      // its ends, its top, the attic and the cornice
+      g0 = plan.seedRow + 64 * 2; g3 = 2 * DB;
+      for (const s of [-1, 1]) quad([P3(s * W, -DB, 0), P3(s * W, DB, 0), P3(s * W, DB, HB), P3(s * W, -DB, HB)], N3(s, 0, 0), marble,
+        [[0, 0, HB], [2 * DB, 0, HB], [2 * DB, HB, HB], [0, HB, HB]], 30);
+      g0 = g3 = 0;
+      quad([P3(-W, -DB, HB), P3(W, -DB, HB), P3(W, DB, HB), P3(-W, DB, HB)], [0, 1, 0], marble, Z4, 22);
+      box(-W + 0.3, W - 0.3, -DB + 0.3, DB - 0.3, HB, HA, marble);
+      box(-W - 0.2, W + 0.2, -DB - 0.5, DB + 0.5, HA, HC, marble);
+      for (const sg of [1, -1]) {
+        const fa = sg * (DB - 0.3), out = sg * 0.06;
+        // the attic's panels: the inscription over the middle passage, reliefs over the side ones
+        for (const [u0, u1, y0, y1] of [[-5.6, 5.6, 19.0, 23.4], [-10.6, -6.2, 19.4, 23.0], [6.2, 10.6, 19.4, 23.0], [-9.8, -7.0, 9.4, 14.6], [7.0, 9.8, 9.4, 14.6]]) {
+          const a = y0 < HB ? sg * DB + out : fa + out;
+          quad([P3(u0, a, y0), P3(u1, a, y0), P3(u1, a, y1), P3(u0, a, y1)], N3(0, sg, 0), relief, Z4, 22);
+        }
+      }
+      // the columns: pedestals, fluted shafts (twelve faces), capitals, the entablature broken forward over each
+      for (const sg of [1, -1]) for (const u of COLS) {
+        const a0 = sg > 0 ? DB : -DB - 1.6, a1 = sg > 0 ? DB + 1.6 : -DB, ac = (a0 + a1) / 2;
+        box(u - 1.1, u + 1.1, a0, a1, 0, 3.6, marble);
+        const R = 0.66, S12 = 12;
+        g0 = plan.seedRow + 64 * 2; g3 = 2 * Math.PI * R;
+        for (let i = 0; i < S12; i++) {
+          const t0 = (2 * Math.PI * i) / S12, t1 = (2 * Math.PI * (i + 1)) / S12, tm = (t0 + t1) / 2;
+          const p = (t: number, y: number) => P3(u + R * Math.cos(t), ac + R * Math.sin(t), y);
+          quad([p(t0, 3.6), p(t1, 3.6), p(t1, 15.2), p(t0, 15.2)], N3(Math.cos(tm), Math.sin(tm), 0), marble,
+            [[R * t0, 3.6, 15.2], [R * t1, 3.6, 15.2], [R * t1, 15.2, 15.2], [R * t0, 15.2, 15.2]], 30);
+        }
+        g0 = g3 = 0;
+        box(u - 0.95, u + 0.95, ac - 0.95, ac + 0.95, 15.2, HE, marble);
+        box(u - 1.2, u + 1.2, sg > 0 ? DB : -DB - 1.7, sg > 0 ? DB + 1.7 : -DB, HE, HB, marble);
+      }
+      // the bronzes: a plinth over the middle with the six horses abreast and the chariot behind them, Peace standing
+      // in it; at each corner a Victory on horseback. A horse: its body, its neck and head, four legs
+      const horse = (u: number, a: number, y: number, dir: number, s = 1) => {
+        const L = 1.2 * s, hb = 0.24 * s;
+        box(u - hb, u + hb, a - L, a + L, y + 1.1 * s, y + 1.9 * s, bronze, false);
+        box(u - 0.17 * s, u + 0.17 * s, a + dir * (L - 0.1 * s) - 0.35 * s, a + dir * (L - 0.1 * s) + 0.35 * s, y + 1.7 * s, y + 2.8 * s, bronze, false);
+        box(u - 0.15 * s, u + 0.15 * s, a + dir * (L + 0.25 * s) - 0.3 * s, a + dir * (L + 0.25 * s) + 0.3 * s, y + 2.5 * s, y + 2.85 * s, bronze, false);
+        for (const la of [-0.85, 0.85]) for (const lu of [-0.14, 0.14]) box(u + lu * s - 0.07 * s, u + lu * s + 0.07 * s, a + la * L - 0.08 * s, a + la * L + 0.08 * s, y, y + 1.15 * s, bronze, false);
+      };
+      // (the group is over life size: 1.4 times a horse, its figure 4 m)
+      const G = 1.4, py = HC + 1.3;
+      box(-5.2, 5.2, -3.4, 3.4, HC, py, marble);
+      for (let i = 0; i < 6; i++) horse((-2.75 + i * 1.1) * G * 0.85, 1.2, py, 1, G);
+      box(-1.6, 1.6, -3.2, -0.9, py, py + 1.8, bronze, false);
+      box(-0.45, 0.45, -2.5, -1.6, py + 1.8, py + 5.6, bronze, false);
+      box(-0.24, 0.24, -2.29, -1.81, py + 5.6, py + 6.3, bronze, false);
+      for (const su of [-1, 1]) for (const sa of [-1, 1]) {
+        const u = su * (W - 1.3), a = sa * (DB - 1.2), S = 1.1;
+        box(u - 0.9, u + 0.9, a - 1.6, a + 1.6, HC, HC + 0.8, marble);
+        horse(u, a, HC + 0.8, sa, S);
+        box(u - 0.22, u + 0.22, a - 0.28, a + 0.28, HC + 0.8 + 1.9 * S, HC + 0.8 + 3.4 * S, bronze, false);
+      }
+      continue;
+    }
 
     const shed = P.canopy ? S.shed(bi) : null;
     if (shed) {
@@ -781,7 +923,8 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK): {
     const gf = P.station === 2 ? S.grandFront(bi) : null;
     for (let ri = 0; ri < rings.length; ri++) {
       const rr = rings[ri], sign = signs[ri], n = rr.x.length;
-      const runs = P.station === 2 ? runOffsets(rr, sign) : null;
+      // (a grand hall's, and a toll house's pavilion in the same stone and bays)
+      const runs = P.station === 2 || P.sempione?.kind === 'pavilion' ? runOffsets(rr, sign) : null;
       // (a round tower's outline is short edges: its merlons are laid along the whole round, not edge by edge)
       let short = 0, perim = 0;
       for (let k = 0; k < n; k++) { const l = Math.hypot(rr.x[(k + 1) % n] - rr.x[k], rr.z[(k + 1) % n] - rr.z[k]); perim += l; if (l < 3.4) short += l; }
@@ -823,7 +966,7 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK): {
           // hall's wall carries, in place of the ground floor's height, what the shader takes from its own measure
           // along the wall to measure along the straight run it is part of, from the run's middle; on the front, past
           // 100,000, along the front from the portico's middle)
-          g0 = plan.seedRow + 64 * wallSalt(bi, ri, k); g1 = P.station ? -P.station : plan.floors; g2 = runs ? runs[k] : plan.groundH;
+          g0 = plan.seedRow + 64 * wallSalt(bi, ri, k); g1 = P.station ? -P.station : P.sempione?.kind === 'pavilion' ? -2 : plan.floors; g2 = runs ? runs[k] : plan.groundH;
           // (an edge of the front: its normal the front's, on a line within 12 m of it: its middle block stands proud)
           if (gf && gf.bi === bi && ri === 0 && nx * gf.n[0] + nz * gf.n[1] > 0.98 && Math.abs((ax - gf.a[0]) * gf.n[0] + (az - gf.a[1]) * gf.n[1]) < 12) {
             g2 = 100000 + (ax * nz - az * nx) - (ax * gf.n[1] - az * gf.n[0] - gf.pm);
@@ -1014,10 +1157,12 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK): {
       for (let k = 0, n = rr.x.length; k < n; k++) { const j = (k + 1) % n; perim += Math.hypot(rr.x[j] - rr.x[k], rr.z[j] - rr.z[k]); }
     }
     const thickness = (2 * area) / Math.max(perim, 1);
-    if (P.spire) {
-      const apex = h + Math.min(14, Math.max(2.5, Math.sqrt(area) * 1.7));
+    if (P.spire || P.sempione?.kind === 'pavilion') {
+      const apex = P.spire ? h + Math.min(14, Math.max(2.5, Math.sqrt(area) * 1.7)) : h + PAVILION_ROOF;
+      const roofCol = P.spire ? LANDMARK_WALL : COPPER_GREEN, roofStyle = P.spire ? 30 : 23;
       let cx = 0, cz = 0;
-      const o = rings[0];
+      // (a pavilion's pyramid stands on its cornice's edge)
+      const o = P.spire ? rings[0] : offsetRing(rings[0], signs[0], EAVE);
       for (let k = 0; k < o.x.length; k++) { cx += o.x[k]; cz += o.z[k]; }
       cx /= o.x.length; cz /= o.x.length;
       for (let k = 0, n = o.x.length; k < n; k++) {
@@ -1029,9 +1174,9 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK): {
         const facesOut = nx * out + nz * outz > 0;
         if (!facesOut) { nx = -nx; ny = -ny; nz = -nz; }
         const l = Math.hypot(nx, ny, nz) || 1;
-        const ia = v(ax, h, az, nx / l, ny / l, nz / l, LANDMARK_WALL, 0, 0, 0, 30);
-        const ib = v(bx, h, bz, nx / l, ny / l, nz / l, LANDMARK_WALL, 0, 0, 0, 30);
-        const ic = v(cx, apex, cz, nx / l, ny / l, nz / l, LANDMARK_WALL, 0, 0, 0, 30);
+        const ia = v(ax, h, az, nx / l, ny / l, nz / l, roofCol, 0, 0, 0, roofStyle);
+        const ib = v(bx, h, bz, nx / l, ny / l, nz / l, roofCol, 0, 0, 0, roofStyle);
+        const ic = v(cx, apex, cz, nx / l, ny / l, nz / l, roofCol, 0, 0, 0, roofStyle);
         if (facesOut) A.idx.p3(ia, ib, ic); else A.idx.p3(ia, ic, ib);
         tris++;
       }
@@ -1040,7 +1185,7 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK): {
     const styleOld = P.sacred || P.kind === 4 ? 30 : P.tall ? 3 : rand(bi + 77) < 0.16 ? 2 : 0;
     // (flag 64: the map says the roof is flat: OSM's roof:shape, or a large block of offices, shops or transport, or a
     // station hall of unknown height, tools/build-map.mjs; Porta Garibaldi's read as houses with tiles)
-    const wantPitch = !P.monument && !P.cathedral && !(P.crenel && P.bare === 4) && !P.tall && !P.isPart && !(P.flags & 64) && h >= 6 && styleOld !== 2 && !(P.sacred && h > 30) && thickness > 2.2 && rand(bi + 41) < 0.92;
+    const wantPitch = !P.sempione && !P.monument && !P.cathedral && !(P.crenel && P.bare === 4) && !P.tall && !P.isPart && !(P.flags & 64) && h >= 6 && styleOld !== 2 && !(P.sacred && h > 30) && thickness > 2.2 && rand(bi + 41) < 0.92;
     const overhang = corniceH > 0 ? EAVE : 0;
     const eaves = rings.map((rr, ri) => offsetRing(rr, signs[ri], overhang));
     let depth = 0;
@@ -1100,9 +1245,9 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK): {
       const tri = earcut(flat, holesIdx, 2);
       // (a roof the map gives as flat, flag 64, in gravel or metal like a modern block's, not terracotta)
       // (the Duomo's terraces are marble slabs, as its nave's roof)
-      const mat = P.cathedral ? 22 : P.sacred ? 23 : P.tall || style === 2 || P.isPart || P.flags & 64 ? (rand(bi + 19) < 0.7 ? 22 : 23) : 21;
+      const mat = P.cathedral || P.sempione ? 22 : P.sacred ? 23 : P.tall || style === 2 || P.isPart || P.flags & 64 ? (rand(bi + 19) < 0.7 ? 22 : 23) : 21;
       const base = A.p.n / 3;
-      const roofTint: [number, number, number] = P.cathedral ? [228, 224, 214] : mat === 21 ? tileCol : FLAT_ROOFS[Math.floor(rand(bi + 9) * FLAT_ROOFS.length)];
+      const roofTint: [number, number, number] = P.cathedral || P.sempione ? [228, 224, 214] : mat === 21 ? tileCol : FLAT_ROOFS[Math.floor(rand(bi + 9) * FLAT_ROOFS.length)];
       for (let k = 0; k < flat.length / 2; k++) v(flat[k * 2], h, flat[k * 2 + 1], 0, 1, 0, roofTint, flat[k * 2], flat[k * 2 + 1], seed, mat);
       pushUp(A.idx, tri, flat, base);
       tris += tri.length / 3;

@@ -38,9 +38,13 @@ const TRAM_COMPENSATE = SENV.TRAM_COMPENSATE !== '0';
 const CONFLICT = SENV.SIG_CONFLICT !== '0';
 /** the most phase groups a controller has (its cars' groups and the trams' own: see colour and tramGroup) */
 const MAXG = 6;
-/** two ways cross when their bearings lie 35 to 145 degrees apart (|cos| under this): closer to the same way they
- *  merge or queue, closer to the opposite way they pass each other (a left turn gives way, rules.ts) */
-const CROSS_COS = 0.82;
+/** two approaches cross when their bearings lie 45 to 135 degrees apart (|cos| under this): closer to the same way
+ *  they merge or queue, closer to the opposite way they pass each other (a left turn gives way, rules.ts). (At 35 to
+ *  145 degrees, two streets coming in from the east 37 degrees apart got a group each at Piazzale Biancamano, and its
+ *  lights four groups) */
+const CROSS_COS = Math.SQRT1_2;
+/** a tram runs along an approach when their bearings lie within 35 degrees of each other or of opposite ways */
+const ALONG_COS = 0.82;
 /** SIG_FIXED=1: every light on the old fixed cycle (green 13 s, amber 3 s, all-red 1.5 s, no detectors) */
 const FIXED = SENV.SIG_FIXED === '1';
 const AMBER = FIXED ? 3 : 4;
@@ -392,7 +396,7 @@ export class Signals {
     if (!CONFLICT) return this.groupFor(ctrl, bearing);
     // (a track that curves through a square crosses its streets at several bearings: it runs along them at each)
     const all = [bearing, ...more];
-    const along = (b: number) => all.every((t) => Math.abs(Math.cos(t - b)) >= CROSS_COS);
+    const along = (b: number) => all.every((t) => Math.abs(Math.cos(t - b)) >= ALONG_COS);
     let best = -1, most = 0;
     for (let g = 0; g < this.ncar[ctrl]; g++) {
       let n = 0, ok = true;

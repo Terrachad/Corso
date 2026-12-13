@@ -422,13 +422,20 @@ export class Route {
 
   get size() { return this.x.length; }
 
-  /** each route node's sample: the one nearest its lane vertex, searching forward, in order */
+  /**
+   * each route node's sample: the one nearest its lane vertex, searching forward, in order, over the whole piece of
+   * street from the last node (its length and a quarter, and 20 m; never less than 80 samples). Searched 80 samples
+   * (160 m) on only, a node after a longer piece was mapped where the search stopped, up to 115 m short of it (Viale
+   * Emilio Caldara; 41 m on Via Vincenzo Monti into Largo Paolo D'Ancona), and the stop lines, speed limits, levels
+   * and give-way points keyed to it moved with it
+   */
   private mapNodes(vx: number[], vy: number[], n: number) {
     const out: number[] = [], m = this.x.length;
     let from = 0;
     for (let k = 0; k < n; k++) {
       let best = from, bd = Infinity;
-      for (let q = from; q < m && q < from + 80; q++) {
+      const span = k > 0 ? Math.max(80, Math.ceil((hyp(vx[k] - vx[k - 1], vy[k] - vy[k - 1]) * 1.25 + 20) / STEP)) : 80;
+      for (let q = from; q < m && q < from + span; q++) {
         const d = (this.x[q] - vx[k]) ** 2 + (this.y[q] - vy[k]) ** 2;
         if (d < bd) { bd = d; best = q; }
       }

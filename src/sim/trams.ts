@@ -27,6 +27,9 @@ const LIGHT_BACK = 9;
 /** A/B switch: BOX_LIGHTS=0: a tram has a light where its track passes within LIGHT_NEAR of a lit node, and stops
  *  LIGHT_BACK before the node, as before 2026-12-13 (see obeySignals) */
 const BOX_LIGHTS = (globalThis as any).process?.env?.BOX_LIGHTS !== '0';
+/** A/B switch: TRAM_KEEP_CLEAR=0: a tram stops at a stop wherever its count runs out, and at a red wherever its tail
+ *  falls, as before 2026-12-13 (see update's stops and holdBefore) */
+const TRAM_KEEP_CLEAR = (globalThis as any).process?.env?.TRAM_KEEP_CLEAR !== '0';
 /** A/B switch: TRAM_BOX=0 lets a tram into a lit junction it can't clear (see boxAhead) */
 const TRAM_BOX = (globalThis as any).process?.env?.TRAM_BOX !== '0';
 /** TRAM_REACT=1 (research/driving/PLAN.md item 16; off until a review adopts it): a tram driver's late emergency brake.
@@ -64,6 +67,8 @@ export class Tram {
   waitFor = 0;
   /** seconds a car has been predicted in front of the nose (TRAM_REACT) */
   react = 0;
+  /** its next stop has been moved clear of the junctions' boxes (see update) */
+  stopChecked = false;
   /** time spent held at a dead end in view (see advance) */
   endWait = 0;
   constructor(id: number) {
@@ -77,8 +82,14 @@ export class Tram {
 
 /** where a track runs through a junction under lights: its controller and phase group, and the stretch of the
  *  track (s) within reach of the controller's nodes */
-interface TrackLight { ctrl: number; group: number; sMin: number; sMax: number }
-interface Network { lines: Line[]; ends: End[][][]; way: Int8Array; oriented: boolean; lights?: WeakMap<Signals, TrackLight[][]> }
+/** a light on a line: its controller and group, the stretch of the line within its reach, and where a tram waits at
+ *  its red, going up (hold1) and down (hold0) the line: before the light, or before a junction behind it that its
+ *  35 m would stand across (see obeySignals) */
+interface TrackLight { ctrl: number; group: number; sMin: number; sMax: number; hold1: number; hold0: number }
+/** the junction boxes the trams keep clear of (nodes where three or more streets meet, with the reach of their box),
+ *  in a 20 m grid (see obeySignals, inBox) */
+interface Boxes { grid: Map<number, number[]>; x: Float64Array; y: Float64Array; r: Float64Array; ctrl: Int32Array }
+interface Network { lines: Line[]; ends: End[][][]; way: Int8Array; oriented: boolean; lights?: WeakMap<Signals, TrackLight[][]>; boxes?: WeakMap<Signals, Boxes> }
 const NETWORKS = new WeakMap<object, Network>();
 
 export class Trams {
@@ -109,6 +120,7 @@ export class Trams {
   /** the traffic lights, once obeySignals is called, and where each line's tracks pass them (see obeySignals) */
   private sig: Signals | null = null;
   private lights: TrackLight[][] | null = null;
+  private boxes: Boxes | null = null;
   private fx = 0;
   private fy = 0;
 
@@ -184,7 +196,20 @@ export class Trams {
     this.sig = sig;
     // (per set of lights: a tram's phase group is the lights' own, Signals.tramGroup, worked out once for each)
     const known = (this.net.lights ??= new WeakMap()).get(sig);
-    if (known) { this.lights = known; return; }
+    if (known) { this.lights = known; this.boxes = this.net.boxes!.get(sig)!; return; }
+    {
+      const st = sig.st, ids: number[] = [];
+      for (let v = 0; v < st.count; v++) if (sig.degree[v] >= 3) ids.push(v);
+      const B: Boxes = { grid: new Map(), x: new Float64Array(ids.length), y: new Float64Array(ids.length), r: new Float64Array(ids.length), ctrl: new Int32Array(ids.length) };
+      ids.forEach((v, i) => {
+        B.x[i] = st.x[v]; B.y[i] = st.y[v]; B.r[i] = sig.boxRadius(v); B.ctrl[i] = sig.junctionCtrl.get(v) ?? -1;
+        for (let gx = Math.floor((B.x[i] - B.r[i]) / 20); gx <= Math.floor((B.x[i] + B.r[i]) / 20); gx++) for (let gy = Math.floor((B.y[i] - B.r[i]) / 20); gy <= Math.floor((B.y[i] + B.r[i]) / 20); gy++) {
+          const k = gx * 100003 + gy; let l = B.grid.get(k); if (!l) B.grid.set(k, (l = [])); l.push(i);
+        }
+      });
+      this.boxes = B;
+      (this.net.boxes ??= new WeakMap()).set(sig, B);
+    }
     // (each lit node with the reach of its box: a track that crossed a big junction more than LIGHT_NEAR from its
     // nodes had no light there, and the tram ran on the cross street's green, at 60 junction crossings of 1,529)
     const nodes: { x: number; y: number; ctrl: number; r: number }[] = [];
@@ -221,11 +246,61 @@ export class Trams {
         this.point(l, (h.sMin + h.sMax) / 2, p);
         // (the line before the box, never inside it: LIGHT_BACK before the first node, or a metre before the box)
         const sMin = BOX_LIGHTS ? Math.min(h.sMin, h.inMin - 1 + LIGHT_BACK) : h.sMin, sMax = BOX_LIGHTS ? Math.max(h.sMax, h.inMax + 1 - LIGHT_BACK) : h.sMax;
-        out.push({ ctrl, group: sig.tramGroup(ctrl, Math.atan2(p.hy, p.hx), h.bearings), sMin, sMax });
+        const group = sig.tramGroup(ctrl, Math.atan2(p.hy, p.hx), h.bearings);
+        out.push({ ctrl, group, sMin, sMax, hold1: this.holdBefore(l, sMin - LIGHT_BACK, 1, ctrl), hold0: this.holdBefore(l, sMax + LIGHT_BACK, -1, ctrl) });
       }
       return out;
     });
     this.net.lights.set(sig, this.lights);
+  }
+
+  /** The junction box (of a controller other than `but`) that (x, y) lies in: its index, or -1. */
+  private inBox(x: number, y: number, but = -2) {
+    const B = this.boxes;
+    if (!B) return -1;
+    for (const i of B.grid.get(Math.floor(x / 20) * 100003 + Math.floor(y / 20)) ?? []) {
+      if (B.ctrl[i] >= 0 && B.ctrl[i] === but) continue;
+      if (hyp(B.x[i] - x, B.y[i] - y) < B.r[i]) return i;
+    }
+    return -1;
+  }
+
+  /**
+   * Where a tram coming along line l (dir) waits at a red line at s: there, if its 35 m behind the line stand clear of
+   * every junction box but its own light's; otherwise a metre before the box it would stand across (as far back as
+   * that box begins). At 26 of the trams' 269 lights its tail stood across the junction behind (Largo D'Ancona at Corso
+   * Magenta, Via Mazzini at Via Dogana, Piazzale Cantore, Largo Greppi), with that junction's traffic standing on it.
+   */
+  private holdBefore(l: Line, s: number, dir: number, ctrl: number) {
+    if (!TRAM_KEEP_CLEAR) return s;
+    const p = trackP;
+    let hold = s;
+    for (let b = 1; b <= TRAM_LENGTH + 1; b += 1) {
+      const at = s - b * dir;
+      if (at < 0 || at > l.len) break;
+      this.point(l, at, p);
+      if (this.inBox(p.x, p.y, ctrl) < 0) continue;
+      // (the box from the tram's side: back to where it begins)
+      let e = at;
+      while (e - dir >= 0 && e - dir <= l.len) { this.point(l, e - dir, p); if (this.inBox(p.x, p.y, ctrl) < 0) break; e -= dir; }
+      hold = e - dir;
+      break;
+    }
+    return hold;
+  }
+
+  /** None of the tram's body, its front `ahead` m on along its track and 35 m back from there, lies in a junction's
+   *  box: on its line (carried on straight past the line's end ahead), or on its trail behind the line's start. */
+  private bodyClear(t: Tram, ahead: number) {
+    if (!this.boxes) return true;
+    const l = this.lines[t.line], p = trackP;
+    this.measure(t);
+    for (let b = 0; b <= TRAM_LENGTH; b += 2.5) {
+      const at = t.s + (ahead - b) * t.dir;
+      if (ahead - b >= 0 || (at >= 0 && at <= l.len)) { this.trackAt(l, at, p); if (this.inBox(p.x, p.y) >= 0) return false; }
+      else { this.behind(t, b - ahead, flankA); if (this.inBox(flankA.x, flankA.y) >= 0) return false; }
+    }
+    return true;
   }
 
   /** The next light on the tram's way within reach: the tram is on its detector (Signals.call, priority). */
@@ -261,7 +336,10 @@ export class Trams {
     let best = Infinity;
     for (const c of this.lights[t.line]) {
       const line = t.dir > 0 ? c.sMin - LIGHT_BACK : c.sMax + LIGHT_BACK;
-      const d = (line - t.s) * t.dir;
+      // (at red, short of the junction behind the light where its tail would stand across that one, unless it is past
+      // it already: see holdBefore)
+      const hold = t.dir > 0 ? c.hold1 : c.hold0, dh = (hold - t.s) * t.dir;
+      const d = dh >= -0.5 ? dh : (line - t.s) * t.dir;
       if (d < -0.5 || d > 60 || d >= best) continue;
       const l = this.sig.light(c.ctrl, c.group);
       if (l === Light.Red || (l === Light.Amber && d > (t.v * t.v) / (2 * DEC) + 1)) best = d;
@@ -779,7 +857,20 @@ export class Trams {
       if (TRAM_OUTLINE && ds > 0 && this.flankHit(t, ds, obstacles)) { t.v = 0; continue; }
       t.nextStop -= ds;
       // the approach above stops 2 m short of the stop: arriving there (or past) starts the dwell
-      if (t.nextStop <= 2.2 && t.dwell <= 0) { t.dwell = this.rng.range(12, 22); t.nextStop = this.rng.range(320, 600); }
+      // (a stop only where the whole tram stands clear of every junction's box: it dwelt wherever its count ran out,
+      // and at 17% of the places its body stood in a junction, the commonest stall of the trips, the good driver's
+      // too, Via Vitruvio at Via Settembrini, Foro Buonaparte at Largo Maria Callas, tools/audit/simworld-*; the stop
+      // moves on 5 m at a time, at most 150 m)
+      if (TRAM_KEEP_CLEAR && t.nextStop <= 30 && t.nextStop > 2.2 && !t.stopChecked) {
+        t.stopChecked = true;
+        let k = 0;
+        while (k < 30 && !this.bodyClear(t, t.nextStop - 2 + k * 5)) k++;
+        if (k > 0) t.nextStop += k * 5;
+      }
+      if (t.nextStop <= 2.2 && t.dwell <= 0) {
+        if (TRAM_KEEP_CLEAR && !this.bodyClear(t, 0)) t.nextStop += 5;
+        else { t.dwell = this.rng.range(12, 22); t.nextStop = this.rng.range(320, 600); t.stopChecked = false; }
+      }
       this.advance(t, ds);
       if (!t.active) continue;
       // trail of the front, one point a metre: the last point is the live front; once it is a metre past the

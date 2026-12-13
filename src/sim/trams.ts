@@ -75,7 +75,7 @@ export class Tram {
 /** where a track runs through a junction under lights: its controller and phase group, and the stretch of the
  *  track (s) within reach of the controller's nodes */
 interface TrackLight { ctrl: number; group: number; sMin: number; sMax: number }
-interface Network { lines: Line[]; ends: End[][][]; way: Int8Array; oriented: boolean; lights?: TrackLight[][] }
+interface Network { lines: Line[]; ends: End[][][]; way: Int8Array; oriented: boolean; lights?: WeakMap<Signals, TrackLight[][]> }
 const NETWORKS = new WeakMap<object, Network>();
 
 export class Trams {
@@ -103,8 +103,9 @@ export class Trams {
    * appears within it of another.
    */
   headway = 0;
-  /** the traffic lights, once obeySignals is called */
+  /** the traffic lights, once obeySignals is called, and where each line's tracks pass them (see obeySignals) */
   private sig: Signals | null = null;
+  private lights: TrackLight[][] | null = null;
   private fx = 0;
   private fy = 0;
 
@@ -169,19 +170,22 @@ export class Trams {
    * held a whole green phase, and cars and trams locked each other in knots round the junctions on the lines. Now a
    * tram keeps to the phase of its axis at a junction under lights, like the cars beside it on its street (real
    * trams in Milan have their own signals, timed with the traffic's). Where a track runs within LIGHT_NEAR of a node
-   * a controller governs, the tram stops LIGHT_BACK before the first such node it meets, in the phase group its
-   * track's bearing falls in there.
+   * a controller governs, the tram stops LIGHT_BACK before the first such node it meets, in its phase group there:
+   * the group of the cars that run along its tracks, or the trams' own where every group of cars crosses them, never
+   * with a car crossing its tracks on the same green (Signals.tramGroup).
    */
   obeySignals(sig: Signals) {
     // (the lights keep cars' stop lines off the tracks: Signals.beforeTracks)
     if (!sig.trackAt) sig.trackAt = (x, y) => this.nearTrack(x, y, 2.2);
     if (!TRAM_LIGHTS) return;
     this.sig = sig;
-    if (this.net.lights) return;
+    // (per set of lights: a tram's phase group is the lights' own, Signals.tramGroup, worked out once for each)
+    const known = (this.net.lights ??= new WeakMap()).get(sig);
+    if (known) { this.lights = known; return; }
     const nodes: { x: number; y: number; ctrl: number }[] = [];
     for (const [v, ctrl] of sig.junctionCtrl) nodes.push({ x: sig.st.x[v], y: sig.st.y[v], ctrl });
     const p = { x: 0, y: 0, hx: 0, hy: 0 };
-    this.net.lights = this.lines.map((l) => {
+    this.lights = this.lines.map((l) => {
       const hits = new Map<number, { sMin: number; sMax: number }>();
       let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
       for (let k = 0; k < l.x.length; k++) { x0 = Math.min(x0, l.x[k]); x1 = Math.max(x1, l.x[k]); y0 = Math.min(y0, l.y[k]); y1 = Math.max(y1, l.y[k]); }
@@ -202,16 +206,17 @@ export class Trams {
       const out: TrackLight[] = [];
       for (const [ctrl, h] of hits) {
         this.point(l, (h.sMin + h.sMax) / 2, p);
-        out.push({ ctrl, group: sig.groupFor(ctrl, Math.atan2(p.hy, p.hx)), sMin: h.sMin, sMax: h.sMax });
+        out.push({ ctrl, group: sig.tramGroup(ctrl, Math.atan2(p.hy, p.hx)), sMin: h.sMin, sMax: h.sMax });
       }
       return out;
     });
+    this.net.lights.set(sig, this.lights);
   }
 
   /** The next light on the tram's way within reach: the tram is on its detector (Signals.call, priority). */
   private callLight(t: Tram) {
-    if (!this.sig || !this.net.lights) return;
-    for (const c of this.net.lights[t.line]) {
+    if (!this.sig || !this.lights) return;
+    for (const c of this.lights[t.line]) {
       const line = t.dir > 0 ? c.sMin - LIGHT_BACK : c.sMax + LIGHT_BACK;
       const d = (line - t.s) * t.dir;
       // (only a tram that will use the green: moving towards the line, or waiting at it. One stuck in a queue 100 m
@@ -223,9 +228,9 @@ export class Trams {
   /** Distance (m) from the tram's front to the stop line of a lit junction it can't clear (something standing
    *  `gap` m ahead, closer than the junction and most of the tram's length beyond that line), or Infinity. */
   private boxAhead(t: Tram, gap: number) {
-    if (!this.sig || !this.net.lights) return Infinity;
+    if (!this.sig || !this.lights) return Infinity;
     let best = Infinity;
-    for (const c of this.net.lights[t.line]) {
+    for (const c of this.lights[t.line]) {
       const line = t.dir > 0 ? c.sMin - LIGHT_BACK : c.sMax + LIGHT_BACK;
       const d = (line - t.s) * t.dir;
       if (d < 0.5 || d > 40 || d >= best) continue;
@@ -237,9 +242,9 @@ export class Trams {
   /** Distance (m) from the tram's front to the stop line of a light it has to stop for, or Infinity. On amber it
    *  stops only if it can do so comfortably. */
   private lightAhead(t: Tram) {
-    if (!this.sig || !this.net.lights) return Infinity;
+    if (!this.sig || !this.lights) return Infinity;
     let best = Infinity;
-    for (const c of this.net.lights[t.line]) {
+    for (const c of this.lights[t.line]) {
       const line = t.dir > 0 ? c.sMin - LIGHT_BACK : c.sMax + LIGHT_BACK;
       const d = (line - t.s) * t.dir;
       if (d < -0.5 || d > 60 || d >= best) continue;

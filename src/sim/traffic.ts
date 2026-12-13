@@ -211,6 +211,10 @@ const TRAM_CLEAR = ENV.TRAM_CLEAR !== '0', ROOM_CASCADE = ENV.ROOM_CASCADE !== '
 const HERO_ROOM = ENV.HERO_ROOM !== '0';
 /** how fast a car backs off to clear a tram's way (m/s), and how far at most (m) */
 const ROOM_PACE = 0.8, ROOM_MAX = 6;
+/** a car that backed out of a tram's way stands while any of the tram is this close (m). (At 9 m it drove back into
+ *  the way of a tram that stood 10 m off, waiting on another car, and the tram waited on it again: rings through a
+ *  tram stood 7 min at Largo D'Ancona, tools/audit/junction-watch.ts) */
+const ROOM_TRAM_BY = 25;
 const STAND_TRAM = ENV.STAND_TRAM !== '0', KEEP_CLEAR = ENV.KEEP_CLEAR !== '0', TRAM_FACING = ENV.TRAM_FACING !== '0', TRAM_RING = ENV.TRAM_RING !== '0', HERO_SQUEEZE = ENV.HERO_SQUEEZE !== '0', HERO_BODY = ENV.HERO_BODY !== '0', HERO_SOLID = ENV.HERO_SOLID !== '0';
 /** metres from the focus beyond which a car may leave the road unseen */
 const OUT_OF_SIGHT = 160;               // lateral distance within which another car is in my path
@@ -637,11 +641,11 @@ export class Traffic {
     return free;
   }
 
-  /** A body of the tram that `bodyId` belongs to lies within 9 m of (x, y). */
-  private tramBy(bodyId: number, x: number, y: number, obstacles: Obstacles) {
+  /** A body of the tram that `bodyId` belongs to lies within r m of (x, y). */
+  private tramBy(bodyId: number, x: number, y: number, obstacles: Obstacles, r = ROOM_TRAM_BY) {
     const base = Math.floor(bodyId / 16) * 16;
     let by = false;
-    obstacles.near(x, y, 10, (b) => { if (!by && b.id >= base && b.id < base + 16 && hyp(b.x - x, b.y - y) < 9) by = true; });
+    obstacles.near(x, y, r + 1, (b) => { if (!by && b.id >= base && b.id < base + 16 && hyp(b.x - x, b.y - y) < r) by = true; });
     return by;
   }
 

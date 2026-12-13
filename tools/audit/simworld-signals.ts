@@ -49,7 +49,6 @@ gen.forEach((r) => {
     r.at(s.s, p);
     // along the approach (+: the route's line stands further from the junction than the mouth, i.e. earlier)
     const along = (mo.x - p.x) * mo.dx + (mo.y - p.y) * mo.dy;
-    const d = Math.hypot(p.x - mo.x, p.y - mo.y);
     // the route's own line without the move off the tracks: the node's sample less the mouth's depth
     const raw = r.s[r.nodeSample[k]] - mo.t;
     const shifted = raw - s.s > 0.5;

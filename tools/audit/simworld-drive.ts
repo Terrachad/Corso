@@ -67,7 +67,7 @@ for (const i of pick) {
   const r = routes[i], seed = recs[i].seed;
   const pilot = REF ? new RefPilot() : loaded!.clone();
   const cfg = worldFor(seed, FULL);
-  let steps = 0, last = Fate.Driving as Fate, lastFailStep = -1, lastFailT = 0, restartStep = 0, startChecked = false, holdFrom = -1;
+  let steps = 0, last = Fate.Driving as Fate, lastFailT = 0, restartStep = 0, startChecked = false, holdFrom = -1;
   let pendingRestart = false, failsHere = 0, sampleT = 0;
   const wasActive = new Map<object, boolean>();
   let redWait = 0, redAt: { x: number; y: number } | null = null;
@@ -150,7 +150,7 @@ for (const i of pick) {
       const box = bodyInBox(a.x, a.y, a.h);
       fails.push({ trip: i, kind, x: Math.round(a.x), y: Math.round(a.y), t: Math.round(t), sinceStart: Math.round(t), sinceRestart: restartStep ? Math.round((steps - restartStep) * DT * 10) / 10 : -1, box, lit: box >= 0 && sig.junctionCtrl.has(box), strong: nearStrong(a.x, a.y), track: trk.nearTrack(a.x, a.y, 2.2), v: Math.round(a.v * 10) / 10 });
       if (restartStep && (steps - restartStep) * DT < 5) tot.failAfterRestart5s++;
-      lastFailStep = steps; lastFailT = t; pendingRestart = true; failsHere++;
+      lastFailT = t; pendingRestart = true; failsHere++;
       holdFrom = steps;
     }
     last = a.fate;

@@ -74,6 +74,46 @@ class Mesh {
 
 type ExPoly = { outer: Pt[]; holes: Pt[][] };
 
+/**
+ * A cut's rings as polygons with their holes: an outer ring winds positively, a hole negatively, and each hole
+ * belongs to the smallest outer that holds it (an island in a hole is an outer of its own, smaller than the hole).
+ */
+function exPolygons(rings: Pt[][]): ExPoly[] {
+  const C = ClipperLib;
+  const box = (r: Pt[]) => { let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (const p of r) { if (p.X < x0) x0 = p.X; if (p.X > x1) x1 = p.X; if (p.Y < y0) y0 = p.Y; if (p.Y > y1) y1 = p.Y; } return [x0, y0, x1, y1]; };
+  const out: ExPoly[] = [], boxes: number[][] = [], areas: number[] = [];
+  const CELL = 2000, cells = new Map<number, number[]>();
+  const key = (i: number, j: number) => (i + 4096) * 8192 + j + 4096;
+  const holes: Pt[][] = [];
+  for (const r of rings) {
+    const a = C.Clipper.Area(r);
+    if (a < 0) { holes.push(r); continue; }
+    const b = box(r), n = out.length;
+    out.push({ outer: r, holes: [] }); boxes.push(b); areas.push(a);
+    for (let i = Math.floor(b[0] / CELL); i <= Math.floor(b[2] / CELL); i++) for (let j = Math.floor(b[1] / CELL); j <= Math.floor(b[3] / CELL); j++) {
+      const k = key(i, j);
+      let l = cells.get(k);
+      if (!l) cells.set(k, (l = []));
+      l.push(n);
+    }
+  }
+  for (const h of holes) {
+    const b = box(h);
+    let best = -1;
+    for (const n of cells.get(key(Math.floor(b[0] / CELL), Math.floor(b[1] / CELL))) ?? []) {
+      const o = boxes[n];
+      if (o[0] > b[0] || o[1] > b[1] || o[2] < b[2] || o[3] < b[3] || (best >= 0 && areas[n] >= areas[best])) continue;
+      // (a point of the hole inside the outer, or on it where the hole touches its outer)
+      let inside = 0;
+      for (let q = 0; q < h.length && inside === 0; q++) inside = C.Clipper.PointInPolygon(h[q], out[n].outer);
+      if (inside === 0) continue;
+      best = n;
+    }
+    if (best >= 0) out[best].holes.push(h);
+  }
+  return out;
+}
+
 /** a zebra end's own kerb line: its lengths (start, run, length, metres along from the end at the start) and the pavement's side */
 interface KerbLine { ax: number[]; az: number[]; dx: number[]; dz: number[]; len: number[]; u: number[]; side: number }
 
@@ -427,9 +467,11 @@ export function buildPavement(f: CityFile, tramLines: number[][], crossings: num
     const c2 = new C.Clipper();
     c2.AddPaths(r1, C.PolyType.ptSubject, true);
     c2.AddPaths(corridors, C.PolyType.ptClip, true);
-    const tree = new C.PolyTree();
-    c2.Execute(C.ClipType.ctDifference, tree, C.PolyFillType.pftEvenOdd, C.PolyFillType.pftNonZero);
-    const ex: ExPoly[] = C.JS.PolyTreeToExPolygons(tree);
+    // (into rings, each hole then given to its outer here: built as a tree over the whole city, the cut spent most of
+    // its time keeping every ring's parent up to date as rings were joined, a cost that grows with the square of them)
+    const rings = new C.Paths();
+    c2.Execute(C.ClipType.ctDifference, rings, C.PolyFillType.pftEvenOdd, C.PolyFillType.pftNonZero);
+    const ex = exPolygons(rings);
     // the tops: level everywhere but in the ramps, which are cut out and meshed finely enough to carry the slope
     const top = (poly: ExPoly, ramp: boolean) => {
       const flat: number[] = [], holes: number[] = [];

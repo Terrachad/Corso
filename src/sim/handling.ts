@@ -34,8 +34,8 @@ export const HAND = {
   rolling: 0.013, cda: 0.72,
   /** the top speed's limiter (m/s): 240 km/h */
   vmax: 240 / 3.6,
-  /** reverse: no faster than this (m/s), and only part of the throttle */
-  reverseMax: 7.5, reverseGas: 0.55,
+  /** reverse: no faster than this (m/s), and only part of the throttle (about 3 m/s2: a tight spot, not a launch) */
+  reverseMax: 7.5, reverseGas: 0.3,
   /** road-wheel lock at walking pace (rad), how fast the rack can swing it (rad/s), and how far past the angle the
    *  grip runs out at a full stick or key may turn the wheels (rad): in town, and from 100 km/h on, where a car past
    *  its front grip answers a full stick with a slow sway */
@@ -412,6 +412,8 @@ export class HandDrive {
   private wx = NaN; private wy = NaN; private wh = NaN;
   private metres = 0;
   private touching = new Uint8Array(OUTLINE.length);
+  /** seconds since each point last struck: a corner rubbing along a kerb jolts once, not at every cell it crosses */
+  private since = new Float32Array(OUTLINE.length).fill(9);
   private mounted = new Uint8Array(OUTLINE.length);
   private vel = { x: 0, y: 0 };
 
@@ -435,6 +437,7 @@ export class HandDrive {
       const x0 = m.x, y0 = m.y;
       m.step(s, this.input);
       this.metres += Math.hypot(m.x - x0, m.y - y0);
+      for (let k = 0; k < OUTLINE.length; k++) this.since[k] += s;
       this.kerb(a, ground);
     }
     if (!this.crashed) this.nose(a, others);
@@ -476,8 +479,8 @@ export class HandDrive {
         const tx = -ny, ty = nx, vt = v.x * tx + v.y * ty, rt = px * ty - py * tx, mt = 1 / (1 / HAND.mass + (rt * rt) / HAND.inertia);
         const jn = meff * (hard ? 0.5 * MOUNT : 1.25 * into), jt = clamp(-vt * mt, -0.35 * jn, 0.35 * jn);
         m.impulse(px, py, tx, ty, jt);
-        if (!this.touching[k]) {
-          this.kerbs++; this.lastKerb = into;
+        if (!this.touching[k] && this.since[k] > 0.35) {
+          this.kerbs++; this.lastKerb = into; this.since[k] = 0;
           // the jolt: up, and rolled and pitched away from the side that hit
           const side = OUTLINE[k][1], end = OUTLINE[k][0];
           m.jolt(Math.min(0.35, 0.08 + 0.06 * into), -side * Math.min(0.5, 0.12 * into), -end * Math.min(0.4, 0.08 * into));

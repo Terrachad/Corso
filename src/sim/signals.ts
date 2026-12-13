@@ -113,9 +113,12 @@ export class Signals {
    *  most, as the intergreens of Milan's big squares) */
   private clearFor: Float32Array = new Float32Array(0);
   private cache = new WeakMap<Route, RouteStop[]>();
+  /** every node's neighbours (streetRules.neighbours) */
+  private nb: number[][];
 
   constructor(readonly st: Streets, f: Furniture, private raster: Raster) {
     const nb = neighbours(st);
+    this.nb = nb;
     this.degree = new Uint16Array(st.count);
     for (let v = 0; v < st.count; v++) this.degree[v] = nb[v].length;
     const junctions: number[] = [];
@@ -192,6 +195,14 @@ export class Signals {
   }
 
   mouthOf(m: number, j: number) { return this.mouth(m, j); }
+
+  /** How far a junction's box reaches from its node (m): its farthest mouth, where a street coming in narrows back to
+   *  its own width (at least 3 m). */
+  boxRadius(j: number) {
+    let r = 3;
+    for (const m of this.nb[j]) r = Math.max(r, this.mouth(m, j).t);
+    return r;
+  }
 
   private mouth(m: number, j: number) {
     const key = `${m}>${j}`;
@@ -377,9 +388,11 @@ export class Signals {
    * Oberdan, Largo D'Ancona at Via Carducci). The cars' groups never change for it: a group of the trams' own has no
    * cars and is skipped while no tram calls, so a world without trams runs its lights as one with them would.
    */
-  tramGroup(ctrl: number, bearing: number) {
+  tramGroup(ctrl: number, bearing: number, more: number[] = []) {
     if (!CONFLICT) return this.groupFor(ctrl, bearing);
-    const along = (b: number) => Math.abs(Math.cos(bearing - b)) >= CROSS_COS;
+    // (a track that curves through a square crosses its streets at several bearings: it runs along them at each)
+    const all = [bearing, ...more];
+    const along = (b: number) => all.every((t) => Math.abs(Math.cos(t - b)) >= CROSS_COS);
     let best = -1, most = 0;
     for (let g = 0; g < this.ncar[ctrl]; g++) {
       let n = 0, ok = true;
@@ -392,10 +405,10 @@ export class Signals {
     }
     if (best >= 0) return best;
     // a group of the trams' own: one whose trams all run along this one's tracks, or a new one
-    for (const w of this.tramWays[ctrl]) if (w.bearings.every(along)) { w.bearings.push(bearing); return w.group; }
+    for (const w of this.tramWays[ctrl]) if (w.bearings.every(along)) { w.bearings.push(...all); return w.group; }
     if (this.ngrp[ctrl] >= MAXG) return this.ngrp[ctrl] - 1;
     const g = this.ngrp[ctrl]++;
-    this.tramWays[ctrl].push({ group: g, bearings: [bearing] });
+    this.tramWays[ctrl].push({ group: g, bearings: all });
     return g;
   }
 

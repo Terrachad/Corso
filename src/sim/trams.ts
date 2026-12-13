@@ -24,6 +24,9 @@ const TRAM_LIGHTS = (globalThis as any).process?.env?.TRAM_LIGHTS !== '0';
 const LIGHT_NEAR = 8;
 /** a tram stops this far (m) before the first node of the junction its light governs */
 const LIGHT_BACK = 9;
+/** A/B switch: BOX_LIGHTS=0: a tram has a light where its track passes within LIGHT_NEAR of a lit node, and stops
+ *  LIGHT_BACK before the node, as before 2026-12-13 (see obeySignals) */
+const BOX_LIGHTS = (globalThis as any).process?.env?.BOX_LIGHTS !== '0';
 /** A/B switch: TRAM_BOX=0 lets a tram into a lit junction it can't clear (see boxAhead) */
 const TRAM_BOX = (globalThis as any).process?.env?.TRAM_BOX !== '0';
 /** TRAM_REACT=1 (research/driving/PLAN.md item 16; off until a review adopts it): a tram driver's late emergency brake.
@@ -182,31 +185,43 @@ export class Trams {
     // (per set of lights: a tram's phase group is the lights' own, Signals.tramGroup, worked out once for each)
     const known = (this.net.lights ??= new WeakMap()).get(sig);
     if (known) { this.lights = known; return; }
-    const nodes: { x: number; y: number; ctrl: number }[] = [];
-    for (const [v, ctrl] of sig.junctionCtrl) nodes.push({ x: sig.st.x[v], y: sig.st.y[v], ctrl });
+    // (each lit node with the reach of its box: a track that crossed a big junction more than LIGHT_NEAR from its
+    // nodes had no light there, and the tram ran on the cross street's green, at 60 junction crossings of 1,529)
+    const nodes: { x: number; y: number; ctrl: number; r: number }[] = [];
+    for (const [v, ctrl] of sig.junctionCtrl) nodes.push({ x: sig.st.x[v], y: sig.st.y[v], ctrl, r: Math.max(LIGHT_NEAR, BOX_LIGHTS ? sig.boxRadius(v) : 0) });
     const p = { x: 0, y: 0, hx: 0, hy: 0 };
     this.lights = this.lines.map((l) => {
-      const hits = new Map<number, { sMin: number; sMax: number }>();
+      const hits = new Map<number, { sMin: number; sMax: number; inMin: number; inMax: number; bearings: number[] }>();
       let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
       for (let k = 0; k < l.x.length; k++) { x0 = Math.min(x0, l.x[k]); x1 = Math.max(x1, l.x[k]); y0 = Math.min(y0, l.y[k]); y1 = Math.max(y1, l.y[k]); }
       for (const n of nodes) {
-        if (n.x < x0 - LIGHT_NEAR || n.x > x1 + LIGHT_NEAR || n.y < y0 - LIGHT_NEAR || n.y > y1 + LIGHT_NEAR) continue;
-        let best = Infinity, bs = 0;
+        if (n.x < x0 - n.r || n.x > x1 + n.r || n.y < y0 - n.r || n.y > y1 + n.r) continue;
+        let best = Infinity, bs = 0, inMin = Infinity, inMax = -Infinity;
         for (let k = 0; k < l.x.length - 1; k++) {
           const ax = l.x[k], ay = l.y[k], dx = l.x[k + 1] - ax, dy = l.y[k + 1] - ay;
           const len2 = dx * dx + dy * dy || 1;
           const u = Math.max(0, Math.min(1, ((n.x - ax) * dx + (n.y - ay) * dy) / len2));
           const d = hyp(ax + dx * u - n.x, ay + dy * u - n.y);
           if (d < best) { best = d; bs = l.s[k] + (l.s[k + 1] - l.s[k]) * u; }
+          // (where the track runs inside the node's box: the closest point, and half the chord either side)
+          if (d < n.r) {
+            const half = Math.sqrt(n.r * n.r - d * d), at = l.s[k] + (l.s[k + 1] - l.s[k]) * u;
+            inMin = Math.min(inMin, at - half); inMax = Math.max(inMax, at + half);
+          }
         }
-        if (best > LIGHT_NEAR) continue;
+        if (best > n.r) continue;
+        this.point(l, bs, p);
+        const b = Math.atan2(p.hy, p.hx);
         const h = hits.get(n.ctrl);
-        if (h) { h.sMin = Math.min(h.sMin, bs); h.sMax = Math.max(h.sMax, bs); } else hits.set(n.ctrl, { sMin: bs, sMax: bs });
+        if (h) { h.sMin = Math.min(h.sMin, bs); h.sMax = Math.max(h.sMax, bs); h.inMin = Math.min(h.inMin, inMin); h.inMax = Math.max(h.inMax, inMax); h.bearings.push(b); }
+        else hits.set(n.ctrl, { sMin: bs, sMax: bs, inMin, inMax, bearings: [b] });
       }
       const out: TrackLight[] = [];
       for (const [ctrl, h] of hits) {
         this.point(l, (h.sMin + h.sMax) / 2, p);
-        out.push({ ctrl, group: sig.tramGroup(ctrl, Math.atan2(p.hy, p.hx)), sMin: h.sMin, sMax: h.sMax });
+        // (the line before the box, never inside it: LIGHT_BACK before the first node, or a metre before the box)
+        const sMin = BOX_LIGHTS ? Math.min(h.sMin, h.inMin - 1 + LIGHT_BACK) : h.sMin, sMax = BOX_LIGHTS ? Math.max(h.sMax, h.inMax + 1 - LIGHT_BACK) : h.sMax;
+        out.push({ ctrl, group: sig.tramGroup(ctrl, Math.atan2(p.hy, p.hx), h.bearings), sMin, sMax });
       }
       return out;
     });

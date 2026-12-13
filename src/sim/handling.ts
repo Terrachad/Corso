@@ -6,6 +6,7 @@
 // No DOM, no renderer: the node tools can run it as the app does.
 import { CAR, type Vehicle } from './vehicle';
 import { Fate } from './agent';
+import { carOverlap, outlineLength, outlineWidth, type OutlineBody } from './outline';
 
 /** A small hot hatch: about 150 kW, front-wheel drive, 0-50 km/h in about 3 s and 0-100 in about 7. */
 export const HAND = {
@@ -387,15 +388,15 @@ interface Ground { isRoadOn(x: number, y: number, on: number): boolean }
 interface Others {
   level: number | null;
   underAt: ((x: number, y: number) => boolean) | null;
-  overlapping(x: number, y: number, h: number, self: number): number;
-  near(x: number, y: number, r: number, fn: (b: { id: number; x: number; y: number }) => void): void;
+  near(x: number, y: number, r: number, fn: (b: OutlineBody & { v: number }) => void): void;
 }
 interface Driven { readonly car: Vehicle; readonly id: number; readonly on: number; readonly fate: Fate; under?: boolean; lvl?: number }
 
 /**
  * The car you drive, in the world: the model, the pedals and wheel it reads, and the rules of hand driving. A kerb
  * is a jolt and lost speed: the car glances off it, or rides up over a hard hit. A crash is the car's middle off
- * the road (onto the pavement, into a wall) or its leading end (the tail, reversing) into another car.
+ * the road (onto the pavement, into a wall) or its leading end (the tail, reversing) into another vehicle, from the
+ * moment the outlines touch; a vehicle brushed from the side or behind pushes the car back out of it (a bump).
  * main.ts drives it with each frame; World's drive step catches it up for any time no frame drove (a review helper
  * stepping the world), then reads it.
  */
@@ -440,7 +441,7 @@ export class HandDrive {
       for (let k = 0; k < OUTLINE.length; k++) this.since[k] += s;
       this.kerb(a, ground);
     }
-    if (!this.crashed) this.nose(a, others);
+    if (!this.crashed) this.cars(a, others);
     m.write(c, this.input);
     this.wx = c.x; this.wy = c.y; this.wh = c.h;
   }
@@ -490,17 +491,30 @@ export class HandDrive {
     }
   }
 
-  /** the leading end (the nose, or the tail reversing) into another car */
-  private nose(a: Driven, others: Others) {
+  /** other vehicles, by their drawn outlines: the leading end (the nose, or the tail reversing) into one is a crash;
+   *  one touched from the side or behind pushes the car back out of it, its speed into it lost (it is not moved) */
+  private cars(a: Driven, others: Others) {
     const m = this.model;
+    let hit: (OutlineBody & { v: number }) | null = null, depth = 0.05;
     others.level = others.underAt ? (a.lvl ?? (a.under ? 1 : 0)) : null;
-    const other = others.overlapping(m.x, m.y, m.h, a.id);
-    if (other) {
-      const dir = m.u < -0.05 ? -1 : 1, fx = Math.cos(m.h) * dir, fy = Math.sin(m.h) * dir;
-      let ahead = false;
-      others.near(m.x, m.y, 6, (b) => { if (b.id === other && (b.x - m.x) * fx + (b.y - m.y) * fy > 0.8) ahead = true; });
-      if (ahead) this.crashed = 'collision';
-    }
+    others.near(m.x, m.y, 8, (b) => { if (b.id === a.id) return; const o = carOverlap(m.x, m.y, m.h, b); if (o > depth) { depth = o; hit = b; } });
     others.level = null;
+    const b = hit as (OutlineBody & { v: number }) | null;
+    if (!b) return;
+    // the face of it the car is against: its side or its end, whichever the car's middle lies further across. The car
+    // is put back to touching it (a crash stops it there: it never stands inside what it hit)
+    const bx = b.module?.x ?? b.x, by = b.module?.y ?? b.y, bh = b.module?.h ?? b.h, ch = Math.cos(bh), sh = Math.sin(bh);
+    const dx = m.x - bx, dy = m.y - by, lx = dx * ch + dy * sh, ly = -dx * sh + dy * ch;
+    const across = Math.abs(ly) / (outlineWidth(b.id) + CAR.width) > Math.abs(lx) / ((b.moduleLen ?? outlineLength(b.id)) + CAR.length);
+    const sx = Math.sign(lx) || 1, sy = Math.sign(ly) || 1;
+    const nx = across ? -sh * sy : ch * sx, ny = across ? ch * sy : sh * sx;
+    m.x += nx * depth; m.y += ny * depth;
+    const dir = m.u < -0.05 ? -1 : 1;
+    if (((b.x - m.x) * Math.cos(m.h) + (b.y - m.y) * Math.sin(m.h)) * dir > 0.8) { this.crashed = 'collision'; return; }
+    const v = m.pointVel(0, 0, this.vel), into = (v.x - Math.cos(b.h) * b.v) * nx + (v.y - Math.sin(b.h) * b.v) * ny;
+    if (into < 0) {
+      m.impulse(0, 0, nx, ny, -1.2 * into * HAND.mass);
+      if (into < -0.5) m.jolt(Math.min(0.25, -0.05 * into), 0, 0);
+    }
   }
 }

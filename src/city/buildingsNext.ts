@@ -597,6 +597,63 @@ const cellIndex = new Map<string, Site[]>();
  * corners of the eave line EAVE out, mitred with the edges either side. A convex right angle reaches EAVE past the
  * corner, an inner one stops EAVE short of it, a straight joint at the corner itself.
  */
+/** a run of short edges bending one way, a bow window or a curved front, laid out as one wall (bowRuns) */
+interface Bow { first: number; s0: number; s1: number; total: number; bays: number; nrm: [number, number, number, number] }
+/**
+ * The bow windows and curved fronts of an outline: runs of three edges and more, each under 3.6 m, turning less than
+ * 50 degrees at every joint and all the same way. Mapped as short facets, each took a bay of its own: a stack of
+ * narrow windows and balconies per facet, every facet lit flat, and the front read as wavy bulges. A run's bays are
+ * laid along it as along one wall (a window may turn a joint), and its joints take the mean of the facets' normals,
+ * so the light runs round the curve. Per edge: its run (from its first edge) and where along it the edge stands, its
+ * bays and the normals at its two ends (x, z); null where the edge is not in one.
+ */
+function bowRuns(r: Ring, sign: number): (Bow | null)[] {
+  const n = r.x.length, out: (Bow | null)[] = new Array(n).fill(null);
+  const L = (k: number) => Math.hypot(r.x[(k + 1) % n] - r.x[k], r.z[(k + 1) % n] - r.z[k]);
+  const dir = (k: number) => { const l = L(k) || 1; return [(r.x[(k + 1) % n] - r.x[k]) / l, (r.z[(k + 1) % n] - r.z[k]) / l]; };
+  // (the turn at the joint after edge k, signed)
+  const turn = (k: number) => { const a = dir(k), b = dir((k + 1) % n); return Math.atan2(a[0] * b[1] - a[1] * b[0], a[0] * b[0] + a[1] * b[1]); };
+  const MAX = (50 * Math.PI) / 180, MIN = (3 * Math.PI) / 180;
+  const bends = (k: number) => Math.abs(turn(k)) < MAX && Math.abs(turn(k)) > MIN && L(k) < 3.6 && L((k + 1) % n) < 3.6;
+  if (n < 6) return out;
+  // (start where a run cannot continue from the edge before)
+  let k0 = -1;
+  for (let k = 0; k < n && k0 < 0; k++) if (!bends((k - 1 + n) % n)) k0 = k;
+  if (k0 < 0) return out;
+  for (let i = 0; i < n; ) {
+    const k = (k0 + i) % n;
+    let m = 1;
+    const sg = Math.sign(turn(k));
+    while (i + m < n && bends((k0 + i + m - 1) % n) && Math.sign(turn((k0 + i + m - 1) % n)) === sg) m++;
+    if (m >= 3) {
+      let total = 0;
+      for (let q = 0; q < m; q++) total += L((k + q) % n);
+      const bays = Math.max(1, Math.round(total / BAY));
+      let s = 0;
+      for (let q = 0; q < m; q++) {
+        const e = (k + q) % n, l = L(e), d = dir(e), nx = sign * d[1], nz = -sign * d[0];
+        const prev = q > 0 ? dir((e - 1 + n) % n) : d, next = q < m - 1 ? dir((e + 1) % n) : d;
+        const mean = (a: number[]) => { const x = nx + sign * a[1], z = nz - sign * a[0], l2 = Math.hypot(x, z) || 1; return [x / l2, z / l2]; };
+        const na = mean(prev), nb = mean(next);
+        out[e] = { first: k, s0: s, s1: s + l, total, bays, nrm: [na[0], na[1], nb[0], nb[1]] };
+        s += l;
+      }
+    }
+    i += m;
+  }
+  return out;
+}
+
+/** every edge of an inset ring runs the way its own edge does (none longer than a few centimetres turned round) */
+function keepsTurn(r: Ring, ins: Ring) {
+  const n = r.x.length;
+  for (let k = 0; k < n; k++) {
+    const j = (k + 1) % n, dx = r.x[j] - r.x[k], dz = r.z[j] - r.z[k], ix = ins.x[j] - ins.x[k], iz = ins.z[j] - ins.z[k];
+    if (dx * ix + dz * iz < 0 && Math.hypot(ix, iz) > 0.05) return false;
+  }
+  return true;
+}
+
 /** A ring offset outward by its own distance at each edge (edge k from vertex k to k + 1), corners mitred */
 function offsetRingEdges(r: Ring, sign: number, d: number[]): Ring {
   const n = r.x.length, ox: number[] = [], oz: number[] = [];
@@ -961,6 +1018,7 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK): {
       const rr = rings[ri], sign = signs[ri], n = rr.x.length;
       // (a grand hall's, and a toll house's pavilion in the same stone and bays)
       const runs = P.station === 2 || P.sempione?.kind === 'pavilion' ? runOffsets(rr, sign) : null;
+      const bows = style < 3 ? bowRuns(rr, sign) : null;
       // (a round tower's outline is short edges: its merlons are laid along the whole round, not edge by edge)
       let short = 0, perim = 0;
       for (let k = 0; k < n; k++) { const l = Math.hypot(rr.x[(k + 1) % n] - rr.x[k], rr.z[(k + 1) % n] - rr.z[k]); perim += l; if (l < 3.4) short += l; }
@@ -1008,9 +1066,23 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK): {
             g2 = 100000 + (ax * nz - az * nx) - (ax * gf.n[1] - az * gf.n[0] - gf.pm);
           }
           g3 = blind ? -(Math.min(2047, Math.max(1, Math.round(len * 8))) + 2048 * Math.min(1023, Math.round(against * 4))) : len / bays;
-          const ua = forward ? 0 : blind ? len : bays, ub = forward ? (blind ? len : bays) : 0;
-          quad([[ax, mh, az], [bx, mh, bz], [bx, wallTop, bz], [ax, wallTop, az]], [nx, 0, nz], wall,
-            [[ua, 0, plan.top], [ub, 0, plan.top], [ub, plan.top, plan.top], [ua, plan.top, plan.top]], style);
+          const bow = blind ? null : bows?.[k] ?? null;
+          if (bow) {
+            // (a facet of a bow window: the run's bays, its salt, and the normals of its joints)
+            const bw = bow.total / bow.bays;
+            g0 = plan.seedRow + 64 * wallSalt(bi, ri, bow.first); g3 = bw;
+            const xa = forward ? bow.s0 / bw : (bow.total - bow.s0) / bw, xb = forward ? bow.s1 / bw : (bow.total - bow.s1) / bw;
+            const na: [number, number, number] = [bow.nrm[0], 0, bow.nrm[1]], nb: [number, number, number] = [bow.nrm[2], 0, bow.nrm[3]];
+            const ids = [v(ax, mh, az, na[0], 0, na[2], wall, xa, 0, plan.top, style), v(bx, mh, bz, nb[0], 0, nb[2], wall, xb, 0, plan.top, style),
+              v(bx, wallTop, bz, nb[0], 0, nb[2], wall, xb, plan.top, plan.top, style), v(ax, wallTop, az, na[0], 0, na[2], wall, xa, plan.top, plan.top, style)];
+            // (wound as `quad` winds a wall, to face the facet's own normal: the face's cross product is (-dz, 0, dx) times its height)
+            if (-dz * nx + dx * nz >= 0) A.idx.quad(ids[0], ids[1], ids[2], ids[3]); else A.idx.quad(ids[0], ids[3], ids[2], ids[1]);
+            tris += 2;
+          } else {
+            const ua = forward ? 0 : blind ? len : bays, ub = forward ? (blind ? len : bays) : 0;
+            quad([[ax, mh, az], [bx, mh, bz], [bx, wallTop, bz], [ax, wallTop, az]], [nx, 0, nz], wall,
+              [[ua, 0, plan.top], [ub, 0, plan.top], [ub, plan.top, plan.top], [ua, plan.top, plan.top]], style);
+          }
         }
         g0 = g1 = g2 = g3 = 0;
         if (corniceH > 0) {
@@ -1240,11 +1312,14 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK): {
     let depth = 0;
     let inset: Ring[] = [];
     if (wantPitch) {
-      for (const k of [0.42, 0.28, 0.16]) {
-        const d = Math.min(5.5, thickness * k);
+      // (then a shallow slope 1.6 or 1.1 m deep, where a narrow wing allows no deeper one)
+      for (const k of [0.42, 0.28, 0.16, -1.6, -1.1]) {
+        const d = k < 0 ? Math.min(-k, thickness * 0.16) : Math.min(5.5, thickness * k);
         if (d < 0.9) break;
         const ins = rings.map((rr, ri) => offsetRing(rr, signs[ri], -d));
-        if (!ringsTangle(ins) && ins.every((rr, ri) => Math.sign(signedArea(rr)) === Math.sign(signedArea(rings[ri])) && Math.abs(signedArea(rr)) > 1)) { depth = d; inset = ins; break; }
+        // (and no edge turned round: across a wing narrower than twice the depth its two sides passed each other, and
+        // the inset folded into a block standing on the roof, as at the tower on Via Melchiorre Gioia)
+        if (!ringsTangle(ins) && ins.every((rr, ri) => Math.sign(signedArea(rr)) === Math.sign(signedArea(rings[ri])) && Math.abs(signedArea(rr)) > 1 && keepsTurn(rings[ri], rr))) { depth = d; inset = ins; break; }
       }
     }
     if (depth > 0) {
@@ -1300,6 +1375,69 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK): {
       for (let k = 0; k < flat.length / 2; k++) v(flat[k * 2], h, flat[k * 2 + 1], 0, 1, 0, roofTint, flat[k * 2], flat[k * 2 + 1], seed, mat);
       pushUp(A.idx, tri, flat, base);
       tris += tri.length / 3;
+      // ---- what stands on a flat roof of 250 m2 and more (it read from above as a plain slab): the parapet's coping, a
+      // band of pale stone 0.4 m wide along every edge of 4 m and more that has no neighbour's roof against it; a stair
+      // and lift housing in the house's own render; on 700 m2 and more, a machinery box. (About 60,000 triangles in all,
+      // a sixteenth of the houses'.) Each set square to the roof's longest edge,
+      // where the roof is clear for it (1 m from every edge, apart from each other)
+      if (area >= 250 && !P.cathedral && !P.sempione && !P.monument && !P.station && !P.sacred && !P.crenel) {
+        const y = h + 0.05;
+        for (let ri = 0; ri < eaves.length; ri++) {
+          const e = eaves[ri], n = e.x.length, inner = offsetRing(e, signs[ri], -0.4);
+          for (let k = 0; k < n; k++) {
+            const j = (k + 1) % n, ex = e.x[j] - e.x[k], ez = e.z[j] - e.z[k], l = Math.hypot(ex, ez);
+            if (l < 4 || P.tall) continue;
+            const nx = (signs[ri] * ez) / l, nz = (-signs[ri] * ex) / l, mx = (e.x[k] + e.x[j]) / 2, mz = (e.z[k] + e.z[j]) / 2;
+            if (S.heightAt(mx + nx * 0.8, mz + nz * 0.8, bi) > h - 2) continue;
+            quad([[e.x[k], y, e.z[k]], [e.x[j], y, e.z[j]], [inner.x[j], y, inner.z[j]], [inner.x[k], y, inner.z[k]]], [0, 1, 0], STONE, Z4, 22);
+          }
+        }
+        // (the roof's longest edge gives the boxes their turn)
+        const o = rings[0];
+        let ux = 1, uz = 0, best = 0;
+        for (let k = 0; k < o.x.length; k++) {
+          const j = (k + 1) % o.x.length, ex = o.x[j] - o.x[k], ez = o.z[j] - o.z[k], l = Math.hypot(ex, ez);
+          if (l > best) { best = l; ux = ex / l; uz = ez / l; }
+        }
+        const clear = (cx: number, cz: number, r: number) => {
+          for (const rr of rings) for (let k = 0; k < rr.x.length; k++) {
+            const j = (k + 1) % rr.x.length, ex = rr.x[j] - rr.x[k], ez = rr.z[j] - rr.z[k], l2 = ex * ex + ez * ez;
+            const t = l2 > 0 ? Math.min(1, Math.max(0, ((cx - rr.x[k]) * ex + (cz - rr.z[k]) * ez) / l2)) : 0;
+            if (Math.hypot(cx - rr.x[k] - ex * t, cz - rr.z[k] - ez * t) < r) return false;
+          }
+          return true;
+        };
+        // (candidate places: the roof's triangles' centres, the largest first, a seeded shuffle among them)
+        const cand: [number, number, number][] = [];
+        for (let k = 0; k < tri.length; k += 3) {
+          const a = tri[k] * 2, b = tri[k + 1] * 2, c = tri[k + 2] * 2;
+          const ta = Math.abs((flat[b] - flat[a]) * (flat[c + 1] - flat[a + 1]) - (flat[c] - flat[a]) * (flat[b + 1] - flat[a + 1])) / 2;
+          if (ta > 6) cand.push([(flat[a] + flat[b] + flat[c]) / 3, (flat[a + 1] + flat[b + 1] + flat[c + 1]) / 3, ta * (0.6 + 0.8 * rand(bi * 17 + k))]);
+        }
+        cand.sort((p, q) => q[2] - p[2]);
+        const placed: [number, number, number][] = [];
+        const stand = (hw: number, hd: number, ht: number, c: [number, number, number], top: [number, number, number], fw: number) => {
+          const r = Math.hypot(hw, hd) + 1;
+          for (const [cx, cz] of cand) {
+            if (!clear(cx, cz, r) || placed.some(([px, pz, pr]) => Math.hypot(cx - px, cz - pz) < pr + r)) continue;
+            placed.push([cx, cz, r]);
+            const vx = -uz, vz = ux, at = (a: number, b: number, yy: number) => [cx + ux * a + vx * b, yy, cz + uz * a + vz * b];
+            g0 = plan.seedRow + 64 * 3;
+            for (const [a0, b0, a1, b1, nu, nv] of [[-hw, hd, hw, hd, 0, 1], [hw, -hd, -hw, -hd, 0, -1], [hw, hd, hw, -hd, 1, 0], [-hw, -hd, -hw, hd, -1, 0]] as const) {
+              const len = Math.hypot(a1 - a0, b1 - b0);
+              g3 = len;
+              quad([at(a0, b0, h), at(a1, b1, h), at(a1, b1, h + ht), at(a0, b0, h + ht)], [ux * nu + vx * nv, 0, uz * nu + vz * nv], c,
+                fw === 30 ? [[0, 0, ht], [len, 0, ht], [len, ht, ht], [0, ht, ht]] : Z4, fw);
+            }
+            g0 = g3 = 0;
+            quad([at(-hw, -hd, h + ht), at(hw, -hd, h + ht), at(hw, hd, h + ht), at(-hw, hd, h + ht)], [0, 1, 0], top, Z4, 22);
+            return;
+          }
+        };
+        const r1 = rand(bi * 23 + 5);
+        stand(1.6 + r1, 2.0 + r1 * 0.8, 2.7, wall, FLAT_ROOFS[Math.floor(rand(bi + 31) * FLAT_ROOFS.length)], 30);
+        if (area >= 700) stand(0.7, 0.45, 1.1, [118, 116, 112], [96, 94, 92], 23);
+      }
     }
   }
   const chunks: NextChunk[] = [];
@@ -1386,6 +1524,7 @@ export function buildDetail(f: CityFile, key: string): DetailMesh {
     const trim: [number, number, number] = style === 2 ? [Math.min(255, wall[0] * 1.06), Math.min(255, wall[1] * 1.06), Math.min(255, wall[2] * 1.06)] : STONE;
     for (let ri = 0; ri < rings.length; ri++) {
       const rr = rings[ri], sign = signs[ri], n = rr.x.length;
+      const bows = style < 3 ? bowRuns(rr, sign) : null;
       for (let k = 0; k < n; k++) {
         const j = (k + 1) % n;
         const ax = rr.x[k], az = rr.z[k], bx = rr.x[j], bz = rr.z[j];
@@ -1396,7 +1535,9 @@ export function buildDetail(f: CityFile, key: string): DetailMesh {
         const forward = (dx * nz - dz * nx) > 0;
         tx = nz; tz = -nx;
         ox = forward ? ax : bx; oz = forward ? az : bz;
-        const bays = Math.max(1, Math.round(len / BAY)), bayW = len / bays, salt = wallSalt(bi, ri, k);
+        // (a facet of a bow window takes its run's bays: those whose middles fall on it, by the run's numbering)
+        const bow = bows?.[k] ?? null;
+        const bays = bow ? bow.bays : Math.max(1, Math.round(len / BAY)), bayW = bow ? bow.total / bow.bays : len / bays, salt = wallSalt(bi, ri, bow ? bow.first : k);
 
         // ---- along the whole wall: courses, the bed mould and modillions under the cornice, the gutter
         if (style < 2 && plan.floors >= 1 && plan.groundH > 0 && plan.groundH < top - 1) {
@@ -1428,10 +1569,17 @@ export function buildDetail(f: CityFile, key: string): DetailMesh {
 
         // ---- bay by bay
         for (let b = 0; b < bays; b++) {
-          const uc = (b + 0.5) * bayW;
+          let uc = (b + 0.5) * bayW;
+          if (bow) {
+            const sc = forward ? uc : bow.total - uc;
+            if (sc < bow.s0 || sc >= bow.s1) continue;
+            uc = forward ? sc - bow.s0 : bow.s1 - sc;
+          }
           for (let s = plan.groundH > 0 ? 0 : 1; s <= plan.floors; s++) {
             const o = openingAt(plan, bayW, b, salt, s);
             if (o.kind === 0) continue;
+            // (on a bow window, only what fits on its facet: a sill or a balcony past the facet's end stood in the air)
+            if (bow && (uc - o.hw - 0.5 < 0 || uc + o.hw + 0.5 > len)) continue;
             const fy = s === 0 ? 0 : plan.groundH + (s - 1) * plan.floorH;
             if (o.kind === 1 || o.kind === 5) {
               box(uc - o.hw - 0.16, uc + o.hw + 0.16, fy + o.y0 - 0.08, fy + o.y0, 0, 0.11, trim);

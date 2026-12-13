@@ -45,6 +45,8 @@ const MAXG = 6;
 const CROSS_COS = Math.SQRT1_2;
 /** a tram runs along an approach when their bearings lie within 35 degrees of each other or of opposite ways */
 const ALONG_COS = 0.82;
+/** SQUARES=0: no lights added at the tram squares (see lightTramSquares) */
+const SQUARES = SENV.SQUARES !== '0';
 /** SIG_FIXED=1: every light on the old fixed cycle (green 13 s, amber 3 s, all-red 1.5 s, no detectors) */
 const FIXED = SENV.SIG_FIXED === '1';
 const AMBER = FIXED ? 3 : 4;
@@ -159,24 +161,7 @@ export class Signals {
       this.offset.push(((root * 2654435761) >>> 0) % 1000 / 1000 * PERIOD);
     }
     // 3) measured approaches into every controlled junction, from outside it, in phase groups by the ways that cross
-    for (const [j, ctrl] of this.junctionCtrl) {
-      for (const m of nb[j]) {
-        if (this.junctionCtrl.get(m) === ctrl || !canDrive(st, m, j)) continue;
-        const mouth = this.mouth(m, j);
-        if (Number.isNaN(this.ctrlAxis[ctrl])) this.ctrlAxis[ctrl] = Math.atan2(mouth.dy, mouth.dx);
-        this.approaches.push({ ...mouth, ctrl, group: 0 });
-      }
-    }
-    const byCtrl: Approach[][] = Array.from({ length: this.ctrlX.length }, () => []);
-    for (const a of this.approaches) byCtrl[a.ctrl].push(a);
-    for (let c = 0; c < this.ctrlX.length; c++) {
-      const ap = byCtrl[c], g = this.colour(c, ap.map((a) => Math.atan2(a.dy, a.dx)));
-      ap.forEach((a, i) => { a.group = g[i]; this.apGroup.set(`${a.m}>${a.j}`, g[i]); });
-      this.ncar[c] = Math.max(1, ...g.map((x) => x + 1));
-      this.ngrp[c] = this.ncar[c];
-      this.tramWays[c] = [];
-      this.single[c] = ap.length > 0 && ap.every((a) => a.group === ap[0].group);
-    }
+    this.build();
     // 4) stop and give-way signs bind to the approach they stand on (the junction ahead within 40 m)
     const bind = (n: number): Mouth | null => {
       if (this.degree[n] >= 3) return null; // a sign on the junction node itself is ambiguous
@@ -196,6 +181,91 @@ export class Signals {
     };
     for (const n of new Set(f.stops)) { const m = bind(n); if (m && !this.junctionCtrl.has(m.j)) this.stopApproaches.set(`${m.m}>${m.j}`, m); }
     for (const n of new Set(f.giveWays)) { const m = bind(n); if (m && !this.junctionCtrl.has(m.j)) { this.giveWayApproaches.push(m); this.giveWayKeys.add(`${m.m}>${m.j}`); } }
+  }
+
+  /** The approaches into every controlled junction, from outside it, and their phase groups (see colour). */
+  private build() {
+    this.approaches.length = 0;
+    this.apGroup.clear();
+    for (const [j, ctrl] of this.junctionCtrl) {
+      for (const m of this.nb[j]) {
+        if (this.junctionCtrl.get(m) === ctrl || !canDrive(this.st, m, j)) continue;
+        const mouth = this.mouth(m, j);
+        if (Number.isNaN(this.ctrlAxis[ctrl])) this.ctrlAxis[ctrl] = Math.atan2(mouth.dy, mouth.dx);
+        this.approaches.push({ ...mouth, ctrl, group: 0 });
+      }
+    }
+    const byCtrl: Approach[][] = Array.from({ length: this.ctrlX.length }, () => []);
+    for (const a of this.approaches) byCtrl[a.ctrl].push(a);
+    for (let c = 0; c < this.ctrlX.length; c++) {
+      const ap = byCtrl[c], g = this.colour(c, ap.map((a) => Math.atan2(a.dy, a.dx)));
+      ap.forEach((a, i) => { a.group = g[i]; this.apGroup.set(`${a.m}>${a.j}`, g[i]); });
+      this.ncar[c] = Math.max(1, ...g.map((x) => x + 1));
+      this.ngrp[c] = this.ncar[c];
+      this.tramWays[c] = [];
+      this.single[c] = ap.length > 0 && ap.every((a) => a.group === ap[0].group);
+    }
+  }
+
+  /** tram tracks (Trams.obeySignals, or the trainer, sets it): within a tram's reach of a car at x, y. Set the first
+   *  time, it also lights the dense tram squares (see lightTramSquares) */
+  get trackAt() { return this.trackAt_; }
+  set trackAt(f: ((x: number, y: number) => boolean) | null) {
+    this.trackAt_ = f;
+    if (f && !this.squaresLit && SQUARES) { this.squaresLit = true; this.lightTramSquares(f); }
+  }
+  private trackAt_: ((x: number, y: number) => boolean) | null = null;
+  private squaresLit = false;
+
+  /**
+   * Lights where trams cross the streets of a square: a junction with tram tracks in its box, unlit, within 30 m of a
+   * lit junction becomes part of that junction's lights (Largo Paolo D'Ancona had one light for the five junctions of
+   * its tram square, the node 27 m from it with the most passes of all); and four or more such junctions within 45 m
+   * of each other with no light within 60 m get lights of their own (Piazza Cordusio had none, with 722 m of track in
+   * the square). The phase groups then keep the crossing ways apart there too (colour, tramGroup).
+   */
+  private lightTramSquares(trackAt: (x: number, y: number) => boolean) {
+    const st = this.st;
+    const tracked = (v: number) => {
+      const r = this.boxRadius(v);
+      for (let dx = -r; dx <= r; dx += 2) for (let dy = -r; dy <= r; dy += 2) if (dx * dx + dy * dy <= r * r && trackAt(st.x[v] + dx, st.y[v] + dy)) return true;
+      return false;
+    };
+    const lit = [...this.junctionCtrl.keys()];
+    const near = (v: number, list: number[], d: number) => list.find((u) => hyp(st.x[u] - st.x[v], st.y[u] - st.y[v]) < d);
+    const join: [number, number][] = [], lone: number[] = [];
+    for (let v = 0; v < st.count; v++) {
+      if (this.degree[v] < 3 || this.junctionCtrl.has(v) || !tracked(v)) continue;
+      const u = near(v, lit, 30);
+      if (u !== undefined) join.push([v, this.junctionCtrl.get(u)!]);
+      else if (near(v, lit, 60) === undefined) lone.push(v);
+    }
+    for (const [v, c] of join) this.junctionCtrl.set(v, c);
+    const before = this.ctrlX.length;
+    // (the squares with no light: clusters of four or more)
+    const parent = lone.map((_, i) => i);
+    const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i])));
+    for (let i = 0; i < lone.length; i++) for (let k = i + 1; k < lone.length; k++) if (hyp(st.x[lone[i]] - st.x[lone[k]], st.y[lone[i]] - st.y[lone[k]]) < 45) parent[find(i)] = find(k);
+    const squares = new Map<number, number[]>();
+    lone.forEach((v, i) => { const r = find(i); (squares.get(r) ?? squares.set(r, []).get(r)!).push(v); });
+    for (const J of squares.values()) {
+      if (J.length < 4) continue;
+      const ctrl = this.ctrlX.length;
+      let cx = 0, cy = 0;
+      for (const v of J) { this.junctionCtrl.set(v, ctrl); cx += st.x[v]; cy += st.y[v]; }
+      this.ctrlX.push(cx / J.length); this.ctrlY.push(cy / J.length); this.ctrlAxis.push(NaN);
+      this.offset.push(((J[0] * 2654435761) >>> 0) % 1000 / 1000 * PERIOD);
+    }
+    if (!join.length && this.ctrlX.length === before) return;
+    // (a sign at a junction now lit no longer governs it)
+    for (const k of [...this.stopApproaches.keys()]) if (this.junctionCtrl.has(Number(k.split('>')[1]))) this.stopApproaches.delete(k);
+    for (let i = this.giveWayApproaches.length - 1; i >= 0; i--) {
+      const m = this.giveWayApproaches[i];
+      if (this.junctionCtrl.has(m.j)) { this.giveWayApproaches.splice(i, 1); this.giveWayKeys.delete(`${m.m}>${m.j}`); }
+    }
+    this.build();
+    this.cache = new WeakMap();
+    this.grp = new Uint8Array(0); // (sized anew by ensure)
   }
 
   mouthOf(m: number, j: number) { return this.mouth(m, j); }
@@ -445,8 +515,6 @@ export class Signals {
   }
 
   /** Stop lines met along a route, in order: entering a controlled junction, or a stop-sign approach. */
-  /** tram tracks (Trams.obeySignals sets it): within a tram's reach of a car at x, y */
-  trackAt: ((x: number, y: number) => boolean) | null = null;
 
   /**
    * A stop line where a car waiting at it would stand on a tram track crossing its street moves back to 1 m before

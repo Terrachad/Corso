@@ -5,6 +5,7 @@
 // Body frame: x forward, y toward the side a positive steer turns to (the heading h grows that way); r = dh/dt.
 // No DOM, no renderer: the node tools can run it as the app does.
 import { CAR, type Vehicle } from './vehicle';
+import { Fate } from './agent';
 
 /** A small hot hatch: about 150 kW, front-wheel drive, 0-50 km/h in about 3 s and 0-100 in about 7. */
 export const HAND = {
@@ -389,7 +390,7 @@ interface Others {
   overlapping(x: number, y: number, h: number, self: number): number;
   near(x: number, y: number, r: number, fn: (b: { id: number; x: number; y: number }) => void): void;
 }
-interface Driven { readonly car: Vehicle; readonly id: number; readonly on: number; readonly alive: boolean; under?: boolean; lvl?: number }
+interface Driven { readonly car: Vehicle; readonly id: number; readonly on: number; readonly fate: Fate; under?: boolean; lvl?: number }
 
 /**
  * The car you drive, in the world: the model, the pedals and wheel it reads, and the rules of hand driving. A kerb
@@ -426,7 +427,8 @@ export class HandDrive {
   drive(dt: number, a: Driven, ground: Ground, others: Others) {
     const c = a.car;
     if (c.x !== this.wx || c.y !== this.wy || c.h !== this.wh) this.take(a, this.clock);
-    if (this.crashed || !a.alive || !(dt > 0)) return;
+    // (it drives on through an arrival: the next stop is planned while it rolls)
+    if (this.crashed || (a.fate !== Fate.Driving && a.fate !== Fate.Arrived) || !(dt > 0)) return;
     const m = this.model;
     const n = Math.max(1, Math.ceil(dt / HAND.sub - 1e-6)), s = dt / n;
     for (let i = 0; i < n && !this.crashed; i++) {

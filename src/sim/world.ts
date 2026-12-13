@@ -428,8 +428,9 @@ export class World {
       this.hold -= dt;
       if (this.hold <= 0 && this.holdAction) { const f = this.holdAction; this.holdAction = null; f(); }
       // still integrate a coasting stop so the car doesn't freeze mid-roll
-      // coming to rest after arriving: keep to the lane and brake firmly (never roll straight off a bend)
-      if (h.fate === Fate.Arrived) {
+      // coming to rest after arriving: keep to the lane and brake firmly (never roll straight off a bend). The car you
+      // drive is never taken from you: it drives on with each frame
+      if (h.fate === Fate.Arrived && this.mode !== 'drive') {
         const r = h.route, p = { x: 0, y: 0 };
         r.at(Math.min(r.length, h.progress + 4), p, h.idx);
         let a = Math.atan2(p.y - h.y, p.x - h.x) - h.h;
@@ -473,8 +474,9 @@ export class World {
     if (fate === Fate.Arrived) {
       this.stats.trips++;
       this.emit({ type: 'arrived', label: this.destination?.label ?? '', seconds: this.clock - this.tripStart, metres: h.route.length });
-      if (this.cruise && this.mode === 'autopilot') {
-        // autopilot cruises on: the next stop is planned from the junction ahead while still rolling
+      if (this.cruise && (this.mode === 'autopilot' || this.mode === 'drive')) {
+        // autopilot cruises on, and so does the car you drive: the next stop is planned from the junction ahead while
+        // still rolling
         h.fate = Fate.Driving;
         if (!this.goTo(this.nextCruiseStop())) { h.fate = Fate.Arrived; this.hold = 2.6; this.holdAction = () => this.goTo(this.nextCruiseStop()); }
       } else {

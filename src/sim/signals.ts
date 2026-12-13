@@ -34,6 +34,13 @@ const TRAM_EARLY_ALWAYS = SENV.TRAM_EARLY_ALWAYS === '1';
 const TRACK_LINE = SENV.TRACK_LINE !== '0';
 /** TRAM_COMPENSATE=0: a tram's green hold whatever the cross street had (see Signals.update) */
 const TRAM_COMPENSATE = SENV.TRAM_COMPENSATE !== '0';
+/** SIG_CONFLICT=0: phase groups by the approach's bearing against one axis alone, as before 2026-12-13 (see colour) */
+const CONFLICT = SENV.SIG_CONFLICT !== '0';
+/** the most phase groups a controller has (its cars' groups and the trams' own: see colour and tramGroup) */
+const MAXG = 6;
+/** two ways cross when their bearings lie 35 to 145 degrees apart (|cos| under this): closer to the same way they
+ *  merge or queue, closer to the opposite way they pass each other (a left turn gives way, rules.ts) */
+const CROSS_COS = 0.82;
 /** SIG_FIXED=1: every light on the old fixed cycle (green 13 s, amber 3 s, all-red 1.5 s, no detectors) */
 const FIXED = SENV.SIG_FIXED === '1';
 const AMBER = FIXED ? 3 : 4;
@@ -77,6 +84,15 @@ export class Signals {
   /** controllers whose approaches are all in one phase group (a crossing light on one street: nobody crosses
    *  but people on foot) */
   private single: boolean[] = [];
+  /** per controller: its cars' phase groups, and those and the trams' own together (see colour and tramGroup) */
+  private ncar: number[] = [];
+  private ngrp: number[] = [];
+  /** per controller: the bearings of the trams in each of its trams' own groups (see tramGroup) */
+  private tramWays: { group: number; bearings: number[] }[][] = [];
+  /** the phase group of every approach, keyed "m>j" */
+  private apGroup = new Map<string, number>();
+  /** per controller: the group a crossing light's cars give their green to (a tram's own), or -1 */
+  private nextGrp: Int8Array = new Int8Array(0);
   time = 0;
   /** controller state: the group that has (or last had) green, the phase it is in and for how long */
   private grp: Uint8Array = new Uint8Array(0);
@@ -85,11 +101,11 @@ export class Signals {
   /** a crossing light's button pressed (seconds since), and the walk phase running */
   private pedCall: Float32Array = new Float32Array(0);
   private pedWalk: Uint8Array = new Uint8Array(0);
-  /** the detectors, filled during a step by call() and read by update(): per controller x2 + group */
+  /** the detectors, filled during a step by call() and read by update(): per controller x MAXG + group */
   private waiting: Uint16Array = new Uint16Array(0);
   private arriving: Uint16Array = new Uint16Array(0);
   private tramCall: Uint8Array = new Uint8Array(0);
-  /** how long each group's last green lasted (s), per controller x2 + group (see the tram hold) */
+  /** how long each group's last green lasted (s), per controller x MAXG + group (see the tram hold) */
   private lastGreen: Float32Array = new Float32Array(0);
   private seed = 1;
   /** per controller: the all-red it needs to let a car that came in on the last moment of amber across its whole
@@ -135,17 +151,23 @@ export class Signals {
       this.ctrlX.push(cx / J.length); this.ctrlY.push(cy / J.length); this.ctrlAxis.push(NaN);
       this.offset.push(((root * 2654435761) >>> 0) % 1000 / 1000 * PERIOD);
     }
-    // 3) measured approaches into every controlled junction, from outside it
+    // 3) measured approaches into every controlled junction, from outside it, in phase groups by the ways that cross
     for (const [j, ctrl] of this.junctionCtrl) {
       for (const m of nb[j]) {
         if (this.junctionCtrl.get(m) === ctrl || !canDrive(st, m, j)) continue;
         const mouth = this.mouth(m, j);
         if (Number.isNaN(this.ctrlAxis[ctrl])) this.ctrlAxis[ctrl] = Math.atan2(mouth.dy, mouth.dx);
-        this.approaches.push({ ...mouth, ctrl, group: this.groupFor(ctrl, Math.atan2(mouth.dy, mouth.dx)) });
+        this.approaches.push({ ...mouth, ctrl, group: 0 });
       }
     }
+    const byCtrl: Approach[][] = Array.from({ length: this.ctrlX.length }, () => []);
+    for (const a of this.approaches) byCtrl[a.ctrl].push(a);
     for (let c = 0; c < this.ctrlX.length; c++) {
-      const ap = this.approaches.filter((a) => a.ctrl === c);
+      const ap = byCtrl[c], g = this.colour(c, ap.map((a) => Math.atan2(a.dy, a.dx)));
+      ap.forEach((a, i) => { a.group = g[i]; this.apGroup.set(`${a.m}>${a.j}`, g[i]); });
+      this.ncar[c] = Math.max(1, ...g.map((x) => x + 1));
+      this.ngrp[c] = this.ncar[c];
+      this.tramWays[c] = [];
       this.single[c] = ap.length > 0 && ap.every((a) => a.group === ap[0].group);
     }
     // 4) stop and give-way signs bind to the approach they stand on (the junction ahead within 40 m)
@@ -183,8 +205,9 @@ export class Signals {
     if (this.grp.length === n) return;
     this.grp = new Uint8Array(n); this.phase = new Uint8Array(n); this.inPhase = new Float32Array(n);
     this.pedCall = new Float32Array(n).fill(-1); this.pedWalk = new Uint8Array(n);
-    this.waiting = new Uint16Array(n * 2); this.arriving = new Uint16Array(n * 2); this.tramCall = new Uint8Array(n * 2);
-    this.lastGreen = new Float32Array(n * 2).fill(A.maxGreen);
+    this.waiting = new Uint16Array(n * MAXG); this.arriving = new Uint16Array(n * MAXG); this.tramCall = new Uint8Array(n * MAXG);
+    this.lastGreen = new Float32Array(n * MAXG).fill(A.maxGreen);
+    this.nextGrp = new Int8Array(n).fill(-1);
     this.clearFor = new Float32Array(n).fill(A.allRed);
     const nodesOf: number[][] = Array.from({ length: n }, () => []);
     for (const [v, c] of this.junctionCtrl) nodesOf[c].push(v);
@@ -205,9 +228,10 @@ export class Signals {
     let h = (Math.floor(seed * 1000) ^ 0x9e3779b9) >>> 0;
     const rnd = () => ((h = (Math.imul(h ^ (h >>> 15), 0x2c1b3c6d) + 0x6d2b79f5) >>> 0) / 4294967296);
     for (let c = 0; c < this.grp.length; c++) {
-      this.grp[c] = this.single[c] ? 0 : rnd() < 0.5 ? 0 : 1;
+      // (one of its cars' groups: for two, as it always was)
+      this.grp[c] = this.single[c] ? 0 : Math.min(this.ncar[c] - 1, Math.floor(rnd() * this.ncar[c]));
       this.phase[c] = Phase.Green; this.inPhase[c] = rnd() * 25;
-      this.pedCall[c] = -1; this.pedWalk[c] = 0;
+      this.pedCall[c] = -1; this.pedWalk[c] = 0; this.nextGrp[c] = -1;
     }
     this.waiting.fill(0); this.arriving.fill(0); this.tramCall.fill(0); this.lastGreen.fill(A.maxGreen);
     this.seed = (h || 1) >>> 0;
@@ -220,7 +244,7 @@ export class Signals {
   call(ctrl: number, group: number, dist: number, v: number, tram = false) {
     if (FIXED || ctrl < 0) return;
     this.ensure();
-    const k = ctrl * 2 + group;
+    const k = ctrl * MAXG + group;
     if (tram) { if (dist < A.tramReach) this.tramCall[k] = 1; return; }
     if (dist < 60 && v < 1) this.waiting[k]++;
     else if (dist < A.extend && v >= 1) this.arriving[k]++;
@@ -231,36 +255,59 @@ export class Signals {
     if (FIXED) return;
     this.ensure();
     for (let c = 0; c < this.grp.length; c++) {
-      const g = this.grp[c], o = 1 - g;
+      const g = this.grp[c], base = c * MAXG, G = this.ngrp[c], nc = this.ncar[c];
       this.inPhase[c] += dt;
       const t = this.inPhase[c];
       if (this.single[c]) {
         // a crossing light: green for the cars until the button is pressed, then amber, red while people walk
+        // ... and a tram's own green when one calls (a crossing light on a street its tracks cross)
+        if (g >= nc) {
+          if (this.phase[c] === Phase.Green) { if (t >= A.tramEarly && !this.tramCall[base + g]) this.go(c, Phase.Amber); }
+          else if (this.phase[c] === Phase.Amber) { if (t >= AMBER) this.go(c, Phase.AllRed); }
+          else if (t >= this.clearFor[c]) { this.grp[c] = 0; this.go(c, Phase.Green); }
+          continue;
+        }
         if (this.pedCall[c] >= 0) this.pedCall[c] += dt;
         else if (this.rnd() < dt / A.pedEvery) this.pedCall[c] = 0;
-        if (this.phase[c] === Phase.Green && this.pedCall[c] >= 0 && t >= A.pedMinCarGreen) this.go(c, Phase.Amber);
-        else if (this.phase[c] === Phase.Amber && t >= AMBER) { this.go(c, Phase.AllRed); this.pedWalk[c] = 1; this.pedCall[c] = -1; }
-        else if (this.phase[c] === Phase.AllRed && t >= A.pedWalk + A.allRed) { this.go(c, Phase.Green); this.pedWalk[c] = 0; }
+        let tram = -1;
+        for (let h = nc; h < G && tram < 0; h++) if (this.tramCall[base + h]) tram = h;
+        if (this.phase[c] === Phase.Green && ((this.pedCall[c] >= 0 && t >= A.pedMinCarGreen) || (tram >= 0 && t >= A.minGreen))) { this.nextGrp[c] = this.pedCall[c] >= 0 && t >= A.pedMinCarGreen ? -1 : tram; this.go(c, Phase.Amber); }
+        else if (this.phase[c] === Phase.Amber && t >= AMBER) { this.go(c, Phase.AllRed); if (this.nextGrp[c] < 0) { this.pedWalk[c] = 1; this.pedCall[c] = -1; } }
+        else if (this.phase[c] === Phase.AllRed && this.nextGrp[c] >= 0 && t >= this.clearFor[c]) { this.grp[c] = this.nextGrp[c]; this.nextGrp[c] = -1; this.go(c, Phase.Green); }
+        else if (this.phase[c] === Phase.AllRed && this.nextGrp[c] < 0 && t >= A.pedWalk + A.allRed) { this.go(c, Phase.Green); this.pedWalk[c] = 0; }
         continue;
       }
       if (this.phase[c] === Phase.Green) {
-        const tramHere = this.tramCall[c * 2 + g] > 0, tramThere = this.tramCall[c * 2 + o] > 0;
-        const wantOther = this.waiting[c * 2 + o] > 0 || this.arriving[c * 2 + o] > 0 || tramThere;
-        const keep = this.arriving[c * 2 + g] > 0 || tramHere;
+        // (with two groups, as it always was: the other group is the one that wants green)
+        let wantOther = false, tramThere = false, owed = false;
+        for (let h = 0; h < G; h++) {
+          if (h === g) continue;
+          const k = base + h;
+          if (this.tramCall[k]) tramThere = true;
+          if (this.waiting[k] > 0 || this.arriving[k] > 0 || this.tramCall[k] > 0) wantOther = true;
+          // (no hold for a tram while a cross street, cars waiting, had a short green last time: compensation, as
+          // tram priority in practice gives; at Cantore the trams' street held 60 s every cycle, the other 10 s)
+          if (this.waiting[k] > 0 && this.lastGreen[k] <= A.minGreen + 5) owed = true;
+        }
+        owed = owed && TRAM_COMPENSATE;
+        const tramHere = this.tramCall[base + g] > 0;
+        const keep = this.arriving[base + g] > 0 || tramHere;
         // (cut short for a tram only while nobody uses it: at Piazzale Antonio Cantore, where a tram calls every
         // cycle, the cross street got 6 s of green while the last trams still crossed in front of it, and its cars
         // waited 100 s and more; TRAM_EARLY_ALWAYS=1: as before)
-        const used = this.waiting[c * 2 + g] > 0 || this.arriving[c * 2 + g] > 0;
-        const min = tramThere && !tramHere && (!used || TRAM_EARLY_ALWAYS) ? Math.min(A.minGreen, A.tramEarly) : A.minGreen;
-        // (no hold for a tram while the cross street, cars waiting, had a short green last time: compensation, as
-        // tram priority in practice gives; at Cantore the trams' street held 60 s every cycle, the other 10 s)
-        const owed = this.waiting[c * 2 + o] > 0 && this.lastGreen[c * 2 + o] <= A.minGreen + 5 && TRAM_COMPENSATE;
+        const used = this.waiting[base + g] > 0 || this.arriving[base + g] > 0;
+        // (a trams' own green, once its tram has gone over its line, is used by nobody)
+        const min = g >= nc ? A.tramEarly : tramThere && !tramHere && (!used || TRAM_EARLY_ALWAYS) ? Math.min(A.minGreen, A.tramEarly) : A.minGreen;
         const max = tramHere && !owed ? A.maxGreen + A.tramHold : A.maxGreen;
-        if (t >= min && wantOther && (!keep || t >= max || (tramThere && !tramHere))) { this.lastGreen[c * 2 + g] = t; this.go(c, Phase.Amber); }
+        if (t >= min && wantOther && (!keep || t >= max || (tramThere && !tramHere))) { this.lastGreen[base + g] = t; this.go(c, Phase.Amber); }
       } else if (this.phase[c] === Phase.Amber) {
         if (t >= AMBER) this.go(c, Phase.AllRed);
       } else if (t >= this.clearFor[c]) {
-        this.grp[c] = o; this.go(c, Phase.Green);
+        // the next group in turn that someone waits at, comes up to or a tram calls; if none, the next of the cars'
+        let nx = -1;
+        for (let i = 1; i < G && nx < 0; i++) { const h = (g + i) % G, k = base + h; if (this.waiting[k] > 0 || this.arriving[k] > 0 || this.tramCall[k] > 0) nx = h; }
+        if (nx < 0) { nx = (g + 1) % G; while (nx >= nc) nx = (nx + 1) % G; }
+        this.grp[c] = nx; this.go(c, Phase.Green);
       }
     }
     this.waiting.fill(0); this.arriving.fill(0); this.tramCall.fill(0);
@@ -275,7 +322,84 @@ export class Signals {
     return h / 4294967296;
   }
 
-  /** Which phase group an approach with this bearing belongs to. */
+  /**
+   * The phase groups of a controller's approaches (bearings, rad): two approaches whose ways cross never share one.
+   * Until 2026-12-13 the group was the bearing against one axis alone (groupFor), and at five-arm squares, Y junctions
+   * and skewed piazzas crossing streets were green together at 50 lights (Piazza Oberdan, Piazza della Repubblica,
+   * Bastioni di Porta Nuova with Via Melchiorre Gioia, Largo Paolo D'Ancona with four crossing pairs in one group): the
+   * road rules leave crossing flows at a light to the light, so nothing decided who went. Where that split has no
+   * crossing pair it stays as it was; elsewhere the approaches are coloured anew, most constrained first (as many
+   * groups as the crossings need, the controller then gives them green in turn: see update).
+   */
+  private colour(ctrl: number, bearings: number[]) {
+    const n = bearings.length;
+    const split = bearings.map((b) => this.groupFor(ctrl, b));
+    const cross = (i: number, k: number) => Math.abs(Math.cos(bearings[i] - bearings[k])) < CROSS_COS;
+    let clash = false;
+    for (let i = 0; i < n && !clash; i++) for (let k = i + 1; k < n; k++) if (split[i] === split[k] && cross(i, k)) { clash = true; break; }
+    if (!CONFLICT || !clash) return split;
+    const col = new Array<number>(n).fill(-1);
+    const deg = bearings.map((_, i) => bearings.reduce((d, _b, k) => d + (k !== i && cross(i, k) ? 1 : 0), 0));
+    for (let done = 0; done < n; done++) {
+      // the approach with the most groups already barred to it, then the most crossings, then the first
+      let pick = -1, sat = -1;
+      for (let i = 0; i < n; i++) {
+        if (col[i] >= 0) continue;
+        const used = new Set<number>();
+        for (let k = 0; k < n; k++) if (col[k] >= 0 && cross(i, k)) used.add(col[k]);
+        if (used.size > sat || (used.size === sat && deg[i] > deg[pick])) { pick = i; sat = used.size; }
+      }
+      let g = 0;
+      while ([...Array(n).keys()].some((k) => col[k] === g && cross(pick, k))) g++;
+      // (more groups than a controller has room for, its trams' own included: the one it crosses least)
+      if (g > MAXG - 3) {
+        let best = 0, fewest = Infinity;
+        for (let h = 0; h <= MAXG - 3; h++) { const f = col.filter((x, k) => x === h && cross(pick, k)).length; if (f < fewest) { fewest = f; best = h; } }
+        g = best;
+      }
+      col[pick] = g;
+    }
+    return col;
+  }
+
+  /** The phase group of the approach m -> j into a controlled junction (its bearing's, if it is not one). */
+  approachGroup(ctrl: number, m: number, j: number, bearing: number) {
+    return this.apGroup.get(`${m}>${j}`) ?? this.groupFor(ctrl, bearing);
+  }
+
+  /**
+   * The phase group of a tram crossing this controller's junction with this bearing (rad), its tracks there being
+   * the way it runs: a group of the cars whose approaches all run along its tracks (either way: they pass it or
+   * follow it), the one with most of them; where every group of cars has an approach that crosses its way, a group of
+   * the trams' own, green only when a tram calls for it (see update). Until 2026-12-13 a tram's group was its tracks'
+   * bearing against the same axis as the cars', and at 15% of the crossings the trips met a tram and a car crossing its
+   * tracks had green together (Via Legnano at Piazzale Biancamano, Corso Cristoforo Colombo, Via Larga, Piazza
+   * Oberdan, Largo D'Ancona at Via Carducci). The cars' groups never change for it: a group of the trams' own has no
+   * cars and is skipped while no tram calls, so a world without trams runs its lights as one with them would.
+   */
+  tramGroup(ctrl: number, bearing: number) {
+    if (!CONFLICT) return this.groupFor(ctrl, bearing);
+    const along = (b: number) => Math.abs(Math.cos(bearing - b)) >= CROSS_COS;
+    let best = -1, most = 0;
+    for (let g = 0; g < this.ncar[ctrl]; g++) {
+      let n = 0, ok = true;
+      for (const a of this.approaches) {
+        if (a.ctrl !== ctrl || a.group !== g) continue;
+        if (!along(Math.atan2(a.dy, a.dx))) { ok = false; break; }
+        n++;
+      }
+      if (ok && n > most) { most = n; best = g; }
+    }
+    if (best >= 0) return best;
+    // a group of the trams' own: one whose trams all run along this one's tracks, or a new one
+    for (const w of this.tramWays[ctrl]) if (w.bearings.every(along)) { w.bearings.push(bearing); return w.group; }
+    if (this.ngrp[ctrl] >= MAXG) return this.ngrp[ctrl] - 1;
+    const g = this.ngrp[ctrl]++;
+    this.tramWays[ctrl].push({ group: g, bearings: [bearing] });
+    return g;
+  }
+
+  /** Which phase group an approach with this bearing belongs to, by the controller's axis alone. */
   groupFor(ctrl: number, bearing: number) {
     const axis = Number.isNaN(this.ctrlAxis[ctrl]) ? bearing : this.ctrlAxis[ctrl];
     return Math.abs(Math.cos(bearing - axis)) > 0.7071 ? 0 : 1;
@@ -284,17 +408,20 @@ export class Signals {
   light(ctrl: number, group: number, at = this.time): Light {
     if (!FIXED) {
       this.ensure();
-      if (this.single[ctrl]) return this.phase[ctrl] === Phase.Green ? Light.Green : this.phase[ctrl] === Phase.Amber ? Light.Amber : Light.Red;
+      // (a crossing light, SIG_CONFLICT=0: one light for every group, as it was)
+      if (this.single[ctrl] && !CONFLICT) return this.phase[ctrl] === Phase.Green ? Light.Green : this.phase[ctrl] === Phase.Amber ? Light.Amber : Light.Red;
       if (this.grp[ctrl] !== group) return Light.Red;
       return this.phase[ctrl] === Phase.Green ? Light.Green : this.phase[ctrl] === Phase.Amber ? Light.Amber : Light.Red;
     }
-    let t = (at + this.offset[ctrl]) % PERIOD;
-    if (PED > 0 && this.single[ctrl]) {
+    const G = this.ngrp[ctrl] ?? 2;
+    let t = (at + this.offset[ctrl]) % (G > 2 ? (PERIOD / 2) * G : PERIOD);
+    if (PED > 0 && this.single[ctrl] && group === 0) {
       // a crossing light: green but for a short walk phase
       if (t < PERIOD - AMBER - PED) return Light.Green;
       return t < PERIOD - PED ? Light.Amber : Light.Red;
     }
-    if (group === 1) t = (t + PERIOD / 2) % PERIOD;
+    if (G > 2) t = (t - (group * PERIOD) / 2 + (PERIOD / 2) * G) % ((PERIOD / 2) * G);
+    else if (group === 1) t = (t + PERIOD / 2) % PERIOD;
     if (t < GREEN) return Light.Green;
     if (t < GREEN + AMBER) return Light.Amber;
     return Light.Red;
@@ -341,7 +468,7 @@ export class Signals {
       if (ctrl !== undefined) { lastCtrl = ctrl; lastS = sk; }
       if (ctrl !== undefined && this.junctionCtrl.get(prev) !== ctrl && !inside) {
         const mo = this.mouth(prev, n);
-        list.push({ s: this.beforeTracks(r, Math.max(0, sk - mo.t)), kind: StopKind.Signal, ctrl, group: this.groupFor(ctrl, Math.atan2(mo.dy, mo.dx)), node: n });
+        list.push({ s: this.beforeTracks(r, Math.max(0, sk - mo.t)), kind: StopKind.Signal, ctrl, group: this.approachGroup(ctrl, prev, n, Math.atan2(mo.dy, mo.dx)), node: n });
         continue;
       }
       const sign = this.stopApproaches.get(`${prev}>${n}`);

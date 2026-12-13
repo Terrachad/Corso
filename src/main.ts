@@ -1858,9 +1858,23 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
    * simulated: [ms, drawn x, drawn z, drawn heading, x, y, heading, speed, wheel, lateral m/s2, crashes]. `at`
    * ([x, y, dx, dy]) starts it there, stopped (`dest`: on the way to the landmark of that name); `clear` takes the
    * traffic off the streets first. A key row with a fourth value of 1 is timed from the moment the car first reaches
-   * `mark` km/h. `bot` drives the virtual pad along the route at up to `kmh`, slowing for the bends.
+   * `mark` km/h. `bot` drives the virtual pad along the route at up to `kmh`, slowing for the bends (from `from`
+   * seconds on). `watch` adds the nearest traffic car as drawn: [id, x, z, heading, outlines overlapping (0/1)].
    */
-  const drivePlay = (o: { at?: number[]; clear?: boolean; seconds: number; mark?: number; dest?: string; bot?: { kmh: number }; keys?: [number, string, boolean, number?][]; pad?: [number, number, number, number][] }) => new Promise<{ rows: number[][]; placed: string | null; markMs: number; events: (number | string | boolean)[][] }>((done) => {
+  /** do two car outlines (CAR's length and width) at these poses overlap? (separating axes) */
+  const boxesOverlap = (ax: number, ay: number, ah: number, bx: number, by: number, bh: number) => {
+    const hl = CAR.length / 2, hw = CAR.width / 2;
+    const axes = [ah, ah + Math.PI / 2, bh, bh + Math.PI / 2];
+    const corners = (x: number, y: number, h: number) => [[1, 1], [1, -1], [-1, 1], [-1, -1]].map(([l, w]) => [x + Math.cos(h) * hl * l - Math.sin(h) * hw * w, y + Math.sin(h) * hl * l + Math.cos(h) * hw * w]);
+    const A = corners(ax, ay, ah), B = corners(bx, by, bh);
+    for (const a of axes) {
+      const ux = Math.cos(a), uy = Math.sin(a);
+      const pa = A.map(([x, y]) => x * ux + y * uy), pb = B.map(([x, y]) => x * ux + y * uy);
+      if (Math.max(...pa) < Math.min(...pb) || Math.max(...pb) < Math.min(...pa)) return false;
+    }
+    return true;
+  };
+  const drivePlay = (o: { at?: number[]; clear?: boolean; seconds: number; mark?: number; dest?: string; bot?: { kmh: number; from?: number }; watch?: boolean; keys?: [number, string, boolean, number?][]; pad?: [number, number, number, number][] }) => new Promise<{ rows: number[][]; placed: string | null; markMs: number; events: (number | string | boolean)[][] }>((done) => {
     let placed: string | null = null;
     if (o.dest) world.destination = landmarks.find((l) => l.label.includes(o.dest!)) ?? world.destination;
     if (o.at) placed = world.placeHero(o.at[0], o.at[1], o.at[2] ?? 1, o.at[3] ?? 0);
@@ -1874,9 +1888,9 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
     const fake = { id: 'probe', index: 0, connected: true, mapping: 'standard', timestamp: 0, axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false, touched: false, value: 0 })) };
     if (pad.length || o.bot) (navigator as any).getGamepads = () => [fake];
     const aim = { x: 0, y: 0 }, a3 = { x: 0, y: 0 }, b3 = { x: 0, y: 0 };
-    const bot = () => {
+    const bot = (t: number) => {
       const h = world.hero, r = h.route, m = world.manual.model;
-      if (!r || !o.bot) return;
+      if (!r || !o.bot || t < (o.bot.from ?? 0)) return;
       const u = Math.max(0, m.u);
       // pure pursuit on the lane line, a look-ahead growing with the speed
       const look = 5 + u * 0.5;
@@ -1909,12 +1923,25 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
       while (li < later.length && markT + later[li][0] <= t) { press(later[li][1], later[li][2]); events.push([Math.round((performance.now() - t0) * 10) / 10, rows.length, later[li][1], later[li][2]]); li++; }
       while (pi < pad.length && pad[pi][0] <= t) {
         const [, s, g, b] = pad[pi++];
+        events.push([Math.round((performance.now() - t0) * 10) / 10, rows.length, 'pad', s, g, b]);
         fake.axes[0] = s; fake.buttons[7].value = g; fake.buttons[7].pressed = g > 0.1; fake.buttons[6].value = b; fake.buttons[6].pressed = b > 0.1; fake.timestamp++;
       }
-      bot();
+      bot(t);
       const c = world.hero.car;
       const lat = world.mode === 'drive' ? world.manual.model.ay : (c.v * c.v * Math.tan(c.wheel)) / CAR.wheelbase;
-      rows.push([Math.round(performance.now() - t0), r3(hero.position.x), r3(hero.position.z), r3(-hero.rotation.y), r3(c.x), r3(c.y), r3(c.h), r3(c.v), r3(c.wheel), r3(lat), world.stats.crashes]);
+      const row = [Math.round(performance.now() - t0), r3(hero.position.x), r3(hero.position.z), r3(-hero.rotation.y), r3(c.x), r3(c.y), r3(c.h), r3(c.v), r3(c.wheel), r3(lat), world.stats.crashes];
+      if (o.watch) {
+        // the nearest traffic car as drawn this frame (the same interpolation drawCars uses), and whether the two
+        // outlines overlap as drawn
+        let best: (typeof world.traffic.cars)[number] | null = null, bd = 30;
+        for (const tc of world.traffic.cars) { if (!tc.active) continue; const d = Math.hypot(tc.x - c.x, tc.y - c.y); if (d < bd) { bd = d; best = tc; } }
+        if (best) {
+          const k = best.car, al = paused ? 1 : acc / STEP;
+          const tx = k.px + (k.x - k.px) * al, tz = k.py + (k.y - k.py) * al, th = lerpAngle(k.ph, k.h, al);
+          row.push(best.id, r3(tx), r3(tz), r3(th), boxesOverlap(hero.position.x, hero.position.z, -hero.rotation.y, tx, tz, th) ? 1 : 0);
+        } else row.push(0, 0, 0, 0, 0);
+      }
+      rows.push(row);
       if (t < o.seconds) { requestAnimationFrame(tick); return; }
       for (const k of new Set([...keys, ...later].map((e) => e[1]))) press(k, false);
       if (pad.length || o.bot) (navigator as any).getGamepads = getPads;

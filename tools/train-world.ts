@@ -20,7 +20,8 @@ import { CAR } from '../src/sim/vehicle';
 import { Route, setRouteSurface } from '../src/sim/route';
 import { Trams } from '../src/sim/trams';
 import { tramLines } from '../src/sim/appSetup';
-import { parkingSpots, carParkSpots, ParkedBodies } from '../src/sim/parking';
+import { parkingSpots, carParkSpots, ParkedBodies, PARKED_IDS } from '../src/sim/parking';
+import { carOverlap } from '../src/sim/outline';
 import type { CityFile } from '../src/city/data';
 
 export const DT = 1 / 30;
@@ -200,6 +201,81 @@ export function freshSet(seed: number, n: number) {
   return { routes, seeds: routes.map(() => 1 + r.int(1e9)) };
 }
 
+/**
+ * Where a failed car may be put back (the graded drive's restart), as a test of a place `at` metres along its route:
+ * why a car started there (Agent.start: on the lane line, facing it 3 m on) would stand wrong, or '' when it may. Off
+ * the road; with its body (and a metre) in a junction's box, from the mouth the route comes in by to the one it
+ * leaves by (Signals.mouthOf: where each street narrows back to its own width); on or by a tram track (2.2 m: the
+ * tram's half width and the car's); on a parked car (its centre within 2.2 m, as the app's World.respawn counts one,
+ * or the two touching); within 8 m of any other car or tram.
+ * Until 2026-12-13 a parked car anywhere within 8 m took a place: parked cars stand within 8 m of a quarter of the
+ * route's length, and on a street lined with them no place was ever free, so the car stood out the rest of the trip's
+ * budget (tools/audit/simworld-restarts.ts).
+ */
+export function restartCheck(sig: Signals) {
+  const boxes = new WeakMap<Route, number[]>();
+  const boxesOf = (r: Route) => {
+    let b = boxes.get(r);
+    if (b) return b;
+    b = [];
+    for (let k = 0; k < r.nodes.length; k++) {
+      const j = r.nodes[k];
+      if (sig.degree[j] < 3) continue;
+      const sj = r.s[r.nodeSample[k]];
+      b.push(sj - (k > 0 ? sig.mouthOf(r.nodes[k - 1], j).t : 6), sj + (k + 1 < r.nodes.length ? sig.mouthOf(r.nodes[k + 1], j).t : 6));
+    }
+    boxes.set(r, b);
+    return b;
+  };
+  const p = { x: 0, y: 0 }, q = { x: 0, y: 0 };
+  return (r: Route, at: number, obstacles: Obstacles | null, self: number): string => {
+    if (!r.fitsAt(at)) return 'kerb';
+    const B = boxesOf(r), half = CAR.length / 2 + 1;
+    for (let i = 0; i < B.length; i += 2) if (at + half > B[i] && at - half < B[i + 1]) return 'box';
+    r.at(at, p); r.at(at + 3, q);
+    const h = Math.atan2(q.y - p.y, q.x - p.x), hx = Math.cos(h), hy = Math.sin(h);
+    for (const d of [-2, 0, 2]) if (TRACKS.nearTrack(p.x + hx * d, p.y + hy * d, 2.2)) return 'track';
+    let why = '';
+    obstacles?.near(p.x, p.y, 10, (b) => {
+      if (why || b.id === self) return;
+      const d = Math.hypot(b.x - p.x, b.y - p.y);
+      if (b.id >= PARKED_IDS && b.id < PARKED_IDS + 8_000_000) { if (d < 2.2 || carOverlap(p.x, p.y, h, b) > 0) why = 'parked'; } else if (d < 8) why = 'vehicle';
+    });
+    return why;
+  };
+}
+
+/**
+ * The place a failed car is put back: the first place `check` passes (restartCheck), tried in order round `from`
+ * metres along the route, as the app's World.respawn tries them: back first, then on (after a second failure at the
+ * same spot only on, past it). Where none of those is free and only the street itself is in the way (a kerb, a box, a
+ * track, a parked car), or after `waited` s of cars and trams in the way, the rest of the route too, nearest first, from
+ * 48 m on and 108 m back (along a tram street a car's lane can lie on the track for 400 m and more). Returns the place,
+ * -1 to wait a second and look again (cars or trams in the way), or -2 when no place on the whole route ever will be
+ * (the trip is over, as when the route ends).
+ */
+export function restartPlace(r: Route, from: number, skip: boolean, waited: number, check: (at: number) => string): number {
+  const near = skip ? [0, 8, 16, 24, 32, 45, 60, 80, 100] : [0, -8, -16, -24, -32, -45, -60, -80, -100, 12, 24, 40];
+  let moving = false;
+  const pick = (list: number[]) => {
+    for (const d of list) {
+      const at = from + d;
+      if (at <= 2 || at >= r.length - 12) continue;
+      const why = check(at);
+      if (!why) return at;
+      if (why === 'vehicle') moving = true;
+    }
+    return -1;
+  };
+  let at = pick(near);
+  if (at >= 0 || (moving && waited < 4)) return at;
+  const wide: number[] = [];
+  for (let d = 48; d <= r.length; d += 8) wide.push(skip ? d + 60 : d, -d - 60);
+  if (skip) wide.sort((a, b) => (a > 0 ? 0 : 1) - (b > 0 ? 0 : 1)); // (past the spot first, back only after)
+  at = pick(wide);
+  return at >= 0 ? at : moving ? -1 : -2;
+}
+
 /** the trip runner (builds the surface, signals and parked cars once) */
 export function makeRunner() {
   const signals = new Signals(streets, city.furniture, surface);
@@ -214,6 +290,8 @@ export function makeRunner() {
   // the routes traffic draws its cars from: planned once from a fixed seed and frozen, so a trip replays the same
   // way whatever ran before it (and in whichever worker)
   const pool = makePool(streets, city.names, 99, 2400, BOUNDS);
+  // where a failed car may be put back (see restartCheck)
+  const restartFree = restartCheck(signals);
 
   // probe (audits): called once when the trip ends, with the world as it was at the end
   // the network's car on the lights' detectors, like every other car (Signals.call)
@@ -322,17 +400,18 @@ export function makeRunner() {
     let t = 0, reached = a.progress, hold = 0, lastX = 1e9, lastY = 1e9, failCount = 0, sSide = 0, pSide = 0;
     let lane = 0, far = 0, risk = 0, steer = 0, lag = 0, pedal = 0, speeding = 0, row = 0;
     const bank = () => { lane += a.laneError; far += a.farStand; risk += a.risk; steer += a.steerWork; lag += a.lag; pedal += a.pedalWork; speeding += a.overSpeed; row += a.rowBreaks; };
-    // put the car back: just behind the failure, past a spot that keeps failing; on a free stretch of lane
+    // put the car back: just behind the failure, past a spot that keeps failing; on a free stretch of lane, out of
+    // junction boxes, off tram tracks, clear of parked cars and away from traffic (restartCheck, restartPlace)
+    let waited = 0;
     const restart = (): boolean | null => {
       const same = Math.hypot(a.x - lastX, a.y - lastY) < 30;
       failCount = same ? failCount + 1 : 1; lastX = a.x; lastY = a.y;
       const s = failCount >= 3 ? a.progress + 40 : failCount === 2 ? a.progress + 18 : Math.max(0, a.progress - 4);
       if (s > route.length - 12) return false;
-      const p = { x: 0, y: 0 };
-      const free = (at: number) => { route.at(at, p, 0); let ok = true; obstacles.near(p.x, p.y, 10, (b) => { if (b.id !== a.id && Math.hypot(b.x - p.x, b.y - p.y) < 8) ok = false; }); return ok; };
-      const tries = failCount >= 2 ? [0, 8, 16, 24] : [0, -8, -16, -24, 12, 24];
-      const at = tries.map((d) => s + d).find((x) => x > 2 && x < route.length - 12 && free(x));
-      if (at === undefined) { failCount--; return null; } // nowhere free yet: wait and look again
+      const at = restartPlace(route, s, failCount >= 2, waited, (x) => restartFree(route, x, obstacles, a.id));
+      if (at === -2) return false; // no place on the whole route: the trip is over, as at the route's end
+      if (at < 0) { failCount--; waited++; return null; } // nowhere free yet: wait and look again
+      waited = 0;
       bank();
       a.start(route, at);
       // (a skip past the spot is no progress of the car's own)

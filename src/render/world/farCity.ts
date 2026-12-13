@@ -80,6 +80,8 @@ export class FarCity {
       sh.fragmentShader = sh.fragmentShader
         .replace('#include <common>', `#include <common>\n${paint}`)
         .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance += farEmit * uFarNight;')
+        // (a crown shades as one rounded mass, not as its few faces: their normals are leaned toward the sky)
+        .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n  if (vColor.a > 0.6 && vColor.a < 0.9) normal = normalize(normal + 0.9 * (viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);')
         .replace('#include <color_fragment>', /* glsl */ `
           vec3 farEmit = vec3(0.0);
           farLamp = 0.0;
@@ -103,6 +105,11 @@ export class FarCity {
               float fine = length(fwidth(vFarW.xz));
               if (farNoise(vFarW.xz / 2.6 + vFarW.y * 0.41) < 0.34 * (1.0 - smoothstep(0.5, 1.6, fine))) discard;
               alb *= 0.66 + 0.68 * farNoise(vFarW.xz / 3.2);
+              // (a crown is clumps of leaves, each lit on top and dark under the next, with the dark of the crown's
+              // inside between them; past where a clump is a pixel, their mean. And the olive of a dry summer held
+              // to the near trees' green: from a hundred metres under a low sun the plain faces read flat yellow)
+              float clump = farNoise(vFarW.xz / 1.3 + vFarW.y * 0.77 + 5.0);
+              alb *= mix(0.84, 0.62 + 0.45 * smoothstep(0.2, 0.8, clump), 1.0 - smoothstep(0.35, 1.4, fine)) * vec3(0.46, 0.46, 0.9);
             } else {
               alb *= (0.88 + 0.24 * farNoise(vFarW.xz / 6.0)) * 0.8;
               if (abs(vFarN.y) < 0.3) {

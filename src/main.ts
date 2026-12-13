@@ -1861,6 +1861,8 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
    * `mark` km/h. `bot` drives the virtual pad along the route at up to `kmh`, slowing for the bends (from `from`
    * seconds on). `watch` adds the nearest traffic car as drawn: [id, x, z, heading, outlines overlapping (0/1)].
    */
+  let probeHeard: ((e: WorldEvent) => void) | null = null;
+  world.on((e) => probeHeard?.(e));
   /** do two car outlines (CAR's length and width) at these poses overlap? (separating axes) */
   const boxesOverlap = (ax: number, ay: number, ah: number, bx: number, by: number, bh: number) => {
     const hl = CAR.length / 2, hw = CAR.width / 2;
@@ -1883,6 +1885,8 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
     const press = (key: string, down: boolean) => document.body.dispatchEvent(new KeyboardEvent(down ? 'keydown' : 'keyup', { key, bubbles: true }));
     const keys = (o.keys ?? []).filter((e) => !e[3]), later = (o.keys ?? []).filter((e) => e[3]), pad = o.pad ?? [];
     const events: (number | string | boolean)[][] = [];
+    // (what the world says meanwhile: crashes and their reason, arrivals)
+    probeHeard = (e) => events.push([Math.round(performance.now() - t0), rows.length, e.type, e.type === 'crashed' ? e.reason : e.type === 'arrived' ? e.label : '']);
     let markT = Infinity, li = 0;
     const getPads = navigator.getGamepads?.bind(navigator);
     const fake = { id: 'probe', index: 0, connected: true, mapping: 'standard', timestamp: 0, axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false, touched: false, value: 0 })) };
@@ -1893,20 +1897,20 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
       if (!r || !o.bot || t < (o.bot.from ?? 0)) return;
       const u = Math.max(0, m.u);
       // pure pursuit on the lane line, a look-ahead growing with the speed
-      const look = 5 + u * 0.5;
+      const look = 3 + u * 0.3;
       r.at(h.progress + look, aim, h.idx);
       let a = Math.atan2(aim.y - h.y, aim.x - h.x) - h.h;
       while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI;
       const ld = Math.max(2, Math.hypot(aim.x - h.x, aim.y - h.y));
       const steer = Math.max(-1, Math.min(1, Math.atan((2 * CAR.wheelbase * Math.sin(a)) / ld) / Handling.lockAt(u)));
-      // the speed every bend in the next 50 m allows (0.55 g across, braking at 0.5 g to it)
+      // the speed every bend in the next 50 m allows (0.45 g across, braking at 0.5 g to it)
       let vt = o.bot.kmh / 3.6;
       for (let d = 2; d < 50; d += 2) {
         r.at(h.progress + d - 3, a3, h.idx); r.at(h.progress + d, aim, h.idx); r.at(h.progress + d + 3, b3, h.idx);
         const area = Math.abs((aim.x - a3.x) * (b3.y - a3.y) - (aim.y - a3.y) * (b3.x - a3.x));
         if (area < 1e-4) continue;
         const R = (Math.hypot(aim.x - a3.x, aim.y - a3.y) * Math.hypot(b3.x - aim.x, b3.y - aim.y) * Math.hypot(a3.x - b3.x, a3.y - b3.y)) / (2 * area);
-        vt = Math.min(vt, Math.sqrt(0.55 * 9.81 * R + 2 * 4.9 * Math.max(0, d - 4)));
+        vt = Math.min(vt, Math.sqrt(0.45 * 9.81 * R + 2 * 4.9 * Math.max(0, d - 4)));
       }
       fake.axes[0] = steer;
       const g = Math.max(0, Math.min(1, (vt - u) * 0.6)), b = Math.max(0, Math.min(1, (u - vt) * 0.5));
@@ -1945,6 +1949,7 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
       if (t < o.seconds) { requestAnimationFrame(tick); return; }
       for (const k of new Set([...keys, ...later].map((e) => e[1]))) press(k, false);
       if (pad.length || o.bot) (navigator as any).getGamepads = getPads;
+      probeHeard = null;
       done({ rows, placed, markMs: Math.round(markT * 1000), events });
     };
     requestAnimationFrame(tick);

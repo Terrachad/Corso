@@ -169,15 +169,20 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth,
   // the ground, fading up a house front to above the lamps' heads; roofs and crowns over them take none.
   if (uLampCol.r > 0.0) {
     float e = texture2D(uLamps, (world.xz - uLampBox.xy) * uLampBox.zw).r;
-    // (the field's light squared: the lamps of a street, 20 to 30 m apart, summed to a level wash in which no pool
-    // read. Squared, the stretch between two lamps keeps a fifth of what stands under one, and each lamp has its pool)
+    // (the field's light cubed: the lamps of a street, 20 to 30 m apart, summed to a level wash in which no pool read.
+    // Cubed, a pool is bright for four metres round the spot under its lamp and gone in eight: between two lamps the
+    // street is dark again, and from a car's height each lamp has its own pool)
     float pool = e * e;
-    float lamp = pool * pool * (1.0 - smoothstep(5.0, 14.0, world.y));
+    float lamp = pool * pool * pool * (1.0 - smoothstep(5.0, 14.0, world.y));
     // (a surface that faces up and stands over the street, a roof, a canopy, a shelter's top, is over the lamps or
     // beside them, never under them: it takes none. Its slope from the depth round the pixel)
     vec3 nW = normalize(cross(dFdy(world), dFdx(world)));
     if (dot(nW, ray) > 0.0) nW = -nW;
     lamp *= 1.0 - smoothstep(0.35, 0.6, nW.y) * smoothstep(3.0, 4.5, world.y);
+    // (a house front beside a lamp takes under half of what the pavement under it does, less the higher it is and
+    // none above the third storey: taken whole by its plan, a row of lit fronts was a street at dusk, not at night)
+    float wall = 1.0 - smoothstep(0.35, 0.6, abs(nW.y));
+    lamp *= mix(1.0, 0.45 * (1.0 - smoothstep(1.0, 9.0, world.y)), wall);
     // (and a little of it on its own, or the darkest tarmac would show no pool at all)
     // (what already shines, a lamp's head, a tail lamp, a lit pane, the planned line, takes none of it)
     lamp *= 1.0 - smoothstep(0.25, 0.9, max(base.r, max(base.g, base.b)));
@@ -197,8 +202,10 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth,
     for (int i = 0; i < 8; i++) {
       vec3 p = uCamPos + dir * (reachL * (float(i) + jl) / 8.0);
       float e = texture2D(uLamps, (p.xz - uLampBox.xy) * uLampBox.zw).r, h = max(p.y, 0.0) / 8.5;
-      // (brighter toward the lamp's head, gone a little above it)
-      g += e * e * (1.0 + 1.5 * h * h) * (1.0 - smoothstep(1.0, 1.3, h));
+      // (brighter toward the lamp's head, gone a little above it; squared, as the pools are shaped, so the haze glows
+      // under each lamp and not along the whole street)
+      float L = e * e;
+      g += L * L * (1.0 + 1.5 * h * h) * (1.0 - smoothstep(1.0, 1.3, h));
     }
     lampAir = uLampCol * (uLampK.y * g * reachL / 8.0);
   }

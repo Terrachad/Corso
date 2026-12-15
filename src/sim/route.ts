@@ -42,6 +42,9 @@ const BEND_FLOOR = 4;
 /** the step (m) the line's body is walked at, between its samples (step 6) and for offRoadAt: a quarter metre (a kerb
  *  corner between two half-metre steps went unseen); LANE_WALK=0.5: as before */
 const WALK = Number((globalThis as any).process?.env?.LANE_WALK ?? 0.25);
+/** the last place along a line a car's centre reaches (m before its end): it arrives 9 m before (Agent.track), and a
+ *  step's run on takes it under a metre further; LANE_END=0: the line walked to its very end, as before */
+const ARRIVE_LAST = Number((globalThis as any).process?.env?.LANE_END ?? 8);
 const MARGINS = [0.3, 0.2, 0.1, 0].filter((g) => g <= MARGIN);
 /** the crash test's body (bodyOnRoad: its four corners and the middle of its nose) grown by g m each side and at each
  *  end; at 0, bodyOnRoad itself */
@@ -595,12 +598,14 @@ export class Route {
    * road (`bodyAt`): a crash in training. Plans with any are not taken (src/sim/trips.ts, World.plan), as plans with a
    * bend tighter than a car can follow are not; the map checker lists where (tools/world/check-map.ts)
    * (Walked every quarter metre on each sample's own level, on first read: trips and plans read it, traffic's routes
-   * never do.)
+   * never do. Only as far as a car drives it: one arrives 9 m before the line's end (Agent.track), so the body is
+   * walked to ARRIVE_LAST m before it; walked to the very end, six of 3,000 trips were turned down for a body over the
+   * kerb in their last 0.1 m, a place none of them ever reaches: Largo Quinto Alpini, Via Bagutta.)
    */
   get offRoadAt(): number[] {
     if (this.offRoad_) return this.offRoad_;
     const out: number[] = [];
-    if (ROAD) for (let d = 0; d <= this.length; d += WALK) {
+    if (ROAD) for (let d = 0; d <= this.length - ARRIVE_LAST; d += WALK) {
       if (this.bodyAt(d)) continue;
       const last = out[out.length - 1];
       if (last === undefined || d - last >= 2) out.push(d);

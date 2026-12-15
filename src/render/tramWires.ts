@@ -145,10 +145,11 @@ export function tramOverhead(lines: number[][], raster: Raster, taken: [number, 
   /** a span hung: from its head (pole or facade) to the contact wire at (px, pz), droppers to the wires it crosses */
   /** a span hung: from its head (pole or facade) to the contact wire at (px, pz), droppers to the wires it crosses.
    *  It hangs as a sagging wire does, a curve sampled every 3 m or so, its sag a fortieth of its length (a few
-   *  centimetres on a short span, half a metre on a cross-span over two tracks). Returns its height `at` a share of
-   *  the way from the head */
+   *  centimetres on a short span, 30 cm on a cross-span over two tracks). Returns its height `at` a share of the way
+   *  from the head */
   const hang = (hx: number, hy: number, hz: number, px: number, pz: number, over: [number, number, number][], own: number) => {
-    const L = Math.hypot(px - hx, pz - hz), sag = Math.min(0.6, Math.max(0.08, L / 40)), ey = WIRE + 0.05;
+    // (no deeper than a quarter of its fall from the head, so that it never dips below the wire it holds)
+    const ey = WIRE + 0.05, L = Math.hypot(px - hx, pz - hz), sag = Math.min((hy - ey) / 4, Math.max(0.08, L / 40));
     const yAt = (t: number) => hy + (ey - hy) * t - 4 * sag * t * (1 - t);
     const n = Math.max(2, Math.ceil(L / 3));
     for (let k = 0; k < n; k++) {

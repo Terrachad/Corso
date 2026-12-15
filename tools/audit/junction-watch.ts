@@ -101,6 +101,21 @@ for (const seed of SEEDS) {
         add(carStand, why, dtS);
       }
     }
+    // (SHOW=1: each car standing 90 s, once, with its waits to where they end)
+    if (process.env.SHOW === '1') for (const c of T.cars) {
+      if (!c.active || c.stuck < 90 || c.shown90 || Math.hypot(c.x - X, c.y - Y) > R) continue;
+      c.shown90 = true;
+      const chain = [];
+      let x = c.id;
+      for (let n = 0; n < 12 && x; n++) {
+        if (x >= TRAM_IDS) { const t = tr.trams[Math.floor(x / 16) - 1_000_000]; chain.push({ tram: x, v: r1(t.v), dwell: r1(t.dwell), waitOn: t.waitOn, red: r1(Math.min(99, tr.lightAhead(t))), x: r1(t.bodies[0].x), y: r1(t.bodies[0].y) }); x = next(x); continue; }
+        if (x < 1_000_000 || x >= PARKED_IDS) { chain.push({ other: x }); break; }
+        const o = byId.get(x);
+        chain.push({ car: x, x: r1(o.x), y: r1(o.y), h: Math.round(o.h * 57.3), stuck: r1(o.stuck), on: o.blocker, box: o.boxWait, soft: o.soft, line: o.atLine, room: r1(o.roomLeft), gap: r1(o.gap) });
+        x = o.blocker;
+      }
+      console.log(JSON.stringify({ seed, t: r1(w.time), stood90: chain }));
+    }
     // the trams round it
     if (tr) for (const t of tr.trams) {
       if (!t.active || !t.modules.some((q) => Math.hypot(q.x - X, q.y - Y) <= R)) continue;

@@ -439,16 +439,40 @@ export function buildPavement(f: CityFile, tramLines: number[][], crossings: num
     co.Execute(out, 15);
     for (const p of out) corridors.push(p);
   }
-  // points along the tracks, hashed, for "is this kerb edge on a track"
-  const trackCells = new Set<number>();
-  const cellOf = (x: number, z: number) => (Math.floor(x / 2) + 8192) * 16384 + (Math.floor(z / 2) + 8192);
+  // the tracks' pieces, hashed, for "does this kerb edge lie on a tram bed": a kerb is left out only where its edge
+  // comes within the bed's half-width of a track (the track crosses it, or the bed runs over it); a kerb running
+  // beside a bed stands (left out within 2 to 3 m of any track, it bared the ground's flat kerb strip along the bed)
+  const trackCells = new Map<number, number[]>();
+  const cellOf = (x: number, z: number) => (Math.floor(x / 4) + 8192) * 16384 + (Math.floor(z / 4) + 8192);
+  const tseg: number[] = [];
   for (const l of tramLines) for (let k = 0; k + 3 < l.length; k += 2) {
-    const ax = l[k], az = l[k + 1], bx = l[k + 2], bz = l[k + 3];
-    const n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az)));
-    for (let t = 0; t <= n; t++) trackCells.add(cellOf(ax + ((bx - ax) * t) / n, az + ((bz - az) * t) / n));
+    const ax = l[k], az = l[k + 1], bx = l[k + 2], bz = l[k + 3], si = tseg.length / 4;
+    tseg.push(ax, az, bx, bz);
+    const seen = new Set<number>();
+    const n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / 2));
+    for (let t = 0; t <= n; t++) {
+      const key = cellOf(ax + ((bx - ax) * t) / n, az + ((bz - az) * t) / n);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      let c = trackCells.get(key);
+      if (!c) trackCells.set(key, (c = []));
+      c.push(si);
+    }
   }
-  const onTrack = (x: number, z: number) => {
-    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) if (trackCells.has(cellOf(x + i * 1.2, z + j * 1.2))) return true;
+  /** the nearest a segment comes to a track (m), for segments up to a few metres long */
+  const onTrack = (ax: number, az: number, bx: number, bz: number) => {
+    const pt = (px: number, pz: number, qx: number, qz: number, rx: number, rz: number) => { const vx = rx - qx, vz = rz - qz, t = Math.max(0, Math.min(1, ((px - qx) * vx + (pz - qz) * vz) / (vx * vx + vz * vz || 1))); return Math.hypot(qx + vx * t - px, qz + vz * t - pz); };
+    const seen = new Set<number>();
+    const n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / 2));
+    for (let t = 0; t <= n; t++) for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const si of trackCells.get(cellOf(ax + ((bx - ax) * t) / n + i * 4, az + ((bz - az) * t) / n + j * 4)) ?? []) {
+      if (seen.has(si)) continue;
+      seen.add(si);
+      const cx = tseg[si * 4], cz = tseg[si * 4 + 1], dx = tseg[si * 4 + 2], dz = tseg[si * 4 + 3];
+      const d1 = (bx - ax) * (cz - az) - (bz - az) * (cx - ax), d2 = (bx - ax) * (dz - az) - (bz - az) * (dx - ax);
+      const d3 = (dx - cx) * (az - cz) - (dz - cz) * (ax - cx), d4 = (dx - cx) * (bz - cz) - (dz - cz) * (bx - cx);
+      if (d1 * d2 < 0 && d3 * d4 < 0) return true;
+      if (Math.min(pt(ax, az, cx, cz, dx, dz), pt(bx, bz, cx, cz, dx, dz), pt(cx, cz, ax, az, bx, bz), pt(dx, dz, ax, az, bx, bz)) < BED_HW + 0.05) return true;
+    }
     return false;
   };
 
@@ -687,7 +711,7 @@ export function buildPavement(f: CityFile, tramLines: number[][], crossings: num
           const j = (k + 1) % len1;
           const dx = r.x[j] - r.x[k], dz = r.z[j] - r.z[k], len = Math.hypot(dx, dz);
           if (len < 0.02) continue;
-          const off = seam(k, j) || onTrack((r.x[k] + r.x[j]) / 2, (r.z[k] + r.z[j]) / 2);
+          const off = seam(k, j) || onTrack(r.x[k], r.z[k], r.x[j], r.z[j]);
           const ts = off ? [1] : field.cuts(r.x[k], r.z[k], r.x[j], r.z[j]);
           for (let t = 0, ta = 0; t < ts.length; ta = ts[t++]) { d.x.push(r.x[k] + dx * ta); d.z.push(r.z[k] + dz * ta); skip.push(off); }
         }

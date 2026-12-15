@@ -6,7 +6,9 @@ import type { Footprints } from '../city/placement';
 
 /**
  * Milan's tram overhead, by rule from the tracks the trams run on (?v=next), hung as one network:
- *  - a contact wire 5.5 m over the centre of every track;
+ *  - a contact wire 5.5 m over the centre of every track, hung only where something holds it: between two supports
+ *    (a span's end on it, or a span crossing it) at most 50 m apart along the wire. A stretch nothing can hold (a
+ *    track down the middle of a roadway too wide for a pole on either side) has no wire: none is left floating;
  *  - every 32 m along a track, unless a span already holds its wire within 16 m, a station: a span on each side from
  *    the first spot, walking out from the track, where a pole's foot is clear of every surface that reads as roadway
  *    or track and of every tram bed (2.4 m from any track's axis, and not in the paved gap between two tracks). Walking
@@ -27,7 +29,7 @@ import type { Footprints } from '../city/placement';
  * at its height is not hung, and its pole is not planted: a pole and its span go together.
  */
 export function tramOverhead(lines: number[][], raster: Raster, taken: [number, number][], kit?: StreetKitBatches, houses?: Footprints) {
-  const WIRE = 5.5, HEAD = 7.0, STEP = 32;
+  const WIRE = 5.5, HEAD = 7.0, STEP = 32, HOLD = 50;
   /** a pole's foot from any track's axis (the bed's half-width and a margin), and the widest gap between two tracks
    *  that is paved over as bed (src/city/pavement.ts: twice its half-width and half the gap it closes) */
   const CLEAR = 2.4, PAVED = 5.0;
@@ -36,7 +38,7 @@ export function tramOverhead(lines: number[][], raster: Raster, taken: [number, 
   /** hung lanterns: x, y of the wire they hang from, z */
   const lamps: number[] = [];
   let station = 0;
-  const stats = { wallAnchors: 0, noSpan: 0, sharedSpans: 0, gapStations: 0, oblique: 0, crossing: 0, droppers: 0 };
+  const stats = { wallAnchors: 0, noSpan: 0, sharedSpans: 0, gapStations: 0, oblique: 0, crossing: 0, droppers: 0, wireDropped: 0 };
   const grid = new Map<number, [number, number][]>();
   const key = (x: number, z: number) => (Math.floor(x / 3) + 4096) * 8192 + (Math.floor(z / 3) + 4096);
   const near = (x: number, z: number) => {
@@ -308,8 +310,30 @@ export function tramOverhead(lines: number[][], raster: Raster, taken: [number, 
     if (!hung) break;
   }
 
-  // ---- the contact wires: one over every track
-  for (const pc of pieces) seg.push(pc.ax, WIRE, pc.az, pc.bx, WIRE, pc.bz);
+  // ---- the contact wires, kept where they are held: a sample is kept where it lies between two supports at most HOLD
+  // apart along the wires, or within a metre of one. A stretch nothing holds (a track down the middle of a roadway too
+  // wide for a pole on either side) has no wire: none is left floating
+  {
+    const { up, down } = distances();
+    const keep = (v: number) => Math.min(up[v], down[v]) <= 1 || up[v] + down[v] <= HOLD;
+    // (each run of kept samples on one piece of track is one straight piece of wire: a piece kept whole is the piece)
+    for (const ns of lineNodes) {
+      let from = -1;
+      for (let k = 0; k + 1 < ns.length; k++) {
+        const a = ns[k], b = ns[k + 1], kept = keep(a) && keep(b);
+        if (!kept) stats.wireDropped += nodes[b].along - nodes[a].along;
+        if (kept && from < 0) from = a;
+        // (the run ends where the wire is dropped, and at the end of each piece of track)
+        const ends = !kept || k + 2 >= ns.length || nodes[ns[k + 2]].piece !== nodes[b].piece;
+        if (from >= 0 && ends) {
+          const to = kept ? b : a;
+          if (to !== from) seg.push(nodes[from].x, WIRE, nodes[from].z, nodes[to].x, WIRE, nodes[to].z);
+          from = -1;
+        }
+      }
+    }
+    stats.wireDropped = Math.round(stats.wireDropped);
+  }
 
   const group = new THREE.Group();
   const wireGeo = new THREE.BufferGeometry();

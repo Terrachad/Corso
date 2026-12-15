@@ -65,6 +65,7 @@ const M_W = 1.5, M_PITCH = 2.5;
 /** the Duomo's heights: the outer aisles (its outline), the inner aisles, the nave's walls, the nave's ridge */
 const CATH_H = [26, 35, 43, 48];
 /** Porta Sempione: the arch's marble, the toll houses' pavilions' stone, their pyramids' height and copper */
+const PLINTH_STONE: [number, number, number] = [176, 166, 150];
 const ARCH_STONE: [number, number, number] = [234, 228, 214], PAVILION_STONE: [number, number, number] = [230, 220, 200];
 const COPPER_GREEN: [number, number, number] = [92, 108, 96];
 
@@ -574,7 +575,7 @@ class Sites {
     // (the Castello's own walls end in a corbel table and merlons: its brick curtain walls and its two round towers of
     // grey stone, which stood as pale silos under a cone)
     const castello = fortress && !low && this.castle.some((q) => this.within(q, rings[0].x[0], rings[0].z[0], 45));
-    const corniceH = sem?.kind === 'portico' ? CORNICE_H : station === 1 || tall || h < 6 ? 0 : castello ? CORBEL_H : CORNICE_H;
+    const corniceH = station === 1 || tall || h < 6 ? 0 : castello ? CORBEL_H : CORNICE_H;
     const wallTop = h - corniceH;
     return {
       bi, h, mh, kind, flags, wall, style, rings, signs, corniceH, wallTop,
@@ -582,7 +583,7 @@ class Sites {
       // (a church given a red wall by the map is brick like a fortress)
       crenel: castello,
       station, stationRow: stn ? stn.row : -1, cathedral, monument, sempione: sem,
-      bare: greyFort ? (castello ? 4 : 2) : fortress || (sacred && wall[0] > wall[2] * 1.5 && wall[1] < wall[0] * 0.72) ? 1 : sem?.kind === 'portico' ? 4 : sacred || monument || sem ? 2 : 3,
+      bare: greyFort ? (castello ? 4 : 2) : fortress || (sacred && wall[0] > wall[2] * 1.5 && wall[1] < wall[0] * 0.72) ? 1 : sacred || monument || sem ? 2 : 3,
     };
   }
 }
@@ -743,7 +744,9 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK): {
 
   for (const site of S.list) {
     const P = S.prep(site);
-    if (!P || P.sempione?.kind === 'statue') continue;
+    // (a statue on the arch is the arch's own; a toll house's outline is the ground its pavilion stands on: its podium
+    // is the pavilion's, drawn below)
+    if (!P || P.sempione?.kind === 'statue' || P.sempione?.kind === 'plinth') continue;
     const { bi, h, mh, rings, signs, wall, style, corniceH, wallTop, plan } = P;
     const x0 = rings[0].x[0], z0 = rings[0].z[0];
     // (a station with a name carries its lettering in the relief, and nothing else)
@@ -1265,6 +1268,28 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK): {
       for (let k = 0, n = rr.x.length; k < n; k++) { const j = (k + 1) % n; perim += Math.hypot(rr.x[j] - rr.x[k], rr.z[j] - rr.z[k]); }
     }
     const thickness = (2 * area) / Math.max(perim, 1);
+    if (P.sempione?.kind === 'pavilion') {
+      // its podium: two steps of grey stone round it, 0.4 m each, 1.6 and 0.9 m out (the outline round it, a 24 m
+      // square, drawn as a block of its own had stood as a white platform)
+      for (const [off, top] of [[1.6, 0.4], [0.9, 0.8]]) {
+        const pr = offsetRing(rings[0], signs[0], off), n = pr.x.length, flat: number[] = [];
+        g0 = plan.seedRow + 64 * 4; g3 = 1;
+        let along = 0;
+        for (let k = 0; k < n; k++) {
+          const j = (k + 1) % n, ex = pr.x[j] - pr.x[k], ez = pr.z[j] - pr.z[k], l = Math.hypot(ex, ez);
+          if (l < 0.05) continue;
+          quad([[pr.x[k], 0, pr.z[k]], [pr.x[j], 0, pr.z[j]], [pr.x[j], top, pr.z[j]], [pr.x[k], top, pr.z[k]]], [(signs[0] * ez) / l, 0, (-signs[0] * ex) / l], PLINTH_STONE,
+            [[along, 0, top], [along + l, 0, top], [along + l, top, top], [along, top, top]], 30);
+          along += l;
+          flat.push(pr.x[k], pr.z[k]);
+        }
+        g0 = g3 = 0;
+        const tri = earcut(flat, [], 2), base = A.p.n / 3;
+        for (let k = 0; k < flat.length / 2; k++) v(flat[k * 2], top, flat[k * 2 + 1], 0, 1, 0, PLINTH_STONE, flat[k * 2], flat[k * 2 + 1], 0, 22);
+        pushUp(A.idx, tri, flat, base);
+        tris += tri.length / 3;
+      }
+    }
     if (P.spire || P.sempione?.kind === 'pavilion') {
       const apex = P.spire ? h + Math.min(14, Math.max(2.5, Math.sqrt(area) * 1.7)) : h + PAVILION_ROOF;
       const roofCol = P.spire ? LANDMARK_WALL : COPPER_GREEN, roofStyle = P.spire ? 30 : 23;

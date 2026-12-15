@@ -48,7 +48,7 @@ export function replacedBuildings(f: CityFile): Set<number> {
 }
 
 /** Porta Sempione's buildings (sempioneSites) */
-export type Sempione = { kind: 'arch'; cx: number; cz: number; tx: number; tz: number; nx: number; nz: number; W: number; D: number } | { kind: 'statue' | 'portico' | 'pavilion' };
+export type Sempione = { kind: 'arch'; cx: number; cz: number; tx: number; tz: number; nx: number; nz: number; W: number; D: number } | { kind: 'statue' | 'plinth' | 'pavilion' };
 /** a toll house's pavilion: its walls stop this far under the part's height, the copper pyramid the height includes */
 export const PAVILION_ROOF = 4;
 
@@ -57,11 +57,14 @@ const sempioneOf = new WeakMap<CityFile, Map<number, Sempione>>();
  * Porta Sempione: the Arco della Pace (the historic building whose outline holds the landmark of that name) and the
  * two toll houses beside it (within 150 m of the arch, a building holding a part of its own, and that part). The house
  * builder drew the arch as a block of flats, the statues on its roof as thin posts from the ground, and the toll
- * houses as apartment towers over their porticoes (src/city/buildingsNext.ts draws them now).
+ * houses as apartment towers on white blocks 4.5 m high (src/city/buildingsNext.ts draws them now).
  *  - the arch: in the frame of its outline's oriented rectangle, across (tx, tz) and along its passages (nx, nz), the
  *    passages' front toward the city's centre; its half width and half depth.
  *  - a statue part standing on it: left out (the sculpture is the arch's own).
- *  - a toll house: its outline a portico of one storey in dressed stone; the part in it a pavilion.
+ *  - a toll house: the part in its outline a pavilion, the pavilion itself (12 m square) on a podium of two steps; the
+ *    outline round it (24 m square, one corner rounded) is its ground, not drawn. The map gives the outline a storey,
+ *    but its one part is the pavilion: drawn a storey high, or as a plinth over the whole outline, it stood as a white
+ *    platform.
  */
 export function sempioneSites(f: CityFile): Map<number, Sempione> {
   const had = sempioneOf.get(f);
@@ -119,7 +122,7 @@ export function sempioneSites(f: CityFile): Map<number, Sempione> {
     if (r === host || part(r) || out.has(r.bi)) continue;
     const p = near.find((o) => o !== r && part(o) && within(r, o.x[0], o.z[0], 0) && B.height[o.bi] > B.height[r.bi]);
     if (!p) continue;
-    out.set(r.bi, { kind: 'portico' });
+    out.set(r.bi, { kind: 'plinth' });
     out.set(p.bi, { kind: 'pavilion' });
   }
   return out;

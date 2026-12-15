@@ -1376,9 +1376,9 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK): {
       pushUp(A.idx, tri, flat, base);
       tris += tri.length / 3;
       // ---- what stands on a flat roof of 250 m2 and more (it read from above as a plain slab): the parapet's coping, a
-      // band of pale stone 0.4 m wide along every edge of 4 m and more that has no neighbour's roof against it; a stair
-      // and lift housing in the house's own render; on 700 m2 and more, a machinery box. (About 60,000 triangles in all,
-      // a sixteenth of the houses'.) Each set square to the roof's longest edge,
+      // band of pale stone 0.4 m wide along every edge of 4 m and more that has no neighbour's roof against it; stair
+      // and lift housings in the house's own render, one for every 1,200 m2 of roof; machinery boxes, one for every
+      // 700 m2. About 85,000 triangles in all, a twelfth of the houses'. Each set square to the roof's longest edge,
       // where the roof is clear for it (1 m from every edge, apart from each other)
       if (area >= 250 && !P.cathedral && !P.sempione && !P.monument && !P.station && !P.sacred && !P.crenel) {
         const y = h + 0.05;
@@ -1407,12 +1407,27 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK): {
           }
           return true;
         };
-        // (candidate places: the roof's triangles' centres, the largest first, a seeded shuffle among them)
+        // (candidate places: a grid of points 7 m apart on the roof, set square to it, and its triangles' centres, in a
+        // seeded order. The centres alone gave a plain rectangle two places, and a big roof one housing)
         const cand: [number, number, number][] = [];
-        for (let k = 0; k < tri.length; k += 3) {
-          const a = tri[k] * 2, b = tri[k + 1] * 2, c = tri[k + 2] * 2;
-          const ta = Math.abs((flat[b] - flat[a]) * (flat[c + 1] - flat[a + 1]) - (flat[c] - flat[a]) * (flat[b + 1] - flat[a + 1])) / 2;
-          if (ta > 6) cand.push([(flat[a] + flat[b] + flat[c]) / 3, (flat[a + 1] + flat[b + 1] + flat[c + 1]) / 3, ta * (0.6 + 0.8 * rand(bi * 17 + k))]);
+        {
+          let a0 = Infinity, a1 = -Infinity, b0 = Infinity, b1 = -Infinity;
+          for (let k = 0; k < o.x.length; k++) { const a = o.x[k] * ux + o.z[k] * uz, b = -o.x[k] * uz + o.z[k] * ux; a0 = Math.min(a0, a); a1 = Math.max(a1, a); b0 = Math.min(b0, b); b1 = Math.max(b1, b); }
+          const inside = (x: number, z: number) => {
+            let n = 0;
+            for (const rr of rings) for (let k = 0, j = rr.x.length - 1; k < rr.x.length; j = k++) if ((rr.z[k] > z) !== (rr.z[j] > z) && x < ((rr.x[j] - rr.x[k]) * (z - rr.z[k])) / (rr.z[j] - rr.z[k]) + rr.x[k]) n++;
+            return (n & 1) === 1;
+          };
+          let q = 0;
+          for (let a = a0 + 3.5; a < a1; a += 7) for (let b = b0 + 3.5; b < b1; b += 7) {
+            const x = ux * a - uz * b, z = uz * a + ux * b;
+            if (inside(x, z)) cand.push([x, z, rand(bi * 17 + q++)]);
+          }
+          // (and the triangles' centres, for a narrow roof the grid misses)
+          for (let k = 0; k < tri.length; k += 3) {
+            const i0 = tri[k] * 2, i1 = tri[k + 1] * 2, i2 = tri[k + 2] * 2;
+            cand.push([(flat[i0] + flat[i1] + flat[i2]) / 3, (flat[i0 + 1] + flat[i1 + 1] + flat[i2 + 1]) / 3, rand(bi * 17 + q++)]);
+          }
         }
         cand.sort((p, q) => q[2] - p[2]);
         const placed: [number, number, number][] = [];
@@ -1434,9 +1449,13 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK): {
             return;
           }
         };
-        const r1 = rand(bi * 23 + 5);
-        stand(1.6 + r1, 2.0 + r1 * 0.8, 2.7, wall, FLAT_ROOFS[Math.floor(rand(bi + 31) * FLAT_ROOFS.length)], 30);
-        if (area >= 700) stand(0.7, 0.45, 1.1, [118, 116, 112], [96, 94, 92], 23);
+        // (a housing for every 1,200 m2 of roof, up to four; a machinery box for every 700 m2, up to five)
+        const top = FLAT_ROOFS[Math.floor(rand(bi + 31) * FLAT_ROOFS.length)];
+        for (let m = 0, n = Math.min(4, 1 + Math.floor(area / 1200)); m < n; m++) {
+          const r1 = rand(bi * 23 + 5 + m * 7);
+          stand(1.6 + r1, 2.0 + r1 * 0.8, 2.7, wall, top, 30);
+        }
+        for (let m = 0, n = Math.min(5, Math.floor(area / 700)); m < n; m++) stand(0.8, 0.5, 1.2, [118, 116, 112], [96, 94, 92], 23);
       }
     }
   }

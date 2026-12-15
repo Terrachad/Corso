@@ -127,7 +127,7 @@ export function buildRoadMarks(f: CityFile, ground: GroundBuffers, tramLines: nu
   const nb = neighbours(st);
   const gm = new GroundMap(ground);
   const C = ground.color;
-  const stats: Record<string, number> = { stripKm: 0, tramStripKm: 0, tramStations: 0, beddedStations: 0, freeStations: 0, okBedded: 0, laneLineKm: 0, zebras: 0, zebraAtSignals: 0, zebraAtCrossings: 0, crossingNodes: 0, crossingNoRoom: 0, crossingOpen: 0, crossingTaken: 0, zebraSkew: 0, zebraOverStreet: 0, zebraOverlap: 0, zebraStacked: 0, stopOffBed: 0, stopTaken: 0, busTurned: 0, stopLines: 0, arrows: 0, busBoxes: 0, teeth: 0 };
+  const stats: Record<string, number> = { stripKm: 0, tramStripKm: 0, tramStations: 0, beddedStations: 0, freeStations: 0, okBedded: 0, laneLineKm: 0, zebras: 0, zebraAtSignals: 0, zebraAtCrossings: 0, crossingNodes: 0, crossingNoRoom: 0, crossingOpen: 0, crossingTaken: 0, zebraSkew: 0, zebraOverStreet: 0, zebraOverlap: 0, zebraStacked: 0, stopOffBed: 0, stopTaken: 0, zebraAligned: 0, busTurned: 0, stopLines: 0, arrows: 0, busBoxes: 0, teeth: 0 };
 
   /** exact distance to the kerb along a ray (the raster march finds the step, the outline the crossing) */
   const kerb = (x: number, y: number, dx: number, dy: number, max = 25) => { const d = road.ray(x, y, dx, dy, max); return d >= max ? max : Math.max(0, d - 0.25); };
@@ -507,13 +507,20 @@ export function buildRoadMarks(f: CityFile, ground: GroundBuffers, tramLines: nu
     }
     return false;
   };
-  const zebra = (x: number, y: number, dx: number, dy: number, nominal: number, why: 'signal' | 'crossing', own: number) => {
+  const zebra = (x: number, y: number, dx: number, dy: number, nominal: number, why: 'signal' | 'crossing', own: number, aligned = false): boolean => {
     if (offGround.has(own) || !road.isRoad(x, y)) return false;
     const s = section(x, y, dx, dy, nominal);
     if (s.open >= 2) { if (why === 'crossing') stats.crossingOpen++; return false; }
     if (s.right + s.left < 2.6) { if (why === 'crossing') stats.crossingNoRoom++; return false; }
     const rx = -dy, ry = dx, mid = (s.right - s.left) / 2, hw = (s.right + s.left) / 2 - 0.2;
     const cx = x + rx * mid, cy = y + ry * mid;
+    // (one crossing over both halves of a divided street is one line: a zebra laid end to end with another across
+    // the same street, a little ahead or behind it, is moved to line up with it)
+    if (!aligned) for (const f of feetNear(cx, cy)) {
+      if (!f.zebra || Math.abs(f.dx * dx + f.dy * dy) < 0.94) continue;
+      const along = (f.x - cx) * dx + (f.y - cy) * dy, gap = Math.abs((f.x - cx) * rx + (f.y - cy) * ry) - hw - f.hw;
+      if (gap > -0.5 && gap < 4 && Math.abs(along) > 0.05 && Math.abs(along) < 4) { stats.zebraAligned++; return zebra(x + dx * along, y + dy * along, dx, dy, nominal, why, own, true); }
+    }
     // (square to its own street)
     const od = own >= 0 ? ownDir(cx, cy, own) : null;
     if (od && Math.abs(od[0] * dx + od[1] * dy) < Math.cos((20 * Math.PI) / 180)) { stats.zebraSkew++; return false; }

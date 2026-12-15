@@ -613,12 +613,11 @@ export function buildRoadMarks(f: CityFile, ground: GroundBuffers, tramLines: nu
     }
   };
 
-  // signals: the stop line at the measured mouth, a zebra 3 m beyond it, arrows before it. Every stop and give-way
-  // line first, then the zebras (each clear of every line), then the arrows (each clear of both)
+  // signals: the stop line at the measured mouth, a zebra 3 m beyond it, arrows before it. The lights' stop lines
+  // first, then their zebras (each clear of every line), then the mapped crossings, then the lines at stop and
+  // give-way signs (a mapped crossing is the city's own, and a sign's line gives way to it), the arrows last
   const done = new Set<string>();
   const lined = sig.approaches.map((a) => stopLine(a));
-  const stopLined = [...sig.stopApproaches.values()].filter((a) => stopLine(a));
-  for (const a of sig.giveWayApproaches) stopLine(a, false);
   for (const a of sig.approaches) {
     const nominal = nominalOf(a.m, a.j);
     for (const t of [3.0, 2.3, 3.8]) {
@@ -664,7 +663,9 @@ export function buildRoadMarks(f: CityFile, ground: GroundBuffers, tramLines: nu
     if (ok) { stats.zebraAtCrossings++; if (j >= 0) done.add(`${mPrev}>${j}`); }
   }
 
-  // the arrows last: a mapped crossing is the city's, an arrow only says what the lanes do
+  const stopLined = [...sig.stopApproaches.values()].filter((a) => stopLine(a));
+  for (const a of sig.giveWayApproaches) stopLine(a, false);
+  // the arrows last: an arrow only says what the lanes do
   sig.approaches.forEach((a, i) => { if (lined[i]) arrows(a); });
   for (const a of stopLined) arrows(a);
 

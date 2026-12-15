@@ -27,6 +27,9 @@ const LIGHT_BACK = 9;
 /** A/B switch: BOX_LIGHTS=0: a tram has a light where its track passes within LIGHT_NEAR of a lit node, and stops
  *  LIGHT_BACK before the node, as before 2026-12-13 (see obeySignals) */
 const BOX_LIGHTS = (globalThis as any).process?.env?.BOX_LIGHTS !== '0';
+/** A/B switch: TRAM_AHEAD=0: a tram's path as traffic predicts it ends with its piece of track and at 24 m, as before
+ *  2026-12-15 (see pathAhead, and Traffic's prediction) */
+const TRAM_AHEAD = (globalThis as any).process?.env?.TRAM_AHEAD !== '0';
 /** A/B switch: TRAM_KEEP_CLEAR=0: a tram stops at a stop wherever its count runs out, and at a red wherever its tail
  *  falls, as before 2026-12-13 (see update's stops and holdBefore) */
 const TRAM_KEEP_CLEAR = (globalThis as any).process?.env?.TRAM_KEEP_CLEAR !== '0';
@@ -576,16 +579,26 @@ export class Trams {
 
   /** Points along the track ahead of a tram's front, every `step` m for 24 m (within its current piece). */
   private pathAhead(t: Tram, out: Float64Array, step: number) {
-    const l = this.lines[t.line];
     const p = { x: 0, y: 0, hx: 0, hy: 0 };
     let n = 0;
     // a tram stopping at a red light goes no further than its stop line: nobody gives way to it beyond
-    const reach = Math.min(24, this.lightAhead(t));
+    // (twelve steps on: 24 m at 2 m a step, 42 m at a full speed's 3.5, see Traffic's prediction)
+    const reach = Math.min(TRAM_AHEAD ? 12 * step : 24, this.lightAhead(t));
+    // (on along the pieces of track it will take: the OSM ways are short, and a path that ended with its piece let
+    // cars into the way of a tram coming round from the next one)
+    let line = t.line, dir = t.dir, s = t.s;
     for (let d = 0; d <= reach && n * 2 + 1 < out.length; d += step) {
-      const s = t.s + d * t.dir;
+      let l = this.lines[line];
+      for (let guard = 0; (s < 0 || s > l.len) && guard < 4 && TRAM_AHEAD; guard++) {
+        const atEnd = s > l.len, over = atEnd ? s - l.len : -s, e = this.nextPiece(line, atEnd);
+        if (!e) break;
+        line = e.line; dir = e.atStart ? 1 : -1; l = this.lines[line];
+        s = e.atStart ? over : l.len - over;
+      }
       if (s < 0 || s > l.len) break;
       this.point(l, s, p);
       out[n * 2] = p.x; out[n * 2 + 1] = p.y; n++;
+      s += step * dir;
     }
     return n;
   }
@@ -702,6 +715,26 @@ export class Trams {
   }
 
   /** Front of tram moves on; at the end of a line it takes the straightest connection, or turns back. */
+  /** The piece of track a tram takes on at the end (atEnd) or start of `line`: the straightest connection, keeping
+   *  right (never onto a track that runs the other way, if there is any other choice), or null (a dead end). */
+  private nextPiece(line: number, atEnd: boolean): End | null {
+    const l = this.lines[line];
+    const k = atEnd ? l.x.length - 1 : 0;
+    const kp = atEnd ? l.x.length - 2 : 1;
+    const hx = l.x[k] - l.x[kp], hy = l.y[k] - l.y[kp], hl = hyp(hx, hy) || 1;
+    let best: End | null = null, bestCos = 0.5;
+    const ends = this.ends[line][atEnd ? 1 : 0];
+    const rightWay = ends.filter((e) => !this.way[e.line] || this.way[e.line] === (e.atStart ? 1 : -1));
+    for (const e of rightWay.length ? rightWay : ends) {
+      const m = this.lines[e.line];
+      const q = e.atStart ? 0 : m.x.length - 1, q2 = e.atStart ? 1 : m.x.length - 2;
+      const ex = m.x[q2] - m.x[q], ey = m.y[q2] - m.y[q], el = hyp(ex, ey) || 1;
+      const cos = (hx * ex + hy * ey) / (hl * el);
+      if (cos > bestCos) { bestCos = cos; best = e; }
+    }
+    return best;
+  }
+
   private advance(t: Tram, ds: number) {
     let l = this.lines[t.line];
     t.s += ds * t.dir;
@@ -709,20 +742,7 @@ export class Trams {
     while ((t.s > l.len || t.s < 0) && guard++ < 4) {
       const atEnd = t.s > l.len;
       const over = atEnd ? t.s - l.len : -t.s;
-      const k = atEnd ? l.x.length - 1 : 0;
-      const kp = atEnd ? l.x.length - 2 : 1;
-      const hx = l.x[k] - l.x[kp], hy = l.y[k] - l.y[kp], hl = hyp(hx, hy) || 1;
-      let best: End | null = null, bestCos = 0.5;
-      const ends = this.ends[t.line][atEnd ? 1 : 0];
-      // keep right: never onto a track that runs the other way, if there is any other choice
-      const rightWay = ends.filter((e) => !this.way[e.line] || this.way[e.line] === (e.atStart ? 1 : -1));
-      for (const e of rightWay.length ? rightWay : ends) {
-        const m = this.lines[e.line];
-        const q = e.atStart ? 0 : m.x.length - 1, q2 = e.atStart ? 1 : m.x.length - 2;
-        const ex = m.x[q2] - m.x[q], ey = m.y[q2] - m.y[q], el = hyp(ex, ey) || 1;
-        const cos = (hx * ex + hy * ey) / (hl * el);
-        if (cos > bestCos) { bestCos = cos; best = e; }
-      }
+      const best = this.nextPiece(t.line, atEnd);
       if (!best) {
         // a dead end is where the mapped area cuts the line off (real lines end in loops): the tram leaves
         // and another appears elsewhere. Turning back would drive it into whatever queues behind it. In sight

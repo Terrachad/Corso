@@ -204,6 +204,8 @@ const ENV = (globalThis as any).process?.env ?? {};
 const SOLID = ENV.SOLID !== '0', IN_WAY = ENV.IN_WAY !== '0';
 /** A/B switch: BACK_OFF=0: two cars standing in each other's way wait (see driveStep) */
 const BACK_OFF = ENV.BACK_OFF !== '0';
+/** A/B switch (on in the app): TRAM_LOOK=0: a tram's path is watched 24 m ahead, whatever its speed (see the prediction) */
+const TRAM_LOOK = ENV.TRAM_LOOK !== '0';
 /** A/B switches (on in the app): TRAM_CLEAR=0: a ring that runs through a tram waits (see the ring breaker);
  *  ROOM_CASCADE=0: a car that backs off into the car behind it stands (see drive) */
 const TRAM_CLEAR = ENV.TRAM_CLEAR !== '0', ROOM_CASCADE = ENV.ROOM_CASCADE !== '0';
@@ -966,8 +968,10 @@ export class Traffic {
         const dx = b.x - car.x, dy = b.y - car.y;
         if (dh > 0.85 && Math.abs(-dx * hy + dy * hx) < CORRIDOR) return;
         if (dx * hx + dy * hy < -4) return;
-        // the network's car is watched further ahead (about 4 s), so nobody pulls out in front of it
-        const stepB = isHero ? Math.max(2, Math.min(4.5, b.v * 0.34)) : 2;
+        // the network's car is watched further ahead (about 4 s), so nobody pulls out in front of it; a tram about 5 s,
+        // up to 42 m at its full speed (it brakes only for what stands in its way: a car that saw its path 24 m ahead
+        // went in front of one coming at 30 km/h, and the tram braked hard or stopped across the junction)
+        const stepB = isHero ? Math.max(2, Math.min(4.5, b.v * 0.34)) : b.pathAhead && TRAM_LOOK ? Math.max(2, Math.min(3.5, b.v * 0.42)) : 2;
         // other traffic: its path from this step (or the last), computed once and shared by all its neighbours
         let theirs: number, B: Float64Array;
         if (other) {

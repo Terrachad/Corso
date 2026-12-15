@@ -1195,15 +1195,35 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK): {
       band(ux, uz, vx * K.vc, vz * K.vc, K.nave[0], K.nave[1], 8.5, H2, H3, HR, K.hiFront ? 1 : -1);
       band(vx, vz, ux * K.ut, uz * K.ut, K.tInner[0], K.tInner[1], 17, H1, H2, H2);
       band(vx, vz, ux * K.ut, uz * K.ut, K.tNave[0], K.tNave[1], 8.5, H2, H3, HR);
-      // a pinnacle: a square shaft of white marble and its spire
+      // a pinnacle (a guglia): a slender square shaft, a gablet over each face, a needle of a spire with crockets up
+      // its four arrises at three heights, and a statue on its tip. (They stood as square shafts under one pyramid,
+      // long white blades.) About 50 triangles each
+      const Z3 = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
       const pin = (x: number, z: number, y: number, hw: number, shaft: number, tip: number) => {
-        const c = [[-hw, -hw], [hw, -hw], [hw, hw], [-hw, hw]];
+        const c = [[-hw, -hw], [hw, -hw], [hw, hw], [-hw, hw]], top = y + shaft, gab = hw * 1.6, apex = top + tip, sw = hw * 0.62;
         for (let q = 0; q < 4; q++) {
           const [ax, az] = c[q], [bx, bz] = c[(q + 1) % 4], nx = Math.sign(ax + bx), nz = Math.sign(az + bz);
-          quad([[x + ax, y, z + az], [x + bx, y, z + bz], [x + bx, y + shaft, z + bz], [x + ax, y + shaft, z + az]], [nx, 0, nz], marble, Z4, 30);
-          const l = Math.hypot(tip, hw);
-          tri3([[x + ax, y + shaft, z + az], [x + bx, y + shaft, z + bz], [x, y + shaft + tip, z]], [(nx * tip) / l, hw / l, (nz * tip) / l], marble, [[0, 0, 0], [0, 0, 0], [0, 0, 0]], 30);
+          quad([[x + ax, y, z + az], [x + bx, y, z + bz], [x + bx, top, z + bz], [x + ax, top, z + az]], [nx, 0, nz], marble, Z4, 30);
+          // the gablet, its peak over the face's middle
+          tri3([[x + ax, top, z + az], [x + bx, top, z + bz], [x + (ax + bx) / 2, top + gab, z + (az + bz) / 2]], [nx, 0, nz], marble, Z3, 30);
+          // the needle, from a square of its own a little within the shaft's
+          const sa = [ax * 0.62, az * 0.62], sb = [bx * 0.62, bz * 0.62], l = Math.hypot(tip, sw);
+          tri3([[x + sa[0], top, z + sa[1]], [x + sb[0], top, z + sb[1]], [x, apex, z]], [(nx * tip) / l, sw / l, (nz * tip) / l], marble, Z3, 30);
+          // crockets: a small leaf standing out from the arris at the needle's corner, at a quarter, a half and three quarters up
+          for (const f of [0.25, 0.5, 0.75]) {
+            const cy = top + tip * f, cr = sw * (1 - f), ox = Math.sign(ax), oz = Math.sign(az), r = 0.22 + 0.25 * (1 - f);
+            const px = x + ox * cr, pz = z + oz * cr;
+            const leaf = [[px, cy - 0.25, pz], [px + ox * r * 0.7, cy + 0.15, pz + oz * r * 0.7], [px, cy + 0.35, pz]];
+            for (const sg of [1, -1]) tri3(leaf, [(-oz * sg) / Math.SQRT2, 0, (ox * sg) / Math.SQRT2], marble, Z3, 30);
+          }
         }
+        // the statue on its tip: a figure on a small plinth
+        const fh = Math.max(0.9, tip * 0.22), fw = Math.max(0.14, hw * 0.4);
+        for (let q = 0; q < 4; q++) {
+          const [ax, az] = c[q], [bx, bz] = c[(q + 1) % 4], nx = Math.sign(ax + bx), nz = Math.sign(az + bz), k = fw / hw;
+          quad([[x + ax * k, apex - 0.2, z + az * k], [x + bx * k, apex - 0.2, z + bz * k], [x + bx * k, apex + fh, z + bz * k], [x + ax * k, apex + fh, z + az * k]], [nx, 0, nz], marble, Z4, 30);
+        }
+        quad([[x - fw, apex + fh, z - fw], [x + fw, apex + fh, z - fw], [x + fw, apex + fh, z + fw], [x - fw, apex + fh, z + fw]], [0, 1, 0], marble, Z4, 22);
       };
       // along the outer walls, every 9.4 m round the outline, 0.9 m in
       {
@@ -1218,7 +1238,7 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK): {
           while (at0 + l < c && k < n - 1) { at0 += l; k++; l = Math.hypot(rr.x[(k + 1) % n] - rr.x[k], rr.z[(k + 1) % n] - rr.z[k]); }
           if (l < 0.05) continue;
           const tx = (rr.x[(k + 1) % n] - rr.x[k]) / l, tz = (rr.z[(k + 1) % n] - rr.z[k]) / l, u = c - at0;
-          pin(rr.x[k] + tx * u - sign * tz * 1.1, rr.z[k] + tz * u + sign * tx * 1.1, h, 0.5, 8, 4.5);
+          pin(rr.x[k] + tx * u - sign * tz * 1.1, rr.z[k] + tz * u + sign * tx * 1.1, h, 0.38, 7, 6);
         }
       }
       // on the steps' edges, every 9.4 m; on the front, at the steps' ends, taller
@@ -1227,17 +1247,17 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK): {
         const wx = -lz, wz = lx, count = Math.max(1, Math.round((s1 - s0) / 9.4));
         for (const sg of [-1, 1]) for (let m = 0; m <= count; m++) {
           const sv = s0 + ((s1 - s0) * m) / count, t = sg * (w - 1), tall = (front > 0 && m === count) || (front < 0 && m === 0);
-          pin(cx + lx * sv + wx * t, cz + lz * sv + wz * t, y, tall ? 0.55 : 0.45, tall ? 11 : 7, tall ? 5 : 4);
+          pin(cx + lx * sv + wx * t, cz + lz * sv + wz * t, y, tall ? 0.42 : 0.34, tall ? 9 : 6, tall ? 7 : 5);
         }
       };
       edge(ux, uz, vx * K.vc, vz * K.vc, K.inner[0], K.inner[1], 17, H2, K.hiFront ? 1 : -1);
       edge(vx, vz, ux * K.ut, uz * K.ut, K.tInner[0], K.tInner[1], 17, H2, 0);
       // the front's two tallest, where the nave's walls meet it
       const fs0 = K.hiFront ? K.nave[1] : K.nave[0];
-      for (const sg of [-1, 1]) pin(ux * fs0 + vx * (K.vc + sg * 7.8), uz * fs0 + vz * (K.vc + sg * 7.8), H3, 0.55, 11, 5);
+      for (const sg of [-1, 1]) pin(ux * fs0 + vx * (K.vc + sg * 7.8), uz * fs0 + vz * (K.vc + sg * 7.8), H3, 0.45, 9, 8);
       // and on its outer piers, over the aisles
       const fin = K.front - (K.hiFront ? 1.2 : -1.2);
-      for (const sg of [-1, 1]) pin(ux * fin + vx * (K.vc + sg * 30.35), uz * fin + vz * (K.vc + sg * 30.35), h, 0.6, 10, 4.5);
+      for (const sg of [-1, 1]) pin(ux * fin + vx * (K.vc + sg * 30.35), uz * fin + vz * (K.vc + sg * 30.35), h, 0.45, 9, 7);
     }
 
     // ---- a station's canopy, where it has none of its own: a white concrete slab 4.5 m deep over the middle of its

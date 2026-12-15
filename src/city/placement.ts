@@ -12,7 +12,11 @@
 //     (a wall-mounted fixture is on the facade, not inside it).
 //  3. Nothing stands where a car drives: the roadway raster is the drivable surface and everything that reads as
 //     roadway, and the lane lines the cars follow stay on it (checked lane by lane by the map checker).
+//  4. A house stands on ground, never on the carriageway: a kiosk the map's roadway was paved round (the asphalt keeps
+//     only a hole its own size there) is not drawn, and its hole is, as an island at a kerb's height (`pavedKiosks`).
 import type { Raster } from './streetRules';
+import type { CityFile } from './data';
+import { signedArea, type Ring } from './geomUtil';
 
 /** a building whose underside is below this (m) stands on the ground */
 export const GROUND_CLEAR = 4.5;
@@ -335,4 +339,68 @@ export function fitTree(fp: Footprints, crowns: Crown[], x: number, z: number, s
     if (crownClash(fp, crowns, x, z, s, turn, stretch) <= 0 && footOk(x, z, s)) return { x, z, scale: s, moved: 0, shrunk: true };
   }
   return null;
+}
+
+/** an island's top (m): a centimetre over the street's kerb round it (src/city/pavement.ts KERB_H) */
+export const ISLAND_TOP = 0.16;
+const kioskCache = new WeakMap<object, Map<number, Ring>>();
+
+/**
+ * Rule 4: the kiosks the roadway was paved round, by building, each with the hole the asphalt keeps for it (m). The
+ * carriageways, buffered by widths measured facade to facade across a square and unioned, swallow the island a kiosk
+ * stands on there: a greengrocer's on Piazzale Baiamonti stood on the junction's asphalt with the lanes 0.7 m from
+ * its walls, no room for an island round it. A ground-standing house no taller than 4.5 m and under 70 m2, in a hole
+ * of the asphalt at most 2.5 times its own area (eleven in the map: newsagents', a florist's, huts).
+ */
+export function pavedKiosks(f: CityFile): Map<number, Ring> {
+  const hit = kioskCache.get(f);
+  if (hit) return hit;
+  const out = new Map<number, Ring>();
+  kioskCache.set(f, out);
+  const ring = (C: ArrayLike<number>, st: number, len: number): Ring => {
+    const x: number[] = [], z: number[] = [];
+    for (let k = 0; k < len; k++) { x.push(C[(st + k) * 2] / 10); z.push(C[(st + k) * 2 + 1] / 10); }
+    return { x, z };
+  };
+  const inside = (r: Ring, x: number, z: number) => {
+    let c = false;
+    for (let k = 0, j = r.x.length - 1; k < r.x.length; j = k++) if ((r.z[k] > z) !== (r.z[j] > z) && x < ((r.x[j] - r.x[k]) * (z - r.z[k])) / (r.z[j] - r.z[k]) + r.x[k]) c = !c;
+    return c;
+  };
+  const CELL = 20, key = (i: number, j: number) => (i + 4096) * 8192 + (j + 4096);
+  // the asphalt's holes under 175 m2 (2.5 times the largest kiosk), by the cell of their middle
+  const holes: { r: Ring; a: number }[] = [], holeAt = new Map<number, number[]>();
+  const A = f.asphalt;
+  for (let i = 0; i < A.rings.length; ) {
+    const ol = A.rings[i + 1], hc = A.rings[i + 2];
+    let st = A.rings[i] + ol;
+    for (let h = 0; h < hc; h++) {
+      const len = A.rings[i + 3 + h], r = ring(A.coords, st, len), a = Math.abs(signedArea(r));
+      st += len;
+      if (a >= 175) continue;
+      let cx = 0, cz = 0;
+      for (let k = 0; k < len; k++) { cx += r.x[k]; cz += r.z[k]; }
+      const q = key(Math.floor(cx / len / CELL), Math.floor(cz / len / CELL));
+      (holeAt.get(q) ?? holeAt.set(q, []).get(q)!).push(holes.length);
+      holes.push({ r, a });
+    }
+    i += 3 + hc;
+  }
+  const B = f.buildings;
+  let bi = 0;
+  for (let i = 0; i < B.rings.length; bi++) {
+    const st = B.rings[i], ol = B.rings[i + 1], hc = B.rings[i + 2];
+    i += 3 + hc;
+    if (B.minHeight[bi] > 0 || B.height[bi] > 45 || (B.kind[bi] & 7) === 5 || ol < 3) continue;
+    const foot = ring(B.coords, st, ol), a = Math.abs(signedArea(foot));
+    if (a < 1 || a >= 70) continue;
+    let cx = 0, cz = 0;
+    for (let k = 0; k < ol; k++) { cx += foot.x[k]; cz += foot.z[k]; }
+    cx /= ol; cz /= ol;
+    const gi = Math.floor(cx / CELL), gj = Math.floor(cz / CELL);
+    for (let di = -1; di <= 1 && !out.has(bi); di++) for (let dj = -1; dj <= 1 && !out.has(bi); dj++) {
+      for (const h of holeAt.get(key(gi + di, gj + dj)) ?? []) if (holes[h].a <= a * 2.5 && inside(holes[h].r, cx, cz)) { out.set(bi, holes[h].r); break; }
+    }
+  }
+  return out;
 }

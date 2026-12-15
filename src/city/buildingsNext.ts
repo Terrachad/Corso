@@ -11,6 +11,7 @@ import type { CityFile } from './data';
 import { replacedBuildings, sempioneSites, PAVILION_ROOF, type Sempione } from './landmarkSites';
 import { F32, U8, U32, rand, hex, offsetRing, signedArea, ringsTangle, pushUp, type Ring } from './geomUtil';
 import { BAY, planFacade, wallSalt, openingAt, AWNINGS, type FacadePlan } from './facadeRules';
+import { pavedKiosks, ISLAND_TOP } from './placement';
 
 export interface NextChunk {
   position: Float32Array; normal: Float32Array; color: Uint8Array;
@@ -68,6 +69,8 @@ const CATH_H = [26, 35, 43, 48];
 const PLINTH_STONE: [number, number, number] = [176, 166, 150];
 const ARCH_STONE: [number, number, number] = [234, 228, 214], PAVILION_STONE: [number, number, number] = [230, 220, 200];
 const COPPER_GREEN: [number, number, number] = [92, 108, 96];
+/** a road island's top, in the tone of the pavements' poured asphalt (src/render/cityNext.ts) */
+const ISLAND_PAVE: [number, number, number] = [108, 104, 99];
 
 interface Prep {
   bi: number; h: number; mh: number; kind: number; flags: number;
@@ -737,6 +740,7 @@ function runOffsets(r: Ring, sign: number): Float64Array {
 /** `chunk`: the side of a cell of house blocks (m). `occluders`: every wall that stands on the ground, as drawn (ax, az, bx, bz, top). */
 export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK): { chunks: NextChunk[]; tris: number; pitched: number; cells: string[]; occluders: Float32Array } {
   const S = sitesOf(f);
+  const kiosks = pavedKiosks(f);
   const occ = new F32();
   type Acc = { p: F32; nrm: F32; col: U8; fac: F32; f2: F32; idx: U32; minX: number; maxX: number; minZ: number; maxZ: number };
   const acc = new Map<string, Acc>();
@@ -749,8 +753,9 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK): {
     if (!P || P.sempione?.kind === 'statue' || P.sempione?.kind === 'plinth') continue;
     const { bi, h, mh, rings, signs, wall, style, corniceH, wallTop, plan } = P;
     const x0 = rings[0].x[0], z0 = rings[0].z[0];
+    const hole = kiosks.get(bi);
     // (a station with a name carries its lettering in the relief, and nothing else)
-    if (!P.canopy && !P.spire && style !== 30 && (style !== 3 || (P.station === 1 && P.stationRow >= 0))) {
+    if (!hole && !P.canopy && !P.spire && style !== 30 && (style !== 3 || (P.station === 1 && P.stationRow >= 0))) {
       const ck = `${Math.floor(x0 / DETAIL_CELL)},${Math.floor(z0 / DETAIL_CELL)}`;
       let l = cellIndex.get(ck);
       if (!l) cellIndex.set(ck, (l = []));
@@ -785,6 +790,18 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK): {
       tris++;
     };
     const Z4 = [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]];
+
+    // a kiosk the roadway was paved round (src/city/placement.ts, rule 4) is not drawn; the hole the asphalt keeps for
+    // it is, as an island of the pavements' poured asphalt edged by the street's own kerb
+    if (hole) {
+      const flat: number[] = [];
+      for (let k = 0; k < hole.x.length; k++) flat.push(hole.x[k], hole.z[k]);
+      const tri = earcut(flat, [], 2), base = A.p.n / 3;
+      for (let k = 0; k < hole.x.length; k++) v(hole.x[k], ISLAND_TOP, hole.z[k], 0, 1, 0, ISLAND_PAVE, hole.x[k], hole.z[k], 0, 22);
+      pushUp(A.idx, tri, flat, base);
+      tris += tri.length / 3;
+      continue;
+    }
 
     const sem = P.sempione;
     if (sem && sem.kind === 'arch') {

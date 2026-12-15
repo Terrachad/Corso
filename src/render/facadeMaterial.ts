@@ -164,7 +164,9 @@ export function facadeMaterial(u: Uniforms, inp: FacadeInputs) {
             float top = vFacade.z, y = vFacade.y;
             float pk = floor(vFac2.x + 0.5);
             float seedRow = mod(pk, 64.0), salt = floor(pk / 64.0);
-            float floors = floor(vFac2.y + 0.5), groundH = vFac2.z, bayW = vFac2.w;
+            // (to the millimetre, as written: read straight off the interpolated attribute, a ground floor of exactly 3 m
+            // was a hair over or under it pixel by pixel, a shop in one pixel and a barred window in the next)
+            float floors = floor(vFac2.y + 0.5), groundH = floor(vFac2.z * 1000.0 + 0.5) / 1000.0, bayW = floor(vFac2.w * 1000.0 + 0.5) / 1000.0;
             float floorH = floors > 0.5 ? (top - groundH) / floors : 1.0;
             float s, fy, H, fy0;
             if (y < groundH || floors < 0.5) { s = 0.0; fy = y; H = groundH; fy0 = 0.0; }

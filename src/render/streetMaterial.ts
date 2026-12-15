@@ -17,7 +17,7 @@ import { LOOK_GLSL } from './look/lookGlsl';
 export const ROAD = {
   /** albedo of the binder, how blue-grey it is, strength of the photographed relief, roughness of dry tarmac */
   uRoadA: { value: new THREE.Vector4(0.076, 0.7, 0.5, 0.9) },
-  /** contrast of the photographed grain, share of pale aggregate chips, tone step between laid sections, polish */
+  /** contrast of the photographed grain, share of pale aggregate chips, tone step between newer and older tarmac, polish */
   uRoadB: { value: new THREE.Vector4(0.7, 0.5, 0.16, 0.14) },
   /** the open sky over a street: how much more of the sky's light the ground takes than the walls beside it do.
    *  It is what keeps a street in a building's shadow a readable dark grey without lifting the whole picture */
@@ -33,27 +33,22 @@ const layerMean = (i: number) => `vec3(${(GROUND_LAYERS[i]?.mean ?? [0.2, 0.2, 0
 export const ASPHALT_GLSL = /* glsl */ `
   uniform vec4 uRoadA; uniform vec4 uRoadB; uniform vec3 uSkyFill;
   uniform sampler2D uFine; uniform sampler2D uFineN; uniform sampler2D uFineA;
-  // laid in sections: straight-edged fields tens of metres across, each a little older or newer than the next
-  vec3 roadSection(vec2 p) {
-    vec2 g = p / 34.0, gi = floor(g);
-    float f1 = 9.0, f2 = 9.0; vec2 id = vec2(0.0);
-    for (int x = -1; x <= 1; x++) for (int y = -1; y <= 1; y++) {
-      vec2 c = gi + vec2(float(x), float(y));
-      vec2 o = c + 0.15 + 0.7 * vec2(h21(c + 11.0), h21(c + 4.7));
-      float dd = dot(g - o, g - o);
-      if (dd < f1) { f2 = f1; f1 = dd; id = c; } else if (dd < f2) f2 = dd;
-    }
-    // (distance to the border between the two nearest sections, metres)
-    return vec3(h21(id + 2.3), h21(id + 8.1), (sqrt(f2) - sqrt(f1)) * 17.0);
+  // how old the tarmac is here (0 new .. 1 old): broad fields tens of metres across that run into one another over
+  // some metres. (It was laid in cells of 34 m with straight borders, each its own age: from above the borders cut
+  // the roadway into dark and pale wedges and slabs that followed nothing in the street.) Stretched to spread as the
+  // cells' ages did, so as much of the street is old
+  float roadAge(vec2 p) {
+    float n = 0.75 * vnoise(p / 34.0 + 3.7) + 0.25 * vnoise(p / 11.0 + 9.2);
+    return clamp(0.5 + 1.7 * (n - 0.5), 0.0, 1.0);
   }
   #ifdef LOOK_TARMAC
-  // (the look work) Tarmac from the packed ground array. Its grain is the fine set; each laid section has an
-  // age, and the old ones take the cracked, greyer set, laid on a hexagon lattice of offsets so no crack repeats,
-  // its border following the stones' relief; over both lies tone at the scale of a car and of a
+  // (the look work) Tarmac from the packed ground array. Its grain is the fine set; its age drifts over tens of
+  // metres, and where it is old it takes the cracked, greyer set, laid on a hexagon lattice of offsets so no crack
+  // repeats, its border following the stones' relief; over both lies tone at the scale of a car and of a
   // junction, read from the cracked set laid large. Colour is the binder's, from the palette: the pictures give
   // only the variation round their own means.
   vec3 asphalt(vec2 xz, float px, out float rough, out vec2 tilt) {
-    vec3 sec = roadSection(xz);
+    float age = roadAge(xz);
     float big = vnoise(xz * 0.035), mid = vnoise(xz * 0.21);
     vec2 uf = R1 * xz / 2.05, uk = R2 * xz / 3.0 + 0.31;
     // (the fine set is grain with its broad patches levelled, so it is laid plainly; the cracked set draws lines
@@ -64,12 +59,12 @@ export const ASPHALT_GLSL = /* glsl */ `
     vec3 binder = vec3(uRoadA.x) * mix(vec3(1.0), vec3(0.88, 1.0, 1.16), uRoadA.y);
     f.color = lookTint(f.color, vec3(0.0849, 0.0575, 0.0404), binder * 1.06, 0.0);
     k.color = lookTint(k.color, vec3(0.1121, 0.1102, 0.098), binder * 1.49 * vec3(1.03, 1.0, 0.95), 0.4);
-    float old = smoothstep(0.45, 0.8, sec.x + 0.25 * (mid - 0.5));
+    float old = smoothstep(0.45, 0.8, age + 0.25 * (mid - 0.5));
     LookSample t = lookBlend(f, k, old * 0.9, 0.25);
     vec3 c = t.color * mix(1.0, t.aux, 0.6);
     // weathering a stride to a car across: the cracked set laid eleven metres wide, as tone only
     float wide = lum3(texture(uGroundC, vec3(vec2(xz.y, xz.x) / 11.0, 2.0)).rgb) / 0.11;
-    c *= mix(1.0, clamp(wide, 0.6, 1.5), 0.55) * (1.0 + uRoadB.z * (sec.x - 0.5) * 2.0) * (0.9 + 0.2 * big);
+    c *= mix(1.0, clamp(wide, 0.6, 1.5), 0.55) * (1.0 + uRoadB.z * (age - 0.5) * 2.0) * (0.9 + 0.2 * big);
     float polish = smoothstep(0.45, 0.8, vnoise(xz * 0.4 + 9.0));
     rough = clamp(t.rough + 0.08 - uRoadB.w * polish, 0.3, 1.0);
     tilt = t.normal.xy / max(t.normal.z, 0.3) * uRoadA.z * 1.6;
@@ -87,11 +82,11 @@ export const ASPHALT_GLSL = /* glsl */ `
     vec3 arm = mix(texture2D(uFineA, u1).xyz, texture2D(uFineA, u2).xyz, w);
     vec3 n1 = texture2D(uFineN, u1).xyz * 2.0 - 1.0, n2 = texture2D(uFineN, u2).xyz * 2.0 - 1.0;
     tilt = mix(vec2(0.8, 0.6) * n1.x + vec2(0.6, -0.8) * n1.y, vec2(0.28, -0.96) * n2.x + vec2(-0.96, -0.28) * n2.y, w) * uRoadA.z;
-    vec3 sec = roadSection(xz);
+    float age = roadAge(xz);
     // the binder: dark blue-grey, never brown
     vec3 c = vec3(uRoadA.x) * mix(vec3(1.0), vec3(0.88, 1.0, 1.16), uRoadA.y);
     c *= pow(clamp(pl, 0.45, 1.7), uRoadB.x) * mix(1.0, arm.r, 0.5);
-    c *= (1.0 + uRoadB.z * (sec.x - 0.5) * 2.0) * (0.88 + 0.2 * big + 0.1 * (mid - 0.5) + 0.06 * (blot - 0.5));
+    c *= (1.0 + uRoadB.z * (age - 0.5) * 2.0) * (0.88 + 0.2 * big + 0.1 * (mid - 0.5) + 0.06 * (blot - 0.5));
     // weathering at the scale of a hand to a stride: the photographed worn tarmac, large, as tone only, and a mottle
     float pw = lum3(texture2D(uAsph, vec2(p2.y, p1.x) * 0.61).rgb) / (lum3(textureLod(uAsph, vec2(0.5), 10.0).rgb) + 1e-3);
     c *= mix(1.0, clamp(pw, 0.55, 1.6), uRoadB.x * 0.6) * (0.9 + 0.2 * fnoise(R2 * xz * 4.3));
@@ -100,9 +95,9 @@ export const ASPHALT_GLSL = /* glsl */ `
     float chips = fnoise(R1 * xz * 67.0) * fnoise(R2 * xz * 119.0 + 3.0);
     float chip = smoothstep(0.34, 0.6, chips) * close * uRoadB.y;
     c = mix(c, vec3(0.2, 0.2, 0.195) * (0.6 + 0.8 * fnoise(xz * 41.0)), chip);
-    // older sections are greyer and rougher; traffic polishes the binder in broad patches
+    // older tarmac is greyer and rougher; traffic polishes the binder in broad patches
     float polish = smoothstep(0.45, 0.8, vnoise(xz * 0.4 + 9.0));
-    rough = mix(uRoadA.w - 0.16, uRoadA.w + 0.08, arm.g) - uRoadB.w * polish + 0.05 * (sec.x - 0.5);
+    rough = mix(uRoadA.w - 0.16, uRoadA.w + 0.08, arm.g) - uRoadB.w * polish + 0.05 * (age - 0.5);
     return c;
   }
   #endif
@@ -222,7 +217,7 @@ export function streetMaterial(time: { value: number }, tile: { value: THREE.Vec
         float lum = dot(c, vec3(0.3, 0.59, 0.11));
         if (sid == 1.0) {
           #ifdef PHOTO
-          // the roadway: dark blue-grey tarmac with fine aggregate, laid in sections (what runs along the street,
+          // the roadway: dark blue-grey tarmac with fine aggregate, newer and older by turns (what runs along the street,
           // wheel tracks, trenches, sealed cracks and the paint, is the street-aligned layer's: roadLayer.ts)
           c = asphalt(vXZ, px, gRough, gTilt);
           #else

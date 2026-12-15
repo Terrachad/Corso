@@ -169,7 +169,15 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth,
   // the ground, fading up a house front to above the lamps' heads; roofs and crowns over them take none.
   if (uLampCol.r > 0.0) {
     float e = texture2D(uLamps, (world.xz - uLampBox.xy) * uLampBox.zw).r;
-    float lamp = e * e * (1.0 - smoothstep(5.0, 14.0, world.y));
+    // (the field's light squared: the lamps of a street, 20 to 30 m apart, summed to a level wash in which no pool
+    // read. Squared, the stretch between two lamps keeps a fifth of what stands under one, and each lamp has its pool)
+    float pool = e * e;
+    float lamp = pool * pool * (1.0 - smoothstep(5.0, 14.0, world.y));
+    // (a surface that faces up and stands over the street, a roof, a canopy, a shelter's top, is over the lamps or
+    // beside them, never under them: it takes none. Its slope from the depth round the pixel)
+    vec3 nW = normalize(cross(dFdy(world), dFdx(world)));
+    if (dot(nW, ray) > 0.0) nW = -nW;
+    lamp *= 1.0 - smoothstep(0.35, 0.6, nW.y) * smoothstep(3.0, 4.5, world.y);
     // (and a little of it on its own, or the darkest tarmac would show no pool at all)
     // (what already shines, a lamp's head, a tail lamp, a lit pane, the planned line, takes none of it)
     lamp *= 1.0 - smoothstep(0.25, 0.9, max(base.r, max(base.g, base.b)));

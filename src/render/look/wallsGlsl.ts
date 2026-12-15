@@ -107,7 +107,10 @@ export const WALLS_COLOR = /* glsl */ `#include <color_fragment>
     if (kind < 2.5${LOOK.blind ? ' && vFac2.w > -0.5' : ''}) {
       float top = vFacade.z, y = vFacade.y;
       float salt = floor(floor(vFac2.x + 0.5) / 64.0);
-      float floors = floor(vFac2.y + 0.5), groundH = vFac2.z, bayW = vFac2.w;
+      // (the ground floor's height and the bay's width to the millimetre, as the worker wrote them: read straight off
+      // the interpolated attribute, a ground floor of exactly 3 m came out a hair over or under it pixel by pixel, and
+      // the bay was a shop in one pixel and a barred window in the next: a fine speckle over every such shopfront)
+      float floors = floor(vFac2.y + 0.5), groundH = floor(vFac2.z * 1000.0 + 0.5) / 1000.0, bayW = floor(vFac2.w * 1000.0 + 0.5) / 1000.0;
       float floorH = floors > 0.5 ? (top - groundH) / floors : 1.0;
       float s, fy, H, fy0;
       if (y < groundH || floors < 0.5) { s = 0.0; fy = y; H = groundH; fy0 = 0.0; }
@@ -612,6 +615,11 @@ export const WALLS_COLOR = /* glsl */ `#include <color_fragment>
       diffuseColor.rgb = mix(mix(zincV, vec3(0.05, 0.055, 0.06), glassV), vec3(0.035, 0.034, 0.033), ironV);
       float paneV = glassV * (1.0 - ironV);
       gRough = mix(0.5, 0.08, paneV); gMetal = mix(0.4, 0.0, paneV);
-      gEmit += vec3(1.0, 0.8, 0.55) * 0.08 * paneV * uNight;
+      // (at night the glass is lit from the platforms under it: a dim warm glow through sooted panes, brighter over
+      // the rows of lamps along the tracks and in pools along them. Lit evenly at 0.08 it was the brightest thing in
+      // the frame and read as a pale roof, whatever the moon, the sky or the lamps did)
+      float underV = 0.45 + 0.55 * smoothstep(0.3, 0.9, 0.5 + 0.5 * cos(6.2831853 * c.x / 9.6)) * smoothstep(0.2, 0.8, 0.5 + 0.5 * cos(6.2831853 * c.y / 7.8));
+      float sootV = 0.55 + 0.45 * rnoise(vec2(c.x / 5.0, c.y / 2.2) + bseed * 17.0);
+      gEmit += vec3(1.0, 0.62, 0.3) * 0.07 * underV * sootV * paneV * uNight;
     }
   }`;

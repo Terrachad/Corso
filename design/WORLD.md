@@ -1345,7 +1345,7 @@ the great window over the middle portal into the gable, string courses. Frames `
   building mesh, 977,901 before). Frames `pair-rc-conserv-b` (the coping round a courtyard, the housings),
   `pair-rc-commenda` (the big roofs: the housings read small there; one per 1,200 m2 is prepared, not applied:
   `review/fixed-1211/prep/roofmore.cjs`). The dark green of 11 and the split of 10 are a tower's shade on the roof:
-  the light agent's.
+  a lighting matter (the shade colour), not the roof's form.
 - **06, the bow windows**: runs of three edges and more, each under 3.6 m, turning under 50 degrees one way
   (`bowRuns`), are laid out as one wall: bays along the run, a window may turn a joint, the joints take the mean
   normal; the detail keeps only what fits its facet. Frame `pair-rc-conserv-a` (the building at 1070, 529).
@@ -1360,7 +1360,7 @@ kept as patches in `review/fixed-1211/pending/` (apply with `git apply --recount
 - `camera-clearance.patch` (cameraClear.ts): no more pulling in to a fifth (it put the camera in the wall at Viale Monte
   Grappa); the camera never drops under 55% of its height; past half its distance it swings round the car up to 60
   degrees. The side view on Via Francesco Sforza also needs the rig to clear a camera held beside the car:
-  `review/fixed-1211/rig-clear-side-views.patch` (cameraRig.ts, the hand-driving agent's file).
+  `review/fixed-1211/rig-clear-side-views.patch` (in cameraRig.ts).
 - `bn-plinth.patch` with `plinth-other-files.patch`: the toll houses' outline (24 m square, a storey in the map, but
   only the 12 m pavilion is a part) drawn as a 0.8 m rusticated plinth with a paved top, not a 4.5 m white platform.
 - `bn-pin.patch`: the Duomo's pinnacles as guglie (gablets, crocketed needles, a statue on each); `duomo-lace.patch`

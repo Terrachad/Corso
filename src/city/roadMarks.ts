@@ -444,6 +444,17 @@ export function buildRoadMarks(f: CityFile, ground: GroundBuffers, tramLines: nu
   // =====================================================================================================
   const paint = new MarkMesh();
   const roadOf = (a: number, b: number) => st.roadBetween(a, b);
+  /** metres of street behind an approach m -> j, back to the junction before it (through the nodes that only shape the
+   *  street), up to 30: under 8 m it is a link inside a junction, and takes no line of its own */
+  const runBack = (m: number, j: number) => {
+    let prev = j, cur = m, run = Math.hypot(st.x[m] - st.x[j], st.y[m] - st.y[j]);
+    while (run < 30 && nb[cur].length === 2) {
+      const nxt = nb[cur][0] === prev ? nb[cur][1] : nb[cur][0];
+      run += Math.hypot(st.x[nxt] - st.x[cur], st.y[nxt] - st.y[cur]);
+      prev = cur; cur = nxt;
+    }
+    return run;
+  };
   const nominalOf = (a: number, b: number) => { const rd = roadOf(a, b); return rd >= 0 ? st.roadWidth[rd] : 7; };
   /** the cross-section at a point of a street: kerb distances right and left of (dx, dy), or the street's own half
    *  width on a side that has no kerb of its own (the other carriageway of a divided road, a square) */
@@ -539,8 +550,7 @@ export function buildRoadMarks(f: CityFile, ground: GroundBuffers, tramLines: nu
     return true;
   };
   const stopLine = (mo: Mouth, solidLine = true) => {
-    const len = Math.hypot(st.x[mo.j] - st.x[mo.m], st.y[mo.j] - st.y[mo.m]);
-    if (len < 8 || offGround.has(roadOf(mo.m, mo.j))) return false;
+    if (runBack(mo.m, mo.j) < 8 || offGround.has(roadOf(mo.m, mo.j))) return false;
     const nominal = nominalOf(mo.m, mo.j);
     const s = section(mo.x, mo.y, mo.dx, mo.dy, nominal);
     if (s.open >= 2 || !road.isRoad(mo.x, mo.y)) return false;

@@ -274,18 +274,33 @@ export function tramOverhead(lines: number[][], raster: Raster, taken: [number, 
         up[v] = down[v] = 0;
       }
     });
-    for (let changed = true, pass = 0; changed && pass < 80; pass++) {
-      changed = false;
-      for (const ns of lineNodes) {
-        for (let k = ns.length - 2; k >= 0; k--) { const v = ns[k], w = ns[k + 1], c = up[w] + (nodes[w].along - nodes[v].along); if (c < up[v]) { up[v] = c; changed = true; } }
-        for (let k = 1; k < ns.length; k++) { const v = ns[k], w = ns[k - 1], c = down[w] + (nodes[v].along - nodes[w].along); if (c < down[v]) { down[v] = c; changed = true; } }
-      }
-      for (const list of joints.values()) {
-        if (list.length < 2) continue;
-        for (const v of list) for (const w of list) {
-          if (w === v || nodes[w].line === nodes[v].line) continue;
-          const on = isFirst(w) ? up[w] : down[w];
-          if (isFirst(v)) { if (on < down[v]) { down[v] = on; changed = true; } } else if (on < up[v]) { up[v] = on; changed = true; }
+    // (each line walked both ways, then again only where a joint brought a nearer support onto one of its ends)
+    const walk = (ns: number[]) => {
+      let changed = false;
+      for (let k = ns.length - 2; k >= 0; k--) { const v = ns[k], w = ns[k + 1], c = up[w] + (nodes[w].along - nodes[v].along); if (c < up[v]) { up[v] = c; changed = true; } }
+      for (let k = 1; k < ns.length; k++) { const v = ns[k], w = ns[k - 1], c = down[w] + (nodes[v].along - nodes[w].along); if (c < down[v]) { down[v] = c; changed = true; } }
+      return changed;
+    };
+    lineNodes.forEach(walk);
+    const queue = lineNodes.map((_, li) => li), queued = new Uint8Array(lines.length).fill(1);
+    while (queue.length) {
+      const li = queue.pop()!;
+      queued[li] = 0;
+      const ns = lineNodes[li];
+      if (ns.length < 2) continue;
+      // (from this line's ends into the lines that meet them: up along one that starts there, down along one that ends)
+      for (const e of [ns[0], ns[ns.length - 1]]) {
+        const list = joints.get(jk(nodes[e].x, nodes[e].z));
+        if (!list) continue;
+        const on = isFirst(e) ? up[e] : down[e];
+        for (const v of list) {
+          if (v === e || nodes[v].line === li) continue;
+          const better = isFirst(v) ? on < down[v] : on < up[v];
+          if (!better) continue;
+          if (isFirst(v)) down[v] = on; else up[v] = on;
+          const lv = nodes[v].line;
+          walk(lineNodes[lv]);
+          if (!queued[lv]) { queued[lv] = 1; queue.push(lv); }
         }
       }
     }
@@ -303,7 +318,7 @@ export function tramOverhead(lines: number[][], raster: Raster, taken: [number, 
     let hung = 0;
     for (const v of far) {
       const nd = nodes[v], li = nd.line;
-      if (held[li].some((h) => Math.abs(h - nd.along) < GAP) || tried[li].some((t) => Math.abs(t - nd.along) < 6)) continue;
+      if (held[li].some((h) => Math.abs(h - nd.along) < GAP) || tried[li].some((t) => Math.abs(t - nd.along) < 10)) continue;
       tried[li].push(nd.along);
       if (stationAt(li, nd.piece, nd.s)) { hung++; stats.gapStations++; }
     }

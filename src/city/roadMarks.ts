@@ -171,6 +171,45 @@ export function buildRoadMarks(f: CityFile, ground: GroundBuffers, tramLines: nu
     return best;
   };
 
+  // ---- the centrelines of every street that carries a strip (its own carriageway), hashed: a strip ends halfway to
+  // the centreline of another laid alongside it, so that two carriageways drawn in one surface never paint over each
+  // other (a divided road, a service road beside a viale)
+  const CL: number[] = [], clRoad: number[] = [];
+  const CG = new Map<number, number[]>();
+  const ck = (x: number, y: number) => (Math.floor(x / 20) + 2000) * 4000 + Math.floor(y / 20) + 2000;
+  for (let i = 0, r = 0; i < R.length; r++) {
+    const n = R[i + 4];
+    if (!(R[i + 2] & (32 | 2048)) && R[i] <= 5) for (let k = 0; k + 1 < n; k++) {
+      const a = R[i + 5 + k], b = R[i + 6 + k];
+      const ax = N[a * 2] / 10, az = N[a * 2 + 1] / 10, bx = N[b * 2] / 10, bz = N[b * 2 + 1] / 10, l = Math.hypot(bx - ax, bz - az);
+      if (l < 0.05) continue;
+      const s0 = CL.length / 4;
+      CL.push(ax, az, bx, bz); clRoad.push(r);
+      const seen = new Set<number>();
+      for (let d = 0; d <= l + 20; d += 10) { const t = Math.min(1, d / l), key = ck(ax + (bx - ax) * t, az + (bz - az) * t); if (seen.has(key)) continue; seen.add(key); let c = CG.get(key); if (!c) CG.set(key, (c = [])); c.push(s0); }
+    }
+    i += 5 + n;
+  }
+  /** metres along the ray from (x, y) to the first centreline of another street running alongside (within 30
+   *  degrees), beyond 1.5 m and within `max` (or Infinity) */
+  const alongside = (x: number, y: number, dx: number, dy: number, tx: number, ty: number, own: number, max: number) => {
+    let best = Infinity;
+    const seen = new Set<number>();
+    for (let d = 0; d <= max + 10; d += 10) {
+      for (const s0 of CG.get(ck(x + dx * d, y + dy * d)) ?? []) {
+        if (seen.has(s0) || clRoad[s0] === own) continue;
+        seen.add(s0);
+        const ax = CL[s0 * 4], az = CL[s0 * 4 + 1], ex = CL[s0 * 4 + 2] - ax, ez = CL[s0 * 4 + 3] - az, el = Math.hypot(ex, ez);
+        if (Math.abs((ex * tx + ez * ty) / el) < 0.866) continue;
+        const den = dx * ez - dy * ex;
+        if (Math.abs(den) < 1e-9) continue;
+        const wx = ax - x, wz = az - y, t = (wx * ez - wz * ex) / den, q = (wx * dy - wz * dx) / den;
+        if (t > 1.5 && t < best && t <= max && q >= 0 && q <= 1) best = t;
+      }
+    }
+    return best;
+  };
+
   // =====================================================================================================
   // strips
   // =====================================================================================================
@@ -218,6 +257,8 @@ export function buildRoadMarks(f: CityFile, ground: GroundBuffers, tramLines: nu
     // measure every station
     const half = w / 2;
     const KL = new Float32Array(m), KR = new Float32Array(m), ok = new Uint8Array(m), openL = new Uint8Array(m), openR = new Uint8Array(m);
+    // (1 where that side ends at the midline with another carriageway, not at a kerb)
+    const midL = new Uint8Array(m), midR = new Uint8Array(m);
     // (beside a tram bed: the tarmac left of it reaches from the left kerb to BL, the tarmac right of it from BR to the right kerb)
     const BL = new Float32Array(m), BR = new Float32Array(m), bedded = new Uint8Array(m), base = new Uint8Array(m), free = new Uint8Array(m);
     let nOk = 0, nOpenL = 0, nOpenR = 0, nTram = 0, roomL = 0, roomR = 0;
@@ -227,6 +268,10 @@ export function buildRoadMarks(f: CityFile, ground: GroundBuffers, tramLines: nu
       const lim = half * 1.5 + 1.5;
       if (kr > lim) { kr = half + 0.3; openR[k] = 1; }
       if (kl > lim) { kl = half + 0.3; openL[k] = 1; }
+      // (halfway to another carriageway's centreline, where that comes before the kerb)
+      const cr = alongside(X[k], Z[k], rx, rz, TX[k], TZ[k], ri, kr * 2), cl = alongside(X[k], Z[k], -rx, -rz, TX[k], TZ[k], ri, kl * 2);
+      if (cr / 2 < kr) { kr = cr / 2; openR[k] = 1; midR[k] = 1; }
+      if (cl / 2 < kl) { kl = cl / 2; openL[k] = 1; midL[k] = 1; }
       KR[k] = kr; KL[k] = kl;
       const tram = tramWithin(X[k], Z[k], half + 1.2);
       if (tram) nTram++;
@@ -306,9 +351,12 @@ export function buildRoadMarks(f: CityFile, ground: GroundBuffers, tramLines: nu
       else if (twin || w >= 9) {
         // marked lanes with the cars' own lane in the middle of one: lines half a lane either side of it, and on
         L = LANE; lat0 = (twin ? lo * dir : 0) - LANE / 2;
-        // (a line is laid only where a lane is left between it and the cars parked at the kerb)
-        const margin = 4.7;
-        iLo = Math.ceil((-kl + margin - lat0) / L - 1e-6); iHi = Math.floor((kr - margin - lat0) / L + 1e-6);
+        // (a line is laid only where a lane is left between it and the cars parked at the kerb; on a side that ends
+        // at the midline with another carriageway, half a lane from it)
+        let mL = 0, mR = 0;
+        for (let k = 0; k < m; k++) if (ok[k]) { mL += midL[k]; mR += midR[k]; }
+        const marginL = mL > nOk / 2 ? LANE / 2 : 4.7, marginR = mR > nOk / 2 ? LANE / 2 : 4.7;
+        iLo = Math.ceil((-kl + marginL - lat0) / L - 1e-6); iHi = Math.floor((kr - marginR - lat0) / L + 1e-6);
       }
     }
     // (and only on a street with three stations that carry them: one or two would leave a stub of a dash)

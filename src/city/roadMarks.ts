@@ -94,6 +94,8 @@ export function groundAux(g: GroundBuffers): Uint8Array {
 const STEP = 3;          // metres between stations along a street
 const LANE = 3.2;        // marked lane width on wide carriageways
 const HALF_CAR = 0.93;
+/** the shortest run of a lane line (m) */
+const RUN_MIN = 30;
 
 export function buildRoadMarks(f: CityFile, ground: GroundBuffers, tramLines: number[][]): RoadMarks {
   const st = new Streets(f.graph);
@@ -336,8 +338,18 @@ export function buildRoadMarks(f: CityFile, ground: GroundBuffers, tramLines: nu
       return D;
     };
     const D = away((k) => !mode[k] || (k > 0 && !joinsMain(k)) || (k + 1 < m && !joinsMain(k + 1)));
+    // (lines run only where they carry on for RUN_MIN at least: a shorter run leaves a stub of a dash or two)
+    const lineOk = new Uint8Array(m);
+    let nLine = 0;
+    for (let k = 0; k < m; ) {
+      if (!ok[k]) { k++; continue; }
+      let e = k;
+      while (e + 1 < m && ok[e + 1]) e++;
+      if (U[e] - U[k] >= RUN_MIN) for (let q = k; q <= e; q++) { lineOk[q] = 1; nLine++; }
+      k = e + 1;
+    }
     // (lines stop at the nearest station that carries none)
-    const DL = away((k) => !ok[k]);
+    const DL = away((k) => !lineOk[k]);
     const D2 = away((k) => !ok2[k] || (k > 0 && !joinsSide(k)) || (k + 1 < m && !joinsSide(k + 1)));
 
     // the lines of this street: v = lat0 + i * L for i in [iLo, iHi] (none when iHi < iLo)
@@ -345,10 +357,13 @@ export function buildRoadMarks(f: CityFile, ground: GroundBuffers, tramLines: nu
     const kl = pick(KL), kr = pick(KR);
     let lat0 = 0, L = 1, iLo = 1, iHi = 0, solid = 0;
     const onTracks = nTram > m * 0.3;
+    // What is painted, by the street's class: lanes marked on the main streets (primary to tertiary); on the others
+    // only the centre line of a two-way street wide enough for a lane each way and its parking (7 m)
+    const main = cls <= 3;
     if (cls <= 4 && !onTracks) {
-      if (two) { if (w >= 5.6) { iLo = iHi = 0; solid = cls <= 3 && w >= 7.5 ? 1 : 0; } }
-      else if (twin && lo < LANE - 1e-3) { if (w >= 5.6) iLo = iHi = 0; }
-      else if (twin || w >= 9) {
+      if (two) { if (w >= 5.6 && (main || w >= 7)) { iLo = iHi = 0; solid = main && w >= 7.5 ? 1 : 0; } }
+      else if (twin && lo < LANE - 1e-3) { if (w >= 5.6 && main) iLo = iHi = 0; }
+      else if (main && (twin || w >= 9)) {
         // marked lanes with the cars' own lane in the middle of one: lines half a lane either side of it, and on
         L = LANE; lat0 = (twin ? lo * dir : 0) - LANE / 2;
         // (a line is laid only where a lane is left between it and the cars parked at the kerb; on a side that ends
@@ -359,8 +374,8 @@ export function buildRoadMarks(f: CityFile, ground: GroundBuffers, tramLines: nu
         iLo = Math.ceil((-kl + marginL - lat0) / L - 1e-6); iHi = Math.floor((kr - marginR - lat0) / L + 1e-6);
       }
     }
-    // (and only on a street with three stations that carry them: one or two would leave a stub of a dash)
-    if (nOk < 3) { iLo = 1; iHi = 0; }
+    // (and only on a street with a run that carries them)
+    if (nLine < 3) { iLo = 1; iHi = 0; }
     const lines = iHi >= iLo;
     // an edge line where no car can park between the lane and the kerb (main streets only)
     let edge = 0;

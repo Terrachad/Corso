@@ -204,6 +204,9 @@ const ENV = (globalThis as any).process?.env ?? {};
 const SOLID = ENV.SOLID !== '0', IN_WAY = ENV.IN_WAY !== '0';
 /** A/B switch: BACK_OFF=0: two cars standing in each other's way wait (see driveStep) */
 const BACK_OFF = ENV.BACK_OFF !== '0';
+/** A/B switch (on in the app): BOX_PATH=0: the junction-box rule counts every car standing in the box's middle that
+ *  is not going my way, as before 2026-12-15 (see driveStep, "the junction box") */
+const BOX_PATH = ENV.BOX_PATH !== '0';
 /** A/B switch (on in the app): TRAM_LOOK=0: a tram's path is watched 24 m ahead, whatever its speed (see the prediction) */
 const TRAM_LOOK = ENV.TRAM_LOOK !== '0';
 /** A/B switches (on in the app): TRAM_CLEAR=0: a ring that runs through a tram waits (see the ring breaker);
@@ -643,6 +646,18 @@ export class Traffic {
     return free;
   }
 
+  /** My outline, along route r's lane line from s0 to s1 (every metre), would overlap body b's somewhere. */
+  private meets(r: Route, s0: number, s1: number, b: Body) {
+    let hint = 0;
+    for (let s = Math.max(0, s0); s <= Math.min(r.length, s1); s += 1) {
+      hint = r.at(s, tmp, hint);
+      const px = tmp.x, py = tmp.y;
+      if ((px - b.x) ** 2 + (py - b.y) ** 2 > 49) continue;
+      if (carOverlap(px, py, headingAt(r, s, hint), b) > 0) return true;
+    }
+    return false;
+  }
+
   /** A body of the tram that `bodyId` belongs to lies within r m of (x, y). */
   private tramBy(bodyId: number, x: number, y: number, obstacles: Obstacles, r = ROOM_TRAM_BY) {
     const base = Math.floor(bodyId / 16) * 16;
@@ -893,6 +908,10 @@ export class Traffic {
           // spaced junctions each counted the other as in its box and waited for each other for good)
           if (o && (o.atLine || o.boxWait)) return;
           if (Math.cos(b.h - outH) > 0.7) return;       // on my way out, going my way: a queue
+          // (and only one my outline would meet on my way through the box: a car standing in the oncoming lane of the
+          // street I go on along is not across my way. Counted as such at Largo D'Ancona, the heads of the two queues
+          // of Corso Magenta each stood in its box and each waited on the other for good)
+          if (BOX_PATH && !this.meets(r, sj - 6, sj + 8, b)) return;
           boxBlocker = b.id;
         });
         if (boxBlocker) { gap = Math.max(0.1, entry); leadV = 0; waitingOnCar = true; blocker = boxBlocker; leadIsHero = boxBlocker < 1_000_000; }

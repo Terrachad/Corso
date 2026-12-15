@@ -178,6 +178,8 @@
   font-variation-settings: 'opsz' 14;
 }
 .v-next .c-figure span { min-width: 1.05em; }
+/* (the speed's digits stand against their unit: km/h never stands apart from its figure) */
+.v-next .c-figure [data-ref='speed'] { text-align: right; }
 .v-next .c-figure small { font: 500 var(--s-label)/1 var(--f-sans); letter-spacing: 0; color: var(--c-film-2); }
 /* reverse, on the speedo; the street's limit beside it in Drive (the car is no longer held to it) */
 .v-next .c-gear { margin-right: 6px; font-weight: 600; color: var(--c-signal); }
@@ -273,10 +275,10 @@
 .v-next .c-net.c-open .c-net-note { display: block; }
 
 .v-next .c-help {
-  position: fixed; z-index: 5; left: 50%; top: calc(var(--c-edge) + 62px); translate: -50% 0;
-  /* (as wide as its words, never wider than the window: a fixed box from the middle is only half the window wide,
-     and a line that would not wrap ran off its right edge) */
-  width: max-content; max-width: min(620px, calc(100vw - 2 * var(--c-edge)));
+  /* (centred between the window's edges, as wide as its words and never wider than the window: a line held to one
+     row from the middle of the window ran off its right edge) */
+  position: fixed; z-index: 5; left: var(--c-edge); right: var(--c-edge); top: calc(var(--c-edge) + 62px);
+  width: fit-content; max-width: 620px; margin-inline: auto;
   font: 400 var(--s-text)/1.4 var(--f-sans); color: var(--c-film); text-align: center; text-wrap: balance;
 }
 .v-next .c-help p { margin: 0; }
@@ -427,7 +429,7 @@
   .v-next.ready.show-brain .c-net { animation: c-arrive var(--t-open) var(--curve-open) both; }
   .v-next.show-brain .c-net .c-net-host { height: 336px; }
   .v-next.show-brain .c-net .c-net-note { display: block; }
-  .v-next .c-help { top: auto; bottom: 290px; left: var(--c-edge); right: 72px; translate: none; white-space: normal; text-align: left; }
+  .v-next .c-help { top: auto; bottom: 290px; left: var(--c-edge); right: 72px; width: auto; max-width: none; margin: 0; white-space: normal; text-align: left; }
   .v-next .c-keys { display: none; }
   .v-next .c-pad { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 10px; }
   .v-next .c-pad button {

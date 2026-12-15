@@ -209,6 +209,9 @@ const BACK_OFF = ENV.BACK_OFF !== '0';
 /** A/B switches (on in the app): CONT_HINT=0: a way on is matched to the car from its route's start, as before
  *  2026-12-15 (see continueTrip); END_REPLAN=0: a car standing at its trip's end keeps waiting for one (see update) */
 const CONT_HINT = ENV.CONT_HINT !== '0', END_REPLAN = ENV.END_REPLAN !== '0';
+/** A/B switch (on in the app): ONE_LANE_TRACK=0: a tram anywhere along a one-lane stretch holds a car at its start,
+ *  as before 2026-12-15 (see driveStep, the one-lane road) */
+const ONE_LANE_TRACK = ENV.ONE_LANE_TRACK !== '0';
 /** A/B switch (on in the app): BOX_PATH=0: the junction-box rule counts every car standing in the box's middle that
  *  is not going my way, as before 2026-12-15 (see driveStep, "the junction box") */
 const BOX_PATH = ENV.BOX_PATH !== '0';
@@ -664,6 +667,26 @@ export class Traffic {
     return free;
   }
 
+  /** Route r's lane line runs on a tram track (within 2.1 m of its centre, along it) somewhere from s0 to s1 (at most
+   *  300 m of it), as Streets.trackNear knows the tracks. */
+  private laneOnTrack(r: Route, s0: number, s1: number) {
+    const key = Math.round(s0);
+    let m = laneTrack.get(r);
+    if (!m) laneTrack.set(r, (m = new Map()));
+    let on = m.get(key);
+    if (on === undefined) {
+      on = false;
+      let hint = 0;
+      for (let s = s0; s <= Math.min(s1, s0 + 300) && !on; s += 3) {
+        hint = r.at(s, tmp, hint);
+        const tb = this.st.trackNear(tmp.x, tmp.y, 2.1);
+        if (!Number.isNaN(tb) && Math.abs(Math.cos(tb - headingAt(r, s, hint))) >= 0.82) on = true;
+      }
+      m.set(key, on);
+    }
+    return on;
+  }
+
   /** My outline, along route r's lane line from s0 to s1 (every metre), would overlap body b's somewhere. */
   private meets(r: Route, s0: number, s1: number, b: Body) {
     let hint = 0;
@@ -950,6 +973,9 @@ export class Traffic {
         let held = 0;
         obstacles.near(r.x[mi], r.y[mi], (s1 - s0) / 2 + 20, (b) => {
           if (held || b.id === c.id || (b.id >= PARKED_IDS && b.id < TRAM_IDS)) return;
+          // (a tram only where my lane runs on its tracks: beside them the two pass. A car stood 100 s and more at the
+          // start of a one-lane stretch of Corso Magenta for a tram 365 m off on the tracks beside its lane)
+          if (b.id >= TRAM_IDS && ONE_LANE_TRACK && !this.laneOnTrack(r, s0, s1)) return;
           r.project(b.x, b.y, q0, oneProj);
           if (Math.abs(oneProj.lat) > 2.5 || oneProj.s < s0 - 3 || oneProj.s > s1 + 20) return;
           if (Math.cos(b.h - headingAt(r, oneProj.s, oneProj.i)) > -0.3) return; // not coming the other way
@@ -1383,6 +1409,8 @@ export class Traffic {
 }
 
 const bufB = new Float64Array(26);
+/** per route: whether its lane runs on tram tracks along each one-lane stretch, by where the stretch begins */
+const laneTrack = new WeakMap<Route, Map<number, boolean>>();
 /** the ring breaker's trams and the cars they wait on (pairs of ids) */
 const TW = new Float64Array(16);
 /** inWay's outline centres along the lane (x, y, heading and distance on, at most 26) and along the arc steered now

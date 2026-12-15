@@ -486,7 +486,8 @@ export class World {
       }
     } else if (fate !== Fate.Driving) {
       this.stats.crashes++;
-      const collision = this.obstacles.overlaps(h.x, h.y, h.h, h.id) || (CRASH_OUTLINE && this.obstacles.outlineOverlapping(h.x, h.y, h.h, h.id) !== 0);
+      // (the car you drive is put back to touching what it hit: its rules say which it was)
+      const collision = this.mode === 'drive' ? this.manual.crashed === 'collision' : this.obstacles.overlaps(h.x, h.y, h.h, h.id) || (CRASH_OUTLINE && this.obstacles.outlineOverlapping(h.x, h.y, h.h, h.id) !== 0);
       this.emit({ type: 'crashed', reason: fate === Fate.RanSignal ? 'signal' : fate === Fate.Stalled ? 'stalled' : collision ? 'collision' : 'off-road' });
       this.hold = 1.4;
       this.holdAction = () => this.respawn();

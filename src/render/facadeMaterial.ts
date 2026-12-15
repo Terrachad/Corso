@@ -4,6 +4,7 @@ import type { PhotoSet } from './textures';
 import { LOOK, LOOK_TEX } from './look/lookKit';
 import { WALLS_PARS, WALLS_COLOR } from './look/wallsGlsl';
 import { STREAM_FADE } from './cityStream';
+import { ROAD } from './streetMaterial';
 
 type Uniforms = { uNight: { value: number }; uTime: { value: number }; uFocus: { value: THREE.Vector3 }; uCut: { value: number } };
 
@@ -99,6 +100,9 @@ export function facadeMaterial(u: Uniforms, inp: FacadeInputs) {
     s.uniforms.uSunDir = inp.sunDir;
     s.uniforms.uStreamFade = STREAM_FADE.uniform;
     s.uniforms.uBays = { value: bayTexture() };
+    // (a roof sees the whole sky, as the street does: in the shade it takes the street's share of the sky's light and
+    // the city's warm bounce, ROAD.uSkyFill. Lit as a wall, a roof in a tower's shadow read a flat olive-grey slab)
+    s.uniforms.uRoofFill = ROAD.uSkyFill;
     if (LOOK.walls) { s.uniforms.uBuildC = LOOK_TEX.buildingC; s.uniforms.uBuildN = LOOK_TEX.buildingN; s.uniforms.uGrime = LOOK_TEX.grime; if (LOOK.blind) s.uniforms.uSigns = inp.signs; }
     else {
       s.uniforms.uPlaster = inp.plaster.diff; s.uniforms.uPlasterN = inp.plaster.nor; s.uniforms.uPlasterA = inp.plaster.arm;
@@ -111,6 +115,8 @@ export function facadeMaterial(u: Uniforms, inp: FacadeInputs) {
       .replace('#include <common>', `#include <common>
         ${SHARED_PARS}
         uniform sampler2D uBays;
+        uniform vec3 uRoofFill;
+        float gRoof = 0.0;     // 1 on a roof: it takes the open sky's share
         ${LOOK.walls ? WALLS_PARS : 'uniform sampler2D uPlaster; uniform sampler2D uPlasterN; uniform sampler2D uPlasterA; uniform sampler2D uRoof; uniform sampler2D uRoofN; uniform sampler2D uRoofA;'}
         varying vec4 vFacade;
         varying vec4 vFac2;
@@ -477,6 +483,7 @@ export function facadeMaterial(u: Uniforms, inp: FacadeInputs) {
           gEmit += diffuseColor.rgb * vec3(1.0, 0.86, 0.68) * 0.15 * max(0.0, -dot(Nw.xz, sh)) * (1.0 - uNight) * (1.0 - cov);
         } else if (kind < 29.5) {
           // ---------------- roofs
+          gRoof = 1.0;
           vec2 c = vFacade.xy;
           float bseed = fract(vFacade.z * 7.31 + kind * 0.13);
           float weather = 0.84 + 0.22 * rnoise(vWorld.xz * 0.11 + bseed * 37.0) + 0.08 * (rnoise(vWorld.xz * 0.9) - 0.5);
@@ -512,7 +519,8 @@ export function facadeMaterial(u: Uniforms, inp: FacadeInputs) {
         }`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = clamp(gRough, 0.04, 1.0);')
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n metalnessFactor = gMetal;')
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += gEmit;');
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += gEmit;')
+      .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n reflectedLight.indirectDiffuse *= mix(vec3(1.0), uRoofFill, gRoof);');
   };
   m.customProgramCacheKey = () => 'facade-next-v1' + (LOOK.walls ? '-walls' : '') + (LOOK.blind ? '-blind' : '');
   return m;

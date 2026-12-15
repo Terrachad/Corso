@@ -216,6 +216,9 @@ const CONT_HINT = ENV.CONT_HINT !== '0', END_REPLAN = ENV.END_REPLAN !== '0';
 const ONE_LANE_TRACK = ENV.ONE_LANE_TRACK !== '0';
 /** A/B switch (on in the app): DETOUR=0: a car held for long keeps its way however long it waits (see detour) */
 const DETOUR = ENV.DETOUR !== '0';
+/** A/B switch (on in the app): ROAD_BODY=0: a car's way on is not checked for its body leaving the road, as before
+ *  2026-12-16 (see continueTrip) */
+const ROAD_BODY = ENV.ROAD_BODY !== '0';
 /** A/B switch (on in the app): TRAM_ACROSS=0: the ring breaker may ask a car in front of a tram, on its track, to back
  *  off for it, as before 2026-12-15 (see the ring breaker) */
 const TRAM_ACROSS = ENV.TRAM_ACROSS !== '0';
@@ -444,6 +447,9 @@ export class Traffic {
       // pieces run long)
       const i = nr.project(c.x, c.y, CONT_HINT ? nr.sampleAt(Math.max(0, c.progress - r.s[r.nodeSample[back]])) : 0, p);
       if (Math.abs(p.lat) > 1.5) { this.contFail.lat = (this.contFail.lat ?? 0) + 1; continue; }
+      // (and none whose way on puts the car's body off the road, as a fresh trip is refused: Route.offRoadAt, ahead of
+      // the car. Planned on unchecked, traffic took service-road turns that cut a house's corner)
+      if (ROAD_BODY && nr.offRoadAt.some((d) => d > p.s)) { this.contFail.road = (this.contFail.road ?? 0) + 1; continue; }
       this.contFail.ok = (this.contFail.ok ?? 0) + 1;
       c.route = nr; c.idx = i; c.idxF = i; c.progress = p.s;
       let stops = this.stopsOf.get(nr);
@@ -487,7 +493,7 @@ export class Traffic {
       if (nr.minRadius < 2.5) continue;
       const p = { s: 0, lat: 0, i: 0 };
       const i = nr.project(c.x, c.y, nr.sampleAt(Math.max(0, c.progress - r.s[r.nodeSample[back]])), p);
-      if (Math.abs(p.lat) > 1.5) continue;
+      if (Math.abs(p.lat) > 1.5 || (ROAD_BODY && nr.offRoadAt.some((d) => d > p.s))) continue;
       c.route = nr; c.idx = i; c.idxF = i; c.progress = p.s;
       // (the new way's next stretch clear of every body, or it is no way out)
       const w = this.inWay(c, obstacles);
@@ -517,6 +523,7 @@ export class Traffic {
       const p = { s: 0, lat: 0, i: 0 };
       const i = nr.project(c.x, c.y, 0, p);
       if (Math.abs(p.lat) > 2 || Math.cos(headingAt(nr, p.s, i) - c.car.h) < 0.5) continue;
+      if (ROAD_BODY && nr.offRoadAt.some((d) => d > p.s)) continue;
       c.route = nr; c.idx = i; c.idxF = i; c.progress = p.s; c.pathStamp = -1; c.nextTry = 0;
       let stops = this.stopsOf.get(nr);
       if (!stops) { stops = this.sig ? this.sig.stopsFor(nr) : []; this.stopsOf.set(nr, stops); }

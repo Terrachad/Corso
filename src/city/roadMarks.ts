@@ -118,8 +118,9 @@ export function simSurface(f: CityFile) {
 const STEP = 3;          // metres between stations along a street
 const LANE = 3.2;        // marked lane width on wide carriageways
 const HALF_CAR = 0.93;
-/** the shortest run of a lane line (m) */
-const RUN_MIN = 30;
+/** the shortest run of a lane line (m): two dashes and their gaps (a main street's ways run 20 to 60 m between
+ *  junctions, so a longer minimum left them bare) */
+const RUN_MIN = 15;
 
 export function buildRoadMarks(f: CityFile, ground: GroundBuffers, tramLines: number[][]): RoadMarks {
   // (the streets, the surface and the lights as the simulation has them: the same objects serve the marks)

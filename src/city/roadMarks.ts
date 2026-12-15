@@ -127,7 +127,7 @@ export function buildRoadMarks(f: CityFile, ground: GroundBuffers, tramLines: nu
   const nb = neighbours(st);
   const gm = new GroundMap(ground);
   const C = ground.color;
-  const stats: Record<string, number> = { stripKm: 0, tramStripKm: 0, tramStations: 0, beddedStations: 0, freeStations: 0, okBedded: 0, laneLineKm: 0, zebras: 0, zebraAtSignals: 0, zebraAtCrossings: 0, crossingNodes: 0, crossingNoRoom: 0, crossingOpen: 0, crossingTaken: 0, zebraSkew: 0, zebraOverStreet: 0, zebraOverlap: 0, zebraStacked: 0, stopTaken: 0, stopLines: 0, arrows: 0, busBoxes: 0, teeth: 0 };
+  const stats: Record<string, number> = { stripKm: 0, tramStripKm: 0, tramStations: 0, beddedStations: 0, freeStations: 0, okBedded: 0, laneLineKm: 0, zebras: 0, zebraAtSignals: 0, zebraAtCrossings: 0, crossingNodes: 0, crossingNoRoom: 0, crossingOpen: 0, crossingTaken: 0, zebraSkew: 0, zebraOverStreet: 0, zebraOverlap: 0, zebraStacked: 0, stopOffBed: 0, stopTaken: 0, stopLines: 0, arrows: 0, busBoxes: 0, teeth: 0 };
 
   /** exact distance to the kerb along a ray (the raster march finds the step, the outline the crossing) */
   const kerb = (x: number, y: number, dx: number, dy: number, max = 25) => { const d = road.ray(x, y, dx, dy, max); return d >= max ? max : Math.max(0, d - 0.25); };
@@ -537,8 +537,21 @@ export function buildRoadMarks(f: CityFile, ground: GroundBuffers, tramLines: nu
     const nominal = nominalOf(mo.m, mo.j);
     const s = section(mo.x, mo.y, mo.dx, mo.dy, nominal);
     if (s.open >= 2 || !road.isRoad(mo.x, mo.y)) return false;
-    const rx = -mo.dy, ry = mo.dx;
-    const from = mo.oneway ? -s.left + 0.25 : 0.12, to = s.right - 0.25;
+    const rx = -mo.dy, ry = mo.dx, own = roadOf(mo.m, mo.j);
+    // across the approach's own carriageway (its half of a two-way street; halfway to the centreline of another
+    // carriageway laid alongside in the same surface), and off any tram bed: where a bed lies across it, the line keeps
+    // to the side the cars' lane is on (the trams stop at their own lights)
+    const left = Math.min(s.left, alongside(mo.x, mo.y, -rx, -ry, mo.dx, mo.dy, own, s.left * 2) / 2);
+    const right = Math.min(s.right, alongside(mo.x, mo.y, rx, ry, mo.dx, mo.dy, own, s.right * 2) / 2);
+    let from = mo.oneway ? -left + (left < s.left ? 0.12 : 0.25) : 0.12, to = right - (right < s.right ? 0.12 : 0.25);
+    const bed = bedSpan(mo.x, mo.y, mo.dx, mo.dy, Math.max(s.left, s.right) + 1);
+    if (bed && bed[0] < to && bed[1] > from) {
+      const rd = roadOf(mo.m, mo.j), lane = rd >= 0 ? laneOffset(st.roadWidth[rd], st.roadTwoWay[rd] === 1 || st.keepsRight(mo.m, mo.j)) : 0;
+      const left: [number, number] = [from, bed[0] - 0.15], right: [number, number] = [bed[1] + 0.15, to];
+      const pick = lane >= right[0] ? right : lane <= left[1] ? left : right[1] - right[0] >= left[1] - left[0] ? right : left;
+      [from, to] = pick;
+      stats.stopOffBed++;
+    }
     if (to - from < 1.2) return false;
     const mid = (from + to) / 2, hw = (to - from) / 2;
     const cx = mo.x + rx * mid, cy = mo.y + ry * mid;

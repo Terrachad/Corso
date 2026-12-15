@@ -88,11 +88,12 @@ export class Stage {
   /**
    * (the redesign) The night's own light; review sessions move it from the console (stage.nightLevels). The moon's
    * strength, the city's glow given back by the sky (the hemisphere's), how many times that light the street lamps
-   * and the headlamps lay under themselves, and the lamps' light on its own on the darkest ground. With the day's sky
-   * gone from the night's environment (pickEnv) the sky's glow is the only fill a street away from its lamps has:
-   * 0.7, warm, for 0.38; and the lamps lay 24 times it, for 14, so their pools stand out of the dark.
+   * and the headlamps lay under themselves, the lamps' light on its own on the darkest ground, and the share of it
+   * the street's haze gives back a metre. With the day's sky gone from the night's environment (pickEnv) the sky's
+   * glow is the fill a street away from its lamps has: 0.6, warm. The moon is low, 0.08 for 0.34: at 0.34 it lit
+   * every front that faced it and the half of the roadway beside them evenly, a dusk in which no lamp's pool read.
    */
-  readonly nightLevels = { moon: 0.34, sky: 0.7, lamp: 24, head: 24, pool: 0.012 };
+  readonly nightLevels = { moon: 0.08, sky: 0.6, lamp: 30, head: 24, pool: 0.016, haze: 0.000025 };
   /**
    * The street's captures, one lit by the day and one by the night, each kept until the next of its kind: the night
    * uses its own and the day, and a change between them, the day's. (With one capture, the night's dark street lit
@@ -473,7 +474,7 @@ export class Stage {
       const atm = atm0!, c = new THREE.Color(L.sun);
       this.air.setSunAir(c.lerp(c.clone().multiply(c), 0.5), atm.sunAir * (SHAFTS ? 1 : 1.6) * d * L.sunIntensity / 7);
       this.air.setRays(RAYS ? atm.rays * d : 0);
-      this.air.setLampAir(NIGHT2 ? N.pool : 0, NIGHT2 ? 0.00004 : 0);
+      this.air.setLampAir(NIGHT2 ? N.pool : 0, NIGHT2 ? N.haze : 0);
       CITY_GLOW.value = NIGHT2 ? 1 : 0;
       this.air.setHeadlamps(this.headNow.copy(HEAD_LIGHT).multiplyScalar(NIGHT2 ? N.head * t : 0), NIGHT2 ? 0.0003 : 0);
       this.shafts = atm.shafts && t < 0.5;

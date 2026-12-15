@@ -53,7 +53,7 @@ export function makePool(st: Streets, names: string[], seed: number, n: number, 
   const p: Pool = { cells: new Map(), all: [] };
   const rng = new Rng(seed);
   for (let k = 0; p.all.length < n && k < n * 4; k++) {
-    const r = randomTrip(st, rng, names, { min: 250, max: 900, radius: 1900, bounds });
+    const r = randomTrip(st, rng, names, { min: 250, max: 900, radius: 1900, bounds, anyStart: true });
     if (r) poolAdd(p, r);
   }
   p.frozen = true;
@@ -318,7 +318,7 @@ export class Traffic {
       if (!r) {
         if (this.pool.frozen && t < 11) continue;
         if (this.searches.left <= 0) continue;
-        r = randomTrip(this.st, this.rng, this.names, { min: 250, max: 900, centerX: fx, centerY: fy, radius: this.bubble * 0.85, bounds: this.bounds, searches: this.searches, maxExpand: this.planCap });
+        r = randomTrip(this.st, this.rng, this.names, { min: 250, max: 900, centerX: fx, centerY: fy, radius: this.bubble * 0.85, bounds: this.bounds, searches: this.searches, maxExpand: this.planCap, anyStart: true });
         if (!r) continue;
         poolAdd(this.pool, r);
       }

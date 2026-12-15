@@ -124,6 +124,8 @@ export class TrafficCar implements Body {
   idx = 0;
   idxF = 0;
   progress = 0;
+  /** when this car last looked for another way on (Traffic's clock, see detour) */
+  detourAt = -Infinity;
   /** seconds standing at the end of its trip, with no way on planned (see update) */
   endFor = 0;
   /** seconds stopped in a row (used for junction priority and deadlock clearing) */
@@ -212,6 +214,8 @@ const CONT_HINT = ENV.CONT_HINT !== '0', END_REPLAN = ENV.END_REPLAN !== '0';
 /** A/B switch (on in the app): ONE_LANE_TRACK=0: a tram anywhere along a one-lane stretch holds a car at its start,
  *  as before 2026-12-15 (see driveStep, the one-lane road) */
 const ONE_LANE_TRACK = ENV.ONE_LANE_TRACK !== '0';
+/** A/B switch (on in the app): DETOUR=0: a car held for long keeps its way however long it waits (see detour) */
+const DETOUR = ENV.DETOUR !== '0';
 /** A/B switch (on in the app): TRAM_ACROSS=0: the ring breaker may ask a car in front of a tram, on its track, to back
  *  off for it, as before 2026-12-15 (see the ring breaker) */
 const TRAM_ACROSS = ENV.TRAM_ACROSS !== '0';
@@ -454,6 +458,52 @@ export class Traffic {
   }
 
   /** A fresh trip from the street nearest the car, if the car sits on its lane line. */
+  /**
+   * Another way on from the next junction ahead, one that leaves it by another street than the planned one and whose
+   * next stretch is clear (see inWay): true if the car takes it. A driver held for long at a junction by what will not
+   * move (a queue across the turn it wants, a tram's flank) goes on another way: at Largo D'Ancona a car turning off
+   * Corso Magenta waited on the queue standing across its turn, a tram stood behind it, and the street's cars behind the
+   * tram, for minutes.
+   */
+  private detour(c: TrafficCar, obstacles: Obstacles) {
+    const r = c.route, front = c.progress + CAR.length / 2;
+    const k = r.nodeAhead(front, 0);
+    if (k <= 0 || k >= r.nodes.length - 1 || r.s[r.nodeSample[k]] - front > 25) return false;
+    const from = r.nodes[k], prev = r.nodes[k - 1], planned = r.nodes[k + 1];
+    let back = Math.max(0, r.nodeAhead(c.progress, 0) - 1);
+    while (back > 0 && c.progress - r.s[r.nodeSample[back]] < 40) back--;
+    if (back >= k) return false;
+    const avoid = new Set([planned]);
+    const was = { route: r, idx: c.idx, idxF: c.idxF, progress: c.progress };
+    for (let t = 0; t < 4; t++) {
+      if (this.searches.left <= 0) return false;
+      const a = this.rng.range(0, Math.PI * 2), d = this.rng.range(250, 600);
+      const goal = this.st.nearest(this.st.x[from] + Math.cos(a) * d, this.st.y[from] + Math.sin(a) * d, 300, true);
+      if (goal < 0 || goal === from) continue;
+      this.searches.left--;
+      const tail = this.st.route(from, goal, prev, 4, avoid, this.planCap);
+      if (!tail || tail.length < 3 || tail[1] === planned) continue;
+      const nr = new Route(this.st, r.nodes.slice(back, k + 1).concat(tail.slice(1)), this.names);
+      if (nr.minRadius < 2.5) continue;
+      const p = { s: 0, lat: 0, i: 0 };
+      const i = nr.project(c.x, c.y, nr.sampleAt(Math.max(0, c.progress - r.s[r.nodeSample[back]])), p);
+      if (Math.abs(p.lat) > 1.5) continue;
+      c.route = nr; c.idx = i; c.idxF = i; c.progress = p.s;
+      // (the new way's next stretch clear of every body, or it is no way out)
+      const w = this.inWay(c, obstacles);
+      if (w.id && w.gap < 6) { c.route = was.route; c.idx = was.idx; c.idxF = was.idxF; c.progress = was.progress; continue; }
+      let stops = this.stopsOf.get(nr);
+      if (!stops) { stops = this.sig ? this.sig.stopsFor(nr) : []; this.stopsOf.set(nr, stops); }
+      c.stops.reset(stops, p.s - 1);
+      c.pathStamp = -1; c.cGap = Infinity; c.cBlocker = 0; c.nextTry = 0; c.planTries = 0;
+      this.detours++;
+      return true;
+    }
+    return false;
+  }
+  /** detours taken (see detour), for the audits */
+  detours = 0;
+
   private replanFrom(c: TrafficCar) {
     const n0 = this.st.nearest(c.x, c.y, 25);
     if (n0 < 0) return false;
@@ -1295,6 +1345,12 @@ export class Traffic {
           if (who) { who.roomFor = tram; who.roomLeft = 15; who.roomBacked = 0; who.roomMax = ROOM_MAX; who.roomAt = this.clock; }
         }
       }
+    }
+    // held for long at a junction by what will not move: another way on (see detour), every 10 s
+    if (DETOUR && c.stuck > 30 && waitingOnCar && !atLine && c.passFor <= 0 && c.giveWayFor <= 0 && c.roomLeft <= 0 && this.clock - c.detourAt > 10) {
+      const b = blocker, o = b >= 1_000_000 && b < PARKED_IDS ? this.byId.get(b) : undefined;
+      const still = b >= TRAM_IDS || (b > 0 && b < 1_000_000 && this.heroStill > 20) || (!!o && o.stuck > 20);
+      if (still) { c.detourAt = this.clock; this.detour(c, obstacles); }
     }
     // giving way to the network's car while it stands still (its way crosses mine, a merge, face to face) can last for
     // good: it may be waiting itself, for a tram or a queue that waits on me. A knot at Stazione Centrale stood for

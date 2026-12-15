@@ -11,7 +11,8 @@ import * as THREE from 'three';
 //    least, which put it in the wall when the wall stood nearer than that (a house behind the car on Viale Monte
 //    Grappa: the camera looked at a front over the car's roof).
 //  - Swung round: pulled in past half its distance, it turns round the car instead, up to 60 degrees, to the side the
-//    line runs clearest and keeping to the side it last took, until the line clears past 60% of its distance.
+//    line runs clearest and keeping to the side it last took, until the line clears past 60% of its distance; first
+//    where, pushed clear as below, it stands 2 m from every wall and sees the car (nearer on that line if need be).
 //  - Kept clear: from every wall that reaches within a metre of its height, the camera keeps 3.4 m on plan (a balcony
 //    or an awning stands 1.2 to 1.5 m out from its wall), pushed straight out from where it was nearest: in a street
 //    under 7 m wide it stands in the middle.
@@ -106,10 +107,23 @@ export class CameraClear {
       // (a swung line clear along its own path and 6 degrees either side: the car is 2 m wide, and a corner just off the
       // line hid it)
       const runAt = (a: number) => Math.min(runOf(Math.cos(a), Math.sin(a)), runOf(Math.cos(a + 0.1), Math.sin(a + 0.1)), runOf(Math.cos(a - 0.1), Math.sin(a - 0.1)));
+      // (where a swung camera ends, pushed clear of the walls beside it, it should stand 2 m from every wall and see the
+      // car over them: on Viale Monte Grappa a line threading the gap between two houses ended 0.9 m from a front. Tried
+      // at its run, then nearer, down to 4 m; a swing that ends so is taken first, one that does not only over pulling
+      // in, as before)
+      const reach = (a: number, r: number) => {
+        const c = Math.cos(a), s = Math.sin(a), vx = (dx * c - dz * s) / len, vz = (dx * s + dz * c) / len;
+        for (let q = r; q >= 4; q *= 0.8) {
+          const y = focus.y + rise * Math.max(q / len, 0.55);
+          this.keepClear(focus.x + vx * q, y, focus.z + vz * q, this.end);
+          if (this.end.room >= 2 && this.sees(focus, this.end.x, y, this.end.z)) return q;
+        }
+        return 0;
+      };
       let best = want + 4, turn = 0, run = 0;
       for (const a of SWING) {
-        const r = runAt(a);
-        const score = r - Math.abs(a) * 6 + (Math.sign(a) === this.side ? 3 : 0);
+        const r0 = runAt(a), q = reach(a, r0), r = q || r0;
+        const score = r - Math.abs(a) * 6 + (Math.sign(a) === this.side ? 3 : 0) + (q ? 6 : 0);
         if (score > best) { best = score; turn = a; run = r; }
       }
       if (turn) {
@@ -125,19 +139,51 @@ export class CameraClear {
       this.stats.pull = 1 - d / len;
     }
     // ---- kept clear of the walls beside it
-    let px = 0, pz = 0;
-    for (const i of this.near(out.x - CLEAR, out.z - CLEAR, out.x + CLEAR, out.z + CLEAR)) {
-      if (W[i * 5 + 4] < out.y - 1) continue;
+    this.keepClear(out.x, out.y, out.z, this.end);
+    out.x = this.end.x; out.z = this.end.z;
+    this.stats.push = this.end.push;
+    return want < len || this.swung || this.end.push > 0;
+  }
+
+  /** where a camera at (x, y, z) ends pushed clear of the walls beside it, how far it was pushed, and how near the
+   *  nearest wall standing at its height is then (m, up to CLEAR) */
+  private end = { x: 0, z: 0, push: 0, room: 0 };
+  private keepClear(x: number, y: number, z: number, o: { x: number; z: number; push: number; room: number }) {
+    const W = this.walls;
+    // (the distance on plan from (x, z) to wall i)
+    const dist = (i: number, x: number, z: number, q: { x: number; z: number }) => {
       const ax = W[i * 5], az = W[i * 5 + 1], ex = W[i * 5 + 2] - ax, ez = W[i * 5 + 3] - az, l2 = ex * ex + ez * ez;
-      const s = l2 > 0 ? Math.min(1, Math.max(0, ((out.x - ax) * ex + (out.z - az) * ez) / l2)) : 0;
-      const qx = out.x - ax - ex * s, qz = out.z - az - ez * s, d = Math.hypot(qx, qz);
+      const s = l2 > 0 ? Math.min(1, Math.max(0, ((x - ax) * ex + (z - az) * ez) / l2)) : 0;
+      q.x = x - ax - ex * s; q.z = z - az - ez * s;
+      return Math.hypot(q.x, q.z);
+    };
+    const q = { x: 0, z: 0 };
+    let px = 0, pz = 0;
+    for (const i of this.near(x - CLEAR, z - CLEAR, x + CLEAR, z + CLEAR)) {
+      if (W[i * 5 + 4] < y - 1) continue;
+      const d = dist(i, x, z, q);
       if (d >= CLEAR || d < 1e-4) continue;
-      px += (qx / d) * (CLEAR - d); pz += (qz / d) * (CLEAR - d);
+      px += (q.x / d) * (CLEAR - d); pz += (q.z / d) * (CLEAR - d);
     }
     const p = Math.hypot(px, pz);
     if (p > CLEAR) { px *= CLEAR / p; pz *= CLEAR / p; }
-    out.x += px; out.z += pz;
-    this.stats.push = Math.min(p, CLEAR);
-    return want < len || this.swung || p > 0;
+    o.x = x + px; o.z = z + pz; o.push = Math.min(p, CLEAR);
+    o.room = CLEAR;
+    for (const i of this.near(o.x - CLEAR, o.z - CLEAR, o.x + CLEAR, o.z + CLEAR)) if (W[i * 5 + 4] >= y - 1) o.room = Math.min(o.room, dist(i, o.x, o.z, q));
+  }
+
+  /** whether the line from the car to a camera at (x, y, z) passes over every wall in its way */
+  private sees(f: THREE.Vector3, x: number, y: number, z: number) {
+    const W = this.walls, rx = x - f.x, rz = z - f.z;
+    for (const i of this.near(f.x, f.z, x, z)) {
+      const ax = W[i * 5], az = W[i * 5 + 1], ex = W[i * 5 + 2] - ax, ez = W[i * 5 + 3] - az;
+      const den = rx * ez - rz * ex;
+      if (Math.abs(den) < 1e-9) continue;
+      const fx = ax - f.x, fz = az - f.z;
+      const t = (fx * ez - fz * ex) / den, u = (fx * rz - fz * rx) / den;
+      if (t <= 0.02 || t >= 1 || u < 0 || u > 1) continue;
+      if (f.y + (y - f.y) * t < W[i * 5 + 4] + 0.5) return false;
+    }
+    return true;
   }
 }

@@ -1392,8 +1392,10 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
           world.step(STEP);
           acc -= STEP;
           steps++;
-          // never let the simulation starve a frame; drop backlog instead of spiralling
-          if (performance.now() - t0 > 6 || steps > 120) { acc = 0; break; }
+          // never let the simulation starve a frame; drop backlog instead of spiralling. (Only the whole steps left are
+          // dropped: the part of a step already run keeps the cars drawn where they were, never snapped back a step,
+          // which beside the car you drive, drawn where it is now, showed as the traffic jumping)
+          if (performance.now() - t0 > 6 || steps > 120) { acc = Math.min(acc, STEP * 0.999); break; }
         }
       }
       perf.simMs += (performance.now() - t0 - perf.simMs) * 0.05;

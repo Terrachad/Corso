@@ -91,6 +91,8 @@ export class Route {
     const n = nodes.length;
     // per segment: direction, right normal, lane offset
     const ux: number[] = [], uy: number[] = [], len: number[] = [], lane: number[] = [];
+    // (the shift each piece's lane took to keep within its asphalt, NaN where the piece is too short to measure, and its road)
+    const fitShift: number[] = [], fitRoad: number[] = [];
     for (let i = 0; i + 1 < n; i++) {
       const a = nodes[i], b = nodes[i + 1];
       const road = streets.roadBetween(a, b);
@@ -108,6 +110,12 @@ export class Route {
         const sh = Math.min(1.6, w / 2 - 3.3);
         off = streets.roadBus[road] === 2 ? sh : -sh;
       }
+      // (within the asphalt the street has, not the width it is mapped with: see laneInAsphalt)
+      if (Number.isNaN(moved) && ROAD && LANE_FIT) {
+        const fit = laneInAsphalt(streets, a, b, off, road >= 0 && !!streets.roadDeck?.[road]);
+        fitShift.push(Number.isNaN(fit) ? NaN : fit - off); fitRoad.push(road);
+        if (!Number.isNaN(fit)) off = fit;
+      } else { fitShift.push(0); fitRoad.push(road); }
       lane.push(off);
       const nm = road >= 0 && streets.roadName[road] >= 0 ? names[streets.roadName[road]] : undefined;
       if (nm && seen[seen.length - 1] !== nm) seen.push(nm);
@@ -116,6 +124,15 @@ export class Route {
       ux.push(dx / l); uy.push(dy / l); len.push(l);
     }
     this.streets = seen;
+    // (a piece too short to measure takes the shift of the nearest measured piece of the same road, so a street's lane
+    // moves as one: moved on one piece and not the next, short one, the line stepped sideways right after a corner and
+    // bent under 3.5 m: Via Anselmo Ronchetti into Via Cerva, on 28 of 3,000 trips)
+    for (let i = 0; i < fitShift.length; i++) {
+      if (!Number.isNaN(fitShift[i])) continue;
+      let best = NaN, bd = Infinity;
+      for (const dir of [-1, 1]) for (let j = i + dir, d = 1; j >= 0 && j < fitShift.length && fitRoad[j] === fitRoad[i]; j += dir, d++) if (!Number.isNaN(fitShift[j])) { if (d < bd) { bd = d; best = fitShift[j]; } break; }
+      if (!Number.isNaN(best) && best) lane[i] += best;
+    }
     // the pieces on a deck (a raised road): the line is fitted, and its car tested, on the ground of its own level, so a
     // lane under a deck is never fitted onto the deck's surface above it, nor a deck's onto the street below
     const segDeck = new Uint8Array(Math.max(0, n - 1));
@@ -757,6 +774,52 @@ function simplify(x: number[], y: number[], tol: number): number[] {
   const out: number[] = [];
   for (let i = 0; i < n; i++) if (keep[i]) out.push(i);
   return out;
+}
+
+/** LANE_FIT=0: each piece's lane offset from the mapped width alone, as before (see laneInAsphalt) */
+const LANE_FIT = (globalThis as any).process?.env?.LANE_FIT !== '0';
+/**
+ * A piece's lane offset (m right of its centre line) kept within the asphalt it has. The offset comes from the width the
+ * street is mapped with, but that is not always the asphalt: the carriageways of a divided road carry the whole road's
+ * width (Via Vitruvio, Via Luigi Settembrini, Via Francesco Petrarca: 12.4-12.7 m each, with 3.6-4.4 m of asphalt right
+ * of the centre line), and service roads and alleys the 4.5 m given to any service road (Vicolo Giardino: 2.9 m
+ * between its houses). There the lane kept right of a road that is not there, the body stood over the kerb and the
+ * corners fitted to it clipped it. Measured across the piece's middle (at a third, half and two thirds, on the level it
+ * runs on), a lane kept right (or left, off a bus lane) comes back towards the centre line until the body keeps MARGIN
+ * from the kerb, never past it. A lane on its centre line stays there, and so does every lane where the asphalt has no
+ * room for the margin at all (the narrow lanes of the old city, Via Bagnera, Via Gian Giacomo Mora: moved there, their
+ * corners came out tighter). A lane moved off a tram track is left as it is.
+ * NaN: the piece is too short to measure (under 6 m: a stub at a junction), see the constructor.
+ */
+function laneInAsphalt(streets: Streets, a: number, b: number, off: number, deck: boolean) {
+  // (a lane on its centre line stays there: the rule moves only an offset kept from it)
+  if (!off) return 0;
+  const ux = streets.x[b] - streets.x[a], uy = streets.y[b] - streets.y[a], L = hyp(ux, uy);
+  if (L < 6) return NaN;
+  const hx = ux / L, hy = uy / L, nx = -hy, ny = hx, keep = CAR.width / 2 + Math.max(0.3, MARGIN);
+  LEVEL_VIEW.on = deck ? ON_DECK : ON_STREET;
+  // (how far the asphalt reaches from (x, y) along (dx, dy), to 12 m: half-metre steps, then a tenth)
+  const reach = (x: number, y: number, dx: number, dy: number) => {
+    let d = 0.5;
+    while (d <= 12 && LEVEL_VIEW.isRoad(x + dx * d, y + dy * d)) d += 0.5;
+    if (d > 12) return 12;
+    let e = d - 0.5;
+    while (e + 0.1 < d && LEVEL_VIEW.isRoad(x + dx * (e + 0.1), y + dy * (e + 0.1))) e += 0.1;
+    return e;
+  };
+  let right = Infinity, left = Infinity;
+  for (const t of [1 / 3, 1 / 2, 2 / 3]) {
+    const x = streets.x[a] + ux * t, y = streets.y[a] + uy * t;
+    if (!LEVEL_VIEW.isRoad(x, y)) continue; // (the centre line itself off the asphalt there: a passage, a gap)
+    // (only where the lane's body and its margin would reach past the asphalt: elsewhere the lane is as it was)
+    if (LEVEL_VIEW.isRoad(x + nx * (off + keep), y + ny * (off + keep)) && LEVEL_VIEW.isRoad(x - nx * (keep - off), y - ny * (keep - off))) continue;
+    right = Math.min(right, reach(x, y, nx, ny)); left = Math.min(left, reach(x, y, -nx, -ny));
+  }
+  if (right === Infinity) return off;
+  const hi = right - keep, lo = -(left - keep);
+  if (lo > hi) return off;
+  // (towards the centre line as far as the kerb needs, never past it)
+  return off > 0 ? Math.max(0, Math.min(off, hi)) : Math.min(0, Math.max(off, lo));
 }
 
 /**

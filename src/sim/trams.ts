@@ -280,19 +280,27 @@ export class Trams {
     if (!TRAM_KEEP_CLEAR) return s;
     const p = trackP;
     let hold = s;
-    for (let b = 1; b <= TRAM_LENGTH + 1; b += 1) {
-      const at = s - b * dir;
-      if (at < 0 || at > l.len) break;
-      this.point(l, at, p);
-      if (this.inBox(p.x, p.y, ctrl) < 0) continue;
-      // (the box from the tram's side: back to where it begins)
-      let e = at;
-      while (e - dir >= 0 && e - dir <= l.len) { this.point(l, e - dir, p); if (this.inBox(p.x, p.y, ctrl) < 0) break; e -= dir; }
-      hold = e - dir;
-      break;
+    // (again from there, as held before one junction its tail may lie across the next one back; three times at most,
+    // then the light's own line)
+    for (let round = 0; round < 3; round++) {
+      let next = hold;
+      for (let b = 1; b <= TRAM_LENGTH + 1; b += 1) {
+        const at = hold - b * dir;
+        if (at < 0 || at > l.len) break;
+        this.point(l, at, p);
+        if (this.inBox(p.x, p.y, ctrl) < 0) continue;
+        // (the box from the tram's side: back to where it begins)
+        let e = at;
+        while (e - dir >= 0 && e - dir <= l.len) { this.point(l, e - dir, p); if (this.inBox(p.x, p.y, ctrl) < 0) break; e -= dir; }
+        next = e - dir;
+        break;
+      }
+      if (next === hold) return hold;
+      hold = next;
     }
-    return hold;
+    return s;
   }
+
 
   /** None of the tram's body, its front `ahead` m on along its track and 35 m back from there, lies in a junction's
    *  box: on its line (carried on straight past the line's end ahead), or on its trail behind the line's start. */

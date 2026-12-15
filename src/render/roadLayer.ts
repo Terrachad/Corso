@@ -267,10 +267,12 @@ const PAINTED = /* glsl */ `
     vec2 uv = vec2((clamp(x / (2.0 * hw) + 0.5, 0.02, 0.98) + vB.x) / 8.0, clamp(y / hl, 0.0, 1.0));
     lay(paintTone(0.0, vXZ), texture2D(uGlyphs, uv).r * kept(vXZ, age - 0.12, px), 0.6);
   } else if (kind < 4.5) {
-    // a parking bay: a line on the traffic side, a tick at each end (half of it: the next bay draws the other half)
+    // a row of parking bays: a line on the traffic side, a tick at the end of every bay (vB.z apart; a lone bay with
+    // no pitch given has its two). The city repaints its blue lines often: less worn than the old white paint
     float xs = x * vB.y;
-    float line = max(cover(xs + hw - 0.07, 0.06, aaX), cover(abs(y) - hl, 0.06, aaY) * cover(xs + 0.15, hw - 0.15, aaX));
-    lay(paintTone(vB.x, vXZ), line * kept(vXZ, age - 0.05, px), 0.6);
+    float ty = vB.z > 0.5 ? (0.5 - abs(fract((y + hl) / vB.z) - 0.5)) * vB.z : abs(abs(y) - hl);
+    float line = max(cover(xs + hw - 0.07, 0.06, aaX) * cover(y, hl + 0.06, aaY), cover(ty, 0.06, aaY) * cover(xs + 0.15, hw - 0.15, aaX) * cover(y, hl + 0.06, aaY));
+    lay(paintTone(vB.x, vXZ), line * kept(vXZ, age - 0.18, px), 0.6);
   } else if (kind < 5.5) {
     // a bus stop: a yellow box at the kerb, zigzags at its ends, BUS in the middle
     float xs = x * vB.y;
@@ -343,7 +345,7 @@ export class RoadLayer {
     const stripMat = LOOK.decals
       ? baseMaterial('road-strip-v6-decals', STRIP, { uDecalC: LOOK_TEX.decalC }, DECAL_HEAD)
       : baseMaterial('road-strip-v6', STRIP);
-    this.paintMat = baseMaterial('road-paint-v5', PAINTED, { uGlyphs: { value: glyphAtlas(renderer) } }, 'uniform sampler2D uGlyphs;\n');
+    this.paintMat = baseMaterial('road-paint-v6', PAINTED, { uGlyphs: { value: glyphAtlas(renderer) } }, 'uniform sampler2D uGlyphs;\n');
     this.add(marks.strip, stripMat, -4.49);
     this.add(marks.paint, this.paintMat, -4.48);
     this.group.matrixAutoUpdate = false;
@@ -359,41 +361,76 @@ export class RoadLayer {
   }
 
   /**
-   * Bays for the simulation's parked cars (its layout, so every car stands in one): a bay per spot, and the empty
-   * bays between two cars of the same row. Blue (paid) on most streets, yellow (residents) or white on the rest.
-   * `kerbRay(x, z, dx, dz, max)`: distance to the kerb.
+   * Bays for the simulation's parked cars (its layout, so every car stands in one), laid by rows (see bayRows): each
+   * row one straight band along the kerb, a tick at the end of every bay. Blue (paid) on most streets, yellow
+   * (residents) or white on the rest. `kerbRay(x, z, dx, dz, max)`: distance to the kerb.
    */
   setBays(spots: { x: number; z: number; h: number }[], kerbRay: (x: number, z: number, dx: number, dz: number, max: number) => number) {
-    const PITCH = 5.06, HW = 1.05, mesh = new MarkMesh();
-    const cells = new Map<number, number[]>();
-    const key = (x: number, z: number) => (Math.floor(x / 8) + 4000) * 8000 + Math.floor(z / 8) + 4000;
-    spots.forEach((s, i) => { const k = key(s.x, s.z); let c = cells.get(k); if (!c) cells.set(k, (c = [])); c.push(i); });
-    const at = (x: number, z: number) => {
-      for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const q of cells.get(key(x + i * 8, z + j * 8)) ?? []) if (Math.hypot(spots[q].x - x, spots[q].z - z) < 0.6) return true;
-      return false;
-    };
+    const mesh = new MarkMesh();
+    const rows = bayRows(spots, kerbRay);
     let bays = 0;
-    for (const s of spots) {
-      // the row's own axis (cars are parked a degree or two off it, and face either way)
-      const dx = Math.cos(s.h), dz = Math.sin(s.h), rx = -dz, rz = dx;
-      const right = kerbRay(s.x, s.z, rx, rz, 4), left = kerbRay(s.x, s.z, -rx, -rz, 4);
-      const side = right <= left ? 1 : -1;
-      const tone = rand(Math.floor(s.x / 70) * 131 + Math.floor(s.z / 70) * 17 + 5);
+    rows.forEach((r, n) => {
+      const tone = rand(Math.floor(r.x0 / 70) * 131 + Math.floor(r.z0 / 70) * 17 + 5);
       const colour = tone < 0.64 ? 1 : tone < 0.86 ? 2 : 0;
-      const lay = (x: number, z: number) => { mesh.quad(x + rx * side * 0.09, z + rz * side * 0.09, dx, dz, HW, -PITCH / 2, PITCH / 2, [PAINT.bay, HW, PITCH / 2, Math.floor(rand(bays * 13 + 7) * 1024) / 1024], [colour, side, 0, 0]); bays++; };
-      lay(s.x, s.z);
-      // empty bays up to the next car of the row, one or two pitches on
-      for (const dir of [1, -1]) {
-        if (at(s.x + dx * dir * PITCH, s.z + dz * dir * PITCH)) continue;
-        for (const gap of [2, 3]) {
-          if (!at(s.x + dx * dir * PITCH * gap, s.z + dz * dir * PITCH * gap)) continue;
-          // (laid once, from the car at the lower end)
-          if (dir > 0) for (let q = 1; q < gap; q++) lay(s.x + dx * PITCH * q, s.z + dz * PITCH * q);
-          break;
-        }
-      }
-    }
+      // (the band runs 8 cm past its end ticks, so that they are drawn whole)
+      mesh.quad(r.x + r.rx * r.side * 0.09, r.z + r.rz * r.side * 0.09, r.dx, r.dz, BAY_HW, -r.hl - 0.08, r.hl + 0.08, [PAINT.bay, BAY_HW, r.hl, Math.floor(rand(n * 13 + 7) * 1024) / 1024], [colour, r.side, BAY_PITCH, 0]);
+      bays += r.n;
+    });
     this.add(mesh.out(), this.paintMat, -4.47);
     this.stats.bays = bays;
+    this.stats.bayRows = rows.length;
   }
+}
+
+/** a parking bay's length along the kerb (a parked car and the gap the layout leaves, src/sim/parking.ts) and half its width */
+export const BAY_PITCH = 5.06, BAY_HW = 1.05;
+
+/**
+ * The rows of bays the parked cars stand in. Cars whose bays lie in line along one kerb (parallel within 3.5 degrees,
+ * within half a metre of one line, at most two empty bays apart) are one row; the row's line runs through their
+ * mean, along the line between its end cars (each car stands a degree or two off the kerb, so a bay laid along each
+ * car's own heading met its neighbours askew), and its bays are laid end to end from the first car to the last, the
+ * empty ones between included. `side`: which side of the row's direction the kerb is on.
+ */
+export function bayRows(spots: { x: number; z: number; h: number }[], kerbRay: (x: number, z: number, dx: number, dz: number, max: number) => number) {
+  const P = BAY_PITCH;
+  // each car's axis, one way along (cars face either way)
+  const ax = spots.map((s) => { let dx = Math.cos(s.h), dz = Math.sin(s.h); if (dx < -1e-9 || (Math.abs(dx) <= 1e-9 && dz < 0)) { dx = -dx; dz = -dz; } return [dx, dz]; });
+  const cells = new Map<number, number[]>();
+  const key = (x: number, z: number) => (Math.floor(x / 16) + 4000) * 8000 + Math.floor(z / 16) + 4000;
+  spots.forEach((s, i) => { const k = key(s.x, s.z); let c = cells.get(k); if (!c) cells.set(k, (c = [])); c.push(i); });
+  const parent = spots.map((_, i) => i);
+  const find = (i: number): number => { while (parent[i] !== i) { parent[i] = parent[parent[i]]; i = parent[i]; } return i; };
+  spots.forEach((s, i) => {
+    const [dx, dz] = ax[i];
+    for (let gi = -1; gi <= 1; gi++) for (let gj = -1; gj <= 1; gj++) for (const j of cells.get(key(s.x + gi * 16, s.z + gj * 16)) ?? []) {
+      if (j <= i) continue;
+      const o = spots[j], ex = o.x - s.x, ez = o.z - s.z;
+      if (Math.abs(dx * ax[j][1] - dz * ax[j][0]) > 0.061) continue;
+      if (Math.abs(ex * -dz + ez * dx) > 0.5 || Math.abs(ex * dx + ez * dz) > 3 * P + 0.6) continue;
+      parent[find(j)] = find(i);
+    }
+  });
+  const groups = new Map<number, number[]>();
+  spots.forEach((_, i) => { const r = find(i); let g = groups.get(r); if (!g) groups.set(r, (g = [])); g.push(i); });
+  const rows: { x: number; z: number; dx: number; dz: number; rx: number; rz: number; hl: number; n: number; side: number; x0: number; z0: number }[] = [];
+  for (const g of groups.values()) {
+    // the row's direction: from its first car to its last along the first car's axis (or that axis, for one car)
+    const [fx, fz] = ax[g[0]];
+    g.sort((a, b) => (spots[a].x - spots[b].x) * fx + (spots[a].z - spots[b].z) * fz);
+    const A = spots[g[0]], B = spots[g[g.length - 1]];
+    let dx = fx, dz = fz;
+    const L = Math.hypot(B.x - A.x, B.z - A.z);
+    if (L > P * 0.9) { dx = (B.x - A.x) / L; dz = (B.z - A.z) / L; }
+    let mx = 0, mz = 0;
+    for (const i of g) { mx += spots[i].x; mz += spots[i].z; }
+    mx /= g.length; mz /= g.length;
+    let lo = Infinity, hi = -Infinity;
+    for (const i of g) { const t = (spots[i].x - mx) * dx + (spots[i].z - mz) * dz; lo = Math.min(lo, t); hi = Math.max(hi, t); }
+    const n = Math.max(1, Math.round((hi - lo) / P) + 1), mid = (lo + hi) / 2;
+    const x = mx + dx * mid, z = mz + dz * mid, rx = -dz, rz = dx;
+    const right = kerbRay(x, z, rx, rz, 4), left = kerbRay(x, z, -rx, -rz, 4);
+    rows.push({ x, z, dx, dz, rx, rz, hl: (n * P) / 2, n, side: right <= left ? 1 : -1, x0: A.x, z0: A.z });
+  }
+  return rows;
 }

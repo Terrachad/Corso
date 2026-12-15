@@ -1861,7 +1861,8 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
    * ([x, y, dx, dy]) starts it there, stopped (`dest`: on the way to the landmark of that name); `clear` takes the
    * traffic off the streets first. A key row with a fourth value of 1 is timed from the moment the car first reaches
    * `mark` km/h. `bot` drives the virtual pad along the route at up to `kmh`, slowing for the bends (from `from`
-   * seconds on). `watch` adds the nearest traffic car as drawn: [id, x, z, heading, outlines overlapping (0/1)].
+   * seconds on). `watch` adds the nearest traffic car as drawn: [id, x, z, heading, outlines overlapping (0/1)], then
+   * the simulation's time and the part of a step drawn ahead of it.
    */
   let probeHeard: ((e: WorldEvent) => void) | null = null;
   world.on((e) => probeHeard?.(e));
@@ -1948,6 +1949,8 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
           const tx = k.px + (k.x - k.px) * al, tz = k.py + (k.y - k.py) * al, th = lerpAngle(k.ph, k.h, al);
           row.push(best.id, r3(tx), r3(tz), r3(th), boxesOverlap(hero.position.x, hero.position.z, -hero.rotation.y, tx, tz, th) ? 1 : 0);
         } else row.push(0, 0, 0, 0, 0);
+        // (the simulation's clock and how far into its next step the frame is drawn)
+        row.push(r3(world.time), r3(acc));
       }
       rows.push(row);
       if (t < o.seconds) { requestAnimationFrame(tick); return; }

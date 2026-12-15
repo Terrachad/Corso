@@ -544,6 +544,7 @@ export const WALLS_COLOR = /* glsl */ `#include <color_fragment>
     gEmit += diffuseColor.rgb * vec3(1.0, 0.86, 0.68) * 0.15 * max(0.0, -dot(Nw.xz, sh)) * (1.0 - uNight) * (1.0 - cov);
   } else if (kind < 29.5) {
     // ---------------- roofs
+    gRoof = kind < 23.5 ? 1.0 : 0.0;
     vec2 c = vFacade.xy;
     float bseed = fract(vFacade.z * 7.31 + kind * 0.13);
     // (value noise read finer than about two pixels only beats against them: each scale gives way to its mean

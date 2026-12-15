@@ -783,8 +783,10 @@ export function buildPavement(f: CityFile, tramLines: number[][], crossings: num
   return { pave: pv, kerb: kb, bed: trackBed(tramLines).mesh.out(), gutter: { position: gp.out(), alpha: ga.out(), index: gi.out() }, stats: { paveTris: pv.index.length / 3, kerbTris: kb.index.length / 3 } };
 }
 
-/** the tram bed's half-width; half the widest gap between two beds that is paved over; a rail's groove band (centre, half-width) */
-const BED_HW = 1.5, BED_CLOSE = 1.0, RAIL_OFF = 0.7225, RAIL_HW = 0.0775;
+/** the tram bed's half-width; half the widest gap between two beds that is paved over; the band left open for a rail,
+ *  its groove and its head as the ground draws them (0.67 to 0.7775 m from the track's centre, src/city/build.worker.ts:
+ *  a wider band bared the ground's own paving beside every rail, and twice over where two rails cross) */
+const BED_HW = 1.5, BED_CLOSE = 1.0, RAIL_OFF = 0.7238, RAIL_HW = 0.0558;
 
 /**
  * One track as one line: the map draws a track in pieces that end where another begins (a way per block). Where

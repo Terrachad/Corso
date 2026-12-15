@@ -294,8 +294,11 @@ export function buildRoadMarks(f: CityFile, ground: GroundBuffers, tramLines: nu
       const rx = -TZ[k], rz = TX[k];
       let kr = kerb(X[k], Z[k], rx, rz), kl = kerb(X[k], Z[k], -rx, -rz);
       const lim = half * 1.5 + 1.5;
-      if (kr > lim) { kr = half + 0.3; openR[k] = 1; }
-      if (kl > lim) { kl = half + 0.3; openL[k] = 1; }
+      // (no kerb found either side: an open square, where nothing is laid; a side that ends at a midline is open too,
+      // but the strip is laid up to it)
+      const farR = kr > lim, farL = kl > lim;
+      if (farR) { kr = half + 0.3; openR[k] = 1; }
+      if (farL) { kl = half + 0.3; openL[k] = 1; }
       // (halfway to another carriageway's centreline, where that comes before the kerb)
       const cr = alongside(X[k], Z[k], rx, rz, TX[k], TZ[k], ri, kr * 2), cl = alongside(X[k], Z[k], -rx, -rz, TX[k], TZ[k], ri, kl * 2);
       if (cr / 2 < kr) { kr = cr / 2; openR[k] = 1; midR[k] = 1; }
@@ -303,7 +306,7 @@ export function buildRoadMarks(f: CityFile, ground: GroundBuffers, tramLines: nu
       KR[k] = kr; KL[k] = kl;
       const tram = tramWithin(X[k], Z[k], half + 1.2);
       if (tram) nTram++;
-      base[k] = !sharp[k] && kr > 0.9 && kl > 0.9 && !(openL[k] && openR[k]) && boxDistance(X[k], Z[k]) > 0 ? 1 : 0;
+      base[k] = !sharp[k] && kr > 0.9 && kl > 0.9 && !(farL && farR) && boxDistance(X[k], Z[k]) > 0 ? 1 : 0;
       const span = bedSpan(X[k], Z[k], TX[k], TZ[k], Math.max(kl, kr));
       if (span && span[0] < kr && span[1] > -kl) {
         bedded[k] = 1; BL[k] = span[0]; BR[k] = span[1];

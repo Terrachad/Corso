@@ -820,7 +820,7 @@ export class Traffic {
       car.x = car.px = x0; car.y = car.py = y0; car.h = car.ph = h0; car.v = 0;
       // backing off into the car behind: not a metre backed, and that car makes room in turn, as a queue backs off from
       // its head (a car with a car behind it could never back off, and the knot it should have opened stood)
-      if (c.backStep > 0) {
+      if (c.backStep > 0 && ROOM_CASCADE) {
         if (c.roomLeft > 0) c.roomBacked -= c.backStep; else c.backed -= c.backStep;
         const o = ROOM_CASCADE && undo >= 1_000_000 && undo < PARKED_IDS ? this.byId.get(undo) : undefined;
         if (o && o.roomLeft <= 0 && o.giveWayFor <= 0) { o.roomFor = c.id; o.roomLeft = 10; o.roomBacked = 0; o.roomMax = 3; }

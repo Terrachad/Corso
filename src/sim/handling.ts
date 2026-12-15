@@ -41,6 +41,8 @@ export const HAND = {
    *  grip runs out at a full stick or key may turn the wheels (rad): in town, and from 100 km/h on, where a car past
    *  its front grip answers a full stick with a slow sway */
   lock: 0.58, rack: 5, margin: 0.095, marginFast: 0.05,
+  /** the rack's response time (s) at a standstill, and added per m/s */
+  rackT: 0.03, rackTv: 0.0015,
   /** below `kin0` m/s the car moves as a rolling (kinematic) bicycle; from `kin1` on as the dynamic one */
   kin0: 1.5, kin1: 3.2,
   sub: 1 / 240,
@@ -184,8 +186,8 @@ export class Handling {
     const slide = smooth(0.4 * PEAK_R, PEAK_R, slipR);
     const trail = blend * (1 - Math.abs(steer)) * (0.3 + 0.55 * slide) * clamp(front, -0.3, 0.3);
     const target = steer * lock + trail;
-    // (the rack answers in about 45 ms at walking pace and a little slower at speed, as a driver's hands do)
-    const want = (target - this.delta) / (0.045 + 0.0025 * au);
+    // (the rack answers in about 30 ms at walking pace and a little slower at speed, as a driver's hands do)
+    const want = (target - this.delta) / (H.rackT + H.rackTv * au);
     this.delta += clamp(want, -H.rack, H.rack) * dt;
     this.delta = clamp(this.delta, -H.lock, H.lock);
     const d = this.delta;
@@ -340,6 +342,11 @@ export class Sway {
   }
 }
 
+/** the key curves' rates: turn-in (per second) at walking pace, from `townTo` m/s on and on the open road, the return
+ *  to centre, and the shaping (0: none; more: a short tap is a smaller correction). A 0.15 s tap at 50 km/h is a
+ *  0.4 g nudge, a hold reaches 90% of the turn in under 0.4 s */
+export const KEYS = { townIn: 8, townTo: 9, fastIn: 4.2, openIn: 4, back: 11, shape: 0.2 };
+
 /**
  * Keys and touch buttons are on or off; these ramps turn them into the wheel and pedals a driver's hands and feet
  * would give: the wheel turns in quickly at walking pace and more gently at speed (a tap is a correction, a hold
@@ -351,13 +358,14 @@ export class KeyCurves {
   private hand = 0;
   update(dt: number, left: boolean, right: boolean, gasOn: boolean, brakeOn: boolean, speed: number) {
     const want = (right ? 1 : 0) - (left ? 1 : 0), v = Math.abs(speed);
-    // in town the wheel is all there in an eighth of a second; at 50 km/h in about 0.4 s, at 100 in half a second
-    const town = smooth(2, 14, v), open = smooth(14, 28, v);
-    const turnIn = 8 - 5.6 * town - 0.5 * open, back = 11;
+    // at walking pace the wheel is all there in an eighth of a second; at 50 km/h in under a quarter, at 100 in under
+    // a third (the car's own yaw then takes its time: a tap is a nudge, a hold a turn)
+    const town = smooth(2, KEYS.townTo, v), open = smooth(14, 28, v);
+    const turnIn = KEYS.townIn + (KEYS.fastIn - KEYS.townIn) * town + (KEYS.openIn - KEYS.fastIn) * open, back = KEYS.back;
     const rate = want === 0 ? back : Math.sign(want) !== Math.sign(this.hand) && this.hand !== 0 ? back + turnIn : turnIn;
     this.hand += clamp(want - this.hand, -rate * dt, rate * dt);
     // (shaped: a short tap is a small correction, a hold the full turn)
-    const p = 1 + 0.35 * town + 0.15 * open;
+    const p = 1 + KEYS.shape * (town + open);
     this.steer = Math.sign(this.hand) * Math.abs(this.hand) ** p;
     this.gas += clamp((gasOn ? 1 : 0) - this.gas, -12 * dt, 8 * dt);
     this.brake += clamp((brakeOn ? 1 : 0) - this.brake, -12 * dt, 9 * dt);

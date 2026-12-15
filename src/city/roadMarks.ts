@@ -15,6 +15,8 @@ import type { GroundBuffers } from './build.worker';
 import { Streets } from '../sim/streets';
 import { Surface } from '../sim/surface';
 import { Signals } from '../sim/signals';
+import { Trams } from '../sim/trams';
+import { deckMouths } from './decks';
 import { laneOffset } from '../sim/route';
 import { neighbours, canDrive, type Mouth } from './streetRules';
 import { GroundMap } from './groundMap';
@@ -91,6 +93,28 @@ export function groundAux(g: GroundBuffers): Uint8Array {
   return out;
 }
 
+/**
+ * The traffic lights as the simulation has them (src/sim/world.ts: World, then setTrams): its streets and its surface,
+ * its Signals, then its trams told to obey them, which lights whatever the simulation lights for the trams. The stop
+ * lines, arrows and zebras at the lights are laid from these, so they follow the simulation's lights as they change.
+ */
+export function simSignals(f: CityFile, lines: number[][], st = new Streets(f.graph), surface = simSurface(f)) {
+  const sig = new Signals(st, f.furniture, surface);
+  st.markTramEdges(lines);
+  const trams = new Trams(lines, 1, 1);
+  trams.orient(st);
+  const tk = trams.tracks();
+  st.markTramLanes(tk.lines, tk.way);
+  trams.obeySignals(sig);
+  return { sig, st, surface };
+}
+/** the simulation's surface: the asphalt, with the decks' mouths */
+export function simSurface(f: CityFile) {
+  const surface = new Surface(f.asphalt);
+  deckMouths(surface, f.graph);
+  return surface;
+}
+
 const STEP = 3;          // metres between stations along a street
 const LANE = 3.2;        // marked lane width on wide carriageways
 const HALF_CAR = 0.93;
@@ -98,10 +122,8 @@ const HALF_CAR = 0.93;
 const RUN_MIN = 30;
 
 export function buildRoadMarks(f: CityFile, ground: GroundBuffers, tramLines: number[][]): RoadMarks {
-  const st = new Streets(f.graph);
-  st.markTramEdges(tramLines);
-  const road = new Surface({ coords: f.asphalt.coords, rings: f.asphalt.rings });
-  const sig = new Signals(st, f.furniture, road);
+  // (the streets, the surface and the lights as the simulation has them: the same objects serve the marks)
+  const { sig, st, surface: road } = simSignals(f, tramLines);
   const nb = neighbours(st);
   const gm = new GroundMap(ground);
   const C = ground.color;
@@ -154,6 +176,9 @@ export function buildRoadMarks(f: CityFile, ground: GroundBuffers, tramLines: nu
 
   // ---- junction boxes: every node where three or more streets meet, with the widest street through it
   const N = f.graph.nodes, R = f.graph.roads;
+  /** the roads in a tunnel or on a deck: nothing is painted for them (it would lie on the ground over or under them) */
+  const offGround = new Set<number>();
+  for (let i = 0, r = 0; i < R.length; r++) { if (R[i + 2] & (32 | 2048)) offGround.add(r); i += 5 + R[i + 4]; }
   const maxW = new Float32Array(st.count);
   for (let i = 0; i < R.length; ) {
     const n = R[i + 4], w = R[i + 1] / 10;
@@ -443,8 +468,8 @@ export function buildRoadMarks(f: CityFile, ground: GroundBuffers, tramLines: nu
   /** (in steps of 1/1024: the shader rounds it back after interpolation) */
   const seedOf = () => Math.floor(rand(seedN++ * 31) * 1024) / 1024;
   const crossings: number[] = [];
-  const zebra = (x: number, y: number, dx: number, dy: number, nominal: number, why: 'signal' | 'crossing') => {
-    if (!road.isRoad(x, y)) return false;
+  const zebra = (x: number, y: number, dx: number, dy: number, nominal: number, why: 'signal' | 'crossing', own: number) => {
+    if (offGround.has(own) || !road.isRoad(x, y)) return false;
     const s = section(x, y, dx, dy, nominal);
     if (s.open >= 2) { if (why === 'crossing') stats.crossingOpen++; return false; }
     if (s.right + s.left < 2.6) { if (why === 'crossing') stats.crossingNoRoom++; return false; }
@@ -458,7 +483,7 @@ export function buildRoadMarks(f: CityFile, ground: GroundBuffers, tramLines: nu
   };
   const stopLine = (mo: Mouth, solidLine = true) => {
     const len = Math.hypot(st.x[mo.j] - st.x[mo.m], st.y[mo.j] - st.y[mo.m]);
-    if (len < 8) return false;
+    if (len < 8 || offGround.has(roadOf(mo.m, mo.j))) return false;
     const nominal = nominalOf(mo.m, mo.j);
     const s = section(mo.x, mo.y, mo.dx, mo.dy, nominal);
     if (s.open >= 2 || !road.isRoad(mo.x, mo.y)) return false;
@@ -473,7 +498,7 @@ export function buildRoadMarks(f: CityFile, ground: GroundBuffers, tramLines: nu
   /** arrows on an approach, 6 m back from its stop line, one per marked lane of its own direction */
   const arrows = (mo: Mouth) => {
     const rd = roadOf(mo.m, mo.j);
-    if (rd < 0 || st.roadClass[rd] > 4) return;
+    if (rd < 0 || st.roadClass[rd] > 4 || offGround.has(rd)) return;
     let S = 0, Lf = 0, Rt = 0;
     for (const n of nb[mo.j]) {
       if (n === mo.m || !canDrive(st, mo.j, n)) continue;
@@ -504,7 +529,7 @@ export function buildRoadMarks(f: CityFile, ground: GroundBuffers, tramLines: nu
     const nominal = nominalOf(a.m, a.j);
     for (const t of [3.0, 2.3, 3.8]) {
       if (a.t - t < 1) continue;
-      if (zebra(a.x + a.dx * t, a.y + a.dy * t, a.dx, a.dy, nominal, 'signal')) { done.add(`${a.m}>${a.j}`); stats.zebraAtSignals++; break; }
+      if (zebra(a.x + a.dx * t, a.y + a.dy * t, a.dx, a.dy, nominal, 'signal', roadOf(a.m, a.j))) { done.add(`${a.m}>${a.j}`); stats.zebraAtSignals++; break; }
     }
     if (lined) arrows(a);
   }
@@ -542,7 +567,7 @@ export function buildRoadMarks(f: CityFile, ground: GroundBuffers, tramLines: nu
       const x = st.x[n] + ax * sft, y = st.y[n] + ay * sft;
       const s = section(x, y, dx, dy, nominal);
       if (s.open >= 2 || s.right + s.left > nominal * 1.35 + 3) continue;
-      if (zebra(x, y, dx, dy, nominal, 'crossing')) { ok = true; break; }
+      if (zebra(x, y, dx, dy, nominal, 'crossing', roadOf(a, n))) { ok = true; break; }
       break;
     }
     if (ok) { stats.zebraAtCrossings++; if (j >= 0) done.add(`${mPrev}>${j}`); }
@@ -568,7 +593,7 @@ export function buildRoadMarks(f: CityFile, ground: GroundBuffers, tramLines: nu
     }
     if (bsg < 0) continue;
     const a = st.segA[bsg], b = st.segB[bsg], rd = st.segRoad[bsg];
-    if (st.roadTunnel[rd] || st.roadClass[rd] > 4) continue;
+    if (st.roadTunnel[rd] || offGround.has(rd) || st.roadClass[rd] > 4) continue;
     const l = Math.hypot(st.x[b] - st.x[a], st.y[b] - st.y[a]) || 1;
     let ux = (st.x[b] - st.x[a]) / l, uz = (st.y[b] - st.y[a]) / l;
     const cx = st.x[a] + (st.x[b] - st.x[a]) * bt, cz = st.y[a] + (st.y[b] - st.y[a]) * bt;

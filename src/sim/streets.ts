@@ -14,6 +14,8 @@ export interface GraphSource { nodes: number[]; roads: number[]; bans?: number[]
 
 const enum Flag { Oneway = 1, Reverse = 2 }
 
+/** A/B switch: TWIN_LANES=0 leaves a two-way street's lanes where moving one off an oncoming track put them (see twinLanes) */
+const TWIN_LANES = (globalThis as any).process?.env?.TWIN_LANES !== '0';
 /** A/B switch for the audits: one-way tram streets keep their lane right (TRAM_LANES=0 turns it off) */
 const TRAM_LANES = (globalThis as any).process?.env?.TRAM_LANES === '1'; // off: measured worse (more tram brushes, longer waits)
 
@@ -454,6 +456,8 @@ export class Streets {
   markTramLanes(lines: { x: ArrayLike<number>; y: ArrayLike<number> }[], way: ArrayLike<number>) {
     this.tramLane = new Float32Array(this.adj.length).fill(NaN);
     const CELL = 10, grid = new Map<number, number[]>();
+    // (kept: the trips and the road rules ask where the tracks run, see trackNear)
+    this.trackLines = lines; this.trackGrid = grid;
     const key = (x: number, y: number) => (Math.floor(x / CELL) + 5000) * 10000 + Math.floor(y / CELL) + 5000;
     lines.forEach((l, li) => {
       for (let k = 0; k + 1 < l.x.length; k++) {
@@ -466,6 +470,8 @@ export class Streets {
       }
     });
     const SEP = 2.2;
+    // (where each edge's oncoming track lies, offset right of its centre line, for the twin lanes below)
+    const trackOf = new Float32Array(this.adj.length).fill(NaN);
     for (let a = 0; a < this.count; a++) for (let e = this.off[a]; e < this.off[a + 1]; e++) {
       const b = this.adj[e], r = this.edgeRoad[e], W = this.roadWidth[r];
       const ux = this.x[b] - this.x[a], uy = this.y[b] - this.y[a], l = hyp(ux, uy);
@@ -502,8 +508,107 @@ export class Streets {
       // to the side of the track the lane is on (on it: the side with more street)
       const side = lane > track + 0.05 ? 1 : lane < track - 0.05 ? -1 : track <= 0 ? 1 : -1;
       const want = Math.max(-room, Math.min(room, track + side * SEP));
-      if (Math.abs(want - track) > Math.abs(lane - track) + 0.3) this.tramLane[e] = want;
+      if (Math.abs(want - track) > Math.abs(lane - track) + 0.3) { this.tramLane[e] = want; trackOf[e] = track; }
     }
+    if (TWIN_LANES) this.twinLanes(trackOf);
+  }
+
+  /**
+   * The two lanes of a two-way street, one of them moved off an oncoming track, kept a car's width apart: in a 6.5 m
+   * piece of Largo Paolo D'Ancona the lane moved off the track came to 1.5 m from the oncoming lane, every car met the
+   * next coming the other way nose to nose, and with the trams waiting on them the square stood in knots for minutes
+   * (tools/audit/junction-watch.ts). The other lane moves out to its kerb edge first, then the moved one back towards
+   * its track, never closer than a tram's half width and a car's (2.13 m); where the street has no room for both,
+   * they stay.
+   */
+  private twinLanes(trackOf: Float32Array) {
+    const NEED = 2.05, CLEAR = 2.13;
+    for (let a = 0; a < this.count; a++) for (let e = this.off[a]; e < this.off[a + 1]; e++) {
+      const b = this.adj[e];
+      if (b < a) continue;
+      let f = -1;
+      for (let q = this.off[b]; q < this.off[b + 1]; q++) if (this.adj[q] === a) f = q;
+      if (f < 0 || (Number.isNaN(this.tramLane[e]) && Number.isNaN(this.tramLane[f]))) continue;
+      const r = this.edgeRoad[e], W = this.roadWidth[r], room = W / 2 - 1.1;
+      const laneOf = (x: number, p: number, q: number) => (Number.isNaN(this.tramLane[x]) ? laneOffset(W, this.roadTwoWay[r] || this.keepsRight(p, q)) : this.tramLane[x]);
+      // (in e's frame: e's lane at P, f's at Q; each edge's track there at T, T2)
+      let P = laneOf(e, a, b), Q = -laneOf(f, b, a);
+      if (P - Q >= NEED || P < Q) continue;
+      const T = trackOf[e], T2 = Number.isNaN(trackOf[f]) ? NaN : -trackOf[f];
+      const okP = (x: number) => Math.abs(x) <= room + 1e-6 && (Number.isNaN(T) || Math.abs(x - T) >= CLEAR);
+      const okQ = (x: number) => Math.abs(x) <= room + 1e-6 && (Number.isNaN(T2) || Math.abs(x - T2) >= CLEAR);
+      const moveP = () => { let p = Math.min(room, Q + NEED); while (p > P && !okP(p)) p -= 0.05; if (p > P && okP(p)) P = p; };
+      const moveQ = () => { let q = Math.max(-room, P - NEED); while (q < Q && !okQ(q)) q += 0.05; if (q < Q && okQ(q)) Q = q; };
+      // (the lane with no track beside it first)
+      if (Number.isNaN(T)) { moveP(); if (P - Q < NEED) moveQ(); } else { moveQ(); if (P - Q < NEED) moveP(); }
+      if (P - Q < NEED - 0.02) continue;
+      this.tramLane[e] = P; this.tramLane[f] = -Q;
+    }
+  }
+
+  /** the tram tracks (as markTramLanes was given them) in 10 m cells of (line, piece) pairs; none until then */
+  private trackLines: { x: ArrayLike<number>; y: ArrayLike<number> }[] = [];
+  private trackGrid: Map<number, number[]> | null = null;
+
+  /** The heading (rad) of the tram track nearest (x, y) within r m of its centre line, or NaN (no track, or no tracks
+   *  marked: markTramLanes). A car's centre within 2.1 m of it stands in a 2.4 m tram's way. */
+  trackNear(x: number, y: number, r = 2.1) {
+    const g = this.trackGrid;
+    if (!g) return NaN;
+    let best = r, h = NaN;
+    const cx = Math.floor(x / 10), cy = Math.floor(y / 10), reach = Math.ceil(r / 10);
+    for (let gx = cx - reach; gx <= cx + reach; gx++) for (let gy = cy - reach; gy <= cy + reach; gy++) {
+      const c = g.get((gx + 5000) * 10000 + gy + 5000);
+      if (!c) continue;
+      for (let n = 0; n < c.length; n += 2) {
+        const L = this.trackLines[c[n]], k = c[n + 1];
+        const vx = L.x[k + 1] - L.x[k], vy = L.y[k + 1] - L.y[k], m2 = vx * vx + vy * vy;
+        if (m2 < 1e-4) continue;
+        const t = Math.max(0, Math.min(1, ((x - L.x[k]) * vx + (y - L.y[k]) * vy) / m2));
+        const d = hyp(L.x[k] + vx * t - x, L.y[k] + vy * t - y);
+        if (d < best) { best = d; h = Math.atan2(vy, vx); }
+      }
+    }
+    return h;
+  }
+
+  /** per node: how far its junction's box reaches from it (m; 0 where fewer than three streets meet), see boxReach */
+  private reach: Float32Array | null = null;
+  /**
+   * How far the box of the junction at node j reaches from it (m), from the streets alone: along each street in, the
+   * half width of every other street across it (wider the more skewed it crosses) and 3 m more, at most the street
+   * piece's length and 14 m; 0 where fewer than three streets meet. (Within 0.5 m of the reach measured on the
+   * asphalt, Signals.boxRadius, at 93% of the junctions, and further out at most of the rest.)
+   */
+  boxReach(j: number) {
+    if (!this.reach) {
+      const nb: number[][] = Array.from({ length: this.count }, () => []);
+      for (let i = 0; i < this.segA.length; i++) {
+        const a = this.segA[i], b = this.segB[i];
+        if (a === b) continue;
+        if (!nb[a].includes(b)) nb[a].push(b);
+        if (!nb[b].includes(a)) nb[b].push(a);
+      }
+      this.reach = new Float32Array(this.count);
+      for (let v = 0; v < this.count; v++) {
+        if (nb[v].length < 3) continue;
+        let R = 3;
+        for (const m of nb[v]) {
+          const am = Math.atan2(this.y[m] - this.y[v], this.x[m] - this.x[v]);
+          let t = 0;
+          for (const o of nb[v]) {
+            if (o === m) continue;
+            const ro = this.roadBetween(o, v);
+            if (ro < 0) continue;
+            const sn = Math.max(0.35, Math.abs(Math.sin(Math.atan2(this.y[o] - this.y[v], this.x[o] - this.x[v]) - am)));
+            t = Math.max(t, this.roadWidth[ro] / 2 / sn);
+          }
+          R = Math.max(R, Math.min(hyp(this.x[m] - this.x[v], this.y[m] - this.y[v]) - 0.3, t + 3));
+        }
+        this.reach[v] = Math.min(14, R);
+      }
+    }
+    return this.reach[j];
   }
 
   /** The car lane of a → b (offset right of the centre line, m) where it is moved off an oncoming track, or NaN. */

@@ -7,6 +7,7 @@
 // 3. No signs, different road classes: the minor road gives way.
 // 4. Same class, no signs: a car turning left gives way to oncoming traffic, otherwise the car from the right goes.
 // 5. Otherwise (rings, merges, the same way): no rule here (traffic decides by who arrives first, as before).
+// 6. A car crossing a tram track gives way to the tram, unless the lights keep them apart (tramGiveWays).
 import type { Route } from './route';
 import type { Streets } from './streets';
 import type { Signals } from './signals';
@@ -18,6 +19,10 @@ export const RULES = ENV.RULES !== '0';
 
 /** a turn sharper than this (rad, about 35 degrees) to the left is a left turn */
 const LEFT = -0.6;
+/** TRAM_GIVEWAY=0: the give-way input knows no trams, as before 2026-12-15 (see tramGiveWays) */
+const TRAM_GIVEWAY = ENV.TRAM_GIVEWAY !== '0';
+/** a way crosses a track when their headings lie more than 35 degrees apart (and less than 145) */
+const ACROSS = 0.82;
 
 export interface Way { j: number; m: number; o: number; inX: number; inY: number; outX: number; outY: number; turn: number }
 
@@ -80,13 +85,54 @@ function inOf(st: Streets) {
   return l;
 }
 
+/**
+ * 6. Trams: a car crossing a tram track gives way to the tram, unless lights keep the two apart. Where the route
+ *    crosses a track (its heading more than 35 degrees off the track's), with no light at the junction there, or with
+ *    one but the car coming in along the tracks and turning across them (the trams beside it have its green: the
+ *    lights give a tram the group of the cars along its tracks, Signals.tramGroup), the route node at the crossing is a
+ *    give-way. 53% of the training trips met a crossing with no rule or on the same green, and the give-way input never
+ *    warned of one (tools/audit/simworld-trams.ts). Marks the nodes in y.
+ */
+function tramGiveWays(st: Streets, sig: Signals, r: Route, y: Uint8Array) {
+  const p = { x: 0, y: 0 }, q = { x: 0, y: 0 };
+  let inRun = false;
+  for (let d = 1; d < r.length - 1; d += 1) {
+    r.at(d, p);
+    const tb = st.trackNear(p.x, p.y, 2.1);
+    if (Number.isNaN(tb)) { inRun = false; continue; }
+    // the route's heading here (over 2 m), against the track's
+    r.at(d + 1, q);
+    const h = Math.atan2(q.y - p.y, q.x - p.x);
+    if (Math.abs(Math.cos(h - tb)) >= ACROSS) { inRun = false; continue; }
+    if (inRun) continue;
+    inRun = true;
+    // the node at the crossing: the one nearest 2 m past it, within 15 m before and 8 m after
+    let k = -1, bd = Infinity;
+    for (let n = Math.max(1, r.nodeAhead(d - 15, 0)); n < r.nodes.length - 1; n++) {
+      const sn = r.s[r.nodeSample[n]];
+      if (sn > d + 8) break;
+      if (sn >= d - 15 && Math.abs(sn - d - 2) < bd) { bd = Math.abs(sn - d - 2); k = n; }
+    }
+    if (k < 0 || y[k]) continue;
+    // lights there: any route node within 15 m of the crossing governed by a controller
+    let lit = false;
+    for (let n = Math.max(1, k - 6); n < Math.min(r.nodes.length - 1, k + 6); n++) if (Math.abs(r.s[r.nodeSample[n]] - d) < 15 && sig.junctionCtrl.has(r.nodes[n])) lit = true;
+    // ... and the car came in along the tracks (12 m before the crossing): a turn across them on the trams' green
+    r.at(Math.max(0, d - 12), q);
+    r.at(Math.max(0, d - 10), p);
+    const hin = Math.atan2(p.y - q.y, p.x - q.x);
+    if (!lit || Math.abs(Math.cos(hin - tb)) >= ACROSS) y[k] = 1;
+  }
+}
+
 const tmpW: Way = { j: 0, m: 0, o: 0, inX: 0, inY: 0, outX: 0, outY: 0, turn: 0 };
 const otherW: Way = { j: 0, m: 0, o: 0, inX: 0, inY: 0, outX: 0, outY: 0, turn: 0 };
 const yieldCache = new WeakMap<Route, Uint8Array>();
 
 /**
  * Per route node: 1 where a car on this route must give way to some other way into the junction (the sat-nav knows the
- * signs and the road classes): rules 1-4 against every other street coming in, that one going straight on.
+ * signs and the road classes): rules 1-4 against every other street coming in, that one going straight on; and rule 6,
+ * the tram crossings (tramGiveWays).
  */
 export function mustGiveWay(st: Streets, sig: Signals, r: Route): Uint8Array {
   let y = yieldCache.get(r);
@@ -108,6 +154,7 @@ export function mustGiveWay(st: Streets, sig: Signals, r: Route): Uint8Array {
       if (priority(st, sig, tmpW, otherW) < 0) { y[k] = 1; break; }
     }
   }
+  if (TRAM_GIVEWAY) tramGiveWays(st, sig, r, y);
   yieldCache.set(r, y);
   return y;
 }

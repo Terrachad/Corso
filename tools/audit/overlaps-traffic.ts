@@ -111,7 +111,11 @@ for (const seed of SEEDS) {
     a = lm[seed % lm.length]; b = lm[(seed * 7 + 3) % lm.length];
     for (let k = 1; Math.hypot(a.x - b.x, a.y - b.y) < 500 && k < lm.length; k++) b = lm[(seed * 7 + 3 + k) % lm.length];
   }
+  // START=next: as the app opens at ?v=next (src/main.ts): trams 180 m apart, two route searches a step, and after the
+  // first trip is set the car put on the bastione (HERO_START), 1.1 km from the Castello (tools/audit/start-knots.ts)
+  if (process.env.START === 'next') { if (w.trams) w.trams.headway = 180; w.traffic.planBudget = 2; }
   w.begin(a, b);
+  if (process.env.START === 'next') w.placeHero(-634, -1160, -0.23, 0.97);
   // AT=x,y[,dx,dy]: the network's car put on the street there (as the app's Place does) after AT_T s, traffic scattered
   // round it (in the page: hold, step to AT_T, world.placeHero and world.traffic.scatter, as tools/audit/_at.ts)
   const atT = Number(process.env.AT_T ?? 0);
@@ -164,10 +168,15 @@ for (const seed of SEEDS) {
     g.n++; g.t1 = w.time;
   };
   const steps = Math.round((MIN * 60) / STEP);
+  // (the network's own: the distance it drove and its incidents by reason)
+  let heroM = 0;
+  const why = {};
+  w.on((e) => { if (e.type === 'crashed') why[e.reason] = (why[e.reason] ?? 0) + 1; });
   let tScatter = 0;
   for (let k = 0; k < steps; k++) {
     if (!placed && w.time >= atT - 1e-6) place();
     w.step(STEP);
+    if (w.hero.fate === Fate.Driving) heroM += w.hero.v * STEP;
     const t = w.time;
     totals.steps++;
     // ---- the bodies drawn: the network's car, traffic, tram modules, parked cars (all as rectangles)
@@ -314,7 +323,7 @@ for (const seed of SEEDS) {
   for (const e of open.values()) eps.push(e);
   for (const g of openD.values()) epsD.push(g);
   for (const g of gRuns.values()) guardRuns.push(g);
-  console.log(`seed ${seed}: ${MIN} min, ${eps.filter((e) => e.seed === seed && e.max >= DEPTH).length} overlaps (>= ${DEPTH} m), hero crashes ${w.stats.crashes}${T.guarded ? `, steps undone (would have driven into): ${JSON.stringify(T.guarded)}` : ''}`);
+  console.log(`seed ${seed}: ${MIN} min, ${eps.filter((e) => e.seed === seed && e.max >= DEPTH).length} overlaps (>= ${DEPTH} m), hero crashes ${w.stats.crashes} ${JSON.stringify(why)} in ${(heroM / 1000).toFixed(1)} km${T.guarded ? `, steps undone (would have driven into): ${JSON.stringify(T.guarded)}` : ''}`);
   for (const [k, n] of Object.entries(T.guarded ?? {})) guardedAll[k] = (guardedAll[k] ?? 0) + n;
 }
 

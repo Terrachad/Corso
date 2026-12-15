@@ -70,7 +70,7 @@ const PLINTH_STONE: [number, number, number] = [176, 166, 150];
 const ARCH_STONE: [number, number, number] = [234, 228, 214], PAVILION_STONE: [number, number, number] = [230, 220, 200];
 const COPPER_GREEN: [number, number, number] = [92, 108, 96];
 /** a road island's top, in the tone of the pavements' poured asphalt (src/render/cityNext.ts) */
-const ISLAND_PAVE: [number, number, number] = [108, 104, 99];
+const ISLAND_PAVE: [number, number, number] = [128, 123, 116];
 
 interface Prep {
   bi: number; h: number; mh: number; kind: number; flags: number;

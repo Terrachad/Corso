@@ -10,6 +10,7 @@ import ClipperLib from 'clipper-lib';
 import earcut from 'earcut';
 import type { CityFile } from './data';
 import { F32, U8, U32, offsetRing, signedArea, type Ring } from './geomUtil';
+import { Surface } from '../sim/surface';
 
 export const KERB_H = 0.15;
 const KERB_W = 0.3;
@@ -780,7 +781,79 @@ export function buildPavement(f: CityFile, tramLines: number[][], crossings: num
     }
   }
   const pv = pave.out(), kb = kerb.out();
-  return { pave: pv, kerb: kb, bed: trackBed(tramLines).mesh.out(), gutter: { position: gp.out(), alpha: ga.out(), index: gi.out() }, stats: { paveTris: pv.index.length / 3, kerbTris: kb.index.length / 3 } };
+  const flat = trackBed(tramLines).mesh;
+  squareBands(f, flat, onTrack);
+  return { pave: pv, kerb: kb, bed: flat.out(), gutter: { position: gp.out(), alpha: ga.out(), index: gi.out() }, stats: { paveTris: pv.index.length / 3, kerbTris: kb.index.length / 3 } };
+}
+
+/** a square's stone band: its width (m), and how near the roadway an edge may run and still take one (there the kerb is) */
+const BAND_W = 0.25, BAND_ROAD = 0.6;
+
+/**
+ * Where a square's paving meets other ground (a footway, a lawn, the plain ground), a band of granite 25 cm wide
+ * laid flat along the paving's edge, as Milan's piazzas change paving at a stone band and not at a bare seam: without
+ * it each patch of paving read as a decal laid on the ground. The paving as seen is the squares less what the ground
+ * paints over them (footways, parks, water, pitches, gardens, the roadway and the pavements); along the roadway the
+ * kerb is the edge, and on a tram bed the bed's stone is, and no band is laid. Each piece of the band carries the metres along its edge, so the shading joints
+ * the stones every metre (kind 3, a kerb's top). Laid into `mesh` (the flat layer that also carries the tram bed).
+ */
+function squareBands(f: CityFile, mesh: Mesh, onBed: (ax: number, az: number, bx: number, bz: number) => boolean) {
+  const C = ClipperLib;
+  const A = f.areas;
+  const of = (kinds: number[]) => {
+    const out: Pt[][] = [];
+    let idx = 0;
+    for (let i = 0; i < A.rings.length; ) {
+      const st = A.rings[i], ol = A.rings[i + 1], hc = A.rings[i + 2];
+      const lens = [ol, ...A.rings.slice(i + 3, i + 3 + hc)];
+      i += 3 + hc;
+      if (!kinds.includes(A.kind[idx++])) continue;
+      let s0 = st;
+      for (const len of lens) { const r: Pt[] = []; for (let k = 0; k < len; k++) r.push({ X: A.coords[(s0 + k) * 2], Y: A.coords[(s0 + k) * 2 + 1] }); out.push(r); s0 += len; }
+    }
+    return out;
+  };
+  const less = (subj: Pt[][], clip: Pt[][]) => {
+    if (!subj.length || !clip.length) return subj;
+    const c = new C.Clipper();
+    c.AddPaths(subj, C.PolyType.ptSubject, true);
+    c.AddPaths(clip, C.PolyType.ptClip, true);
+    const out = new C.Paths();
+    c.Execute(C.ClipType.ctDifference, out, C.PolyFillType.pftEvenOdd, C.PolyFillType.pftEvenOdd);
+    return out as Pt[][];
+  };
+  // (each layer the ground paints after the squares, taken away in turn: under one even-odd fill two that overlap
+  // would cancel)
+  let seen = of([0]);
+  for (const cover of [of([4]), of([1]), of([5]), of([2]), f.footways ? paths(f.footways.coords, f.footways.rings) : [], paths(f.sidewalk.coords, f.sidewalk.rings), paths(f.asphalt.coords, f.asphalt.rings)]) seen = less(seen, cover);
+  const road = new Surface({ coords: f.asphalt.coords, rings: f.asphalt.rings });
+  for (const ring of seen) {
+    const n = ring.length;
+    if (n < 3 || Math.abs(C.Clipper.Area(ring)) < 400) continue; // (under 4 m2: a sliver)
+    // the band lies on the paving's side of each edge: to the left of every edge, an outer ring wound one way and a
+    // hole the other
+    const inward = 1;
+    let along = 0;
+    for (let k = 0; k < n; k++) {
+      const a = ring[k], b = ring[(k + 1) % n];
+      const ax = a.X / 10, az = a.Y / 10, bx = b.X / 10, bz = b.Y / 10, len = Math.hypot(bx - ax, bz - az);
+      if (len < 0.05) continue;
+      const nx = (-(bz - az) / len) * inward, nz = ((bx - ax) / len) * inward;
+      // (not along the roadway: just beyond the edge, away from the paving, it starts)
+      const mx = (ax + bx) / 2 - nx * BAND_ROAD, mz = (az + bz) / 2 - nz * BAND_ROAD;
+      if (!road.isRoad(mx, mz) && !onBed(ax, az, bx, bz)) {
+        const q = [[ax, az], [bx, bz], [bx + nx * BAND_W, bz + nz * BAND_W], [ax + nx * BAND_W, az + nz * BAND_W]].map((p) => p.map(Math.fround));
+        const uv = [[along, 0], [along + len, 0], [along + len, BAND_W], [along, BAND_W]];
+        const i = q.map((p, m) => mesh.v(p[0], 0.0045, p[1], 0, 1, 0, uv[m][0], uv[m][1], 3));
+        for (const [t0, t1, t2] of [[0, 1, 2], [0, 2, 3]]) {
+          const cross = (q[t1][1] - q[t0][1]) * (q[t2][0] - q[t0][0]) - (q[t1][0] - q[t0][0]) * (q[t2][1] - q[t0][1]);
+          if (Math.abs(cross) < 1e-5) continue;
+          if (cross > 0) mesh.idx.p3(i[t0], i[t1], i[t2]); else mesh.idx.p3(i[t0], i[t2], i[t1]);
+        }
+      }
+      along += len;
+    }
+  }
 }
 
 /** the tram bed's half-width; half the widest gap between two beds that is paved over; the band left open for a rail,

@@ -143,19 +143,28 @@ export function tramOverhead(lines: number[][], raster: Raster, taken: [number, 
   const held: number[][] = lines.map(() => []);
   const holdAt = (n: number, x: number, z: number) => { const p = pieces[n]; held[p.line].push(p.along + Math.max(0, Math.min(p.len, (x - p.ax) * p.ux + (z - p.az) * p.uz))); };
   /** a span hung: from its head (pole or facade) to the contact wire at (px, pz), droppers to the wires it crosses */
+  /** a span hung: from its head (pole or facade) to the contact wire at (px, pz), droppers to the wires it crosses.
+   *  It hangs as a sagging wire does, a curve sampled every 3 m or so, its sag a fortieth of its length (a few
+   *  centimetres on a short span, 30 cm on a cross-span over two tracks). Returns its height `at` a share of the way
+   *  from the head */
   const hang = (hx: number, hy: number, hz: number, px: number, pz: number, over: [number, number, number][], own: number) => {
-    const mx = (hx + px) / 2, mz = (hz + pz) / 2, my = (HEAD + WIRE) / 2 - 0.22;
-    seg.push(hx, hy, hz, mx, my, mz, mx, my, mz, px, WIRE + 0.05, pz);
-    for (const [n, s] of over) {
-      // (the span's height where it passes over that wire, along its two straight pieces)
-      const y = s <= 0.5 ? hy + (my - hy) * (s / 0.5) : my + (WIRE + 0.05 - my) * ((s - 0.5) / 0.5);
-      const x = hx + (px - hx) * s, z = hz + (pz - hz) * s;
+    // (no deeper than a quarter of its fall from the head, so that it never dips below the wire it holds)
+    const ey = WIRE + 0.05, L = Math.hypot(px - hx, pz - hz), sag = Math.min((hy - ey) / 4, Math.max(0.08, L / 40));
+    const yAt = (t: number) => hy + (ey - hy) * t - 4 * sag * t * (1 - t);
+    const n = Math.max(2, Math.ceil(L / 3));
+    for (let k = 0; k < n; k++) {
+      const t0 = k / n, t1 = (k + 1) / n;
+      seg.push(hx + (px - hx) * t0, yAt(t0), hz + (pz - hz) * t0, hx + (px - hx) * t1, yAt(t1), hz + (pz - hz) * t1);
+    }
+    for (const [nn, t] of over) {
+      // (the span's height where it passes over that wire: a dropper down to it)
+      const y = yAt(t), x = hx + (px - hx) * t, z = hz + (pz - hz) * t;
       if (y > WIRE + 0.05) { seg.push(x, y, z, x, WIRE, z); stats.droppers++; }
-      holdAt(n, x, z);
+      holdAt(nn, x, z);
     }
     holdAt(own, px, pz);
     addSpan(hx, hz, px, pz);
-    return my;
+    return yAt;
   };
 
   /**
@@ -213,13 +222,13 @@ export function tramOverhead(lines: number[][], raster: Raster, taken: [number, 
       if (spanCrosses(head[0], head[1], px, pz)) { stats.crossing++; continue; }
       const pole = shared ?? put(spot[0], spot[1]);
       if (!shared) poles.push([pole[0], pole[1], Math.atan2(nz, nx)]);
-      const my = hang(pole[0], HEAD - 0.25, pole[1], px, pz, over, n);
+      const yAt = hang(pole[0], HEAD - 0.25, pole[1], px, pz, over, n);
       hung = true;
       // a lantern on this span, 0.42 of the way from the pole to the track, where the span is long enough to
       // carry it clear of both; sides alternate from station to station, and no two hang within 24 m
       const reach = Math.hypot(px - pole[0], pz - pole[1]);
       if (kit && reach > 4.5 && side === (station % 2 ? 1 : -1)) {
-        const lx = pole[0] + (px - pole[0]) * 0.42, lz = pole[1] + (pz - pole[1]) * 0.42, ly = HEAD - 0.25 + (my - (HEAD - 0.25)) * 0.84;
+        const lx = pole[0] + (px - pole[0]) * 0.42, lz = pole[1] + (pz - pole[1]) * 0.42, ly = yAt(0.42);
         let free = true;
         for (let q = 0; q < lamps.length && free; q += 3) if (Math.hypot(lamps[q] - lx, lamps[q + 2] - lz) < 24) free = false;
         if (free) lamps.push(lx, ly, lz);

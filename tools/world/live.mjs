@@ -1,5 +1,5 @@
 // Live frame-interval run of Corso in a real, on-screen Chrome window (fresh profile, vsync on, nothing uncapped).
-// Starts the review server (tools/world/vite.config.ts, port 5197) of this worktree if it is not already up, opens one Chrome window at
+// Starts the review server (tools/world/vite.config.ts, port 5197 or CORSO_SITE_PORT) of this worktree if it is not already up, opens one Chrome window at
 // 1891x884, loads the page once (a new window, never a reload), runs the jobs in order, writes the results, closes
 // Chrome and the server it started.
 //
@@ -22,7 +22,8 @@ const LOCKROOT = resolve(spawnSync('git', ['rev-parse', '--path-format=absolute'
 // (CORSO_KEEP_LOCK=1: the sitting already holds the lock as corso-world and keeps it after the run)
 const KEEP = process.env.CORSO_KEEP_LOCK === '1';
 const CHROME = 'C:/Program Files/Google/Chrome/Application/chrome.exe';
-const SITE = 5197;
+// (several sittings may run at once, each on its own port)
+const SITE = Number(process.env.CORSO_SITE_PORT ?? 5197);
 // (the debugging port is the one this Chrome picks for itself, read from its own profile: a fixed port can be held
 // by something else, such as an adb forward to a phone, and the harness would drive that instead)
 let PORT = 0;

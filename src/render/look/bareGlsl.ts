@@ -60,9 +60,96 @@ export const BARE_PARS = /* glsl */ `
  * The bare wall's own colour, relief and light. Reads what the wall shader has set up before it (wuv, um, vm, gdx,
  * gdy, aaW, tint, house, age, rel, grain, pl, dirt, stone, foot, footM, dxy, sunSlope, St) and writes wallCol,
  * wallN, wallRough, wallSun, wallAo. `bareMat`: 0 a party wall, 1 brick, 2 stone, 3 a low rendered wall, 4 rusticated
- * stone (the Castello's round towers);
+ * stone (the Castello's round towers), 5 the Duomo's front (over dressed stone, GOTHIC_FRONT);
  * `bareLen`: the wall's length; `bareFrom`: the height of the neighbour's roof (0: the wall shows from its foot).
  */
+/**
+ * The Duomo's front (src/city/buildingsNext.ts: its outline's front walls and its bands' front ends, all in one
+ * plane): metres across from the nave's middle line (vFacade.x) and up from the ground (vFacade.y). Six buttress piers
+ * where the map's outline has them stand 1.9 m proud, 8, 19.2 and 30.4 m either side, 6.7, 3.3 and 6.3 m wide (their
+ * faces paler, a line of shadow down the side away from the sun, statues in niches up them every 3.2 m); five portals
+ * in the bays between, the middle one 5.8 by 10.5 m under a pediment, the others 3.4 by 7.2 m, bronze doors 0.9 m deep
+ * in their reveals; pointed windows in every bay, two to an outer bay, one tall to an inner bay and another over the
+ * aisles' roofs, the middle bay's great window rising over the aisles' and the nave's walls; string courses at 13.6 m
+ * and under the aisles' coping. Pointed heads are equilateral; the glass lit warm at night. Writes over the dressed
+ * stone: wallCol, wallN, wallAo, and the openings' values.
+ */
+const GOTHIC_FRONT = /* glsl */ `
+        float xF = vFacade.x, aF = abs(xF), yF = yB;
+        float aaF = max(aaW, 1e-4), keepF = 1.0 - smoothstep(0.06, 0.3, aaW);
+        vec2 dvF = vec2(dxy.x * alongB * sign(xF + 1e-4), dxy.y);
+        // the piers
+        float pc = aF < 12.7 ? 7.95 : aF < 24.6 ? 19.15 : 30.35, pw = aF < 12.7 ? 3.35 : aF < 24.6 ? 1.65 : 3.15, pd = aF - pc;
+        float pier = 1.0 - smoothstep(pw - aaF, pw + aaF, abs(pd));
+        float pSide = (1.0 - smoothstep(0.0, 0.22 + aaF, abs(abs(pd) - pw))) * keepF;
+        float lit = sign(pd) * sign(xF + 1e-4) * alongB * sign(sunSlope.x + 1e-4);
+        wallCol *= (1.0 + 0.07 * pier) * (1.0 - 0.34 * pSide * step(lit, 0.0)) * (1.0 + 0.12 * pSide * step(0.0, lit));
+        wallN = mix(wallN, normalize(vec3(sign(pd) * sign(xF + 1e-4) * alongB, 0.0, 1.0)), pSide * 0.6);
+        // statues in niches up the piers: a pointed recess 0.8 m wide, 1.9 m tall, every 3.2 m from 4 m
+        float nyF = mod(yF - 4.0, 3.2), niche = 0.0;
+        if (pier > 0.5 && yF > 4.0 && yF < topB - 1.5) {
+          vec2 q = vec2(pw > 3.0 ? abs(pd) - 1.6 : pd, nyF - 0.3);
+          float sN = min(q.y, q.y < 1.4 ? 0.4 - abs(q.x) : min(0.8 - length(q - vec2(-0.4, 1.4)), 0.8 - length(q - vec2(0.4, 1.4))));
+          niche = clamp(sN / aaF + 0.5, 0.0, 1.0) * keepF;
+          // (a statue: a figure 0.26 m wide narrowing to its head, lit on the side toward the sun)
+          float wS = q.y > 1.3 ? 0.07 : 0.13 - 0.03 * smoothstep(0.2, 1.2, q.y);
+          float statue = (1.0 - smoothstep(wS, wS + 0.04, abs(q.x))) * step(0.12, q.y) * step(q.y, 1.5) * niche;
+          vec3 figure = wallCol * (0.95 + 0.25 * sign(q.x) * sign(sunSlope.x + 1e-4) * alongB);
+          wallCol = mix(wallCol, mix(wallCol * 0.32, figure, statue), niche);
+        }
+        // string courses: a moulding 0.35 m deep at 13.6 m, and the coping of each step
+        float sc = (1.0 - smoothstep(0.17 - aaF, 0.17 + aaF, abs(yF - 13.6))) + (1.0 - smoothstep(0.0, 0.3 + aaF, underB));
+        wallCol *= 1.0 + 0.08 * clamp(sc, 0.0, 1.0);
+        wallCol *= 1.0 - 0.3 * (1.0 - smoothstep(0.0, 0.08 + aaF, abs(yF - 13.42))) * keepF;
+        // the bays: their middles across, the openings in each
+        float bc = aF < 7.95 ? 0.0 : aF < 19.15 ? 14.4 : 24.0, bx = aF - bc;
+        bool mid = aF < 7.95, inner = aF >= 7.95 && aF < 19.15;
+        // a portal
+        float hwP = mid ? 2.9 : 1.7, tP = mid ? 10.5 : 7.2;
+        vec2 PP = vec2(bx, yF);
+        float portal = inRect(PP, vec2(0.0, tP * 0.5 + 0.05), vec2(hwP, tP * 0.5), aaF);
+        float frameP = inRect(PP, vec2(0.0, tP * 0.5 + 0.35), vec2(hwP + 0.55, tP * 0.5 + 0.35), aaF) * (1.0 - portal);
+        // its pediment: a triangle 1.8 m high over the frame
+        float pedY = yF - (tP + 0.7);
+        float ped = clamp(((hwP + 0.9) * (1.0 - pedY / 1.8) - abs(bx)) / aaF + 0.5, 0.0, 1.0) * step(0.0, pedY) * step(pedY, 1.8);
+        wallCol = mix(wallCol, wallCol * 1.08, max(frameP, ped));
+        wallCol *= 1.0 - 0.3 * (1.0 - smoothstep(0.0, 0.07 + aaF, abs(pedY))) * step(abs(bx), hwP + 0.9) * keepF;
+        // the pointed windows: in the outer bays two (at 1.6 m either side of the middle), one in an inner bay,
+        // over the aisles another; the middle bay's great window from 15.5 m to the nave's wall
+        float hwL, y0L, spL, xL = bx;
+        if (mid) { hwL = yF < 26.0 ? 2.3 : 3.0; y0L = yF < 26.0 ? 15.5 : 27.5; spL = yF < 26.0 ? 20.9 : 36.0; }
+        else if (inner) { hwL = 1.2; y0L = yF < 26.0 ? 15.0 : 27.5; spL = yF < 26.0 ? 21.0 : 31.4; }
+        else { hwL = 0.85; y0L = 15.5; spL = 22.0; xL = abs(bx) - 1.6; }
+        vec2 PL = vec2(xL, yF);
+        float headL = min(2.0 * hwL - length(PL - vec2(-hwL, spL)), 2.0 * hwL - length(PL - vec2(hwL, spL)));
+        float sL = min(yF - y0L, yF < spL ? hwL - abs(xL) : headL);
+        float lanc = clamp(sL / aaF + 0.5, 0.0, 1.0);
+        // (a moulded frame round each, 0.3 m, paler)
+        float frameL = clamp((sL + 0.3) / aaF + 0.5, 0.0, 1.0) * (1.0 - lanc);
+        wallCol = mix(wallCol, wallCol * 1.1, frameL);
+        float glassF = lanc;
+        if (glassF > 0.0 || portal > 0.0) {
+          // tracery: a mullion, a transom at the spring, a ring in the head; in the great windows two mullions
+          float mul = mid ? min(abs(xL), abs(abs(xL) - hwL * 0.5)) : abs(xL);
+          float trac = max(1.0 - smoothstep(0.06, 0.06 + aaF, mul), 1.0 - smoothstep(0.06, 0.06 + aaF, abs(yF - spL)));
+          trac = max(trac, (1.0 - smoothstep(0.07, 0.07 + aaF, abs(length(PL - vec2(0.0, spL + hwL * 0.9)) - hwL * 0.45))) * step(spL, yF));
+          trac *= keepF * lanc;
+          vec3 glass = vec3(0.05, 0.048, 0.046);
+          // a portal: bronze doors in a reveal 0.9 m deep, panelled
+          vec4 seenP = boxSeen(PP, vec2(0.0, tP * 0.5 + 0.05), vec2(hwP, tP * 0.5), 0.9, dvF);
+          float panel = (1.0 - smoothstep(0.03, 0.03 + aaF, (0.5 - abs(fract(seenP.z / (hwP * 0.5)) - 0.5)) * hwP * 0.5)) * keepF;
+          vec3 bronze = vec3(0.075, 0.06, 0.045) * (0.85 + 0.3 * step(0.5, fract(seenP.w / 1.6)));
+          vec3 door = seenP.x > 0.5 ? mix(bronze, bronze * 0.5, panel) : tint * (0.55 + 0.35 * (1.0 - seenP.y / 0.9));
+          float isP = portal * (1.0 - glassF);
+          openCol = mix(mix(glass, tint * 0.85, trac), door, isP);
+          openRough = mix(mix(0.12, 0.8, trac), seenP.x > 0.5 ? 0.45 : 0.8, isP);
+          openMetal = isP * (seenP.x > 0.5 ? 0.6 : 0.0);
+          openSun = mix(0.3, seenP.x > 0.5 ? 0.0 : 0.5, isP);
+          openEmit = vec3(1.0, 0.74, 0.45) * (0.12 * glassF * (1.0 - trac) + 0.05 * isP) * uNight;
+          cov = max(max(glassF, portal), cov) * mix(1.0, 0.6, 1.0 - keepF);
+        }
+`;
+
 export const BARE_WALL = /* glsl */ `
       float topB = vFacade.z, yB = vFacade.y, underB = topB - yB;
       float hs = house + seedRow * 0.137;
@@ -219,7 +306,7 @@ export const BARE_WALL = /* glsl */ `
         // Castello's round towers): courses of 62 cm, blocks of 1.25 m breaking joint, measured round the tower (the
         // wall's metres along its outline: a round tower is short edges, each with its own tangent), a deep joint, and
         // each block's face rough and chamfered back to it, so the low sun draws every course
-        bool rustS = bareMat > 3.5;
+        bool rustS = bareMat > 3.5 && bareMat < 4.5;
         float chS = rustS ? 0.62 : 0.46, bw = rustS ? 1.25 : 0.95;
         float rowS = floor(yB / chS);
         float xsS = rustS ? vFacade.x + 0.5 * bw * mod(rowS, 2.0) : um + hash12(vec2(rowS, seedRow)) * 1.3;
@@ -249,6 +336,9 @@ export const BARE_WALL = /* glsl */ `
           wallCol *= (0.92 + 0.12 * hash12(bid + 3.0)) * vec3(0.84, 0.8, 0.74);
           wallAo *= 1.0 - 0.25 * length(eS);
         }
+      }
+      if (bareMat > 4.5) {
+        ${GOTHIC_FRONT}
       }
       // a wall too low for a cornice ends in a coping of cement or stone, a hand high, with its line of shadow
       if (topB < 5.4 && bareMat > 0.5) {

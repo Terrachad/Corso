@@ -1300,3 +1300,71 @@ More frames from the same session (17 to 21), folded into the ranking:
 
 With these the order of work is: 21, 01 and 20 (the tram beds and wires), 09, 07 and 19 (the road marks), 15, 12 and 17
 (wires and shadows), then the roofs, placements and the interface.
+
+## Fourteenth sitting (2026-12-12 and 13): the reported list, the landmarks and roofs first
+
+Branch `world-fit`, main 78a554e merged in. Frames in `review/fixed-1211/` (1891 x 884; untracked), shot on the review
+server at port 5204 (`CORSO_SITE_PORT`, `tools/world/live.mjs`).
+
+### 21, Piazza Sempione (`landmarkSites.ts` `sempioneSites`, `buildingsNext.ts`, `farCityBuild.ts`)
+
+The arch was drawn by the house builder as a block of flats, the ten statue parts on it as posts from the ground (their
+`min_height` lost), and the two toll houses as apartment towers on white blocks.
+- **The arch** (the historic building whose outline holds the landmark): a triumphal arch of white marble in the frame
+  of its outline's oriented rectangle (26.3 by 15.3 m): a body 12 m deep with three passages through it, the middle one
+  6.8 by 14 m, the side ones 3.2 by 8.2 m, under round vaults with banded coffers; on each face four columns on
+  pedestals in the outline's front 1.6 m, capitals, the entablature broken forward over them; an attic 18.4 to 24 m
+  with relief and inscription panels, a cornice; the bronze six-horse chariot of Peace on a plinth over the middle (1.4
+  times a horse), a Victory on horseback at each corner. Its statue parts are left out. About 2,900 vertices.
+- **The toll houses**: the part in each outline (12 m square, 20 m with a pyramidal roof of 4 m in the map) is a
+  pavilion in the grand hall's stone and bays (`GRAND_HALL_WALL`, its runs as for the Centrale) under a copper pyramid
+  on its cornice.
+- **The far city** stood the arch's outline as a brick prism that filled its passages, and the pavilions' prisms
+  over their pyramids: the arch and its statues are left out of it, the pavilions lowered under their pyramids.
+- Frames: the owner's `reported-1211/21` against `fx-s3-arco-160`, `fx-s3-arco-eye`, `fx-s3-sempione-300`.
+
+### The Duomo's front (`buildingsNext.ts`, `bareGlsl.ts` `GOTHIC_FRONT`)
+
+The outline's front faces and the stepped bands' front ends stand in one plane, measured across from the nave's middle
+line (bareMat 5): six buttress piers where the outline has them (1.9 m proud), statues in pointed niches up them, five
+portals with bronze doors in deep reveals, the middle one under a pediment, pointed windows with tracery in every bay,
+the great window over the middle portal into the gable, string courses. Frames `d2-duomo-near`, `d2-duomo-eye`.
+
+### Roofs (`buildingsNext.ts`)
+
+- **Dark strokes over the roofs' corners** (13, 16, 06): the copper gutter along every eave ran half a metre past both
+  ends of its wall (`box(-EAVE, len + EAVE, ...)` in the detail): past a building's corner it stood out, at an inner
+  corner it crossed the slope, along a bow window it lay in crossed pieces. It now runs between the eave line's mitred
+  corners (`eaveSpan`). Frames `pair-roof-livorno-b`, `pair-roof-alfieri-a` (before over after).
+- **The striped band where a flat roof meets a pitched one**: the eave overhung the neighbour's roof in its own plane.
+  No eave now over an edge where a neighbour's roof stands within 2 m of this one's height (`offsetRingEdges`).
+- **Flat roofs as plain slabs** (17, 18, 11): on every flat roof of 250 m2 and more, a pale coping band 0.4 m wide
+  along each open edge of 4 m and more (not on towers, whose wall shader draws its own parapet), a stair and lift
+  housing (3.2 to 5.2 m by 4 to 5.6 m, 2.7 m tall, in the house's render), and on 700 m2 and more a machinery box,
+  set square to the roof's longest edge where clear of the edges and each other. About 78,000 triangles (8% of the
+  building mesh, 977,901 before). Frames `pair-rc-conserv-b` (the coping round a courtyard, the housings),
+  `pair-rc-commenda` (the big roofs: the housings read small there; one per 1,200 m2 is prepared, not applied:
+  `review/fixed-1211/prep/roofmore.cjs`). The dark green of 11 and the split of 10 are a tower's shade on the roof:
+  the light agent's.
+- **06, the bow windows**: runs of three edges and more, each under 3.6 m, turning under 50 degrees one way
+  (`bowRuns`), are laid out as one wall: bays along the run, a window may turn a joint, the joints take the mean
+  normal; the detail keeps only what fits its facet. Frame `pair-rc-conserv-a` (the building at 1070, 529).
+- **10, the block on the roof**: a hip inset whose edge turned round across a narrow wing folded into a block standing
+  on the roof (the building at 383, -1590 by the tower). Such an inset is refused (`keepsTurn`); a shallow slope of
+  1.6 or 1.1 m is tried before falling back to flat. Roofs pitched: 7,776 (7,713 before).
+
+### Left at the pause (2026-12-13)
+
+Prepared and tested offline (typechecked, the builder run headless, the wall shader compiled), not yet seen in frames,
+kept as patches in `review/fixed-1211/pending/` (apply with `git apply --recount`):
+- `camera-clearance.patch` (cameraClear.ts): no more pulling in to a fifth (it put the camera in the wall at Viale Monte
+  Grappa); the camera never drops under 55% of its height; past half its distance it swings round the car up to 60
+  degrees. The side view on Via Francesco Sforza also needs the rig to clear a camera held beside the car:
+  `review/fixed-1211/rig-clear-side-views.patch` (cameraRig.ts, the hand-driving agent's file).
+- `bn-plinth.patch` with `plinth-other-files.patch`: the toll houses' outline (24 m square, a storey in the map, but
+  only the 12 m pavilion is a part) drawn as a 0.8 m rusticated plinth with a paved top, not a 4.5 m white platform.
+- `bn-pin.patch`: the Duomo's pinnacles as guglie (gablets, crocketed needles, a statue on each); `duomo-lace.patch`
+  (bareGlsl.ts): blind tracery in rows of lancets over the front's upper walls and piers.
+- Job list for all of them and the kiosk diagnosis: `review/fixed-1211/jobs-batch2.json` (helpers in `prep/`).
+- Not started: 08, the kiosk at Via Ceresio (first find whether it is the kit's edicola, `streetLife.ts`, or a mapped
+  small building: `prep/kiosk-diag.js` lists every edicola with the ground under it).

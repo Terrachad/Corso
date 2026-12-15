@@ -2,6 +2,9 @@ import { defineConfig, type Plugin } from 'vite';
 import { resolve } from 'node:path';
 import { mkdir, writeFile, appendFile } from 'node:fs/promises';
 
+/** where review frames and load marks go: review/, or CORSO_CAPTURE_DIR (another drive, when this one is full) */
+const reviewDir = () => process.env.CORSO_CAPTURE_DIR ?? resolve(__dirname, 'review');
+
 /**
  * Dev-only: lets the running page save a review frame of its own canvas
  * (POST /__capture/<name>.jpg with a JPEG body) into review/. Local requests only,
@@ -30,7 +33,7 @@ function captureReviewFrame(): Plugin {
             res.end('expected a jpeg');
             return;
           }
-          const dir = resolve(__dirname, 'review');
+          const dir = reviewDir();
           await mkdir(dir, { recursive: true });
           await writeFile(resolve(dir, `${name}.jpg`), body);
           res.end(`saved ${body.length} bytes`);
@@ -59,7 +62,7 @@ function loadMarks(): Plugin {
           let line = '';
           try { line = JSON.stringify(JSON.parse(Buffer.concat(chunks).toString('utf8'))); } catch { /* not a mark */ }
           if (size > 4000 || !line) { res.statusCode = 400; res.end(); return; }
-          const dir = resolve(__dirname, 'review');
+          const dir = reviewDir();
           await mkdir(dir, { recursive: true });
           await appendFile(resolve(dir, 'load-marks.log'), `${new Date().toISOString()} ${line}
 `);

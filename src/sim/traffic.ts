@@ -124,6 +124,8 @@ export class TrafficCar implements Body {
   idx = 0;
   idxF = 0;
   progress = 0;
+  /** seconds standing at the end of its trip, with no way on planned (see update) */
+  endFor = 0;
   /** seconds stopped in a row (used for junction priority and deadlock clearing) */
   stuck = 0;
   /** seconds in a row whose steps were undone: it would have driven into something (see Traffic.drive) */
@@ -204,6 +206,9 @@ const ENV = (globalThis as any).process?.env ?? {};
 const SOLID = ENV.SOLID !== '0', IN_WAY = ENV.IN_WAY !== '0';
 /** A/B switch: BACK_OFF=0: two cars standing in each other's way wait (see driveStep) */
 const BACK_OFF = ENV.BACK_OFF !== '0';
+/** A/B switches (on in the app): CONT_HINT=0: a way on is matched to the car from its route's start, as before
+ *  2026-12-15 (see continueTrip); END_REPLAN=0: a car standing at its trip's end keeps waiting for one (see update) */
+const CONT_HINT = ENV.CONT_HINT !== '0', END_REPLAN = ENV.END_REPLAN !== '0';
 /** A/B switch (on in the app): BOX_PATH=0: the junction-box rule counts every car standing in the box's middle that
  *  is not going my way, as before 2026-12-15 (see driveStep, "the junction box") */
 const BOX_PATH = ENV.BOX_PATH !== '0';
@@ -339,7 +344,7 @@ export class Traffic {
       if (!clear) continue;
       if (SPAWN_RULES && !this.spawnFits(c, r, s, i, x, y, obstacles)) continue;
       r.at(s + 2, tmp, i);
-      c.route = r; c.idx = i; c.idxF = i; c.progress = s; c.stuck = 0; c.pressed = 0; c.backed = 0; c.giveWayFor = 0; c.roomLeft = 0; c.blocker = 0; c.ignore = 0; c.ignoreFor = 0; c.nextTry = 0; c.aside = 0; c.goFirst = 0; c.faceHero = 0;
+      c.route = r; c.idx = i; c.idxF = i; c.progress = s; c.stuck = 0; c.pressed = 0; c.backed = 0; c.giveWayFor = 0; c.roomLeft = 0; c.endFor = 0; c.blocker = 0; c.ignore = 0; c.ignoreFor = 0; c.nextTry = 0; c.aside = 0; c.goFirst = 0; c.faceHero = 0;
       // include stop lines just ahead, and arrive slowly enough to honour them
       let stops = this.stopsOf.get(r);
       if (!stops) { stops = this.sig ? this.sig.stopsFor(r) : []; this.stopsOf.set(r, stops); }
@@ -423,7 +428,11 @@ export class Traffic {
       // the script-driven traffic takes a slightly tighter turn than a fresh trip is allowed (3.5 m)
       if (nr.minRadius < 2.5) { this.contFail.radius = (this.contFail.radius ?? 0) + 1; continue; }
       const p = { s: 0, lat: 0, i: 0 };
-      const i = nr.project(c.x, c.y, 0, p);
+      // (from where the car is along the kept stretch: Route.project looks 40 samples on from its hint, and from the
+      // start it never reached a car 80 m or more along a long street piece; its way on failed as 'off its lane' at
+      // seven tries in eight, and the car stood at its trip's end, in view for good: Largo D'Ancona, where the street
+      // pieces run long)
+      const i = nr.project(c.x, c.y, CONT_HINT ? nr.sampleAt(Math.max(0, c.progress - r.s[r.nodeSample[back]])) : 0, p);
       if (Math.abs(p.lat) > 1.5) { this.contFail.lat = (this.contFail.lat ?? 0) + 1; continue; }
       this.contFail.ok = (this.contFail.ok ?? 0) + 1;
       c.route = nr; c.idx = i; c.idxF = i; c.progress = p.s;
@@ -517,7 +526,16 @@ export class Traffic {
         this.spawn(c, fx, fy, obstacles, true);
         continue;
       }
-      if (atEnd) { c.car.step(dt, 0, -1); c.stuck = c.car.v < 0.3 ? c.stuck + dt : 0; continue; }
+      if (atEnd) {
+        c.car.step(dt, 0, -1); c.stuck = c.car.v < 0.3 ? c.stuck + dt : 0;
+        // (it waits on nothing: what it last waited on is long gone, and the loop breaker followed it there)
+        c.endFor += dt;
+        if (END_REPLAN) { c.blocker = 0; c.soft = false; }
+        // ... and after 8 s, a fresh trip from the street it stands on, every 4 s
+        if (END_REPLAN && c.endFor > 8 && (c.endFor - 8) % 4 < dt) this.replanFrom(c);
+        continue;
+      }
+      c.endFor = 0;
       // (on its own level: a car in a tunnel and the street above don't meet)
       obstacles.level = obstacles.underAt ? (c.lvl ?? (c.under ? 1 : 0)) : null;
       if (this.lodRadius && d > this.lodRadius) {

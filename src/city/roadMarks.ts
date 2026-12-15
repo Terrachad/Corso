@@ -127,7 +127,7 @@ export function buildRoadMarks(f: CityFile, ground: GroundBuffers, tramLines: nu
   const nb = neighbours(st);
   const gm = new GroundMap(ground);
   const C = ground.color;
-  const stats: Record<string, number> = { stripKm: 0, tramStripKm: 0, tramStations: 0, beddedStations: 0, freeStations: 0, okBedded: 0, laneLineKm: 0, zebras: 0, zebraAtSignals: 0, zebraAtCrossings: 0, crossingNodes: 0, crossingNoRoom: 0, crossingOpen: 0, crossingTaken: 0, stopLines: 0, arrows: 0, busBoxes: 0, teeth: 0 };
+  const stats: Record<string, number> = { stripKm: 0, tramStripKm: 0, tramStations: 0, beddedStations: 0, freeStations: 0, okBedded: 0, laneLineKm: 0, zebras: 0, zebraAtSignals: 0, zebraAtCrossings: 0, crossingNodes: 0, crossingNoRoom: 0, crossingOpen: 0, crossingTaken: 0, zebraSkew: 0, zebraOverStreet: 0, zebraOverlap: 0, zebraStacked: 0, stopTaken: 0, stopLines: 0, arrows: 0, busBoxes: 0, teeth: 0 };
 
   /** exact distance to the kerb along a ray (the raster march finds the step, the outline the crossing) */
   const kerb = (x: number, y: number, dx: number, dy: number, max = 25) => { const d = road.ray(x, y, dx, dy, max); return d >= max ? max : Math.max(0, d - 0.25); };
@@ -443,16 +443,6 @@ export function buildRoadMarks(f: CityFile, ground: GroundBuffers, tramLines: nu
   // paint across the street
   // =====================================================================================================
   const paint = new MarkMesh();
-  const placed = new Map<number, number[]>();
-  const pk = (x: number, y: number) => (Math.floor(x / 16) + 2000) * 4000 + Math.floor(y / 16) + 2000;
-  const clear = (x: number, y: number, d: number) => {
-    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
-      const c = placed.get(pk(x + i * 16, y + j * 16));
-      if (c) for (let k = 0; k < c.length; k += 2) if (Math.hypot(c[k] - x, c[k + 1] - y) < d) return false;
-    }
-    return true;
-  };
-  const take = (x: number, y: number) => { const k = pk(x, y); let c = placed.get(k); if (!c) placed.set(k, (c = [])); c.push(x, y); };
   const roadOf = (a: number, b: number) => st.roadBetween(a, b);
   const nominalOf = (a: number, b: number) => { const rd = roadOf(a, b); return rd >= 0 ? st.roadWidth[rd] : 7; };
   /** the cross-section at a point of a street: kerb distances right and left of (dx, dy), or the street's own half
@@ -468,16 +458,76 @@ export function buildRoadMarks(f: CityFile, ground: GroundBuffers, tramLines: nu
   /** (in steps of 1/1024: the shader rounds it back after interpolation) */
   const seedOf = () => Math.floor(rand(seedN++ * 31) * 1024) / 1024;
   const crossings: number[] = [];
+  // ---- what is painted across a street keeps to its own footprint: a zebra stays a metre clear of every other zebra
+  // and stop line, and 8 m from another zebra across the same street within 30 degrees (no two laid side by side); it lies square to
+  // its own street (within 20 degrees) and across that street only (never over another street's centreline)
+  type Foot = { p: number[]; zebra: boolean; x: number; y: number; dx: number; dy: number; hw: number };
+  const feet = new Map<number, Foot[]>();
+  const fk = (x: number, y: number) => (Math.floor(x / 32) + 1000) * 2000 + Math.floor(y / 32) + 1000;
+  /** the corners of a rectangle: centre, axis (dx, dy) along the traffic, half-width across, from h0 to h1 along */
+  const rect = (x: number, y: number, dx: number, dy: number, hw: number, h0: number, h1: number) => {
+    const rx = -dy, ry = dx;
+    return [x + dx * h0 - rx * hw, y + dy * h0 - ry * hw, x + dx * h1 - rx * hw, y + dy * h1 - ry * hw, x + dx * h1 + rx * hw, y + dy * h1 + ry * hw, x + dx * h0 + rx * hw, y + dy * h0 + ry * hw];
+  };
+  /** two convex quads overlap (no separating axis among their edges) */
+  const overlap = (a: number[], b: number[]) => {
+    for (const q of [a, b]) for (let e = 0; e < 4; e++) {
+      const nx = -(q[((e + 1) % 4) * 2 + 1] - q[e * 2 + 1]), ny = q[((e + 1) % 4) * 2] - q[e * 2];
+      let a0 = Infinity, a1 = -Infinity, b0 = Infinity, b1 = -Infinity;
+      for (let k = 0; k < 4; k++) { const pa = a[k * 2] * nx + a[k * 2 + 1] * ny, pb = b[k * 2] * nx + b[k * 2 + 1] * ny; a0 = Math.min(a0, pa); a1 = Math.max(a1, pa); b0 = Math.min(b0, pb); b1 = Math.max(b1, pb); }
+      if (a1 <= b0 || b1 <= a0) return false;
+    }
+    return true;
+  };
+  const feetNear = (x: number, y: number) => { const out: Foot[] = []; for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) out.push(...(feet.get(fk(x + i * 32, y + j * 32)) ?? [])); return out; };
+  const putFoot = (f: Foot) => { const k = fk(f.x, f.y); let l = feet.get(k); if (!l) feet.set(k, (l = [])); l.push(f); };
+  /** the direction of a street's own centreline nearest (x, y), or null */
+  const ownDir = (x: number, y: number, own: number) => {
+    let best = Infinity, dir: [number, number] | null = null;
+    for (const s0 of CG.get(ck(x, y)) ?? []) {
+      if (clRoad[s0] !== own) continue;
+      const ax = CL[s0 * 4], az = CL[s0 * 4 + 1], ex = CL[s0 * 4 + 2] - ax, ez = CL[s0 * 4 + 3] - az, el2 = ex * ex + ez * ez;
+      const t = Math.max(0, Math.min(1, ((x - ax) * ex + (y - az) * ez) / el2)), d = Math.hypot(ax + ex * t - x, az + ez * t - y);
+      if (d < best) { best = d; const el = Math.sqrt(el2); dir = [ex / el, ez / el]; }
+    }
+    return dir;
+  };
+  /** a point of the footprint lies on the centreline of a street other than its own, one not running along it */
+  const overOther = (x: number, y: number, dx: number, dy: number, hw: number, own: number) => {
+    const rx = -dy, ry = dx;
+    for (let o = -hw; o <= hw + 1e-6; o += 0.5) {
+      const px = x + rx * o, py = y + ry * o;
+      for (const s0 of CG.get(ck(px, py)) ?? []) {
+        if (clRoad[s0] === own) continue;
+        const ax = CL[s0 * 4], az = CL[s0 * 4 + 1], ex = CL[s0 * 4 + 2] - ax, ez = CL[s0 * 4 + 3] - az, el2 = ex * ex + ez * ez, el = Math.sqrt(el2);
+        if (Math.abs((ex * dx + ez * dy) / el) > 0.9) continue;
+        const t = Math.max(0, Math.min(1, ((px - ax) * ex + (py - az) * ez) / el2));
+        if (Math.hypot(ax + ex * t - px, az + ez * t - py) < 0.6) return true;
+      }
+    }
+    return false;
+  };
   const zebra = (x: number, y: number, dx: number, dy: number, nominal: number, why: 'signal' | 'crossing', own: number) => {
     if (offGround.has(own) || !road.isRoad(x, y)) return false;
     const s = section(x, y, dx, dy, nominal);
     if (s.open >= 2) { if (why === 'crossing') stats.crossingOpen++; return false; }
     if (s.right + s.left < 2.6) { if (why === 'crossing') stats.crossingNoRoom++; return false; }
-    if (!clear(x, y, 6.5)) { if (why === 'crossing') stats.crossingTaken++; return false; }
     const rx = -dy, ry = dx, mid = (s.right - s.left) / 2, hw = (s.right + s.left) / 2 - 0.2;
-    paint.quad(x + rx * mid, y + ry * mid, dx, dy, hw, -1.5, 1.5, [PAINT.zebra, hw, 1.5, seedOf()]);
+    const cx = x + rx * mid, cy = y + ry * mid;
+    // (square to its own street)
+    const od = own >= 0 ? ownDir(cx, cy, own) : null;
+    if (od && Math.abs(od[0] * dx + od[1] * dy) < Math.cos((20 * Math.PI) / 180)) { stats.zebraSkew++; return false; }
+    // (across its own street only)
+    if (own >= 0 && overOther(cx, cy, dx, dy, hw, own)) { stats.zebraOverStreet++; return false; }
+    // (clear of every other marking across the street by a metre, and of any other zebra across this street by 8 m)
+    const p = rect(cx, cy, dx, dy, hw, -2.5, 2.5);
+    for (const f of feetNear(cx, cy)) {
+      if (overlap(p, f.p)) { if (why === 'crossing') stats.crossingTaken++; stats.zebraOverlap++; return false; }
+      if (f.zebra && Math.abs(f.dx * dx + f.dy * dy) > 0.85 && Math.abs((f.x - cx) * dx + (f.y - cy) * dy) < 8 && Math.abs((f.x - cx) * rx + (f.y - cy) * ry) < hw + f.hw) { if (why === 'crossing') stats.crossingTaken++; stats.zebraStacked++; return false; }
+    }
+    paint.quad(cx, cy, dx, dy, hw, -1.5, 1.5, [PAINT.zebra, hw, 1.5, seedOf()]);
     crossings.push(x + rx * s.right, y + ry * s.right, dx, dy, 1, x - rx * s.left, y - ry * s.left, dx, dy, -1);
-    take(x, y);
+    putFoot({ p: rect(cx, cy, dx, dy, hw, -1.5, 1.5), zebra: true, x: cx, y: cy, dx, dy, hw });
     stats.zebras++;
     return true;
   };
@@ -491,8 +541,13 @@ export function buildRoadMarks(f: CityFile, ground: GroundBuffers, tramLines: nu
     const from = mo.oneway ? -s.left + 0.25 : 0.12, to = s.right - 0.25;
     if (to - from < 1.2) return false;
     const mid = (from + to) / 2, hw = (to - from) / 2;
-    if (solidLine) { paint.quad(mo.x + rx * mid, mo.y + ry * mid, mo.dx, mo.dy, hw, -0.25, 0.25, [PAINT.stop, hw, 0.25, seedOf()]); stats.stopLines++; }
-    else { paint.quad(mo.x + rx * mid, mo.y + ry * mid, mo.dx, mo.dy, hw, -0.35, 0.35, [PAINT.teeth, hw, 0.35, seedOf()]); stats.teeth++; }
+    const cx = mo.x + rx * mid, cy = mo.y + ry * mid;
+    // (one line where two approaches measure their mouths on one another)
+    const foot = rect(cx, cy, mo.dx, mo.dy, hw, -0.35, 0.35);
+    if (feetNear(cx, cy).some((f) => overlap(foot, f.p))) { stats.stopTaken++; return false; }
+    if (solidLine) { paint.quad(cx, cy, mo.dx, mo.dy, hw, -0.25, 0.25, [PAINT.stop, hw, 0.25, seedOf()]); stats.stopLines++; }
+    else { paint.quad(cx, cy, mo.dx, mo.dy, hw, -0.35, 0.35, [PAINT.teeth, hw, 0.35, seedOf()]); stats.teeth++; }
+    putFoot({ p: foot, zebra: false, x: cx, y: cy, dx: mo.dx, dy: mo.dy, hw });
     return true;
   };
   /** arrows on an approach, 6 m back from its stop line, one per marked lane of its own direction */
@@ -517,24 +572,27 @@ export function buildRoadMarks(f: CityFile, ground: GroundBuffers, tramLines: nu
       const x = mo.x - mo.dx * 9 + rx * off, y = mo.y - mo.dy * 9 + ry * off;
       if (!tarmac(x, y) || !tarmac(x - mo.dx * 3, y - mo.dy * 3) || tramWithin(x, y, 2.2) || boxDistance(x, y) < 1) continue;
       if (kerb(x, y, rx, ry, 4) < 1.1 || kerb(x, y, -rx, -ry, 4) < 1.1) continue;
+      // (clear of every zebra and line by half a metre)
+      if (feetNear(x, y).some((f) => overlap(rect(x, y, mo.dx, mo.dy, 1.25, -0.5, 5.5), f.p))) continue;
       paint.quad(x, y, mo.dx, mo.dy, 0.75, 0, 5, [PAINT.arrow, 0.75, 5, seedOf()], [glyph, 0, 0, 0]);
+      putFoot({ p: rect(x, y, mo.dx, mo.dy, 0.75, 0, 5), zebra: false, x, y, dx: mo.dx, dy: mo.dy, hw: 0.75 });
       stats.arrows++;
     }
   };
 
-  // signals: the stop line at the measured mouth, a zebra 3 m beyond it, arrows before it
+  // signals: the stop line at the measured mouth, a zebra 3 m beyond it, arrows before it. Every stop and give-way
+  // line first, then the zebras (each clear of every line), then the arrows (each clear of both)
   const done = new Set<string>();
+  const lined = sig.approaches.map((a) => stopLine(a));
+  const stopLined = [...sig.stopApproaches.values()].filter((a) => stopLine(a));
+  for (const a of sig.giveWayApproaches) stopLine(a, false);
   for (const a of sig.approaches) {
-    const lined = stopLine(a);
     const nominal = nominalOf(a.m, a.j);
     for (const t of [3.0, 2.3, 3.8]) {
       if (a.t - t < 1) continue;
       if (zebra(a.x + a.dx * t, a.y + a.dy * t, a.dx, a.dy, nominal, 'signal', roadOf(a.m, a.j))) { done.add(`${a.m}>${a.j}`); stats.zebraAtSignals++; break; }
     }
-    if (lined) arrows(a);
   }
-  for (const a of sig.stopApproaches.values()) { if (stopLine(a)) arrows(a); }
-  for (const a of sig.giveWayApproaches) stopLine(a, false);
   // mapped crossings: where the map has them, kerb to kerb, square to the street
   const Fc = f.furniture.crossings;
   for (let i = 0; i < Fc.length; i += 2) {
@@ -573,6 +631,10 @@ export function buildRoadMarks(f: CityFile, ground: GroundBuffers, tramLines: nu
     if (ok) { stats.zebraAtCrossings++; if (j >= 0) done.add(`${mPrev}>${j}`); }
   }
 
+  // the arrows last: a mapped crossing is the city's, an arrow only says what the lanes do
+  sig.approaches.forEach((a, i) => { if (lined[i]) arrows(a); });
+  for (const a of stopLined) arrows(a);
+
   // bus stops: a yellow box at the kerb, the word BUS in it
   const segCells = new Map<number, number[]>();
   const sk = (x: number, z: number) => (Math.floor(x / 30) + 2000) * 4000 + Math.floor(z / 30) + 2000;
@@ -607,7 +669,10 @@ export function buildRoadMarks(f: CityFile, ground: GroundBuffers, tramLines: nu
     const w = st.roadWidth[rd], k0 = kerb(cx, cz, rx * side, rz * side);
     if (k0 > (w / 2) * 1.5 + 1.5 || k0 < 2.9) continue;
     const off = k0 - 0.2 - 1.3, x = cx + rx * side * off, z = cz + rz * side * off;
-    if (boxDistance(x, z) < 4 || tramWithin(x, z, 3) || !clear(x, z, 9)) continue;
+    if (boxDistance(x, z) < 4 || tramWithin(x, z, 3)) continue;
+    // (a metre clear of every zebra and stop line)
+    const box = rect(x, z, ux, uz, 1.3, -7, 7);
+    if (feetNear(x, z).some((f) => overlap(box, f.p))) continue;
     let room = true;
     for (const t of [-6, 0, 6]) if (!tarmac(x + ux * t, z + uz * t) || Math.abs(kerb(cx + ux * t, cz + uz * t, rx * side, rz * side) - k0) > 0.7) room = false;
     for (let q = 0; q < boxes.length && room; q += 2) if (Math.hypot(boxes[q] - x, boxes[q + 1] - z) < 22) room = false;

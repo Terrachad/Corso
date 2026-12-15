@@ -1912,6 +1912,8 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
         const R = (Math.hypot(aim.x - a3.x, aim.y - a3.y) * Math.hypot(b3.x - aim.x, b3.y - aim.y) * Math.hypot(a3.x - b3.x, a3.y - b3.y)) / (2 * area);
         vt = Math.min(vt, Math.sqrt(0.45 * 9.81 * R + 2 * 4.9 * Math.max(0, d - 4)));
       }
+      // behind the car ahead on the way: 1.2 s and 3 m back, and able to stop behind it
+      if (h.leadGap < 60) { const room = Math.max(0, h.leadGap - 3), lv = Math.max(0, h.leadV); vt = Math.min(vt, room / 1.2, Math.sqrt(lv * lv + 2 * 4 * room)); }
       fake.axes[0] = steer;
       const g = Math.max(0, Math.min(1, (vt - u) * 0.6)), b = Math.max(0, Math.min(1, (u - vt) * 0.5));
       fake.buttons[7].value = g; fake.buttons[7].pressed = g > 0.1; fake.buttons[6].value = b; fake.buttons[6].pressed = b > 0.1; fake.timestamp++;
@@ -1938,7 +1940,7 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
         // the nearest traffic car as drawn this frame (the same interpolation drawCars uses), and whether the two
         // outlines overlap as drawn
         let best: (typeof world.traffic.cars)[number] | null = null, bd = 30;
-        for (const tc of world.traffic.cars) { if (!tc.active) continue; const d = Math.hypot(tc.x - c.x, tc.y - c.y); if (d < bd) { bd = d; best = tc; } }
+        for (const tc of world.traffic.cars) { if (!tc.active) continue; const d = Math.hypot(tc.car.x - c.x, tc.car.y - c.y); if (d < bd) { bd = d; best = tc; } }
         if (best) {
           const k = best.car, al = paused ? 1 : acc / STEP;
           const tx = k.px + (k.x - k.px) * al, tz = k.py + (k.y - k.py) * al, th = lerpAngle(k.ph, k.h, al);

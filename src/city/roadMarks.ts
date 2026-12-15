@@ -118,8 +118,9 @@ export function simSurface(f: CityFile) {
 const STEP = 3;          // metres between stations along a street
 const LANE = 3.2;        // marked lane width on wide carriageways
 const HALF_CAR = 0.93;
-/** the shortest run of a lane line (m) */
-const RUN_MIN = 30;
+/** the shortest run of a lane line (m): two dashes and their gaps (a main street's ways run 20 to 60 m between
+ *  junctions, so a longer minimum left them bare) */
+const RUN_MIN = 15;
 
 export function buildRoadMarks(f: CityFile, ground: GroundBuffers, tramLines: number[][]): RoadMarks {
   // (the streets, the surface and the lights as the simulation has them: the same objects serve the marks)
@@ -293,8 +294,11 @@ export function buildRoadMarks(f: CityFile, ground: GroundBuffers, tramLines: nu
       const rx = -TZ[k], rz = TX[k];
       let kr = kerb(X[k], Z[k], rx, rz), kl = kerb(X[k], Z[k], -rx, -rz);
       const lim = half * 1.5 + 1.5;
-      if (kr > lim) { kr = half + 0.3; openR[k] = 1; }
-      if (kl > lim) { kl = half + 0.3; openL[k] = 1; }
+      // (no kerb found either side: an open square, where nothing is laid; a side that ends at a midline is open too,
+      // but the strip is laid up to it)
+      const farR = kr > lim, farL = kl > lim;
+      if (farR) { kr = half + 0.3; openR[k] = 1; }
+      if (farL) { kl = half + 0.3; openL[k] = 1; }
       // (halfway to another carriageway's centreline, where that comes before the kerb)
       const cr = alongside(X[k], Z[k], rx, rz, TX[k], TZ[k], ri, kr * 2), cl = alongside(X[k], Z[k], -rx, -rz, TX[k], TZ[k], ri, kl * 2);
       if (cr / 2 < kr) { kr = cr / 2; openR[k] = 1; midR[k] = 1; }
@@ -302,7 +306,7 @@ export function buildRoadMarks(f: CityFile, ground: GroundBuffers, tramLines: nu
       KR[k] = kr; KL[k] = kl;
       const tram = tramWithin(X[k], Z[k], half + 1.2);
       if (tram) nTram++;
-      base[k] = !sharp[k] && kr > 0.9 && kl > 0.9 && !(openL[k] && openR[k]) && boxDistance(X[k], Z[k]) > 0 ? 1 : 0;
+      base[k] = !sharp[k] && kr > 0.9 && kl > 0.9 && !(farL && farR) && boxDistance(X[k], Z[k]) > 0 ? 1 : 0;
       const span = bedSpan(X[k], Z[k], TX[k], TZ[k], Math.max(kl, kr));
       if (span && span[0] < kr && span[1] > -kl) {
         bedded[k] = 1; BL[k] = span[0]; BR[k] = span[1];
@@ -444,6 +448,19 @@ export function buildRoadMarks(f: CityFile, ground: GroundBuffers, tramLines: nu
   // =====================================================================================================
   const paint = new MarkMesh();
   const roadOf = (a: number, b: number) => st.roadBetween(a, b);
+  /** an approach m -> j that is a link inside a junction, and takes no line of its own: walking back from it (through
+   *  the nodes that only shape the street), under 8 m to the node before, under 25 m to another junction, or on to a
+   *  node of its own light within 60 m (a big junction's inner links, which the lights see as approaches) */
+  const innerLink = (mo: Mouth & { ctrl?: number }) => {
+    let prev = mo.j, cur = mo.m, run = Math.hypot(st.x[mo.m] - st.x[mo.j], st.y[mo.m] - st.y[mo.j]);
+    while (run < 60 && nb[cur].length === 2) {
+      const nxt = nb[cur][0] === prev ? nb[cur][1] : nb[cur][0];
+      run += Math.hypot(st.x[nxt] - st.x[cur], st.y[nxt] - st.y[cur]);
+      prev = cur; cur = nxt;
+    }
+    if (mo.ctrl !== undefined && sig.junctionCtrl.get(cur) === mo.ctrl) return true;
+    return run < 8 || (nb[cur].length >= 3 && run < 25);
+  };
   const nominalOf = (a: number, b: number) => { const rd = roadOf(a, b); return rd >= 0 ? st.roadWidth[rd] : 7; };
   /** the cross-section at a point of a street: kerb distances right and left of (dx, dy), or the street's own half
    *  width on a side that has no kerb of its own (the other carriageway of a divided road, a square) */
@@ -539,8 +556,7 @@ export function buildRoadMarks(f: CityFile, ground: GroundBuffers, tramLines: nu
     return true;
   };
   const stopLine = (mo: Mouth, solidLine = true) => {
-    const len = Math.hypot(st.x[mo.j] - st.x[mo.m], st.y[mo.j] - st.y[mo.m]);
-    if (len < 8 || offGround.has(roadOf(mo.m, mo.j))) return false;
+    if (innerLink(mo) || offGround.has(roadOf(mo.m, mo.j))) return false;
     const nominal = nominalOf(mo.m, mo.j);
     const s = section(mo.x, mo.y, mo.dx, mo.dy, nominal);
     if (s.open >= 2 || !road.isRoad(mo.x, mo.y)) return false;
@@ -600,12 +616,11 @@ export function buildRoadMarks(f: CityFile, ground: GroundBuffers, tramLines: nu
     }
   };
 
-  // signals: the stop line at the measured mouth, a zebra 3 m beyond it, arrows before it. Every stop and give-way
-  // line first, then the zebras (each clear of every line), then the arrows (each clear of both)
+  // signals: the stop line at the measured mouth, a zebra 3 m beyond it, arrows before it. The lights' stop lines
+  // first, then their zebras (each clear of every line), then the mapped crossings, then the lines at stop and
+  // give-way signs (a mapped crossing is the city's own, and a sign's line gives way to it), the arrows last
   const done = new Set<string>();
   const lined = sig.approaches.map((a) => stopLine(a));
-  const stopLined = [...sig.stopApproaches.values()].filter((a) => stopLine(a));
-  for (const a of sig.giveWayApproaches) stopLine(a, false);
   for (const a of sig.approaches) {
     const nominal = nominalOf(a.m, a.j);
     for (const t of [3.0, 2.3, 3.8]) {
@@ -651,7 +666,9 @@ export function buildRoadMarks(f: CityFile, ground: GroundBuffers, tramLines: nu
     if (ok) { stats.zebraAtCrossings++; if (j >= 0) done.add(`${mPrev}>${j}`); }
   }
 
-  // the arrows last: a mapped crossing is the city's, an arrow only says what the lanes do
+  const stopLined = [...sig.stopApproaches.values()].filter((a) => stopLine(a));
+  for (const a of sig.giveWayApproaches) stopLine(a, false);
+  // the arrows last: an arrow only says what the lanes do
   sig.approaches.forEach((a, i) => { if (lined[i]) arrows(a); });
   for (const a of stopLined) arrows(a);
 

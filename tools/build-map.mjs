@@ -962,7 +962,7 @@ console.log('street widths:', JSON.stringify(widthLog));
 // palazzo and its courtyard, with no way down to it). PASSAGES=0 (or HOUSES=0): as before.
 const PASSAGES = process.env.PASSAGES !== '0' && process.env.HOUSES !== '0';
 const PASSAGE_RUN = 400; // dm: the longest run below the street still taken to be at grade
-/** per road: 1 a tunnel at grade, 2 a covered street through a house; 0 neither */
+/** per road: 1 a tunnel at grade, 2 a covered street through a house (passages), 3 a ramp into a house; 0 none */
 const passageRoad = new Uint8Array(roads.length);
 const passageLog = [];
 /** the houses opened over a passage: { b, rings (the passage's floor within the house, dm), clear (m, as tagged) } */
@@ -1031,6 +1031,13 @@ if (PASSAGES) {
       else if (!(m.layer < 0) && t.tunnel && t.tunnel !== 'no') { kind = 1; why = `tunnel=${t.tunnel} at layer ${m.layer}`; }
       else if (atGrade[runOf[i]]) { kind = 1; why = `layer ${m.layer}, its run at grade`; }
     } else if (t.covered === 'yes' && !(r[2] & 2048) && m.layer === 0 && !m.incline && inHouses(r[4]).len >= 5) { kind = 2; why = 'covered, through a house'; }
+    else if (!(r[2] & 2048) && (m.incline || m.layer !== 0 || (num(t.level) || 0) !== 0)) {
+      // (a ramp that ends inside a house: down to its garage, up to a car park on its roof, a way on an upper level.
+      // The flat city has none of them: such a way is closed to cars (flag 128), so no trip begins or ends at its end
+      // inside the house, where a car stood in the wall and drove out of it; the passage rule still hides its piece)
+      const end = r[4].find((id, k) => (k === 0 || k === r[4].length - 1) && roadsAt.get(id).length === 1 && houseAt(gNodes[id * 2], gNodes[id * 2 + 1]));
+      if (end !== undefined && inHouses(r[4]).len >= 5) { kind = 3; why = 'a ramp into a house, closed to cars'; }
+    }
     if (!kind) return;
     passageRoad[i] = kind;
     const { len, hs } = inHouses(r[4]);
@@ -1354,6 +1361,7 @@ if (process.env.HOUSES !== '0') {
   const PASSAGE_LOW = 7, PASSAGE_END = 150; // m, cm
   if (PASSAGES && passageRoad.some(Boolean)) {
     roads.forEach(([, w, f, , ids], i) => {
+      if (passageRoad[i] === 3) { roads[i][2] = f | 128; return; }
       if (!passageRoad[i]) return;
       roads[i][2] = f | 32;
       const key = Math.round(Math.max(w / 10, 4.4) * 2) / 2;
@@ -1364,7 +1372,7 @@ if (process.env.HOUSES !== '0') {
     const hits = [];
     for (const b of buildings) if (ground(b)) hits.push({ b, bb: bboxOf(b.outer) });
     roads.forEach((r, i) => {
-      if (!passageRoad[i]) return;
+      if (!passageRoad[i] || passageRoad[i] === 3) return;
       const ids = r[4], hw = (Math.max(r[1] / 10, 4.4) / 2) * 100 + HOUSE_MARGIN;
       const P = ids.map((id) => ({ X: gNodes[id * 2] * CM, Y: gNodes[id * 2 + 1] * CM }));
       const out = (a, b) => { const l = Math.hypot(a.X - b.X, a.Y - b.Y) || 1; return { X: Math.round(a.X + ((a.X - b.X) / l) * (hw + PASSAGE_END)), Y: Math.round(a.Y + ((a.Y - b.Y) / l) * (hw + PASSAGE_END)) }; };

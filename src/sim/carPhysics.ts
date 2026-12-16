@@ -33,8 +33,8 @@ export interface CarSpec {
   /** steering: road-wheel lock (rad), how fast hands turn it (rad/s at the road wheels), caster trail (m), pneumatic
    *  trail (m), the kingpins' centring (Nm per rad at 2 kN on the front axle) */
   lock: number; rackSpeed: number; casterTrail: number; tyreTrail: number; centring: number;
-  /** keys and the touch pad: turning in, the hands stop adding lock once the wheel goes light (the front past its
-   *  grip), above this push-back (Nm); 0: a held key turns it on to the lock. An analogue stick is never held back */
+  /** keys and the touch pad: turning in, a held key stops adding lock once the front tyres' slip reaches this share
+   *  of their peak (1: where they grip best); 0: it turns on to the lock. An analogue stick is never held back */
   feel: number;
   /** air drag area (m2), rolling resistance */
   cda: number; rolling: number;
@@ -62,7 +62,7 @@ const OUTLAW: CarSpec = {
   gears: [3.55, 2.24, 1.52, 1.16, 0.95], reverse: 3.4, final: 4.6, eff: 0.9, shiftTime: 0.18, upRpm: 6600, downRpm: 2300,
   lsd: 0,
   brakeF: 500, brakeR: 350, handbrake: 1400,
-  lock: 0.6, rackSpeed: 1.15, casterTrail: 0.05, tyreTrail: 0.045, centring: 120, feel: 30,
+  lock: 0.6, rackSpeed: 1.15, casterTrail: 0.05, tyreTrail: 0.045, centring: 120, feel: 1,
   cda: 0.55, rolling: 0.014,
   abs: false, tcs: false, esc: false, speedLock: false,
 };
@@ -127,7 +127,6 @@ export class Car {
   readonly wheels = [new Wheel(), new Wheel(), new Wheel(), new Wheel()]; // FL, FR, RL, RR
   /** front road-wheel angle (rad) */
   steer = 0;
-  private feelDir = 0; private feelPeak = 0;
   gear = 1; rpm = 900; throttle = 0; private shifting = 0; private held = 0; private clutch = 1;
   /** the engine's load (0..1, torque as a share of the curve), for the sound */
   load = 0;
@@ -512,24 +511,20 @@ export class Car {
     if (inp.held) {
       const move = clamp(inp.steer, -1, 1) * lock - this.steer, dir = Math.sign(move);
       let step = Math.sign(free) === dir && Math.abs(free) > rack ? dir * Math.abs(free) : dir * rack;
-      // (on keys, the hands a key cannot be: turning in, the wheel pushes back harder the more it is turned until the
-      // front tyres reach their grip; once more lock makes it go light, a person stops adding it. A key cannot
-      // modulate, so without this a held key winds the rack to the lock and the front ploughs. An analogue stick is
-      // the driver's own hands and stays raw)
-      const resist = -dir * t;
-      if (dir !== this.feelDir || Math.sign(this.steer) !== dir) { this.feelDir = dir; this.feelPeak = resist; }
-      // (only turning in, with the car's rotation or from straight: against a slide the hands are free, as a driver's
-      // are catching one)
+      // (on keys, the hands a key cannot be: turning in, a person adds lock until the front tyres grip their best,
+      // where the wheel goes light, and no more; as the car slows in the turn and the slip falls, a held key winds on.
+      // A key cannot modulate, so without this a held key turns the rack to the lock at any speed and the front
+      // ploughs. An analogue stick is the driver's own hands and stays raw. Only turning in, with the car's rotation
+      // or from straight: against a slide the hands are free, as a driver's are catching one)
       if (s.feel > 0 && inp.keys && Math.sign(step) === dir && Math.sign(this.steer) === dir && dir * this.yawRate > -0.05) {
-        if (resist > this.feelPeak) this.feelPeak = resist;
-        else if (this.feelPeak > s.feel && resist < this.feelPeak * 0.97 && Math.max(W[0].slip, W[1].slip) > 0.8) step = 0;
+        const front = Math.max(Math.abs(W[0].tanA), Math.abs(W[1].tanA)) / Math.tan(s.anglePeak);
+        if (front >= s.feel) step = 0;
       }
       this.steer += dir > 0 ? Math.min(step, move) : dir < 0 ? Math.max(step, move) : 0;
     } else if (u < -1) {
-      this.feelDir = 0;
       // (going backwards the trail turns the wheel away, not back: the driver's hands keep it straight)
       this.steer += clamp(-this.steer, -rack, rack);
-    } else { this.steer += free; this.feelDir = 0; }
+    } else this.steer += free;
     this.steer = clamp(this.steer, -s.lock, s.lock);
   }
 }

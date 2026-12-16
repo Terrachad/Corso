@@ -171,6 +171,18 @@ const OUTLAW_F: CarSpec = {
   arbF: 6000, arbR: 3600, bodyLean: 1.1, bodyPitch: 1,
 };
 
+/**
+ * - G, F with C's fun and a little more grip: C's quick hands on the keys again (a tap or a held key may take the
+ *   front a fifth past its grip at once), the front tyres 9 % stickier than C's (1.80) and the rear with them (2.00)
+ *   so going past the grip turns the car rather than washing it wide, and the yaw inertia of the engine hanging
+ *   behind the rear axle a little higher (620 kg m2); F's brakes, roll and size.
+ */
+const OUTLAW_G: CarSpec = {
+  ...OUTLAW_F, name: 'Outlaw \u00b7 G',
+  keyRamp: 0, keyRackV: 0, feelAhead: false, feelShort: 1, feelHold: 0,
+  muF: 1.8, muR: 2.0, izz: 620,
+};
+
 /** The car as Abarth built it in 1965: the 695 SS's 38 PS twin, four speeds, period street tyres; the drawn body. */
 const ABARTH: CarSpec = {
   ...OUTLAW_B, name: 'Abarth 695 (1965)',
@@ -185,8 +197,8 @@ const ABARTH: CarSpec = {
 /** The Outlaw with the street car's aids: ABS, traction control, a stability aid and a lock that narrows with speed. */
 const STREET: CarSpec = { ...OUTLAW_B, name: 'Outlaw, aids on', abs: true, tcs: true, esc: true, speedLock: true, brakeF: 680, brakeR: 380, rackSpeed: 1.6 };
 
-/** the setups; T cycles the first DRIVE_SETUPS (F, C, E), the panel reaches all */
-export const PRESETS: CarSpec[] = [OUTLAW_F, OUTLAW_C, OUTLAW_E, OUTLAW_D, OUTLAW_A, OUTLAW_B, ABARTH, STREET];
+/** the setups; T cycles the first DRIVE_SETUPS (G, F, C), the panel reaches all */
+export const PRESETS: CarSpec[] = [OUTLAW_G, OUTLAW_F, OUTLAW_C, OUTLAW_E, OUTLAW_D, OUTLAW_A, OUTLAW_B, ABARTH, STREET];
 export const DRIVE_SETUPS = 3;
 
 /** what the driver does: steer -1..1 (+ turns the way h grows), gas and brake 0..1, the handbrake, and whether the

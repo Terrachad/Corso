@@ -245,26 +245,30 @@ export function passagePieces(shape: PassageShape, H: number, top: number, frame
   // ---- each mouth's surround: the lintel's underside into the reveal (a centimetre under the ceiling), the jambs and
   // the lintel on the facade, standing proud of it
   const { jamb: J, proud: D, lintel: Lh } = SURROUND, Ht = Math.min(H + Lh, top - 0.05);
+  // (a mouth across a corner of the facade is two stretches end to end: a jamb only at the run's own ends)
+  const joined = (x: number, z: number, self: PassagePortal) => P.some((o) => o !== self && (Math.hypot(o.ax - x, o.az - z) < 0.05 || Math.hypot(o.bx - x, o.bz - z) < 0.05));
   for (const q of P) {
     const len = Math.hypot(q.bx - q.ax, q.bz - q.az);
     if (len < 0.5) continue;
+    const openA = joined(q.ax, q.az, q), openB = joined(q.bx, q.bz, q);
     const tx = (q.bx - q.ax) / len, tz = (q.bz - q.az) / len, nx = q.nx, nz = q.nz;
     // (u along the wall from the mouth's first end, o out from the facade)
     const at = (u: number, y: number, o: number): [number, number, number] => [q.ax + tx * u + nx * o, y, q.az + tz * u + nz * o];
     const face = (p: [number, number, number][], n: [number, number, number], fc: [number, number, number][]) => out.push({ part: 'stone', p, n, occ: p.map(() => 1), fc });
     const yl = H - 0.01;
     face([at(0, yl, 0), at(len, yl, 0), at(len, yl, -R), at(0, yl, -R)], [0, -1, 0], [[0, 0, 0], [len, 0, 0], [len, R, 0], [0, R, 0]]);
-    for (const [u0, u1] of [[-J, 0], [len, len + J]]) {
+    for (const [u0, u1] of [...(openA ? [] : [[-J, 0]]), ...(openB ? [] : [[len, len + J]])]) {
       face([at(u0, 0, D), at(u1, 0, D), at(u1, H, D), at(u0, H, D)], [nx, 0, nz], [[u0, 0, H], [u1, 0, H], [u1, H, H], [u0, H, H]]);
       face([at(u0, 0, 0), at(u0, 0, D), at(u0, H, D), at(u0, H, 0)], [-tx, 0, -tz], [[0, 0, H], [D, 0, H], [D, H, H], [0, H, H]]);
       face([at(u1, 0, D), at(u1, 0, 0), at(u1, H, 0), at(u1, H, D)], [tx, 0, tz], [[0, 0, H], [D, 0, H], [D, H, H], [0, H, H]]);
     }
     if (Ht - H < 0.1) continue;
-    face([at(-J, H, D), at(len + J, H, D), at(len + J, Ht, D), at(-J, Ht, D)], [nx, 0, nz], [[-J, H, Ht], [len + J, H, Ht], [len + J, Ht, Ht], [-J, Ht, Ht]]);
-    face([at(-J, H, 0), at(len + J, H, 0), at(len + J, H, D), at(-J, H, D)], [0, -1, 0], [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]]);
-    face([at(-J, Ht, 0), at(-J, Ht, D), at(len + J, Ht, D), at(len + J, Ht, 0)], [0, 1, 0], [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]]);
-    face([at(-J, H, 0), at(-J, H, D), at(-J, Ht, D), at(-J, Ht, 0)], [-tx, 0, -tz], [[0, H, Ht], [D, H, Ht], [D, Ht, Ht], [0, Ht, Ht]]);
-    face([at(len + J, H, D), at(len + J, H, 0), at(len + J, Ht, 0), at(len + J, Ht, D)], [tx, 0, tz], [[0, H, Ht], [D, H, Ht], [D, Ht, Ht], [0, Ht, Ht]]);
+    const l0 = openA ? 0 : -J, l1 = openB ? len : len + J;
+    face([at(l0, H, D), at(l1, H, D), at(l1, Ht, D), at(l0, Ht, D)], [nx, 0, nz], [[l0, H, Ht], [l1, H, Ht], [l1, Ht, Ht], [l0, Ht, Ht]]);
+    face([at(l0, H, 0), at(l1, H, 0), at(l1, H, D), at(l0, H, D)], [0, -1, 0], [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]]);
+    face([at(l0, Ht, 0), at(l0, Ht, D), at(l1, Ht, D), at(l1, Ht, 0)], [0, 1, 0], [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]]);
+    if (!openA) face([at(l0, H, 0), at(l0, H, D), at(l0, Ht, D), at(l0, Ht, 0)], [-tx, 0, -tz], [[0, H, Ht], [D, H, Ht], [D, Ht, Ht], [0, Ht, Ht]]);
+    if (!openB) face([at(l1, H, D), at(l1, H, 0), at(l1, Ht, 0), at(l1, Ht, D)], [tx, 0, tz], [[0, H, Ht], [D, H, Ht], [D, Ht, Ht], [0, Ht, Ht]]);
   }
   return out;
 }

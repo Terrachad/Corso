@@ -6,6 +6,7 @@
 // how many cars within 60 m of the piazzale have stood 20 s or more, the longest of them, and the longest any car near
 // it stayed in a ring of waits (as tools/audit/start-knots.ts follows them, every half second). The page's world is
 // not the tools' (not replayed bit for bit), so several seeds are taken, not one.
+// SPOT=ancona takes Largo Paolo D'Ancona instead, the same way.
 //   node tools/audit/knot-frames.mjs <prefix> <seed> <jobs.json>      then
 //   node tools/perf/live-bench.mjs "v=next&seed=<seed>" <jobs.json> <out.json>
 import { writeFileSync } from 'node:fs';
@@ -13,14 +14,15 @@ import { writeFileSync } from 'node:fs';
 const [prefix, seed, out] = process.argv.slice(2);
 if (!prefix || !seed || !out) { console.error('usage: node tools/audit/knot-frames.mjs <prefix> <seed> <jobs.json>'); process.exit(2); }
 const AT = (process.env.AT ?? '30,55,180').split(',').map(Number);
-const C = [-712, -845];
+const SPOT = { biancamano: { c: [-712, -845], to: [-690, -850], label: 'Piazzale Biancamano' }, ancona: { c: [-1112, 445], to: [-1112, 445], label: "Largo Paolo D'Ancona" } }[process.env.SPOT ?? 'biancamano'];
+const C = SPOT.c;
 
 // installs window.__knots: steps the held world to a time, following the rings of waits near the piazzale
 const setup = `(() => {
   const m = window.__milano, w = m.world, T = w.traffic, C = ${JSON.stringify(C)};
   m.hold(true);
-  const n = w.streets.nearest(-690, -850, 60);
-  w.goTo({ x: w.streets.x[n], y: w.streets.y[n], label: 'Piazzale Biancamano' });
+  const n = w.streets.nearest(${SPOT.to[0]}, ${SPOT.to[1]}, 60);
+  w.goTo({ x: w.streets.x[n], y: w.streets.y[n], label: ${JSON.stringify(SPOT.label)} });
   const byId = new Map(T.cars.map((c) => [c.id, c]));
   const inRing = new Map();
   const k = window.__knots = { t0: w.time, ringMax: 0, rings: 0, seen: new Set() };

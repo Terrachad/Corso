@@ -29,7 +29,6 @@ import { World, STEP, type Mode, type Destination, type WorldEvent } from './sim
 import { CAR } from './sim/vehicle';
 import { DRIVE_STEP, Sway, stickCurve } from './sim/handling';
 import { PRESETS } from './sim/carPhysics';
-import { bodyOnRoad } from './sim/vehicle';
 import { Brain, useInputs } from './sim/brain';
 import { RAY_ANGLES, RAY_LEN, Fate, SENSORS } from './sim/agent';
 import type { Route } from './sim/route';
@@ -754,8 +753,9 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
       c.v = Math.max(0, Math.min(CAR.vmax, c.v));
       c.wheel = Math.max(-0.62, Math.min(0.62, c.wheel));
       c.px = c.x; c.py = c.y; c.ph = c.h;
-      // (left on a pavement or across a kerb, the network's car would crash in its first step: it is put on the street)
-      if (!bodyOnRoad(world.surface, c.x, c.y, Math.cos(c.h), Math.sin(c.h))) world.placeHero(c.x, c.y, Math.cos(c.h), Math.sin(c.h));
+      // (the network drives on from its lane: left across a kerb, sideways or between lanes it would run off the road in
+      // its first seconds, so it is put on the street nearest, facing the way the car pointed)
+      world.placeHero(c.x, c.y, Math.cos(c.h), Math.sin(c.h));
       sound?.stop();
     }
     world.setMode(m);

@@ -948,6 +948,98 @@ if (process.env.WIDTHS !== '0') {
 }
 console.log('street widths:', JSON.stringify(widthLog));
 
+// ---------- passages: streets that run through a house at street level ----------
+// A street that runs through a house at street level, under its upper storeys (Milan's voltoni and androni: the Vicolo
+// San Giovanni sul Muro under the house on Via San Giovanni sul Muro, Via Melchiorre Gioia, the arch of the Porta
+// Ticinese), is mapped as a tunnel (tunnel=building_passage, or tunnel=yes with covered=yes) or only as covered. A
+// tunnel was driven out of sight, and so was a covered street's piece inside a house (the passage rule, below): its
+// cars drove into the facade and were gone, and the house stood whole across the street (seen on 2026-12-16 at the
+// Vicolo). Such a piece is now a passage: drawn as street, its cars seen, the house over it opened (see "the houses
+// open over the passages"). It keeps, or takes, flag 32, a covered road's: nothing is parked, lit, painted or planted
+// along it (src/sim/parking.ts, src/render/nightLights.ts), and its cars meet the street's at its mouths
+// (Streets.levelAt). Real underpasses stay tunnels: a ramp, and a way below the street (layer < 0), unless its run is
+// short, touches a house and meets streets at grade at both ends with no ramp (Via Agnello's, layer -1 through a
+// palazzo and its courtyard, with no way down to it). PASSAGES=0 (or HOUSES=0): as before.
+const PASSAGES = process.env.PASSAGES !== '0' && process.env.HOUSES !== '0';
+const PASSAGE_RUN = 400; // dm: the longest run below the street still taken to be at grade
+/** per road: 1 a tunnel at grade, 2 a covered street through a house; 0 neither */
+const passageRoad = new Uint8Array(roads.length);
+const passageLog = [];
+/** the houses opened over a passage: { b, rings (the passage's floor within the house, dm), clear (m, as tagged) } */
+const passageOpen = [];
+if (PASSAGES) {
+  const tagsOf = (i) => ways.get(roadWay[i])?.tags ?? {};
+  const lenOf = (ids) => { let L = 0; for (let k = 1; k < ids.length; k++) L += Math.hypot(gNodes[ids[k] * 2] - gNodes[ids[k - 1] * 2], gNodes[ids[k] * 2 + 1] - gNodes[ids[k - 1] * 2 + 1]); return L; };
+  // the houses standing on the ground (as the roadway's cut below takes them: GROUND_CLEAR, no canopy), in cells of 20 m
+  const G = 200, grid = new Map();
+  for (const b of buildings) {
+    if (!(b.mh < 4.5) || b.canopy) continue;
+    const bb = bboxOf(b.outer);
+    for (let gx = Math.floor(bb[0] / G); gx <= Math.floor(bb[2] / G); gx++) for (let gy = Math.floor(bb[1] / G); gy <= Math.floor(bb[3] / G); gy++) {
+      const k = gx * 100000 + gy; let l = grid.get(k); if (!l) grid.set(k, (l = [])); l.push({ b, bb });
+    }
+  }
+  const houseAt = (x, y) => {
+    for (const { b, bb } of grid.get(Math.floor(x / G) * 100000 + Math.floor(y / G)) ?? []) {
+      if (x < bb[0] || x > bb[2] || y < bb[1] || y > bb[3]) continue;
+      if (inside([x, y], b.outer) && !b.holes.some((h) => inside([x, y], h))) return b;
+    }
+    return null;
+  };
+  // how much of a road's centre line runs inside houses (dm), and which
+  const inHouses = (ids) => {
+    let len = 0;
+    const hs = new Set();
+    for (let k = 0; k + 1 < ids.length; k++) {
+      const ax = gNodes[ids[k] * 2], ay = gNodes[ids[k] * 2 + 1], bx = gNodes[ids[k + 1] * 2], by = gNodes[ids[k + 1] * 2 + 1];
+      const L = Math.hypot(bx - ax, by - ay), n = Math.max(1, Math.ceil(L / 2.5));
+      for (let q = 0; q < n; q++) { const t = (q + 0.5) / n, h = houseAt(ax + (bx - ax) * t, ay + (by - ay) * t); if (h) { len += L / n; hs.add(h); } }
+    }
+    return { len, hs };
+  };
+  // the runs of tunnel roads joined end to end, and their mouths: the nodes they share with roads in the open
+  const roadsAt = new Map();
+  roads.forEach((r, i) => { for (const id of r[4]) { let l = roadsAt.get(id); if (!l) roadsAt.set(id, (l = [])); if (!l.includes(i)) l.push(i); } });
+  const runOf = new Int32Array(roads.length).fill(-1), runs = [];
+  roads.forEach((r, i) => {
+    if (!(r[2] & 32) || runOf[i] >= 0) return;
+    const run = { roads: [], mouths: new Set() }, stack = [i];
+    runOf[i] = runs.length; runs.push(run);
+    while (stack.length) {
+      const j = stack.pop();
+      run.roads.push(j);
+      for (const id of roads[j][4]) for (const k of roadsAt.get(id)) {
+        if (roads[k][2] & 32) { if (runOf[k] < 0) { runOf[k] = runOf[i]; stack.push(k); } } else run.mouths.add(id);
+      }
+    }
+  });
+  // (a run below the street at grade: short, no ramp in it, touching a house, and at two mouths or more a street at
+  // grade with no ramp)
+  const atGrade = runs.map((run) => {
+    if (run.roads.some((j) => roadMeta[j].incline) || run.roads.reduce((t, j) => t + lenOf(roads[j][4]), 0) > PASSAGE_RUN) return false;
+    if (!run.roads.some((j) => inHouses(roads[j][4]).len >= 5)) return false;
+    let level = 0;
+    for (const id of run.mouths) if (roadsAt.get(id).some((k) => !(roads[k][2] & (32 | 2048)) && roadMeta[k].layer === 0 && !roadMeta[k].incline)) level++;
+    return level >= 2;
+  });
+  roads.forEach((r, i) => {
+    const t = tagsOf(i), m = roadMeta[i];
+    let kind = 0, why = '';
+    if (r[2] & 32) {
+      if (m.incline) return;
+      if (t.tunnel === 'building_passage') { kind = 1; why = 'building_passage'; }
+      else if (!(m.layer < 0) && t.tunnel && t.tunnel !== 'no') { kind = 1; why = `tunnel=${t.tunnel} at layer ${m.layer}`; }
+      else if (atGrade[runOf[i]]) { kind = 1; why = `layer ${m.layer}, its run at grade`; }
+    } else if (t.covered === 'yes' && !(r[2] & 2048) && m.layer === 0 && !m.incline && inHouses(r[4]).len >= 5) { kind = 2; why = 'covered, through a house'; }
+    if (!kind) return;
+    passageRoad[i] = kind;
+    const { len, hs } = inHouses(r[4]);
+    passageLog.push({ way: roadWay[i], name: names[r[3]] ?? '', why, m: Math.round(lenOf(r[4])) / 10, inHouse: Math.round(len) / 10, houses: [...hs].map((b) => `${b.id} ${b.h} m`).join(', ') });
+  });
+  console.log('passages:', passageLog.length, 'roads,', passageLog.filter((p) => p.inHouse > 0).length, 'through houses');
+  for (const p of passageLog) console.log(`  passage way ${p.way} ${p.name || '-'}: ${p.why}, ${p.m} m, ${p.inHouse} m in ${p.houses || 'no house'}`);
+}
+
 const buffered = [];
 const bufferedTunnel = [];
 const bufferedDeck = [];
@@ -1249,6 +1341,91 @@ if (process.env.HOUSES !== '0') {
     if (pieces.length) { buildings[i] = pieces[0]; extra.push(...pieces.slice(1)); } else buildings.splice(i, 1);
   }
   buildings.push(...extra);
+  // ---------- the houses open over the passages ----------
+  // (see "passages") A passage's street is laid with the roadway here, as its own way's width (a tunnel's surface was
+  // kept apart, out of sight; the roadway's union and kerbs elsewhere are left as they were). A house a passage runs
+  // through is opened over it: the city draws its walls with the passage's mouths cut out of them up to its first
+  // storey, and the passage's own walls and ceiling inside (`openings`, written with the houses;
+  // src/city/buildingsNext.ts), and the house keeps its footprint, its roof and its look. For the roadway it stands here
+  // as if the passage were cut out of it (its corridor: the street's width, HOUSE_MARGIN either side, PASSAGE_END past
+  // its ends), so the cut below leaves the passage its street and the passage rule takes it for no street run into a
+  // house; it is whole again before it is written. A house too low for a storey over the passage (under PASSAGE_LOW:
+  // one storey, a shed) is cut open instead; a canopy needs neither.
+  const PASSAGE_LOW = 7, PASSAGE_END = 150; // m, cm
+  if (PASSAGES && passageRoad.some(Boolean)) {
+    roads.forEach(([, w, f, , ids], i) => {
+      if (!passageRoad[i]) return;
+      roads[i][2] = f | 32;
+      const key = Math.round(Math.max(w / 10, 4.4) * 2) / 2;
+      roadwayPaths.push(...offsetPaths([ids.map((id) => ({ X: gNodes[id * 2] * CM, Y: gNodes[id * 2 + 1] * CM }))], (key / 2) * 100, false));
+    });
+    // each passage's corridor, by the houses its centre line runs through
+    const byHouse = new Map();
+    const hits = [];
+    for (const b of buildings) if (ground(b)) hits.push({ b, bb: bboxOf(b.outer) });
+    roads.forEach((r, i) => {
+      if (!passageRoad[i]) return;
+      const ids = r[4], hw = (Math.max(r[1] / 10, 4.4) / 2) * 100 + HOUSE_MARGIN;
+      const P = ids.map((id) => ({ X: gNodes[id * 2] * CM, Y: gNodes[id * 2 + 1] * CM }));
+      const out = (a, b) => { const l = Math.hypot(a.X - b.X, a.Y - b.Y) || 1; return { X: Math.round(a.X + ((a.X - b.X) / l) * (hw + PASSAGE_END)), Y: Math.round(a.Y + ((a.Y - b.Y) / l) * (hw + PASSAGE_END)) }; };
+      const line = [out(P[0], P[1]), ...P, out(P[P.length - 1], P[P.length - 2])];
+      const co = new Clipper.ClipperOffset(2, 20), corridor = new Clipper.Paths();
+      co.AddPath(line, Clipper.JoinType.jtRound, Clipper.EndType.etOpenButt);
+      co.Execute(corridor, hw);
+      const t = ways.get(roadWay[i])?.tags ?? {}, clear = num(t.maxheight) > 0 ? num(t.maxheight) : 0;
+      const bb = [Infinity, Infinity, -Infinity, -Infinity];
+      for (const q of P) { bb[0] = Math.min(bb[0], q.X / CM); bb[1] = Math.min(bb[1], q.Y / CM); bb[2] = Math.max(bb[2], q.X / CM); bb[3] = Math.max(bb[3], q.Y / CM); }
+      for (const { b, bb: hb } of hits) {
+        if (hb[0] > bb[2] || hb[2] < bb[0] || hb[1] > bb[3] || hb[3] < bb[1]) continue;
+        // (only a house the centre line itself runs through, half a metre or more)
+        let run = 0;
+        for (let k = 0; k + 1 < ids.length; k++) {
+          const ax = gNodes[ids[k] * 2], ay = gNodes[ids[k] * 2 + 1], bx = gNodes[ids[k + 1] * 2], by = gNodes[ids[k + 1] * 2 + 1];
+          const L = Math.hypot(bx - ax, by - ay), n = Math.max(1, Math.ceil(L / 2.5));
+          for (let q = 0; q < n; q++) { const s = (q + 0.5) / n, p = [ax + (bx - ax) * s, ay + (by - ay) * s]; if (inside(p, b.outer) && !b.holes.some((h) => inside(p, h))) run += L / n; }
+        }
+        if (run < 5) continue;
+        let e = byHouse.get(b);
+        if (!e) byHouse.set(b, (e = { corridors: [], clear: 0, ways: [] }));
+        e.corridors.push(...corridor); e.clear = Math.max(e.clear, clear); e.ways.push(roadWay[i]);
+      }
+    });
+    const clip = (subject, clipBy, type) => {
+      const c = new Clipper.Clipper();
+      c.AddPaths(subject, Clipper.PolyType.ptSubject, true);
+      c.AddPaths(clipBy, Clipper.PolyType.ptClip, true);
+      const tree = new Clipper.PolyTree();
+      c.Execute(type, tree, Clipper.PolyFillType.pftNonZero, Clipper.PolyFillType.pftNonZero);
+      return polysOf(tree).filter((p) => Math.abs(area2(p.outer)) / 200 > 1);
+    };
+    const opened = { open: [], cut: [] };
+    for (const [b, e] of byHouse) {
+      const rs = rings(b), corridor = unionPaths(e.corridors);
+      const mouth = clip(rs, corridor, Clipper.ClipType.ctIntersection);
+      if (!mouth.length) continue;
+      const rest = clip(rs, corridor, Clipper.ClipType.ctDifference).filter((p) => Math.abs(area2(p.outer)) / 200 > 2);
+      rest.sort((p, q) => Math.abs(area2(q.outer)) - Math.abs(area2(p.outer)));
+      const pieces = rest.map((p) => ({ outer: orient(p.outer, true), holes: p.holes.map((h) => orient(h, false)) }));
+      if (b.h < PASSAGE_LOW) {
+        // cut open: the largest piece keeps the house's place in the list, the others go at the end
+        opened.cut.push(`${b.id} ${b.h} m (ways ${e.ways.join(' ')}): ${pieces.length} pieces`);
+        // (one the corridor takes whole stands over the street as a roof on posts)
+        if (!pieces.length) { b.canopy = true; continue; }
+        Object.assign(b, pieces[0]);
+        buildings.push(...pieces.slice(1).map((p) => ({ ...b, ...p })));
+        continue;
+      }
+      opened.open.push(`${b.id} ${b.h} m (ways ${e.ways.join(' ')})${e.clear ? `, ${e.clear} m tagged` : ''}`);
+      passageOpen.push({ b, rings: mouth.map((p) => p.outer), clear: e.clear });
+      b.passageWhole = { outer: b.outer, holes: b.holes, mh: b.mh };
+      if (!pieces.length) { b.mh = GROUND_CLEAR; continue; }
+      Object.assign(b, pieces[0]);
+      buildings.push(...pieces.slice(1).map((p) => ({ ...b, ...p, passageWhole: undefined, passagePiece: true })));
+    }
+    houseLog.passagesOpened = opened.open.length; houseLog.passagesCut = opened.cut.length;
+    for (const l of opened.open) console.log('  opened over a passage:', l);
+    for (const l of opened.cut) console.log('  cut open by a passage:', l);
+  }
   // 2) the houses standing on the ground cut the roadway, grown by the margin
   const own = [];
   for (const b of buildings) if (ground(b)) own.push(...rings(b));
@@ -1464,6 +1641,20 @@ if (sidePaths.length) {
 }
 console.log('deck surface:', { carriageway: deckAsphalt.length, side: deckSide.length, walk: deckWalk.length, cycle: deckCycle.length, bays: deckBays.length / 4, carsExpected: Math.round(deckBays.reduce((s, v, i) => s + (i % 4 === 3 ? v / 1000 : 0), 0)), zebras: deckZebras.length / 4 });
 
+// (the houses opened over the passages stand whole again, and their openings are written with them: per opening, the
+// house's index, the clearance tagged (dm, 0 none), and the passage's floor within the house, a ring of dm points)
+const passageOut = [];
+if (passageOpen.length) {
+  for (let k = buildings.length - 1; k >= 0; k--) if (buildings[k].passagePiece) buildings.splice(k, 1);
+  for (const { b } of passageOpen) if (b.passageWhole) { Object.assign(b, b.passageWhole); delete b.passageWhole; }
+  const at = new Map(buildings.map((b, i) => [b, i]));
+  for (const { b, rings, clear } of passageOpen) {
+    const i = at.get(b);
+    if (i === undefined) { console.log('  a passage\'s house was lost:', b.id); continue; }
+    for (const r of rings) passageOut.push(i, Math.round(clear * 10), r.length, ...r.flat());
+  }
+}
+
 // ---------- serialise ----------
 const flatRing = (r) => r.flat();
 const bOut = { c: [], o: [], h: [], m: [], w: [], r: [], k: [], n: [] };
@@ -1557,6 +1748,7 @@ const out = {
   trees,
   landmarks,
 };
+if (passageOut.length) out.buildings.openings = passageOut;
 mkdirSync('public/data', { recursive: true });
 const s = JSON.stringify(out);
 writeFileSync(OUT, s);

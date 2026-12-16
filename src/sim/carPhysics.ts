@@ -163,6 +163,8 @@ export class Car {
     set(W[0], true, true); set(W[1], true, false); set(W[2], false, true); set(W[3], false, false);
     this.restF = LEN0 + rest(spec.springF, 1 - spec.rearShare);
     this.restR = LEN0 + rest(spec.springR, spec.rearShare);
+    // (a box with fewer gears: the top one it has)
+    this.gear = Math.max(1, Math.min(this.gear, spec.gears.length));
   }
   /** spring free lengths (m), so the car sits at its drawn height loaded (LEN0 from hardpoint to wheel centre) */
   private restF = 0.2; private restR = 0.2;

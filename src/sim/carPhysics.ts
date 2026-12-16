@@ -33,6 +33,12 @@ export interface CarSpec {
   /** steering: road-wheel lock (rad), how fast hands turn it (rad/s at the road wheels), caster trail (m), pneumatic
    *  trail (m), the kingpins' centring (Nm per rad at 2 kN on the front axle) */
   lock: number; rackSpeed: number; casterTrail: number; tyreTrail: number; centring: number;
+  /** keys: seconds for W to the floor and for S to full (0: at once); and whether, let go, the hands bring the wheel
+   *  back to the middle (the car not sliding) */
+  keyGas: number; keyBrake: number; keyCentre: boolean;
+  /** keys: once a held key has stopped at the grip, how fast it winds on as the slip falls (a share of the hands'
+   *  speed: 0 holds that lock until let go, 1 winds on at once) */
+  feelWind: number;
   /** keys and the touch pad: turning in, a held key stops adding lock once the front tyres' slip reaches this share
    *  of their peak (1: where they grip best); 0: it turns on to the lock. An analogue stick is never held back */
   feel: number;
@@ -63,7 +69,7 @@ const OUTLAW: CarSpec = {
   gears: [3.55, 2.24, 1.52, 1.16, 0.95], reverse: 3.4, final: 4.6, eff: 0.9, shiftTime: 0.18, upRpm: 6600, downRpm: 2300,
   lsd: 0,
   brakeF: 600, brakeR: 420, handbrake: 1400,
-  lock: 0.6, rackSpeed: 1.8, casterTrail: 0.05, tyreTrail: 0.045, centring: 120, feel: 1,
+  lock: 0.6, rackSpeed: 1.8, casterTrail: 0.05, tyreTrail: 0.045, centring: 120, feel: 0.85, keyGas: 0.25, keyBrake: 0.15, keyCentre: true, feelWind: 0,
   cda: 0.55, rolling: 0.014,
   abs: false, tcs: false, esc: false, speedLock: false,
 };
@@ -128,6 +134,7 @@ export class Car {
   readonly wheels = [new Wheel(), new Wheel(), new Wheel(), new Wheel()]; // FL, FR, RL, RR
   /** front road-wheel angle (rad) */
   steer = 0;
+  private gasK = 0; private brakeK = 0; private feelDir = 0; private feelSet = false;
   gear = 1; rpm = 900; throttle = 0; private shifting = 0; private held = 0; private clutch = 1;
   /** the engine's load (0..1, torque as a share of the curve), for the sound */
   load = 0;
@@ -255,7 +262,16 @@ export class Car {
     const u = this.forward, au = Math.abs(u);
     // ---- the driver: the wheel, then the pedals (the brake held at a standstill selects reverse, and back)
     this.steering(dt, inp, au, u);
-    const gasIn = clamp(inp.gas, 0, 1), brakeIn = clamp(inp.brake, 0, 1);
+    // (keys: W and S are on or off; a foot takes a moment to press a pedal down and to come off it, so on keys the
+    // pedals travel at a foot's speed: keyGas seconds to the floor, a little quicker off; keyBrake seconds to full.
+    // An analogue trigger is the driver's own foot and stays raw)
+    let gasIn = clamp(inp.gas, 0, 1), brakeIn = clamp(inp.brake, 0, 1);
+    if (inp.keys) {
+      const g = gasIn > this.gasK ? (s.keyGas > 0 ? dt / s.keyGas : 1) : (s.keyGas > 0 ? dt / (s.keyGas * 0.6) : 1);
+      const b = brakeIn > this.brakeK ? (s.keyBrake > 0 ? dt / s.keyBrake : 1) : 1;
+      this.gasK += clamp(gasIn - this.gasK, -g, g); this.brakeK += clamp(brakeIn - this.brakeK, -b, b);
+      gasIn = this.gasK; brakeIn = this.brakeK;
+    } else { this.gasK = gasIn; this.brakeK = brakeIn; }
     if (au < 0.5) {
       const ask = this.gear > 0 ? brakeIn > 0.5 && gasIn < 0.1 : gasIn > 0.5 && brakeIn < 0.1;
       this.held = ask ? this.held + dt : 0;
@@ -517,14 +533,21 @@ export class Car {
       // A key cannot modulate, so without this a held key turns the rack to the lock at any speed and the front
       // ploughs. An analogue stick is the driver's own hands and stays raw. Only turning in, with the car's rotation
       // or from straight: against a slide the hands are free, as a driver's are catching one)
+      if (dir !== this.feelDir) { this.feelDir = dir; this.feelSet = false; }
       if (s.feel > 0 && inp.keys && Math.sign(step) === dir && Math.sign(this.steer) === dir && dir * this.yawRate > -0.05) {
         const front = Math.max(Math.abs(W[0].tanA), Math.abs(W[1].tanA)) / Math.tan(s.anglePeak);
-        if (front >= s.feel) step = 0;
+        if (front >= s.feel) { step = 0; this.feelSet = true; }
+        else if (this.feelSet) step *= s.feelWind;
       }
       this.steer += dir > 0 ? Math.min(step, move) : dir < 0 ? Math.max(step, move) : 0;
-    } else if (u < -1) {
+    } else if ((this.feelDir = 0), u < -1) {
       // (going backwards the trail turns the wheel away, not back: the driver's hands keep it straight)
       this.steer += clamp(-this.steer, -rack, rack);
+    } else if (s.keyCentre && inp.keys && Math.abs(this.beta) < 0.05) {
+      // (keys, let go, the car not sliding: the hands bring the wheel back to the middle, as a driver's do coming out of
+      // a turn, at least at their own speed; sliding, they let it go and the tyres turn it)
+      const back = -Math.sign(this.steer) * Math.min(rack, Math.abs(this.steer));
+      this.steer += Math.sign(free) === Math.sign(back) && Math.abs(free) > Math.abs(back) ? free : back;
     } else this.steer += free;
     this.steer = clamp(this.steer, -s.lock, s.lock);
   }

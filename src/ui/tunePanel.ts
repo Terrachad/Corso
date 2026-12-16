@@ -35,6 +35,9 @@ const CAR_KNOBS: Num[] = [
   { key: 'tyreTrail', label: 'tyre trail m', min: 0, max: 0.1, step: 0.002 },
   { key: 'centring', label: 'centring', min: 0, max: 1500, step: 10 },
   { key: 'feel', label: 'held key stops at grip', min: 0, max: 1.5, step: 0.05 },
+  { key: 'feelWind', label: 'held key winds on', min: 0, max: 1, step: 0.05 },
+  { key: 'keyGas', label: 'W to the floor s', min: 0, max: 0.6, step: 0.05 },
+  { key: 'keyBrake', label: 'S to full s', min: 0, max: 0.6, step: 0.05 },
 ];
 const AIDS: (keyof CarSpec)[] = ['abs', 'tcs', 'esc', 'speedLock'];
 

@@ -1342,6 +1342,105 @@ if (process.env.HOUSES !== '0') {
 }
 console.log('houses and the roadway:', houseLog);
 const { asphalt, under, surfaces, sidewalk } = layRoadway(asphaltPaths, passagePaths);
+// ---------- the streets no car gets through ----------
+// Where a street's ground (its asphalt, or a passage's surface, as the map has them) is narrower than a car and 0.3 m
+// each side (1.85 m + 0.6 m) for a metre or more, no car passes: Via Bagnera, 2 m between its houses at its narrowest.
+// Such a street is closed to cars (flag 128, as OSM's motor_vehicle=no: no trip begins or ends on it, routes take it
+// only where there is no other way), and drawn as before. Measured every 0.5 m along the centre line, straight across
+// it: the widest stretch of ground within the street's own width of the line (so a kiosk on the centre line of a
+// piazza is passed beside); a metre of stations in a row with some ground, all too little, is a piece no car passes.
+// A road is closed when every piece of it between junctions is. Tunnels and decks are not cut, so not measured.
+// NARROW=0: none closed; NARROW=list: listed, none closed.
+const PASS = 245, CROSS = 300, STEP = 50, PINCH = 3; // cm, cm, cm, stations (1 m)
+const narrowLog = { measured: 0, stations: 0, noGround: 0, closed: [], partly: [] };
+if (process.env.NARROW !== '0') {
+  const ringsOf = (polys) => polys.flatMap((p) => [p.outer, ...p.holes].map((r) => r.map(([x, y]) => ({ X: x * CM, Y: y * CM }))));
+  const drive = unionPaths([...ringsOf(asphalt), ...ringsOf(under)]);
+  const uses = new Map();
+  for (const [, , , , ids] of roads) { for (const id of ids) uses.set(id, (uses.get(id) ?? 0) + 1); uses.set(ids[0], (uses.get(ids[0]) ?? 0) + 1); uses.set(ids[ids.length - 1], (uses.get(ids[ids.length - 1]) ?? 0) + 1); }
+  // the stations: per 250 m tile, the cross lines of every street's centre line, with where they belong
+  const T = 25000, tiles = new Map();
+  roads.forEach(([, w, f, , ids], ri) => {
+    if (f & (32 | 2048)) return;
+    narrowLog.measured++;
+    const half = (Math.max(w / 10, 4.4) / 2) * 100;
+    let piece = 0, n = 0;
+    for (let k = 0; k + 1 < ids.length; k++) {
+      if (k > 0 && (uses.get(ids[k]) ?? 0) > 1) piece++;
+      const ax = gNodes[ids[k] * 2] * CM, ay = gNodes[ids[k] * 2 + 1] * CM, bx = gNodes[ids[k + 1] * 2] * CM, by = gNodes[ids[k + 1] * 2 + 1] * CM;
+      const L = Math.hypot(bx - ax, by - ay);
+      if (L < 1) continue;
+      const nx = -(by - ay) / L, ny = (bx - ax) / L;
+      for (let d = 0; d < L; d += STEP) {
+        const x = ax + ((bx - ax) * d) / L, y = ay + ((by - ay) * d) / L;
+        const key = `${Math.floor(x / T)},${Math.floor(y / T)}`;
+        let t = tiles.get(key);
+        if (!t) tiles.set(key, (t = []));
+        t.push({ x, y, nx, ny, ri, piece, n: n++, half, w: 0 });
+      }
+    }
+  });
+  const boxes = drive.map((p) => { let a = Infinity, b = Infinity, c = -Infinity, d = -Infinity; for (const q of p) { if (q.X < a) a = q.X; if (q.X > c) c = q.X; if (q.Y < b) b = q.Y; if (q.Y > d) d = q.Y; } return [a, b, c, d]; });
+  const all = [];
+  for (const [key, list] of tiles) {
+    const [tx, ty] = key.split(',').map(Number), x0 = tx * T - CROSS - 100, y0 = ty * T - CROSS - 100, x1 = (tx + 1) * T + CROSS + 100, y1 = (ty + 1) * T + CROSS + 100;
+    const c = new Clipper.Clipper();
+    for (const s of list) c.AddPath([{ X: Math.round(s.x - s.nx * CROSS), Y: Math.round(s.y - s.ny * CROSS) }, { X: Math.round(s.x + s.nx * CROSS), Y: Math.round(s.y + s.ny * CROSS) }], Clipper.PolyType.ptSubject, false);
+    c.AddPaths(drive.filter((_, i) => boxes[i][0] <= x1 && boxes[i][2] >= x0 && boxes[i][1] <= y1 && boxes[i][3] >= y0), Clipper.PolyType.ptClip, true);
+    const tree = new Clipper.PolyTree();
+    c.Execute(Clipper.ClipType.ctIntersection, tree, Clipper.PolyFillType.pftNonZero, Clipper.PolyFillType.pftNonZero);
+    // (each stretch back to its cross line: the station whose line both its ends lie on, within 3 cm; several streets'
+    // lines cross at a shared node)
+    const grid = new Map(), G = 300;
+    list.forEach((s, i) => { const k = `${Math.floor(s.x / G)},${Math.floor(s.y / G)}`; let l = grid.get(k); if (!l) grid.set(k, (l = [])); l.push(i); });
+    const runs = list.map(() => []);
+    for (const p of Clipper.Clipper.OpenPathsFromPolyTree(tree)) {
+      if (p.length < 2) continue;
+      const A = p[0], B = p[p.length - 1], mx = (A.X + B.X) / 2, my = (A.Y + B.Y) / 2;
+      let best = -1, bd = 3;
+      for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const si of grid.get(`${Math.floor(mx / G) + i},${Math.floor(my / G) + j}`) ?? []) {
+        const s = list[si], off = Math.max(Math.abs((A.X - s.x) * s.ny - (A.Y - s.y) * s.nx), Math.abs((B.X - s.x) * s.ny - (B.Y - s.y) * s.nx));
+        if (off < bd && Math.abs((mx - s.x) * s.nx + (my - s.y) * s.ny) <= CROSS) { bd = off; best = si; }
+      }
+      if (best < 0) continue;
+      const s = list[best], ta = (A.X - s.x) * s.nx + (A.Y - s.y) * s.ny, tb = (B.X - s.x) * s.nx + (B.Y - s.y) * s.ny;
+      runs[best].push([Math.min(ta, tb), Math.max(ta, tb)]);
+    }
+    list.forEach((s, i) => {
+      for (const [lo, hi] of runs[i]) if (hi > -s.half && lo < s.half && hi - lo > s.w) s.w = hi - lo;
+      all.push(s);
+    });
+  }
+  narrowLog.stations = all.length;
+  // per road and piece: the longest run of stations in a row too narrow, and the narrowest of them
+  all.sort((p, q) => p.ri - q.ri || p.n - q.n);
+  const byRoad = new Map();
+  for (let i = 0; i < all.length; ) {
+    if (all[i].w >= PASS) { i++; continue; }
+    let j = i, least = all[i], some = all[i].w > 0 ? 1 : 0;
+    while (j + 1 < all.length && all[j + 1].ri === all[i].ri && all[j + 1].piece === all[i].piece && all[j + 1].n === all[j].n + 1 && all[j + 1].w < PASS) { j++; if (all[j].w > 0) some++; if (all[j].w < least.w) least = all[j]; }
+    // (a stretch with no ground across the line at all is no street to close: a kiosk or a monument a piazza's ways
+    // are drawn through, `building.roadThrough` in the map check)
+    if (!some) narrowLog.noGround++;
+    if (some >= PINCH) {
+      let r = byRoad.get(all[i].ri);
+      if (!r) byRoad.set(all[i].ri, (r = new Map()));
+      const p = r.get(all[i].piece);
+      if (!p || least.w < p.least.w) r.set(all[i].piece, { least, len: (j - i + 1) * STEP });
+    }
+    i = j + 1;
+  }
+  for (const [ri, pieces] of byRoad) {
+    const [, w, f, n, ids] = roads[ri];
+    let count = 0;
+    for (let k = 1; k + 1 < ids.length; k++) if ((uses.get(ids[k]) ?? 0) > 1) count++;
+    const worst = [...pieces.values()].sort((p, q) => p.least.w - q.least.w)[0];
+    const line = `${names[n] ?? '-'} (road ${ri}, way ${roadWay[ri]}, ${(w / 10).toFixed(1)} m): ${(worst.least.w / 100).toFixed(2)} m at ${Math.round(worst.least.x / 100)},${Math.round(worst.least.y / 100)} for ${(worst.len / 100).toFixed(1)} m, ${pieces.size} of ${count + 1} pieces`;
+    if (pieces.size === count + 1) { narrowLog.closed.push(line); if (process.env.NARROW !== 'list') roads[ri][2] = f | 128; }
+    else narrowLog.partly.push(`${line} (pieces ${[...pieces.keys()].join(' ')})`);
+  }
+}
+console.log('streets no car gets through:', JSON.stringify(narrowLog, null, 1));
 // the decks' surface: their buffers, with rounded inside corners like the street's, whole (not in tiles: its edges are
 // the deck's edges). Where a deck comes down to the street it lies over the street's own surface at its foot, at the
 // street's height there, and is drawn over it. Beside it, what OSM puts on the deck that is not driven: a car park on

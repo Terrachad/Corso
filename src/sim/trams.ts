@@ -33,12 +33,15 @@ const TRAM_AHEAD = (globalThis as any).process?.env?.TRAM_AHEAD !== '0';
 /** A/B switch: TRAM_KEEP_CLEAR=0: a tram stops at a stop wherever its count runs out, and at a red wherever its tail
  *  falls, as before 2026-12-13 (see update's stops and holdBefore) */
 const TRAM_KEEP_CLEAR = (globalThis as any).process?.env?.TRAM_KEEP_CLEAR !== '0';
-/** A/B switch (on in the app): HOLD_WAY=0: a tram sees only the lights of the piece of track it is on, waits at a red
- *  short of the junction behind only as far as that piece reaches, and a light ends its green whoever is past the
- *  place to wait at, as before 2026-12-16 (see lightAhead, holdBack and callLight) */
-const HOLD_WAY = (globalThis as any).process?.env?.HOLD_WAY !== '0';
-/** A/B switch (on in the app): CROSS_HOLD=0: a tram waiting at a red keeps clear of junction boxes only, not of where
- *  other tram tracks cross its own, as before 2026-12-16 (see holdBack, crossings) */
+/** A/B switch (off in the app): HOLD_WAY=1: a tram sees the lights over the pieces of track it will take, waits at a
+ *  red clear of every junction behind it, calls the light from there, and a light holds its green for a tram past that
+ *  place (see lightAhead, holdBack and callLight). It brings the trams' tails out of the junctions behind their lights
+ *  (35 of 207 red waits to none, 6 seeds x 10 min), but the trams, no longer running the reds of the next piece's lights
+ *  and served at their lights in turn, hold the cars: 6 times as many car-samples standing 45 s at a stop line, and the
+ *  network's car stalled 3 times in 4 drives of 15 min (none before). Off until the lights serve trams and cars both */
+const HOLD_WAY = (globalThis as any).process?.env?.HOLD_WAY === '1';
+/** A/B switch (on with HOLD_WAY): CROSS_HOLD=0: a tram waiting at a red keeps clear of junction boxes only, not of
+ *  where other tram tracks cross its own (see holdBack, crossings) */
 const CROSS_HOLD = (globalThis as any).process?.env?.CROSS_HOLD !== '0';
 /** within this (m) of where two tracks cross, a tram stands across the other track */
 const CROSS_R = 3.5;
@@ -59,9 +62,9 @@ const TRAM_REACT = (globalThis as any).process?.env?.TRAM_REACT === '1';
  *  side, appears and turns round wherever it may, as before 2026-12-10 (see update, spawn and reverse) */
 const TRAM_OUTLINE = (globalThis as any).process?.env?.TRAM_OUTLINE !== '0';
 const trackP = { x: 0, y: 0, hx: 0, hy: 0 }, flankA = { x: 0, y: 0 }, flankB = { x: 0, y: 0 };
-/** A/B switch (on in the app): BOX_CAP=0: a junction's box reaches as far as its farthest measured mouth, however far,
- *  as before 2026-12-16 (see boxR) */
-const BOX_CAP = (globalThis as any).process?.env?.BOX_CAP !== '0';
+/** A/B switch (off in the app; on with HOLD_WAY unless BOX_CAP=0): BOX_CAP=1: a junction's box reaches 20 m at most (see
+ *  boxR). Without the holds it moved a few trams' lights at Largo Cairoli, and the trams there stood in a knot */
+const BOX_CAP = (globalThis as any).process?.env?.BOX_CAP === '1' || (HOLD_WAY && (globalThis as any).process?.env?.BOX_CAP !== '0');
 /**
  * The reach (m) of a junction's box as the trams keep clear of it and take its lights: its farthest measured mouth, at
  * most 20 m. At 14 junctions a mouth measured 25 m to 229 m out (a street with no kerb found near the node), and one by

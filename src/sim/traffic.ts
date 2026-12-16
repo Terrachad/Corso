@@ -216,6 +216,9 @@ const CONT_HINT = ENV.CONT_HINT !== '0', END_REPLAN = ENV.END_REPLAN !== '0';
 const ONE_LANE_TRACK = ENV.ONE_LANE_TRACK !== '0';
 /** A/B switch (on in the app): DETOUR=0: a car held for long keeps its way however long it waits (see detour) */
 const DETOUR = ENV.DETOUR !== '0';
+/** A/B switch (on in the app): REPLAN_BUDGET=0: a fresh trip from where a car stands searches beyond the step's
+ *  budget and the plan's ceiling, as before 2026-12-16 (see replanFrom) */
+const REPLAN_BUDGET = ENV.REPLAN_BUDGET !== '0';
 /** A/B switch (on in the app): ROAD_BODY=0: a car's way on is not checked for its body leaving the road, as before
  *  2026-12-16 (see continueTrip) */
 const ROAD_BODY = ENV.ROAD_BODY !== '0';
@@ -518,7 +521,10 @@ export class Traffic {
       const a = this.rng.range(0, Math.PI * 2), d = this.rng.range(250, 600);
       const goal = this.st.nearest(this.st.x[n0] + Math.cos(a) * d, this.st.y[n0] + Math.sin(a) * d, 300, true);
       if (goal < 0 || goal === n0) continue;
-      const nodes = this.st.route(n0, goal, -1, 4);
+      // (from the step's searches, each with the plan's ceiling: unbounded, a car standing at its trip's end searched
+      // every 4 s, a search that found nothing walked the whole map, and the traffic's step cost half as much again)
+      if (REPLAN_BUDGET) { if (this.searches.left <= 0) return false; this.searches.left--; }
+      const nodes = this.st.route(n0, goal, -1, 4, null, REPLAN_BUDGET ? this.planCap : Infinity);
       if (!nodes || nodes.length < 3) continue;
       const nr = new Route(this.st, nodes, this.names);
       const p = { s: 0, lat: 0, i: 0 };

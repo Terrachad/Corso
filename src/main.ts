@@ -532,7 +532,7 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
   mark('boot: camera, interface');
   const rig = new CameraRig(stage.camera, canvas);
   // (the follow camera keeps out of the houses: their walls, as for the view)
-  if (nextCity && build.occluders) rig.clear = new CameraClear(build.occluders);
+  if (nextCity && build.occluders) rig.clear = new CameraClear(build.occluders, build.passageCam);
   if (NEXT) {
     rig.lift = 1.7;
     // foliage sits in the late light as dusty olive, not as fresh paint

@@ -80,6 +80,8 @@ export interface CityBuild {
   deckTop?: { position: Float32Array; index: Uint32Array; color: Uint8Array; surf: Uint8Array };
   /** ?v=next only: every wall drawn from the ground up (ax, az, bx, bz, top in metres): what hides the city behind it */
   occluders?: Float32Array;
+  /** (?v=next) the walls and rooms the passages through the houses give the follow camera (buildingsNext.ts) */
+  passageCam?: { walls: Float32Array; rooms: Float32Array };
   /** the flat layers split into the page's tiles (src/city/tiles.ts), by layer: ground, skirt, strip, paint, pave, kerb, bed, gutter */
   tiles?: Record<string, Tiles>;
 }
@@ -1098,7 +1100,7 @@ self.onmessage = async (e: MessageEvent<{ url?: string; next?: boolean; detail?:
         kept = f;
         nextChimneys = new NextF32();
         const b = buildBuildingsNext(f, nextChimneys, e.data.chunk);
-        built = b; build.detailCells = b.cells; build.occluders = b.occluders; build.stationNames = stationNames(f);
+        built = b; build.detailCells = b.cells; build.occluders = b.occluders; build.passageCam = b.passages; build.stationNames = stationNames(f);
       } else built = buildBuildings(f);
       const { chunks, tris, pitched } = built;
       part('buildings');
@@ -1122,6 +1124,7 @@ self.onmessage = async (e: MessageEvent<{ url?: string; next?: boolean; detail?:
       transfer.push(trees.buffer, chimneys.buffer);
       for (const c of chunks) { transfer.push(c.position.buffer, c.normal.buffer, c.color.buffer, c.facade.buffer, c.index.buffer); if (c.fac2) transfer.push(c.fac2.buffer); }
       if (build.occluders) transfer.push(build.occluders.buffer);
+      if (build.passageCam) transfer.push(build.passageCam.walls.buffer, build.passageCam.rooms.buffer);
       part('walls, tram points');
     }
     let crossings: number[] = [];

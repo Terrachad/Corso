@@ -738,11 +738,15 @@ function runOffsets(r: Ring, sign: number): Float64Array {
 }
 
 /** The city's building mesh for the redesign. Roofs follow the classic builder's rules. */
-/** `chunk`: the side of a cell of house blocks (m). `occluders`: every wall that stands on the ground, as drawn (ax, az, bx, bz, top). */
-export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK): { chunks: NextChunk[]; tris: number; pitched: number; cells: string[]; occluders: Float32Array } {
+/** `chunk`: the side of a cell of house blocks (m). `occluders`: every wall that stands on the ground, as drawn (ax, az, bx, bz, top).
+ *  `passages`: for the follow camera (src/render/cameraClear.ts), the walls the passages through the houses add, the
+ *  house's front over each mouth (ax, az, bx, bz, top, its foot: the passage's top) and the passage's own walls (from
+ *  the ground, as high as the house), and each passage's floor under its ceiling (the ceiling's height, the count of
+ *  points, then x, z each). */
+export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK): { chunks: NextChunk[]; tris: number; pitched: number; cells: string[]; occluders: Float32Array; passages: { walls: Float32Array; rooms: Float32Array } } {
   const S = sitesOf(f);
   const kiosks = pavedKiosks(f);
-  const occ = new F32();
+  const occ = new F32(), passWalls = new F32(), passRooms = new F32();
   type Acc = { p: F32; nrm: F32; col: U8; fac: F32; f2: F32; idx: U32; minX: number; maxX: number; minZ: number; maxZ: number };
   const acc = new Map<string, Acc>();
   let tris = 0, pitched = 0;
@@ -1065,7 +1069,10 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK): {
         if (len < 0.05) continue;
         const mouths = pass?.mouths.get(`${ri},${k}`);
         // (an occluder from the ground up: a wall with a passage's mouth in it, only beside the mouth)
-        if (mh === 0) for (const [s0, s1, open] of wallRuns(len, mouths)) if (!open) { occ.p4(ax + (dx * s0) / len, az + (dz * s0) / len, ax + (dx * s1) / len, az + (dz * s1) / len); occ.p2(wallTop, 0); }
+        if (mh === 0) for (const [s0, s1, open] of wallRuns(len, mouths)) {
+          if (!open) { occ.p4(ax + (dx * s0) / len, az + (dz * s0) / len, ax + (dx * s1) / len, az + (dz * s1) / len); occ.p2(wallTop, 0); }
+          else { passWalls.p4(ax + (dx * s0) / len, az + (dz * s0) / len, ax + (dx * s1) / len, az + (dz * s1) / len); passWalls.p2(wallTop, passH); }
+        }
         const nx = (sign * dz) / len, nz = (-sign * dx) / len;
         const forward = (dx * nz - dz * nx) > 0;
         if (mouths) {
@@ -1175,6 +1182,8 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK): {
       const red = wall[0] > wall[2] * 1.5 && wall[1] < wall[0] * 0.72, base = style < 2 && !red;
       const stone = base ? STONE : style === 2 ? k(wall, 1.06) : k(wall, 0.9), stoneBare = base ? 2 : style < 2 ? 0 : style === 2 ? 3 : P.bare;
       const side = k(wall, PASSAGE_SHADE), ceil = k(wall, PASSAGE_SHADE * 0.72), wallBare = style === 30 ? P.bare : 0;
+      for (const w of pass.walls) { passWalls.p4(w.ax, w.az, w.bx, w.bz); passWalls.p2(wallTop, 0); }
+      for (const r of pass.ceilings) { passRooms.p2(passH, r.x.length); for (let q = 0; q < r.x.length; q++) passRooms.p2(r.x[q], r.z[q]); }
       for (const pc of passagePieces(pass, passH, wallTop, frame)) {
         const col = pc.part === 'stone' ? stone : pc.part === 'ceiling' ? ceil : side;
         g0 = plan.seedRow + 64 * (pc.part === 'stone' ? stoneBare : wallBare); g2 = 0; g3 = 1.5;
@@ -1582,7 +1591,7 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK): {
   // (five numbers a wall: the sixth written above is dropped here)
   const o6 = occ.out(), occluders = new Float32Array((o6.length / 6) * 5);
   for (let i = 0, j = 0; i < o6.length; i += 6) { occluders[j++] = o6[i]; occluders[j++] = o6[i + 1]; occluders[j++] = o6[i + 2]; occluders[j++] = o6[i + 3]; occluders[j++] = o6[i + 4]; }
-  return { chunks, tris, pitched, cells: [...cellIndex.keys()], occluders };
+  return { chunks, tris, pitched, cells: [...cellIndex.keys()], occluders, passages: { walls: passWalls.out(), rooms: passRooms.out() } };
 }
 
 // ---------------------------------------------------------------- relief for one cell

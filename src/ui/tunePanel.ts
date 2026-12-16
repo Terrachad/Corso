@@ -95,8 +95,12 @@ export class TunePanel {
     copy.textContent = 'Copy settings'; copy.style.cssText = 'margin-top:8px;font:inherit;padding:4px 8px;border:1px solid rgba(251,244,230,.35);background:none;color:inherit;cursor:pointer';
     copy.onclick = () => void navigator.clipboard?.writeText(JSON.stringify({ car: this.hand.car.spec, camera: T }, null, 1));
     el.append(copy);
-    // (keys typed in the panel never drive the car)
-    el.addEventListener('keydown', (e) => e.stopPropagation());
+    // (a slider or a button lets go of the keys as soon as it has been used: W, A, S, D and space drive the car again,
+    // never nudge a slider or press a preset twice)
+    const letGo = () => setTimeout(() => { const a = document.activeElement as HTMLElement | null; if (a && el.contains(a)) a.blur(); }, 0);
+    el.addEventListener('pointerup', letGo);
+    el.addEventListener('change', letGo);
+    el.addEventListener('click', letGo);
     root.append(el);
     this.sync();
   }

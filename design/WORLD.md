@@ -1415,19 +1415,20 @@ Frames (1891 x 884, untracked) in `review/g4/` to `review/g8/`; the older before
   paves the whole piazzale with the kiosk's island; the asphalt keeps a hole of 57 m2 for its 44 m2, edged by the kerb.
   The lanes' swept bodies pass 0.71 m from its walls (the map checker's lane raster): no island fits round it.
 - The rule (placement rule 4): a ground-standing house no taller than 4.5 m and under 70 m2, in a hole of the asphalt
-  at most 2.5 times its own area, is not drawn (main mesh, relief, occluder walls, far city); its hole is, as an
-  island in the pavements' poured-asphalt tone a centimetre over the kerb round it. Its footprint stays, so placement
-  and the checks see what they saw. Eleven in the map, each checked in OSM and seen standing on the asphalt before: five newsagents' kiosks and a florist's
+  at most 2.5 times its own area, stands on that hole drawn as an island in the pavements' poured-asphalt tone, a
+  centimetre over the street's kerb round it. First tried with the house left out and only the island drawn: that
+  took real kiosks away and left empty slabs, so the houses are drawn again on their islands. Eleven in the map, each checked in OSM and seen standing on the asphalt before: five newsagents' kiosks and a florist's
   (305135002, 315667481, 481168613, 481168614, 481168616, 507715002), the greengrocer's, and three one-storey huts
   (266915712, 421653267, 452827186) and a 2 m booth (992543290). Taller houses in such holes are kept: the Archi di
   Porta Nuova's parts (6 m) and three columns of 18 to 21 m.
-- Frames: `g8/pairs-kiosks-a.jpg`, `-b.jpg` (each site from low, before against after; the befores shot with the rule's
-  three files at the commit before it, `g7-before-*`), `g8-kiosk-az180`, `g8-kiosk-near` against `g5-kiosk-az180` (the
-  reported frame's view). The island's top is lightened to the pavements' tone beside it. The Commenda's roofs at
-  `g8-rd-commenda` (one of the huts, 421653267, stood at its junction).
+- Frames: `g9/pairs-kiosks-a.jpg`, `-b.jpg` (each site from low, before against after; the befores `g7-before-*`),
+  `g9/pair-kiosk-az180.jpg` (the reported frame's view). The hole leaves 0.25 to 0.45 m of island round the walls, the
+  street's kerb on its edge: from the street it reads as the kerbed plinth the kiosk stood on before, so the fault as
+  reported stays until the island can be wider. The lanes' swept bodies pass 0.25 to 0.85 m from seven of the eleven
+  (0.71 m at Piazzale Baiamonti); 1.5 to 3.8 m from the other four.
 - The cause stays in the map pipeline: with the measured width capped by a way's tagged lanes (one lane, about 4.5 m)
-  the piazzale would keep its island and the kiosk could stand on it. That moves the lanes the cars drive, so it is
-  left for a decision on the map.
+  the piazzale would keep its island and the kiosk could stand on it. That moves the lanes the cars drive: agreed in
+  principle, it belongs with the map's driven side.
 
 ### 05, the camera at Viale Monte Grappa and the side view on Via Francesco Sforza (`cameraClear.ts`)
 
@@ -1443,14 +1444,15 @@ Frames (1891 x 884, untracked) in `review/g4/` to `review/g8/`; the older before
   55% of its height: headless, two of twelve headings at the Viale spot.
 - Tried and dropped: testing a swing from either side of the car a metre out, so a corner would not hide half the car.
   With the car against a wall every swing failed and the camera came in over its roof again (`g5-cam-viale-st`).
-- The side view: the rig asks the clearance only while it follows the car; a view held at its own angle beside the car
-  does not follow, and stood inside the houses with their balconies cut away. `review/fixed-1211/rig-clear-side-views.patch`
-  (in cameraRig.ts) asks it for any camera on the car. With it (forced in the shot by setting the rig following) the
-  side view swings 60 degrees off its 77 and frames the car in the street, close to a chase view: `g7-cam-sforza-side`
-  against `b3/fx-cam-sforza-plain`. Not fixed until the rig takes the change.
+- The side view (`cameraRig.ts`): the rig asked the clearance only while it followed the car; a view held at its own
+  angle beside the car does not follow, and stood inside the houses with their balconies cut away. It now asks it for
+  any camera on the car (following it, or its target within 2 m of the car). The side view swings 60 degrees off its
+  77 and frames the car in the street, 6.2 m from the nearest wall: `g9/pair-sforza-side.jpg` (settled, no clearance
+  over the change). A chase view is unchanged: `g9/pair-manzoni-chase.jpg` (the same camera, 82.0, 5.7, 76.3), and the
+  Viale camera settles where it did (`g9-cam-viale`).
 
 ### Checks
 
 - Map checker: 63 lanes off the asphalt, one pole foot, one parked car in a building, two spans, as before
-  (`review/fixed-1211/check-map-3.log`, with the kiosk rule). The page's audit in every batch: a panettone, two contact
+  (`review/fixed-1211/check-map-4.log`, with the kiosks on their islands). The page's audit in every batch: a panettone, two contact
   wires, a parked car, as before.

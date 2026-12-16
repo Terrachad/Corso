@@ -1217,6 +1217,8 @@ let roadwayPaths = offsetPaths(offsetPaths(unionPaths(buffered), KERB_RADIUS, tr
 // of a line as one.
 const TRAM_HALF = 140; // cm
 const narrowedGround = new Clipper.Paths(), giveBack = new Clipper.Paths();
+// (the houses' cut, before the pavement's, and the lanes' and turns' bands: what the outline's smoothing keeps to)
+let houseCut = null, laneBand = null;
 {
   const old = [];
   roads.forEach(([, , f, , ids], i) => { if (roadMeta[i].wasW && !(f & (32 | 2048))) old.push(...offsetPaths([ids.map((id) => ({ X: gNodes[id * 2] * CM, Y: gNodes[id * 2 + 1] * CM }))], (Math.max(roadMeta[i].wasW / 10, 4.4) / 2) * 100, false)); });
@@ -1749,6 +1751,7 @@ if (process.env.HOUSES !== '0') {
     take.AddPaths(was, Clipper.PolyType.ptSubject, true);
     take.AddPaths(opened, Clipper.PolyType.ptClip, true);
     take.Execute(Clipper.ClipType.ctIntersection, carvedPaths, Clipper.PolyFillType.pftNonZero, Clipper.PolyFillType.pftNonZero);
+    houseCut = cut;
     cut = unionPaths([...cut, ...opened]);
     houseLog.pavement = Math.round(areaP(carvedPaths));
     // where the width rule narrowed a street (the lane cap, a divided road's carriageway), its old ground comes back
@@ -1756,7 +1759,7 @@ if (process.env.HOUSES !== '0') {
     if (narrowedGround.length) {
       const g = new Clipper.Clipper();
       g.AddPaths(narrowedGround, Clipper.PolyType.ptSubject, true);
-      g.AddPaths(unionPaths(core), Clipper.PolyType.ptClip, true);
+      g.AddPaths((laneBand = unionPaths(core)), Clipper.PolyType.ptClip, true);
       g.Execute(Clipper.ClipType.ctIntersection, giveBack, Clipper.PolyFillType.pftNonZero, Clipper.PolyFillType.pftNonZero);
       houseLog.givenBack = Math.round(areaP(giveBack));
     }
@@ -1767,8 +1770,23 @@ if (process.env.HOUSES !== '0') {
     c.AddPaths(cut, Clipper.PolyType.ptClip, true);
     const out = new Clipper.Paths();
     c.Execute(Clipper.ClipType.ctDifference, out, Clipper.PolyFillType.pftNonZero, Clipper.PolyFillType.pftNonZero);
-    houseLog.asphaltBefore = Math.round(areaP(roadwayPaths)); houseLog.asphaltAfter = Math.round(areaP(out));
-    asphaltPaths = out;
+    // (the cut, the give-back and the lanes' bands meet at shallow angles and left slivers: a spike of pavement into the
+    // asphalt, a wedge of asphalt into the pavement, drawn as a kerb that zigzags. The outline is closed and then opened
+    // by SLIVER, so neither is narrower than twice that, but never into a house, and the lanes' and turns' bands keep
+    // all the asphalt they had; only round what the pavement took or the give-back brought, elsewhere the outline is
+    // the houses' and the simulation fits its lanes to it)
+    const SLIVER = 60; // cm
+    let smooth = out;
+    if (PAVE_ON && laneBand && houseCut) {
+      const op = (type, a, b) => { const c = new Clipper.Clipper(); c.AddPaths(a, Clipper.PolyType.ptSubject, true); c.AddPaths(b, Clipper.PolyType.ptClip, true); const r = new Clipper.Paths(); c.Execute(type, r, Clipper.PolyFillType.pftNonZero, Clipper.PolyFillType.pftNonZero); return r; };
+      const closed = op(Clipper.ClipType.ctDifference, offsetPaths(offsetPaths(out, SLIVER, true), -SLIVER, true), houseCut);
+      const opened = offsetPaths(offsetPaths(closed, -SLIVER, true), SLIVER, true);
+      const near = offsetPaths(unionPaths([...carvedPaths, ...giveBack]), 2 * SLIVER, true);
+      const rounded = unionPaths([...opened, ...op(Clipper.ClipType.ctIntersection, out, laneBand)]);
+      smooth = unionPaths([...op(Clipper.ClipType.ctDifference, out, near), ...op(Clipper.ClipType.ctIntersection, rounded, near)]);
+    }
+    houseLog.asphaltBefore = Math.round(areaP(roadwayPaths)); houseLog.asphaltAfter = Math.round(areaP(smooth)); houseLog.slivers = Math.round(areaP(out) - areaP(smooth));
+    asphaltPaths = smooth;
   }
   // 3) a street's centre line inside a house: that piece is a passage, its surface the street's width round it, within
   // the grown house (so it meets the cut roadway at the facade)

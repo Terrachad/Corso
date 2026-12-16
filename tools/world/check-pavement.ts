@@ -10,16 +10,17 @@ const fnv = (b: ArrayBufferView) => {
   for (let i = 0; i < u.length; i++) { h ^= u[i]; h = Math.imul(h, 0x01000193); }
   return (h >>> 0).toString(16).padStart(8, '0');
 };
-// (since 2026-12-16 the pavement keeps to the lanes the simulation draws, tools/build-map.mjs: before, 9368f849
-// b6c3aa98 8a6ca4d4 d1eb619b 16293607; ways drawn off their street's middle are moved to it: before, d398b9b8 93511c92
-// 54c7429d a971a463 949e95a8; the pavement runs round the corners: before, 860b32d7 f486dd1f 98d44651 db1f2f59
-// 2a766780; the lane cap leaves carriageways with trees on them: before, b52e90a8 c12d7534 a7d103a3 008819e3 7dd073b2;
-// OSM's missing pavements are given back outside the old city: before, e9a36778 9df8a50d 62f86747 5aa9ed01 0a3dc95a; a
-// street's carriageway is what its lanes need: before, e182937e 47a828da 4b03a06e f28d3745 0bcca28b; every street keeps
-// its pavement: before, 95ae07f6 4371efd2 8fb7e826 2ce3cce9 ac6d668e; and the old city's lanes run to their walls:
-// before, a83d44f4 9e048fd0 4480368f 8be151a5 f432fddf; since 2026-12-10 the houses cut the roadway: before, d74760a1
-// eaa162e0 a3712e06 2bc6fcb5 9b68628c)
-const WANT = { position: 'e98dde0c', index: '9b003fab', surf: '70da892f', color: '84158069', outline: '88bca922' };
+// (since 2026-12-16 the kerb is rounded where the pavement meets the asphalt, tools/build-map.mjs: before, e98dde0c
+// 9b003fab 70da892f 84158069 88bca922; the pavement keeps to the lanes the simulation draws: before, 9368f849 b6c3aa98
+// 8a6ca4d4 d1eb619b 16293607; ways drawn off their street's middle are moved to it: before, d398b9b8 93511c92 54c7429d
+// a971a463 949e95a8; the pavement runs round the corners: before, 860b32d7 f486dd1f 98d44651 db1f2f59 2a766780; the
+// lane cap leaves carriageways with trees on them: before, b52e90a8 c12d7534 a7d103a3 008819e3 7dd073b2; OSM's missing
+// pavements are given back outside the old city: before, e9a36778 9df8a50d 62f86747 5aa9ed01 0a3dc95a; a street's
+// carriageway is what its lanes need: before, e182937e 47a828da 4b03a06e f28d3745 0bcca28b; every street keeps its
+// pavement: before, 95ae07f6 4371efd2 8fb7e826 2ce3cce9 ac6d668e; and the old city's lanes run to their walls: before,
+// a83d44f4 9e048fd0 4480368f 8be151a5 f432fddf; since 2026-12-10 the houses cut the roadway: before, d74760a1 eaa162e0
+// a3712e06 2bc6fcb5 9b68628c)
+const WANT = { position: '0aff782c', index: 'bc79cced', surf: '56d32db4', color: 'd664d1e7', outline: '2e78fe2d' };
 
 const g = globalThis as any;
 const t0 = performance.now();

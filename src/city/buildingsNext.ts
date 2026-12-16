@@ -1170,7 +1170,10 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK): {
     if (pass) {
       const k = (c: readonly number[], f: number): [number, number, number] => [Math.min(255, c[0] * f), Math.min(255, c[1] * f), Math.min(255, c[2] * f)];
       const frame = style !== 3;
-      const stone = style < 2 ? STONE : style === 2 ? k(wall, 1.06) : k(wall, 0.9), stoneBare = style < 2 ? 2 : style === 2 ? 3 : P.bare;
+      // (a house of brick or red render frames its mouths in its own wall, a shade darker: Porta Ticinese's red front
+      // round a surround of pale stone read as a grey box set into it)
+      const red = wall[0] > wall[2] * 1.5 && wall[1] < wall[0] * 0.72, base = style < 2 && !red;
+      const stone = base ? STONE : style === 2 ? k(wall, 1.06) : k(wall, 0.9), stoneBare = base ? 2 : style < 2 ? 0 : style === 2 ? 3 : P.bare;
       const side = k(wall, PASSAGE_SHADE), ceil = k(wall, PASSAGE_SHADE * 0.72), wallBare = style === 30 ? P.bare : 0;
       for (const pc of passagePieces(pass, passH, wallTop, frame)) {
         const col = pc.part === 'stone' ? stone : pc.part === 'ceiling' ? ceil : side;

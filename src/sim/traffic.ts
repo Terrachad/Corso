@@ -447,9 +447,13 @@ export class Traffic {
       // pieces run long)
       const i = nr.project(c.x, c.y, CONT_HINT ? nr.sampleAt(Math.max(0, c.progress - r.s[r.nodeSample[back]])) : 0, p);
       if (Math.abs(p.lat) > 1.5) { this.contFail.lat = (this.contFail.lat ?? 0) + 1; continue; }
-      // (and none whose way on puts the car's body off the road, as a fresh trip is refused: Route.offRoadAt, ahead of
-      // the car. Planned on unchecked, traffic took service-road turns that cut a house's corner)
-      if (ROAD_BODY && nr.offRoadAt.some((d) => d > p.s)) { this.contFail.road = (this.contFail.road ?? 0) + 1; continue; }
+      // (and none whose way on puts the car's body off the road, as a fresh trip is refused: Route.offRoadAt, from where
+      // the new way leaves the old one; what the car drives on already was its own trip's. Planned on unchecked,
+      // traffic took service-road turns that cut a house's corner)
+      if (ROAD_BODY) {
+        const from = nr.s[nr.nodeSample[k - back]] - 2;
+        if (nr.offRoadAt.some((d) => d > from)) { this.contFail.road = (this.contFail.road ?? 0) + 1; continue; }
+      }
       this.contFail.ok = (this.contFail.ok ?? 0) + 1;
       c.route = nr; c.idx = i; c.idxF = i; c.progress = p.s;
       let stops = this.stopsOf.get(nr);
@@ -493,7 +497,7 @@ export class Traffic {
       if (nr.minRadius < 2.5) continue;
       const p = { s: 0, lat: 0, i: 0 };
       const i = nr.project(c.x, c.y, nr.sampleAt(Math.max(0, c.progress - r.s[r.nodeSample[back]])), p);
-      if (Math.abs(p.lat) > 1.5 || (ROAD_BODY && nr.offRoadAt.some((d) => d > p.s))) continue;
+      if (Math.abs(p.lat) > 1.5 || (ROAD_BODY && nr.offRoadAt.some((d) => d > nr.s[nr.nodeSample[k - back]] - 2))) continue;
       c.route = nr; c.idx = i; c.idxF = i; c.progress = p.s;
       // (the new way's next stretch clear of every body, or it is no way out)
       const w = this.inWay(c, obstacles);

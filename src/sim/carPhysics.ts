@@ -136,6 +136,21 @@ const OUTLAW_D: CarSpec = {
   feel: 1, feelSigned: true,
 };
 
+/**
+ * - E, C's way of driving at the real size, with D's brakes: C's front tyres (1.65, peaking at 4.6 deg) and its held
+ *   key going a fifth past the front's grip (toward the key, so never wound to the lock at speed), the rear a little
+ *   stickier than C's (1.85, peaking at 3.4 deg) for the shorter, narrower car, tyres between C's and D's past the
+ *   peak; the yaw inertia of a car whose engine hangs behind its rear axle (560 kg m2); anti-roll bars of a stiff
+ *   little car (body roll 1.3 deg a g, and 0.2 more drawn on its wheels); D's brakes a little more to the front, so
+ *   a key tapped braking from 150 km/h does not swing the light rear round.
+ */
+const OUTLAW_E: CarSpec = {
+  ...OUTLAW_D, name: 'Outlaw \u00b7 E',
+  muF: 1.65, muR: 1.85, anglePeak: 0.08, anglePeakR: 0.06, tyreShape: 1.25, izz: 560,
+  arbF: 24000, arbR: 14400, bodyLean: 0.2, bodyPitch: 0.8, brakeF: 900, brakeR: 460,
+  feel: 1.2, feelSigned: true,
+};
+
 /** The car as Abarth built it in 1965: the 695 SS's 38 PS twin, four speeds, period street tyres; the drawn body. */
 const ABARTH: CarSpec = {
   ...OUTLAW_B, name: 'Abarth 695 (1965)',
@@ -150,9 +165,9 @@ const ABARTH: CarSpec = {
 /** The Outlaw with the street car's aids: ABS, traction control, a stability aid and a lock that narrows with speed. */
 const STREET: CarSpec = { ...OUTLAW_B, name: 'Outlaw, aids on', abs: true, tcs: true, esc: true, speedLock: true, brakeF: 680, brakeR: 380, rackSpeed: 1.6 };
 
-/** the setups; T cycles the first DRIVE_SETUPS (D, C), the panel reaches all */
-export const PRESETS: CarSpec[] = [OUTLAW_D, OUTLAW_C, OUTLAW_A, OUTLAW_B, ABARTH, STREET];
-export const DRIVE_SETUPS = 2;
+/** the setups; T cycles the first DRIVE_SETUPS (E, C, D), the panel reaches all */
+export const PRESETS: CarSpec[] = [OUTLAW_E, OUTLAW_C, OUTLAW_D, OUTLAW_A, OUTLAW_B, ABARTH, STREET];
+export const DRIVE_SETUPS = 3;
 
 /** what the driver does: steer -1..1 (+ turns the way h grows), gas and brake 0..1, the handbrake, and whether the
  *  wheel is held (keys and sticks hold it; hands off, the tyres turn it back) */

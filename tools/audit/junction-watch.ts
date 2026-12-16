@@ -8,7 +8,7 @@
 //   - every standing tram, by what holds it: a red light, a junction it cannot clear (Trams.boxAhead), a car, a tram,
 //     a stop, the end of its line;
 //   - the cars standing 30 s or more, by what holds them (light, tram, ring, a car that waits on something else);
-//   - the longest a car stood at its stop line (a red light's wait, redMax).
+//   - the longest a car stood at its stop line held by it without a break (a red light's wait, redMax).
 //   npx tsx tools/audit/junction-watch.ts <spot|x,y> [minutes] [seeds]    spots: biancamano, ancona
 //   env: R=60 (m), SHOW=1 prints each ring of 20 s or more once
 import { readFileSync } from 'node:fs';
@@ -54,6 +54,7 @@ for (const seed of SEEDS) {
   const tramOf = (id) => (id >= TRAM_IDS ? Math.floor(id / 16) * 16 : id);
   const rings = new Map(), inRing = new Map();
   let carT = 0, s30 = 0, s60 = 0, s120 = 0, ringMax = 0, tramT = 0, redMax = 0;
+  const atLineFor = new Map();
   const tramStand = {}, carStand = {};
   const steps = Math.round((MIN * 60) / STEP), every = Math.round(0.5 / STEP);
   for (let k = 0; k < steps; k++) {
@@ -93,7 +94,7 @@ for (const seed of SEEDS) {
     for (const c of T.cars) {
       if (!c.active || Math.hypot(c.x - X, c.y - Y) > R) continue;
       carT += dtS;
-      if (c.atLine && c.stuck > redMax) redMax = c.stuck;
+      if (c.atLine && c.v < 0.3) { const a = (atLineFor.get(c.id) ?? 0) + dtS; atLineFor.set(c.id, a); if (a > redMax) redMax = a; } else atLineFor.delete(c.id);
       if (c.stuck >= 30) s30 += dtS;
       if (c.stuck >= 60) s60 += dtS;
       if (c.stuck >= 120) s120 += dtS;

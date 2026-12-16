@@ -59,6 +59,19 @@ const TRAM_REACT = (globalThis as any).process?.env?.TRAM_REACT === '1';
  *  side, appears and turns round wherever it may, as before 2026-12-10 (see update, spawn and reverse) */
 const TRAM_OUTLINE = (globalThis as any).process?.env?.TRAM_OUTLINE !== '0';
 const trackP = { x: 0, y: 0, hx: 0, hy: 0 }, flankA = { x: 0, y: 0 }, flankB = { x: 0, y: 0 };
+/** A/B switch (on in the app): BOX_CAP=0: a junction's box reaches as far as its farthest measured mouth, however far,
+ *  as before 2026-12-16 (see boxR) */
+const BOX_CAP = (globalThis as any).process?.env?.BOX_CAP !== '0';
+/**
+ * The reach (m) of a junction's box as the trams keep clear of it and take its lights: its farthest measured mouth, at
+ * most 20 m. At 14 junctions a mouth measured 25 m to 229 m out (a street with no kerb found near the node), and one by
+ * Piazzale Biancamano, 129 m, put a box over the trams' tracks there: a tram waiting at the light of the next junction
+ * counted its whole length in that box, and waited 150 m back or stood at the line "across" it.
+ */
+function boxR(sig: Signals, v: number) {
+  const r = sig.boxRadius(v);
+  return BOX_CAP ? Math.min(r, 20) : r;
+}
 /** A/B switch: TURN_TRAIL=0 lays a tram that turns round along the piece of track under its rear (see reverse) */
 /** A/B switch (on in the app): TURN_CLEAR=0: a tram turns round whatever stands before its new front, as before
  *  2026-12-16 (see reverse) */
@@ -229,7 +242,7 @@ export class Trams {
       for (let v = 0; v < st.count; v++) if (sig.degree[v] >= 3) ids.push(v);
       const B: Boxes = { grid: new Map(), x: new Float64Array(ids.length), y: new Float64Array(ids.length), r: new Float64Array(ids.length), ctrl: new Int32Array(ids.length) };
       ids.forEach((v, i) => {
-        B.x[i] = st.x[v]; B.y[i] = st.y[v]; B.r[i] = sig.boxRadius(v); B.ctrl[i] = sig.junctionCtrl.get(v) ?? -1;
+        B.x[i] = st.x[v]; B.y[i] = st.y[v]; B.r[i] = boxR(sig, v); B.ctrl[i] = sig.junctionCtrl.get(v) ?? -1;
         for (let gx = Math.floor((B.x[i] - B.r[i]) / 20); gx <= Math.floor((B.x[i] + B.r[i]) / 20); gx++) for (let gy = Math.floor((B.y[i] - B.r[i]) / 20); gy <= Math.floor((B.y[i] + B.r[i]) / 20); gy++) {
           const k = gx * 100003 + gy; let l = B.grid.get(k); if (!l) B.grid.set(k, (l = [])); l.push(i);
         }
@@ -240,7 +253,7 @@ export class Trams {
     // (each lit node with the reach of its box: a track that crossed a big junction more than LIGHT_NEAR from its
     // nodes had no light there, and the tram ran on the cross street's green, at 60 junction crossings of 1,529)
     const nodes: { x: number; y: number; ctrl: number; r: number }[] = [];
-    for (const [v, ctrl] of sig.junctionCtrl) nodes.push({ x: sig.st.x[v], y: sig.st.y[v], ctrl, r: Math.max(LIGHT_NEAR, BOX_LIGHTS ? sig.boxRadius(v) : 0) });
+    for (const [v, ctrl] of sig.junctionCtrl) nodes.push({ x: sig.st.x[v], y: sig.st.y[v], ctrl, r: Math.max(LIGHT_NEAR, BOX_LIGHTS ? boxR(sig, v) : 0) });
     const p = { x: 0, y: 0, hx: 0, hy: 0 };
     this.lights = this.lines.map((l) => {
       const hits = new Map<number, { sMin: number; sMax: number; inMin: number; inMax: number; bearings: number[] }>();

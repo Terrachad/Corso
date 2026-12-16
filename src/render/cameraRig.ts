@@ -333,7 +333,7 @@ export class CameraRig {
       this.clearOff[c] = this.clearAsk[c] + (change + temp) * e;
     }
     this.camera.position.add(this.clearOff).add(this.dShake);
-    this.camera.lookAt(this.target.x + this.dShake.x * 0.5, lookY * 0.6 + this.lift + this.raise + this.dShake.y * 0.5, this.target.z + this.dShake.z * 0.5);
+    this.camera.lookAt(this.target.x + this.dShake.x * 0.5, lookY * 0.6 + this.lift * this.driveScale + this.raise + this.dShake.y * 0.5, this.target.z + this.dShake.z * 0.5);
     const far = Math.max(2500, this.distance * 3 + 2000), near = Math.max(0.5, this.distance * 0.02);
     this.farPlane = far;
     if (Math.abs(this.camera.far - far) > 50 || Math.abs(this.camera.near - near) > 0.2) {

@@ -378,7 +378,8 @@ export class Streets {
   /**
    * 1 where a car can arrive and drive on forever without a U-turn: every street into the node belongs to
    * the largest strongly connected set of directed streets when turning straight back is forbidden
-   * (Tarjan on the edge graph). Excludes cul-de-sacs and the stubs that only lead into them.
+   * (Tarjan on the edge graph), and one street out of it is open to cars. Excludes cul-de-sacs and the stubs that
+   * only lead into them, and the ways closed to cars.
    */
   private throughNodes() {
     if (this.through) return this.through;
@@ -420,7 +421,11 @@ export class Streets {
     this.through = new Uint8Array(this.count);
     const bad = new Uint8Array(this.count), seen = new Uint8Array(this.count);
     for (let e = 0; e < E; e++) { const n = this.adj[e]; seen[n] = 1; if (comp[e] !== big) bad[n] = 1; }
-    for (let n = 0; n < this.count; n++) this.through[n] = seen[n] && !bad[n] ? 1 : 0;
+    // (and on a street open to cars: a node only on ways closed to them, as the map closes a lane too narrow for a car,
+    // is no place to send one)
+    const forCars = new Uint8Array(this.count);
+    for (let e = 0; e < E; e++) if (this.roadAccess[this.edgeRoad[e]] < 2) forCars[this.edgeFrom[e]] = 1;
+    for (let n = 0; n < this.count; n++) this.through[n] = seen[n] && !bad[n] && forCars[n] ? 1 : 0;
     return this.through;
   }
 

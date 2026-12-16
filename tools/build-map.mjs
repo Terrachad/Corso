@@ -1584,9 +1584,10 @@ if (process.env.HOUSES !== '0') {
     // 6.5 m turning right and 10 m left at the widest), with TURN_ROOM either side, so the pavement runs to the corner
     // and its kerb rounds it outside the turn; and the tram tracks, a tram's width and 0.5 m)
     // (the room beside the body: how far the cars run off their lines, the reference driver's and the app's network
-    // on the sampled trips (simworld-drive.ts, |lateral|: 1 in 1,000 moving steps goes 1.1-1.2 m off on a straight and
-    // 1.55-1.6 m in a turn), and 0.1 m more)
-    const LANE_ROOM = Number(process.env.LANE_ROOM ?? 1.3), TURN_ROOM = Number(process.env.TURN_ROOM ?? 1.7); // m
+    // on the sampled trips (simworld-drive.ts, |lateral|): on a straight, 1 in 1,000 moving steps goes 1.1-1.2 m off,
+    // and 0.1 m more; in a turn the furthest, 2.0 m for the network, and 0.1 m more: 1 in 1,000 (1.55-1.65 m) left
+    // the network's car on the kerb coming out of the right turn into Via San Luca)
+    const LANE_ROOM = Number(process.env.LANE_ROOM ?? 1.3), TURN_ROOM = Number(process.env.TURN_ROOM ?? 2.1); // m
     const laneOff = (w) => (w >= 5.5 ? Math.max(0, Math.min(w / 4, w / 2 - 1.6, 3.2)) : Math.max(0, Math.min(0.95, w / 2 - 1.3)));
     const core = [], zones = new Map(), ways = new Map();
     // (where the simulation draws a piece's car lane, as an offset right of the line (m): a two-way street's right of

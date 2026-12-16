@@ -2542,3 +2542,197 @@ cars used to slip through; on narrow two-way streets two cars pull onto their ke
 within 2.2 m of their track (they passed through them), stop for cars across the track with a nose or a tail, keep
 their modules out of cars, never appear on a car and turn round in place; on and under the Cavalcavia Eugenio Bussa
 nothing on the other level is seen or met, its rays included. Knots at the dense tram junctions can hold it up.
+
+### 9.4x Traffic: knots at the start and at the tram squares (2026-12-11 to 12-16)
+
+The owner, right after the app's start at `?v=next`: "Deadlocks on spawn even". His frame
+(`review/reported-1211/22-biancamano-deadlock.webp`) is Piazzale Biancamano from above: a tram across the junction,
+cars from four directions nose to nose in the junction and on the tracks, queues behind them, the network's car waiting
+at the bottom. A map-wide audit of what the simulation reads (2026-12-12, `tools/audit/simworld-*.ts`) then ranked the
+world's own faults behind the failures of the training trips: trams dwelling in junctions, tram crossings with no rule
+or on the same green as the car, crossing streets green together at 50 lights, a third of the trips starting inside a
+junction, the dense tram squares half lit.
+
+**How it was counted.** New probes, all on the app's world as `src/main.ts` sets it up (`setupLikeApp`: 130 cars in
+the 540 m bubble, 10 trams 180 m apart, two route searches a step):
+- `tools/audit/start-knots.ts`: the first 180 s after the start, traffic within 150 m of the network's car: the share
+  of its car-time standing 30, 60 and 120 s or more, and every half second the rings of waits (each car's blocker, a
+  standing tram's through `Trams.waitOnOf`, the network's car through `Traffic.heroLead`), with the longest a car stayed
+  in one. Starts: `app` (the Castello to the Duomo), `next` (`?v=next` as it opens: then the car put on the bastione,
+  `HERO_START`), `nextb` (the same, sent to Piazzale Biancamano at once, the reported frame).
+- `tools/audit/junction-watch.ts`: a junction watched from a fixed point for 10 minutes, the traffic, trams and parked
+  cars living round it and the network's car off the road: standing shares, rings, the longest wait at a red line, and
+  what holds standing trams and cars.
+- `tools/audit/lights-check.ts`, `tools/audit/tram-crossings.ts`, `tools/audit/tram-stops.ts`,
+  `tools/audit/tram-giveway.ts`: map-wide, the lights' phase groups, every place a tram line crosses a junction's box
+  and what governs it, where trams stand at stops and reds, and how often the give-way input warns of a tram.
+- `tools/audit/knot-frames.mjs`: frames of Piazzale Biancamano 30, 55 and 180 s after the start at `?v=next`.
+- The audits of 9.4w take `START=next` for the `?v=next` opening; the overlap audit counts the network car's
+  kilometres and incidents too.
+
+Every change below has a switch. With all of them off the world was the one before (`fdfb52a`) step for step (the start
+probe on two seeds, the same to the last figure), checked before the main's later world fixes (lanes, tunnel seams)
+were merged into the branch. "Before" in the tables is `fdfb52a` itself, run with the same probes.
+
+**Why.**
+1. *The start at `?v=next`.* The traffic is put down round the Castello, then the car is placed on the bastione 1.1 km
+   away. Every car came back on the road within two seconds, on the few routes planned so far near the new place (26 to
+   38 routes, up to 22 cars on one), 24 to 29 of them within 120 m of Piazzale Biancamano. Cars put down in junctions
+   (10% of them) and on tracks (21%) were no more often in the knots than elsewhere; the density was the cause.
+2. *Rings through trams that nothing opened.* A car waits on a tram across its way, the tram on a car in its way, that
+   car on another tram, which waits on the first car: two trams on the two tracks through Piazzale Biancamano, each with
+   its body across one carriageway and its nose at a car on its track in the other. The breakers acted only where a car
+   waits on a car.
+3. *Lights.* An approach's phase group was its bearing against one axis per controller: at five-arm squares, Y
+   junctions and skewed piazzas crossing streets were green together (50 lights, 283 pairs), and a tram took the group
+   of its track's bearing, green with a car crossing its tracks at 188 of its 531 lights. Of the 1,529 places a tram line
+   crosses a junction's box with a street across it, 38% were governed by nothing, 17% lit for both on the same green,
+   4% lit for the cars only (the track passed the lit nodes more than 8 m off); 144 of the trams' 517 stop lines lay
+   inside the junction they governed. Largo Paolo D'Ancona had one light for its five junctions; Piazza Cordusio none.
+4. *Trams standing in junctions.* A tram dwelt wherever its count ran out: 43 of 80 dwells in a junction's box. At a
+   red it stopped 9 m short of its light, with its tail where it fell.
+5. *Largo Paolo D'Ancona, watched.* Moving one lane of a two-way piece off an oncoming track put it 1.46 m from the
+   other lane, so every car met the next nose to nose; the junction-box rule counted a car standing in the oncoming lane
+   as across the way, and the heads of Corso Magenta's two queues each waited on the other; a car at its trip's end
+   never found a way on, as `Route.project` looks 40 samples on from its hint and the hint was the route's start (four in
+   five of the ways on that came to that check failed it), and stood in the lane for good; a tram 365 m off on the tracks beside a car's lane held it at
+   the start of a one-lane stretch; trams queued behind cars stood with their tails across the junction behind; cars
+   turning off Corso Magenta waited on a queue crawling across their turn, with a tram and a queue behind them.
+6. *Trip starts.* A third of the training trips began inside a junction's box (9% in a lit one, past its stop line,
+   where no stop list holds the first node), a sixth on tram tracks.
+
+**What changed** (in `src/sim`; nothing on the render side):
+- `traffic.ts`:
+  - a car is never put down within 10 m of a junction's node along its way, on tram tracks, within 30 m short of a body
+    standing in its lane, or on a route two other cars drive (`SPAWN_RULES`);
+  - a ring that runs through a tram: after 6 s one of the cars the ring's trams wait on backs off at 0.8 m/s up to 6 m
+    and stands while the tram is within 25 m (`TRAM_CLEAR`; asking only a car across the tram's way measured worse at
+    Largo D'Ancona, 34.4 / 20.8 / 12.7% against 28.9 / 14.6 / 7.5% over 12 seeds, and was dropped); a car that backs
+    into the car behind it makes that car back off in turn (`ROOM_CASCADE`);
+  - nose to nose with the network's car for 8 s, the car in front of it backs off up to 4 m (`HERO_ROOM`);
+  - the junction-box rule counts only bodies the car's outline would meet on its way through the box (`BOX_PATH`);
+  - a way on is matched to the car from where it stands (`CONT_HINT`); at its trip's end a car waits on nothing, and
+    after 8 s takes a fresh trip from its street (`END_REPLAN`); no way on whose new part puts the body off the road
+    (`ROAD_BODY`; every metre of the new part, as `Route.offRoadAt` walks a trip), and a fresh trip takes its search from
+    the step's budget (`REPLAN_BUDGET`);
+  - at a one-lane stretch a tram holds a car only where the car's lane runs on its tracks (`ONE_LANE_TRACK`);
+  - a tram's path is watched about 5 s ahead, 42 m at its full speed, onto its next piece of track (`TRAM_LOOK`; in
+    `trams.ts`, `TRAM_AHEAD`);
+  - held 30 s at a junction by what will not move, a car takes another way on from the junction ahead whose next
+    stretch is clear (`DETOUR`).
+- `world.ts`: the car placed further away than the bubble: the traffic is put down anew round it, as at the start, the
+  running trams in the field (`RESCATTER`).
+- `signals.ts`: approaches that cross (45 to 135 degrees) never share a phase group (`SIG_CONFLICT`): as many groups
+  as the crossings need, up to four of cars, given green in turn to those with someone waiting; with three or four the
+  greens end sooner and run on for no tram, so a red lasts about a minute (`CYCLE_SHARE`). A tram takes the group of the cars that
+  run along its tracks, or a group of the trams' own, green only when a tram calls for it. Lit squares take their
+  unlit tram junctions within 30 m, and four or more unlit tram junctions with no light within 60 m get lights of their
+  own (`SQUARES`; Cordusio among 7).
+- `trams.ts`: a tram's light covers its tracks across the whole junction box, its line a metre before the box
+  (`BOX_LIGHTS`); it dwells only where its whole body is clear of every junction's box, and waits at a red clear of the
+  junctions behind it (`TRAM_KEEP_CLEAR`); it stays out of any junction it can't clear, lit or not (`TRAM_BOX_ALL`).
+- `streets.ts`: the two lanes of a two-way piece stay a car's width apart where one moves off a track (`TWIN_LANES`);
+  where tracks run and how far a junction's box reaches, for the trips and the rules.
+- `trips.ts`: a trip starts where the car stands clear of every junction's box and tram track, from a later node within
+  80 m if it must (`TRIP_CLEAR`); traffic's trips are untouched.
+- `rules.ts`: rule 6, a car crossing a tram track gives way to the tram unless the lights keep them apart: the give-way
+  input now warns of it (`TRAM_GIVEWAY`).
+
+**Before and after.** Before: the world before the branch (`fdfb52a`). After: the branch's tip. The start probe, 12
+seeds of the first 180 s, traffic within 150 m of the network's car:
+
+| Start | Standing 30 / 60 / 120 s or more (share of car-time) | Cars standing 60 s | Starts with one | Network's car standing 60 s | Longest ring |
+|---|---|---|---|---|---|
+| Plain app (the Castello), before | 0.1 / 0 / 0% | 0 | 0 | 0 starts (longest 27 s) | 9 s |
+| Plain app, after | 0.3 / 0 / 0% | 0 | 0 | 0 (37 s) | 22.5 s |
+| `?v=next` as it opens, before | 14.9 / 6.6 / 0.2% | 126 | 6 of 12 | 4 (stalled at 90 s) | 108 s |
+| `?v=next` as it opens, after | 3.9 / 0.1 / 0% | 5 | 3 | 1 (63 s) | 23.5 s |
+| Sent to Piazzale Biancamano, before | 16.3 / 7.4 / 0.6% | 162 | 9 | 6 (stalled at 90 s) | 108 s |
+| Sent to Piazzale Biancamano, after | 6.4 / 0.2 / 0% | 14 | 4 | 1 (66 s) | 4 s |
+
+(The standing 30 s share after is mostly red lights: the junctions that were green for crossing streets together now
+hold one of them.)
+
+The two tram squares watched from a fixed point (`junction-watch.ts`, 12 seeds of 10 minutes, cars within 60 m):
+
+| | Standing 30 / 60 / 120 s or more | Longest a car stayed in a ring | Longest red wait | Tram time held by cars |
+|---|---|---|---|---|
+| Piazzale Biancamano, before | 44.5 / 36.5 / 28.5% | 544 s | 77 s | 6,338 of 16,451 s |
+| Piazzale Biancamano, after | 22.3 / 0.8 / 0.2% | 18.5 s | 68 s | 1,710 of 14,407 s |
+| Largo Paolo D'Ancona, before | 69.5 / 61.3 / 49.0% | 520 s | 70 s | 12,766 of 16,467 s |
+| Largo Paolo D'Ancona, after | 28.9 / 14.6 / 7.5% | 136.5 s | 78 s | 4,965 of 10,691 s |
+
+(Six seeds are not enough there: one commit gave 20 / 9.7 / 3.7% on seeds 1 to 6 and 33.7 / 18.4 / 7.6% on 7 to 12.
+A seed in a few locks for minutes and decides the sum; every figure here is over the twelve. The standing 30 s share
+after is mostly the lights.)
+
+Map-wide (`lights-check.ts`, `tram-crossings.ts`, `tram-stops.ts` 3 seeds of 5 min, `simworld-trips.ts` 1,000
+trips, `tram-giveway.ts` 400 trips):
+
+| | Before | After |
+|---|---|---|
+| Crossing approaches green together (45 to 135 degrees) | 283 pairs at 50 lights | 0 |
+| A tram green with a car crossing its tracks | 188 of 531 tram lights | 1 of 679 |
+| Junction tram crossings governed by nothing / a sign / lights apart / lights together / the cars' light only | 37.9 / 14.3 / 25.6 / 16.6 / 3.9% | 32.1 / 12.8 / 53.5 / 0.2 / 0% |
+| Tram stop lines inside the junction they govern | 144 of 517 | 0 of 584 |
+| Tram dwells in a junction's box | 43 of 80 | 0 of 76 |
+| Tram red waits with the body across another junction | 9 of 51 | 11 of 55 |
+| Training trips starting in a junction's box / a lit one / on tram tracks | 33.0 / 8.9 / 15.3% | 0 / 0 / 0.2% |
+| Tram crossings in trips where the give-way input warns | 200 of 639 | 357 of 639 (all 108 unlit ones, 165 of 166 turns across) |
+| Controllers (car groups 1 / 2 / 3 / 4; with trams' own groups) | 226 (12 / 214 / 0 / 0; 0) | 233 (9 / 176 / 45 / 3; 40) |
+
+The app's world (the audits of 9.4w; the Castello start unless it says `?v=next`):
+- Overlaps of 0.15 m or more (`overlaps-traffic.ts`, 6 seeds x 10 min): before 8 in 2,204 car-km, six of them a car and
+  a tram (0.20 to 0.23 m) and two the network's car into a car; after 3 in 2,203 car-km, all three the network's car
+  into a car (0.30 to 0.52 m), none car with car or car with tram.
+- The network's incidents (`incidents.ts`, 6 seeds x 10 min, the shipped network): before 2 in 18.5 km (0.11 per km),
+  after 3 in 16.3 km (0.18 per km: two into the car ahead, one at a crossing). With the old lights on the new traffic
+  it had 6 in 17.5 km. (The shipped network reads 19 inputs: none of the give-way input.)
+- The network's car standing 75 s (`jam-probe.ts`, 4 seeds x 15 min): before 4 times (two in knots without it) and 5
+  stalls; after none, and no stall (6 standings of 30 s, from 11).
+- Cars standing over 45 s (`stalls.ts`, car-samples by what holds them), 8 seeds x 10 min: before 68 (29 a light, 30
+  the network's car, 5 a tram, 4 nothing), after 144 (70 a light, 38 the network's car, 27 a tram, 9 nothing), no ring:
+  the lights' extra groups hold queues longer, and at Piazzale Biancamano cars wait behind trams at their own reds. At the
+  `?v=next` opening, 4 seeds x 10 min: before 3,718 (1,859 in rings, 929 a tram, 424 a light), after 69 (54 a light, 15 a
+  tram). The box rule as it was (`BOX_PATH=0`) gave 166 at the Castello start.
+- At the `?v=next` opening (3 seeds x 10 min) the network's car drove 4.1 km with 8 incidents before (stalled in the
+  knots), 9.8 km with 2 after.
+
+
+**What reaches training** (`tools/train-world.ts` builds its own traffic, trams, lights and trips from the same
+classes): everything above but the placement (`world.ts`). Its trips start clear of junctions and tracks (the
+validation set changes with them); its lights have the new groups and lit squares; its trams stop clear of junctions;
+the give-way input (46) of a 47-input network warns of tram crossings (357 of 639 crossings in 400 trips, from 200). The
+shipped network has 19 inputs and reads none of it.
+
+**Frames** (the live harness at 1891 x 884; `tools/audit/knot-frames.mjs`: the page's own `?v=next` start, the car sent
+to Piazzale Biancamano at once, the world stepped held, a frame from above at 30, 55 and 180 s; the page's world is not
+the tools' world, so seeds 3, 4, 5 and 11 are taken, not one). Before, served from a checkout of the main before the
+branch: `review/knots/before2-s3-180-window.jpg` (the reported knot: two trams across the junction, cars nose to nose
+on the tracks between them, 23 cars within 60 m standing 20 s or more, the longest 148 s), `before2-s5-180-window.jpg`
+(the network's car stalled at 90 s behind it), `before2-s11-180-window.jpg`. After, the tip:
+`review/knots/tip-s3-180-window.jpg`, `tip-s5-180-window.jpg`, `tip-s11-180-window.jpg`, `tip-s4-180-window.jpg`: the
+junction open, the trams on their tracks, at most 8 cars within 60 m standing 20 s, the longest 54 s (at a red), no
+ring.
+
+**What is left.**
+- Largo Paolo D'Ancona watched from a fixed point still knots now and then (a car stayed up to 2 min 17 s in a ring,
+  and 7.5% of the car-time stands 2 min or more): two cars meeting at the turn into Via Vincenzo Monti, each in the
+  other's way, and cars turning off Corso Magenta across a queue that crawls the other way. Tries at them (giving way to
+  no car held at its red, the car with its nose in the other's lane backing out, another way on after a minute whatever
+  holds the car, keeping a queue on the tracks out of the junction behind, never asking a car twice to make room for a
+  tram) measured worse or no different, and were dropped. In the app the network's car passes the square; a knot there
+  that it doesn't stand in dissolves once it is 160 m off.
+- Lights with three or four groups of cars hold a red for about a minute: round the network's car 3.9 to 6.4% of the
+  car-time at the `?v=next` start stands 30 s or more, where with the old groups, once the knots were gone, it was 0.2 to
+  1.4%; and twice as many car-samples stand 45 s at the Castello start (144 against 68). The network's car meets lights
+  it was not trained with (3 incidents in 16.3 km against 2 in 18.5 km; with the old lights on the new traffic, 6 in
+  17.5 km).
+- A tram that passes the place it should wait at before the light turns red still stops at the light's line, with its
+  tail where it falls (11 of 55 red waits had it across another junction, against 9 of 51 before): the hold is laid
+  along the tram's own piece of track only.
+- The new lights at the seven tram squares are drawn (their poles and heads come from the same lights) but the road
+  marks paint no stop lines there yet: the marks build lights of their own.
+- Training: its validation trips change with the clear starts, so a training run's numbers before and after are not
+  comparable; the give-way input of a 47-input network now warns of trams, which earlier networks never saw.
+

@@ -17,7 +17,7 @@
 import type { Raster } from './streetRules';
 import type { CityFile } from './data';
 import { signedArea, type Ring } from './geomUtil';
-import { openingFloors, passageShape, wallRuns, PASSAGE_MIN_H } from './passages';
+import { openingFloors, passageShape, PASSAGE_MIN_H } from './passages';
 
 /** a building whose underside is below this (m) stands on the ground */
 export const GROUND_CLEAR = 4.5;
@@ -96,7 +96,7 @@ export class Footprints {
           if (!mouths) { segs.push(ax, az, bx, bz); owner.push(bi); band.push(lo, hi); }
           else {
             const L = Math.hypot(bx - ax, bz - az);
-            for (const [s0, s1, isOpen] of wallRuns(L, mouths)) {
+            for (const [s0, s1, isOpen] of tile(L, mouths)) {
               segs.push(ax + ((bx - ax) * s0) / L, az + ((bz - az) * s0) / L, ax + ((bx - ax) * s1) / L, az + ((bz - az) * s1) / L);
               owner.push(bi); band.push(isOpen ? PASSAGE_MIN_H : lo, hi);
             }
@@ -279,6 +279,22 @@ export class Footprints {
 }
 
 const key = (i: number, j: number) => (i + 32768) * 65536 + (j + 32768);
+/** an edge of length L in its stretches, the mouths' and the rest, end to end with no gap: `contains` walks them
+ *  (wallRuns, which the drawing uses, leaves out a stretch under 2 cm, and the outline it gave had gaps); a stretch of
+ *  wall under 5 cm beside a mouth is the mouth's (the floor's edge and the outline part by a centimetre or two, and a
+ *  stub of wall that thin, kept, stood in Via Monte Asolone's mouth 0.2 m from the car's way) */
+const tile = (L: number, mouths: [number, number][]) => {
+  const out: [number, number, boolean][] = [];
+  let at = 0;
+  for (const [a, b] of mouths) {
+    const s0 = a - at < 0.05 ? at : a, s1 = L - b < 0.05 ? L : Math.min(b, L);
+    if (s0 > at) out.push([at, s0, false]);
+    if (s1 > Math.max(at, s0)) out.push([Math.max(at, s0), s1, true]);
+    at = Math.max(at, s1);
+  }
+  if (L > at) out.push([at, L, false]);
+  return out;
+};
 /** (m: a point this near a passage's mouth, on plan, is in the passage) */
 const ON_MOUTH = 0.15;
 const inRing = (r: Ring, x: number, z: number) => {

@@ -882,6 +882,23 @@ if (process.env.WIDTHS !== '0') {
     if (!p) pooled.set(street[i], (p = { vals: [], near: [], total: 0 }));
     p.vals.push(...samples[i].vals); p.near.push(...samples[i].near); p.total += samples[i].total;
   });
+  // (the mapped trees within d (dm) of a way's centre line)
+  const treeGrid = new Map(), TG = 200;
+  for (let k = 0; k + 1 < trees.length; k += 2) { const kk = key(Math.floor(trees[k] / TG), Math.floor(trees[k + 1] / TG)); let l = treeGrid.get(kk); if (!l) treeGrid.set(kk, (l = [])); l.push(k); }
+  const treesNear = (ids, d) => {
+    const seen = new Set();
+    for (let k = 0; k + 1 < ids.length; k++) {
+      const ax = gNodes[ids[k] * 2], ay = gNodes[ids[k] * 2 + 1], bx = gNodes[ids[k + 1] * 2], by = gNodes[ids[k + 1] * 2 + 1], ux = bx - ax, uy = by - ay, L2 = ux * ux + uy * uy || 1;
+      for (let cx = Math.floor((Math.min(ax, bx) - d) / TG); cx <= Math.floor((Math.max(ax, bx) + d) / TG); cx++) for (let cy = Math.floor((Math.min(ay, by) - d) / TG); cy <= Math.floor((Math.max(ay, by) + d) / TG); cy++) {
+        for (const t of treeGrid.get(key(cx, cy)) ?? []) {
+          if (seen.has(t)) continue;
+          const u = Math.max(0, Math.min(1, ((trees[t] - ax) * ux + (trees[t + 1] - ay) * uy) / L2));
+          if (Math.hypot(ax + ux * u - trees[t], ay + uy * u - trees[t + 1]) < d) seen.add(t);
+        }
+      }
+    }
+    return seen.size;
+  };
   // (the carriageways of divided roads: a one-way way with a twin of its name running the other way within 40 m)
   const twin = new Uint8Array(roads.length);
   {
@@ -933,9 +950,16 @@ if (process.env.WIDTHS !== '0') {
     // each, ran to the facades). PAVE=0: as before
     m.near = near.slice().sort((p, q) => p - q)[Math.floor(near.length * 0.4)] / 10;
     let w = m.twin && PAVE_ON ? rule(Math.min(corridor - side * sw, 2 * (m.near - side))) : whole;
-    // with its lanes given, no wider than they and a row of parked cars each side need (3.5 m a lane, 2 m a row:
-    // Piazzale Baiamonti's one-lane ways were 24 m and ran over the kiosks' islands). LANE_CAP=0: as before
-    if (m.lanes > 0 && LANE_CAP) w = Math.min(w, m.lanes * 3.5 + m.rows * 2);
+    // with its lanes given, no wider than they, its bus lanes and a row of parked cars each side need (3.5 m a lane,
+    // 2 m a row: Piazzale Baiamonti's one-lane ways were 24 m and ran over the kiosks' islands). LANE_CAP=0: as before
+    // Not where mapped trees stand within the carriageway the cap leaves (and 1.5 m): a street with a row of trees down
+    // its middle (Via Castel Morrone, two lanes) or along its old carriageway would have its lanes moved in under their
+    // crowns
+    const bus = (r[2] & 512 ? 1 : 0) + (r[2] & 1024 ? 1 : 0);
+    if (m.lanes > 0 && LANE_CAP && (m.lanes + bus) * 3.5 + m.rows * 2 < w) {
+      const cap = (m.lanes + bus) * 3.5 + m.rows * 2;
+      if (treesNear(r[4], (cap / 2 + 1.5) * 10) < 2) w = cap; else widthLog.capKept = (widthLog.capKept ?? 0) + 1;
+    }
     // (kept for the houses' cut: the street's pavement, from its ways' samples pooled, so it does not step where OSM
     // splits the street; and the width by the whole corridor, which says what is one of the old city's lanes and how
     // far a narrowed street's tram tracks keep their ground. A service road keeps its class's width)

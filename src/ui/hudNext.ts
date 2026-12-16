@@ -103,7 +103,7 @@ export function nextMarkup() {
   </aside>
 
   <div class="c-help" data-ref="driveHelp" hidden>
-    <p><span class="c-keys">W, A, S, D or the arrows drive, S held at a stop reverses, space is the handbrake; R puts you back on the street, M is the sound, T the next setup. A gamepad works too. </span>The network rides along; its bars show what it would do.</p>
+    <p><span class="c-keys">W, A, S, D or the arrows drive; S at a stop reverses, space is the handbrake, R puts you back on the street, M mutes. </span>The network rides along; its bars show what it would do.</p>
     <div class="c-pad" data-ref="touchPad">
       <button data-k="left">Left</button>
       <button data-k="brake">Brake</button>

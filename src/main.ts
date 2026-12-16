@@ -904,7 +904,7 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
   window.addEventListener('blur', () => keys.clear());
   ui.touchPad.querySelectorAll<HTMLButtonElement>('button').forEach((b) => {
     const k = b.dataset.k as keyof typeof touch;
-    const on = (v: boolean) => (e: Event) => { e.preventDefault(); touch[k] = v; keyAt = performance.now(); };
+    const on = (v: boolean) => (e: Event) => { e.preventDefault(); touch[k] = v; keyAt = performance.now(); if (v) sound?.start(); };
     b.addEventListener('pointerdown', on(true));
     b.addEventListener('pointerup', on(false));
     b.addEventListener('pointerleave', on(false));

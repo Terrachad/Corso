@@ -47,6 +47,8 @@ const CROSS_COS = Math.SQRT1_2;
 const ALONG_COS = 0.82;
 /** CYCLE_SHARE=0: every group's green may run to maxGreen however many groups a controller has (see update) */
 const CYCLE_SHARE = SENV.CYCLE_SHARE !== '0';
+/** how long (s) past its longest a green may still hold for a tram in the stretch before its line (see commit) */
+const COMMIT_MAX = 20;
 /** the longest red (s) a controller with three or four groups of cars aims at (see update) */
 const RED_MOST = 60;
 /** SQUARES=0: no lights added at the tram squares (see lightTramSquares) */
@@ -115,6 +117,8 @@ export class Signals {
   private waiting: Uint16Array = new Uint16Array(0);
   private arriving: Uint16Array = new Uint16Array(0);
   private tramCall: Uint8Array = new Uint8Array(0);
+  /** this step: a tram is past the place it waits at before this light, short of its line (see commit) */
+  private tramIn: Uint8Array = new Uint8Array(0);
   /** how long each group's last green lasted (s), per controller x MAXG + group (see the tram hold) */
   private lastGreen: Float32Array = new Float32Array(0);
   private seed = 1;
@@ -295,6 +299,7 @@ export class Signals {
     this.grp = new Uint8Array(n); this.phase = new Uint8Array(n); this.inPhase = new Float32Array(n);
     this.pedCall = new Float32Array(n).fill(-1); this.pedWalk = new Uint8Array(n);
     this.waiting = new Uint16Array(n * MAXG); this.arriving = new Uint16Array(n * MAXG); this.tramCall = new Uint8Array(n * MAXG);
+    this.tramIn = new Uint8Array(n * MAXG);
     this.lastGreen = new Float32Array(n * MAXG).fill(A.maxGreen);
     this.nextGrp = new Int8Array(n).fill(-1);
     this.clearFor = new Float32Array(n).fill(A.allRed);
@@ -322,7 +327,7 @@ export class Signals {
       this.phase[c] = Phase.Green; this.inPhase[c] = rnd() * 25;
       this.pedCall[c] = -1; this.pedWalk[c] = 0; this.nextGrp[c] = -1;
     }
-    this.waiting.fill(0); this.arriving.fill(0); this.tramCall.fill(0); this.lastGreen.fill(A.maxGreen);
+    this.waiting.fill(0); this.arriving.fill(0); this.tramCall.fill(0); this.tramIn.fill(0); this.lastGreen.fill(A.maxGreen);
     this.seed = (h || 1) >>> 0;
   }
 
@@ -339,6 +344,18 @@ export class Signals {
     else if (dist < A.extend && v >= 1) this.arriving[k]++;
   }
 
+  /**
+   * A tram is past the place it waits at before this light at red and short of its line, on its green (the junction
+   * behind the light lies closer to the line than a tram is long): the green holds until it is over the line, up to
+   * COMMIT_MAX s past the longest it may run. Ended under it, the tram stood at the line with its tail across that
+   * junction. Trams report themselves every step, as on a detector.
+   */
+  commit(ctrl: number, group: number) {
+    if (FIXED || ctrl < 0) return;
+    this.ensure();
+    this.tramIn[ctrl * MAXG + group] = 1;
+  }
+
   update(dt: number) {
     this.time += dt;
     if (FIXED) return;
@@ -350,8 +367,9 @@ export class Signals {
       if (this.single[c]) {
         // a crossing light: green for the cars until the button is pressed, then amber, red while people walk
         // ... and a tram's own green when one calls (a crossing light on a street its tracks cross)
+        const held = this.tramIn[base + g] > 0 && t < A.maxGreen + COMMIT_MAX;
         if (g >= nc) {
-          if (this.phase[c] === Phase.Green) { if (t >= A.tramEarly && !this.tramCall[base + g]) this.go(c, Phase.Amber); }
+          if (this.phase[c] === Phase.Green) { if (t >= A.tramEarly && !this.tramCall[base + g] && !held) this.go(c, Phase.Amber); }
           else if (this.phase[c] === Phase.Amber) { if (t >= AMBER) this.go(c, Phase.AllRed); }
           else if (t >= this.clearFor[c]) { this.grp[c] = 0; this.go(c, Phase.Green); }
           continue;
@@ -360,7 +378,7 @@ export class Signals {
         else if (this.rnd() < dt / A.pedEvery) this.pedCall[c] = 0;
         let tram = -1;
         for (let h = nc; h < G && tram < 0; h++) if (this.tramCall[base + h]) tram = h;
-        if (this.phase[c] === Phase.Green && ((this.pedCall[c] >= 0 && t >= A.pedMinCarGreen) || (tram >= 0 && t >= A.minGreen))) { this.nextGrp[c] = this.pedCall[c] >= 0 && t >= A.pedMinCarGreen ? -1 : tram; this.go(c, Phase.Amber); }
+        if (this.phase[c] === Phase.Green && !held && ((this.pedCall[c] >= 0 && t >= A.pedMinCarGreen) || (tram >= 0 && t >= A.minGreen))) { this.nextGrp[c] = this.pedCall[c] >= 0 && t >= A.pedMinCarGreen ? -1 : tram; this.go(c, Phase.Amber); }
         else if (this.phase[c] === Phase.Amber && t >= AMBER) { this.go(c, Phase.AllRed); if (this.nextGrp[c] < 0) { this.pedWalk[c] = 1; this.pedCall[c] = -1; } }
         else if (this.phase[c] === Phase.AllRed && this.nextGrp[c] >= 0 && t >= this.clearFor[c]) { this.grp[c] = this.nextGrp[c]; this.nextGrp[c] = -1; this.go(c, Phase.Green); }
         else if (this.phase[c] === Phase.AllRed && this.nextGrp[c] < 0 && t >= A.pedWalk + A.allRed) { this.go(c, Phase.Green); this.pedWalk[c] = 0; }
@@ -394,7 +412,9 @@ export class Signals {
         const share = CYCLE_SHARE && nc > 2;
         const most = share ? Math.max(A.minGreen, RED_MOST / (nc - 1) - AMBER - this.clearFor[c]) : A.maxGreen;
         const max = tramHere && !owed && !share ? most + A.tramHold : most;
-        if (t >= min && wantOther && (!keep || t >= max || (tramThere && !tramHere))) { this.lastGreen[base + g] = t; this.go(c, Phase.Amber); }
+        // (and never while a tram is in the stretch between the place it waits at and the line: see commit)
+        const held = this.tramIn[base + g] > 0 && t < max + COMMIT_MAX;
+        if (t >= min && wantOther && !held && (!keep || t >= max || (tramThere && !tramHere))) { this.lastGreen[base + g] = t; this.go(c, Phase.Amber); }
       } else if (this.phase[c] === Phase.Amber) {
         if (t >= AMBER) this.go(c, Phase.AllRed);
       } else if (t >= this.clearFor[c]) {
@@ -405,7 +425,7 @@ export class Signals {
         this.grp[c] = nx; this.go(c, Phase.Green);
       }
     }
-    this.waiting.fill(0); this.arriving.fill(0); this.tramCall.fill(0);
+    this.waiting.fill(0); this.arriving.fill(0); this.tramCall.fill(0); this.tramIn.fill(0);
   }
 
   private go(c: number, p: Phase) { this.phase[c] = p; this.inPhase[c] = 0; }

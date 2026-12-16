@@ -16,6 +16,9 @@ const enum Flag { Oneway = 1, Reverse = 2 }
 
 /** A/B switch: TWIN_LANES=0 leaves a two-way street's lanes where moving one off an oncoming track put them (see twinLanes) */
 const TWIN_LANES = (globalThis as any).process?.env?.TWIN_LANES !== '0';
+/** A/B switch (on in the app): TIGHT_LANES=0: a lane moved off an oncoming track stays moved where the two lanes then lie
+ *  closer than two cars pass at, as before 2026-12-16 (see markTramLanes) */
+const TIGHT_LANES = (globalThis as any).process?.env?.TIGHT_LANES !== '0';
 /** A/B switch for the audits: one-way tram streets keep their lane right (TRAM_LANES=0 turns it off) */
 const TRAM_LANES = (globalThis as any).process?.env?.TRAM_LANES === '1'; // off: measured worse (more tram brushes, longer waits)
 
@@ -516,6 +519,23 @@ export class Streets {
       if (Math.abs(want - track) > Math.abs(lane - track) + 0.3) { this.tramLane[e] = want; trackOf[e] = track; }
     }
     if (TWIN_LANES) this.twinLanes(trackOf);
+    // ... and where the two lanes stay closer than two cars pass at (2.6 m, centre to centre: the street has no room for
+    // both beside the track), the lanes are put back where the street lays them, on the track: in 6 m of Largo Paolo
+    // D'Ancona the moved lane swung 1.7 m over and 2.2 m back to lie 2.05 m from the other one, cars coming at each
+    // other met nose to nose in the swing, and a tram coming along the track it crossed met them there (three such
+    // pieces in the map: Largo Paolo D'Ancona, Largo Quinto Alpini, Piazza Duca d'Aosta). On the track, a car makes way
+    // for a tram facing it as anywhere a lane runs on one
+    if (TIGHT_LANES) {
+      for (let a = 0; a < this.count; a++) for (let e = this.off[a]; e < this.off[a + 1]; e++) {
+        const b = this.adj[e];
+        let f = -1;
+        for (let q = this.off[b]; q < this.off[b + 1]; q++) if (this.adj[q] === a) f = q;
+        if (f < 0 || (Number.isNaN(this.tramLane[e]) && Number.isNaN(this.tramLane[f]))) continue;
+        const r = this.edgeRoad[e], W = this.roadWidth[r];
+        const lane = (x: number, p: number, q: number) => (Number.isNaN(this.tramLane[x]) ? laneOffset(W, this.roadTwoWay[r] || this.keepsRight(p, q)) : this.tramLane[x]);
+        if (this.roadTwoWay[r] && lane(e, a, b) + lane(f, b, a) < 2.6) { this.tramLane[e] = NaN; this.tramLane[f] = NaN; }
+      }
+    }
   }
 
   /**

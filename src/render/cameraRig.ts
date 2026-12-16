@@ -247,6 +247,8 @@ export class CameraRig {
   drive = false;
   /** how much of the slide the view shows (0: along the car, 1: along its path), its lag (s) and the speed's lens */
   driveTune = { slip: 0.55, lag: 0.17, fovPerMs: 0.13, fovMax: 7, kick: 0.35, shake: 1 };
+  /** Drive: the car's drawn size against the full-size Outlaw: the camera's distance and height go with it */
+  driveScale = 1;
   private dAzV = 0;
   private dKick = 0;
   private dShake = new THREE.Vector3();
@@ -290,7 +292,7 @@ export class CameraRig {
     // the speed's distance and lens, and a kick wider as the car pulls (narrower as it brakes)
     this.chaseSpeed += (speed - this.chaseSpeed) * (1 - Math.exp(-dt * 2.5));
     this.dKick += (Math.max(-4, Math.min(6, ahead)) * T.kick - this.dKick) * (1 - Math.exp(-dt * 4));
-    const s = this.chaseSpeed, dist = this.distance * (1 + Math.min(0.35, s * 0.006));
+    const s = this.chaseSpeed, dist = this.distance * this.driveScale * (1 + Math.min(0.35, s * 0.006));
     const fov = this.lens + Math.min(T.fovMax, s * T.fovPerMs) + this.dKick;
     if (Math.abs(this.camera.fov - fov) > 0.02) { this.camera.fov = fov; this.camera.updateProjectionMatrix(); }
     // a shake: each jolt kicks a damped spring in a new direction
@@ -310,7 +312,7 @@ export class CameraRig {
       }
     }
     const sp = Math.sin(this.polar);
-    const lookY = Math.min(1.2 + dist * 0.02, 6);
+    const lookY = Math.min(1.2 * this.driveScale + dist * 0.02, 6);
     this.camera.position.set(
       this.target.x - Math.cos(this.azimuth) * sp * dist,
       Math.cos(this.polar) * dist + lookY + this.raise,
@@ -319,7 +321,7 @@ export class CameraRig {
     // out of the houses, as the follow camera keeps (the walls' own spring)
     this.clearAsk.set(0, 0, 0);
     if (this.clear && this.distance < 45) {
-      this.clearCar.set(this.target.x, 1.2 + this.raise, this.target.z);
+      this.clearCar.set(this.target.x, 1.2 * this.driveScale + this.raise, this.target.z);
       this.clear.solve(this.camera.position, this.clearCar, this.clearAsk);
       this.clearAsk.sub(this.camera.position);
     }

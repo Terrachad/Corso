@@ -13,7 +13,6 @@ import type { PolySet } from './surface';
 /** the fixed step (s) */
 export const DRIVE_STEP = 1 / 240;
 /** the drawn car's body (m): its length and width, and how far its middle stands ahead of its origin */
-const BODY_L = 3.72, BODY_W = 1.86, BODY_X = -0.04;
 
 /** a wall query: the distance from (x, y) to the nearest wall (negative inside a building) and the way out of it */
 export type Walls = (x: number, y: number, out: { d: number; nx: number; ny: number }) => void;
@@ -141,7 +140,7 @@ export class HandDrive {
 
   /** walls, parked cars, traffic and trams: pushed out of them, with an impulse at the contact */
   private collide(a: Driven, road: Road, others: Others) {
-    const k = this.car, R = k.R;
+    const k = this.car, R = k.R, { bodyL: BODY_L, bodyW: BODY_W, bodyX: BODY_X } = k.spec;
     const hx = R[0], hy = R[3], hl = Math.hypot(hx, hy) || 1, fx = hx / hl, fy = hy / hl;
     // the body's middle (world) and the height contacts act at (a bumper's)
     const ox = k.px + fx * (BODY_X - k.cgx), oy = k.py + fy * (BODY_X - k.cgx), cz = k.pz - 0.15;
@@ -182,7 +181,7 @@ export class HandDrive {
   private sat(ox: number, oy: number, fx: number, fy: number, bx: number, by: number, bh: number, bl: number, bw: number) {
     const ux = Math.cos(bh), uy = Math.sin(bh);
     const axes = [[fx, fy], [-fy, fx], [ux, uy], [-uy, ux]];
-    const A = this.corners(ox, oy, fx, fy, BODY_L / 2, BODY_W / 2), B = this.corners(bx, by, ux, uy, bl / 2, bw / 2);
+    const A = this.corners(ox, oy, fx, fy, this.car.spec.bodyL / 2, this.car.spec.bodyW / 2), B = this.corners(bx, by, ux, uy, bl / 2, bw / 2);
     let best = Infinity, nx = 0, ny = 0;
     for (const [ax, ay] of axes) {
       let a0 = Infinity, a1 = -Infinity, b0 = Infinity, b1 = -Infinity;

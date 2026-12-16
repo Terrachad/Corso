@@ -13,6 +13,10 @@ export interface CarSpec {
   /** yaw, roll and pitch inertia (kg m2) */
   izz: number; ixx: number; iyy: number;
   wheelbase: number; trackF: number; trackR: number;
+  /** the drawn car: its front axle ahead of its origin (m), the model's scale (length, height, width), the body's box
+   *  for knocks (length, width, its middle ahead of the origin; m), and how far the body leans on its wheels a g on top
+   *  of the springs (roll, pitch; degrees) */
+  frontX: number; size: readonly [number, number, number]; bodyL: number; bodyW: number; bodyX: number; bodyLean: number; bodyPitch: number;
   /** wheel radius (m), tyre width (m), wheel and tyre inertia (kg m2) */
   radiusF: number; radiusR: number; tyreW: number; wheelI: number;
   /** springs (N/m), dampers bump and rebound (N s/m), anti-roll bars (N/m of travel difference), travel (m) */
@@ -51,7 +55,7 @@ export interface CarSpec {
 }
 
 /** the drawn car's geometry (hero.glb): wheels at x = +1.117 / -1.108, track 1.70 / 1.71, radius 0.338 / 0.348 */
-const DRAWN = { wheelbase: 2.225, trackF: 1.698, trackR: 1.71, radiusF: 0.338, radiusR: 0.348, frontX: 1.117 } as const;
+const DRAWN = { wheelbase: 2.225, trackF: 1.698, trackR: 1.71, radiusF: 0.338, radiusR: 0.348, frontX: 1.117, size: [1, 1, 1], bodyL: 3.72, bodyW: 1.86, bodyX: -0.04 } as const;
 
 /**
  * The car on screen: a wide-bodied Fiat 500 restomod ("Outlaw") with a rear-mounted 1.4 litre four of about 100 PS,
@@ -74,7 +78,7 @@ const OUTLAW_A: CarSpec = {
   lsd: 0,
   brakeF: 600, brakeR: 420, handbrake: 1400,
   lock: 0.6, rackSpeed: 1.8, casterTrail: 0.05, tyreTrail: 0.045, centring: 120,
-  feel: 1, feelWind: 1, keyGas: 0, keyBrake: 0, keyCentre: false,
+  feel: 1, feelWind: 1, keyGas: 0, keyBrake: 0, keyCentre: false, bodyLean: 2.5, bodyPitch: 2,
   cda: 0.55, rolling: 0.014,
   abs: false, tcs: false, esc: false, speedLock: false,
 };
@@ -194,7 +198,7 @@ export class Car {
     this.spec = spec;
     const a = spec.wheelbase * spec.rearShare;
     // (the drawn car's origin sits on the ground between its axles' midpoint and its front: its front axle at frontX)
-    this.cgx = DRAWN.frontX - a; this.cgz = spec.cgHeight;
+    this.cgx = spec.frontX - a; this.cgz = spec.cgHeight;
     const rest = (k: number, share: number) => (spec.mass * G * share) / 2 / k;
     const W = this.wheels;
     const set = (wh: Wheel, front: boolean, left: boolean) => {

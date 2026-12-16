@@ -1050,6 +1050,9 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
     // (on a deck: at its height, and the camera that follows the car stands that much higher)
     const hy = f.route ? f.route.zAt(f.progress) : 0;
     if (rig.following) rig.raise += (hy - rig.raise) * 0.2;
+    // (the car drawn at its setup's size, in Drive and in the city alike, and the chase camera with it)
+    const size = world.manual.car.spec.size;
+    if (hero.scale.x !== size[0] || hero.scale.y !== size[1] || hero.scale.z !== size[2]) { hero.scale.set(size[0], size[1], size[2]); rig.driveScale = size[0]; }
     if (world.mode === 'drive' && f === world.hero) {
       // the car you drive, as its own rigid body is between its last two steps: where it stands, how it is turned,
       // pitched and rolled, its wheels each spun, steered and dropped on its spring
@@ -1058,12 +1061,12 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
       // (the simulation's ground is x, y with z up, the scene's x, z with y up: one is the other mirrored, so the
       // turn's axis is mirrored and its sense reversed)
       hero.quaternion.set(-P[4], -P[6], -P[5], P[3]);
-      poseDriveWheels(hero, world.manual.car);
-      // (the springs lean the whole car about 2.4 degrees a g; the body on its wheels leans as much again, so a turn
-      // and a stop read from behind: out of a turn, nose down braking, squatting as it pulls)
-      const kk = world.manual.car;
+      poseDriveWheels(hero, world.manual.car, 0.12, size[1]);
+      // (the springs lean the whole car; the body on its wheels leans a little more, the setup's bodyLean and bodyPitch
+      // a g, so a turn and a stop read from behind: out of a turn, nose down braking, squatting as it pulls)
+      const kk = world.manual.car, DEG = Math.PI / 180;
       const gx = Math.max(-1.2, Math.min(1.2, kk.ax / 9.81)), gy = Math.max(-1.2, Math.min(1.2, kk.ay / 9.81));
-      poseBody(hero, BODY_PITCH * gx, -BODY_ROLL * gy, 0);
+      poseBody(hero, kk.spec.bodyPitch * DEG * gx, -kk.spec.bodyLean * DEG * gy, 0);
       skids.update(world.manual.car);
       const k = world.manual.car;
       return finishCars(P[0], P[1], k.heading, P[2], alpha);
@@ -1078,7 +1081,6 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
   }
   const drivePose = new Float64Array(7);
   /** the body's own lean on its wheels a g, on top of the springs' (rad): src/render/vehicles.ts poseBody */
-  const BODY_ROLL = 2.5 * (Math.PI / 180), BODY_PITCH = 2 * (Math.PI / 180);
   function finishCars(x: number, z: number, h: number, hy: number, alpha: number) {
     const f = world.focus;
     // in a tunnel the car is out of sight: only a faint outline shows where it is under the street

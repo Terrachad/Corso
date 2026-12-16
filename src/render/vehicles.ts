@@ -618,7 +618,7 @@ export function poseWheels(hero: THREE.Mesh, odo: number, steer: number) {
  * races), the fronts steered, and each dropped or lifted on its spring against the body. The drawn car's two rear
  * wheels are one part: they take the pair's mean.
  */
-export function poseDriveWheels(hero: THREE.Object3D, car: { steer: number; wheels: { angle: number; len: number; left: boolean; front: boolean }[] }, rest = 0.12) {
+export function poseDriveWheels(hero: THREE.Object3D, car: { steer: number; wheels: { angle: number; len: number; left: boolean; front: boolean }[] }, rest = 0.12, scaleY = 1) {
   const ws = hero.userData.wheels as THREE.Object3D[] | undefined;
   if (!ws) return;
   const W = car.wheels;
@@ -630,6 +630,7 @@ export function poseDriveWheels(hero: THREE.Object3D, car: { steer: number; whee
     const len = k < 0 ? (W[2].len + W[3].len) / 2 : W[k].len;
     w.rotation.y = w.userData.front ? -car.steer : 0;
     w.rotation.z = -spin;
-    w.position.y = w.userData.y0 - (len - rest);
+    // (the spring's travel in metres, the wheel in the model's own units: the car may be drawn at another size)
+    w.position.y = w.userData.y0 - (len - rest) / scaleY;
   }
 }

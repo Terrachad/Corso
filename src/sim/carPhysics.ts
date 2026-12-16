@@ -461,9 +461,12 @@ export class Car {
       } else {
         // the slips relax toward what the speeds say (a tyre is a spring of a few tenths of a metre: it holds the car
         // standing still, and nothing divides by a speed near zero)
-        const sv = wh.w * wh.r - vxw;
-        wh.kappa += ((sv - (avx + 0.4) * wh.kappa) / s.relaxX) * dt;
-        wh.tanA += ((vyw - (avx + 0.4) * wh.tanA) / s.relaxY) * dt;
+        // (solved over the step, not stepped: a short relaxation at speed relaxes many times within one step, and a
+        // stepped tyre then flips its slip each step instead of settling)
+        const sv = wh.w * wh.r - vxw, rate = avx + 0.4;
+        const ex = Math.exp((-rate * dt) / s.relaxX), ey = Math.exp((-rate * dt) / s.relaxY);
+        wh.kappa = sv / rate + (wh.kappa - sv / rate) * ex;
+        wh.tanA = vyw / rate + (wh.tanA - vyw / rate) * ey;
         wh.kappa = clamp(wh.kappa, -1.2, 4); wh.tanA = clamp(wh.tanA, -3, 3);
         const sx = wh.kappa / s.slipPeak, sy = wh.tanA / Math.tan(wh.front ? s.anglePeak : s.anglePeakR);
         const sl = Math.hypot(sx, sy);

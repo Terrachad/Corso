@@ -28,7 +28,7 @@ import type { CityBuild, CityMap, WorkerMsg } from './city/build.worker';
 import type { DetailMesh } from './city/buildingsNext';
 import { World, STEP, type Mode, type Destination, type WorldEvent } from './sim/world';
 import { CAR } from './sim/vehicle';
-import { Sway, stickCurve } from './sim/handling';
+import { DRIVE_STEP, Sway, stickCurve } from './sim/handling';
 import { PRESETS } from './sim/carPhysics';
 import { bodyOnRoad } from './sim/vehicle';
 import { Brain, useInputs } from './sim/brain';
@@ -1966,7 +1966,7 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
     }
     return true;
   };
-  const drivePlay = (o: { at?: number[]; put?: number[]; move?: string; clear?: boolean; seconds: number; mark?: number; dest?: string; bot?: { kmh: number; from?: number }; watch?: boolean; keys?: [number, string, boolean, number?][]; pad?: [number, number, number, number][] }) => new Promise<{ rows: number[][]; placed: string | null; markMs: number; events: (number | string | boolean)[][] }>((done) => {
+  const drivePlay = (o: { at?: number[]; put?: number[]; move?: string; simKeys?: [number, string, boolean][]; simUntil?: number; clear?: boolean; seconds: number; mark?: number; dest?: string; bot?: { kmh: number; from?: number }; watch?: boolean; keys?: [number, string, boolean, number?][]; pad?: [number, number, number, number][] }) => new Promise<{ rows: number[][]; placed: string | null; markMs: number; events: (number | string | boolean)[][]; simAt?: number[] | null }>((done) => {
     let placed: string | null = null;
     if (o.dest) world.destination = landmarks.find((l) => l.label.includes(o.dest!)) ?? world.destination;
     if (o.at) placed = world.placeHero(o.at[0], o.at[1], o.at[2] ?? 1, o.at[3] ?? 0);
@@ -1985,6 +1985,21 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
     // (`move`: a manoeuvre driven as a person on keys would, 0.2 s behind what the car does: src/sim/driveMoves.ts)
     const mv = o.move ? new Driver(o.move) : null;
     probeDriver = mv ? (inp) => mv.drive((performance.now() - t0) / 1000, world.manual.car, inp, world.hero) : null;
+    // (`simKeys`: keys pressed and let go by the car's own clock, step by step, whatever the frame rate; the car as
+    // it is at `simUntil` seconds of it is kept: frame rates compared on the same simulated moment)
+    let simAt: number[] | null = null;
+    if (o.simKeys) {
+      const sk = o.simKeys, held = new Set<string>(), s0 = world.manual.steps * DRIVE_STEP;
+      let si = 0;
+      probeDriver = () => {};
+      world.manual.stepHook = (ts) => {
+        const t = ts - s0, inp = world.manual.input;
+        while (si < sk.length && sk[si][0] <= t + 1e-9) { if (sk[si][2]) held.add(sk[si][1]); else held.delete(sk[si][1]); si++; }
+        inp.steer = (held.has('d') ? 1 : 0) - (held.has('a') ? 1 : 0); inp.held = held.has('a') || held.has('d');
+        inp.gas = held.has('w') ? 1 : 0; inp.brake = held.has('s') ? 1 : 0; inp.handbrake = held.has(' ');
+        if (!simAt && o.simUntil !== undefined && t >= o.simUntil) { const k = world.manual.car; simAt = [t, k.px, k.py, k.heading, k.forward, k.yawRate, k.steer]; }
+      };
+    }
     const press = (key: string, down: boolean) => document.body.dispatchEvent(new KeyboardEvent(down ? 'keydown' : 'keyup', { key, bubbles: true }));
     const keys = (o.keys ?? []).filter((e) => !e[3]), later = (o.keys ?? []).filter((e) => e[3]), pad = o.pad ?? [];
     const events: (number | string | boolean)[][] = [];
@@ -2063,11 +2078,11 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
       }
       rows.push(row);
       if (t < o.seconds) { requestAnimationFrame(tick); return; }
-      probeDriver = null;
+      probeDriver = null; world.manual.stepHook = null;
       for (const k of new Set([...keys, ...later].map((e) => e[1]))) press(k, false);
       if (pad.length || o.bot) (navigator as any).getGamepads = getPads;
       probeHeard = null;
-      done({ rows, placed, markMs: Math.round(markT * 1000), events });
+      done({ rows, placed, markMs: Math.round(markT * 1000), events, simAt });
     };
     requestAnimationFrame(tick);
   });

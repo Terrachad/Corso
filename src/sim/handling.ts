@@ -72,6 +72,10 @@ export class HandDrive {
     this.wx = c.x; this.wy = c.y; this.wh = c.h;
   }
 
+  /** steps taken since the page began, and a review helper's hook run before each (null: none) */
+  steps = 0;
+  stepHook: ((t: number) => void) | null = null;
+
   /** After the car was set down by hand (a review helper): no jump drawn from where it stood, and the agent's car
    *  moved with it (so the next frame does not take it back from the agent) */
   settle(a: Driven) {
@@ -95,6 +99,9 @@ export class HandDrive {
     const ground = g ?? FLAT;
     while (this.acc >= DRIVE_STEP) {
       this.prev.set(this.cur);
+      // (a review helper may set the inputs step by step, by the car's own clock: src/main.ts drivePlay `simKeys`)
+      this.stepHook?.(this.steps * DRIVE_STEP);
+      this.steps++;
       const x0 = this.car.px, y0 = this.car.py;
       this.car.step(DRIVE_STEP, this.input, ground);
       this.jolt = Math.max(this.jolt, Math.max(0, Math.abs(this.car.az) - 2.5) * 0.1);

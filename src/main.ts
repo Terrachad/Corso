@@ -2046,7 +2046,7 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
       const px = o.put[0] ?? world.hero.x, py = o.put[1] ?? world.hero.y, ph = o.put[2] ?? world.hero.h, kmh = o.put[3] ?? 0;
       world.manual.ground?.wheel(px, py, Math.cos(ph), Math.sin(ph), 0.34, 0.2, gh);
       k.place(px + Math.cos(ph) * k.cgx, py + Math.sin(ph) * k.cgx, ph, gh.h, kmh / 3.6);
-      world.manual.settle();
+      world.manual.settle(world.hero);
     }
     // (`move`: a manoeuvre driven as a person on keys would, 0.2 s behind what the car does: review/drive moves)
     const mv = o.move ? MOVES[o.move] : null;

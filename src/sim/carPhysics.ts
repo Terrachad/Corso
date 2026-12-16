@@ -55,10 +55,10 @@ const OUTLAW: CarSpec = {
   arbF: 9000, arbR: 0, travelUp: 0.09, travelDown: 0.08,
   muF: 0.9, muR: 0.94, loadSens: 0.12, slipPeak: 0.1, anglePeak: 0.13, anglePeakR: 0.13, relaxX: 0.25, relaxY: 0.45,
   torque: [70, 98, 112, 122, 128, 130, 126, 116, 100],
-  idle: 900, redline: 6900, limiter: 7100, engineI: 0.12, engineBrake: 20,
+  idle: 900, redline: 6900, limiter: 7100, engineI: 0.12, engineBrake: 30,
   gears: [3.55, 2.24, 1.52, 1.16, 0.95], reverse: 3.4, final: 4.6, eff: 0.9, shiftTime: 0.18, upRpm: 6600, downRpm: 2300,
   lsd: 0,
-  brakeF: 580, brakeR: 330, handbrake: 1400,
+  brakeF: 600, brakeR: 420, handbrake: 1400,
   lock: 0.6, rackSpeed: 1.15, casterTrail: 0.03, tyreTrail: 0.045, centring: 420,
   cda: 0.55, rolling: 0.014,
   abs: false, tcs: false, esc: false, speedLock: false,
@@ -324,12 +324,16 @@ export class Car {
     let engRpm: number, drive = 0;
     this.limiting = false;
     if (this.shifting > 0) { gas = 0; this.clutch = 0; } else this.clutch = 1;
+    // (slipping, the clutch passes the engine's torque and the engine runs at its own speed; locked, the engine turns
+    // with the wheels and its inertia with them: see the differential below)
+    let locked = false;
     if (wheelRpm < 1800 && gas > 0.05) {
       engRpm = Math.max(wheelRpm, launch);
       drive = this.torqueAt(engRpm) * gas;
     } else if (wheelRpm < s.idle && gas <= 0.05) {
       engRpm = s.idle; drive = 0;
     } else {
+      locked = this.shifting <= 0;
       engRpm = Math.max(s.idle, wheelRpm);
       if (engRpm > s.limiter) { gas = 0; this.limiting = true; }
       drive = gas > 0.05 ? this.torqueAt(engRpm) * gas : -s.engineBrake * (0.3 + engRpm / s.redline) * (this.clutch > 0 ? 1 : 0);
@@ -343,10 +347,18 @@ export class Car {
     this.rpm += (engRpm - this.rpm) * Math.min(1, dt * 30);
     this.load = gas > 0.05 ? clamp(drive / Math.max(1, this.torqueAt(this.rpm)), 0, 1) : 0;
     this.throttle = gas;
-    const axleT = drive * ratio * s.eff;
-    // (an open diff splits the torque evenly; a locked one pulls the faster wheel back toward the slower)
-    const lock = s.lsd * 400 * (RL.w - RR.w);
-    const tq = [0, 0, axleT / 2 - lock, axleT / 2 + lock];
+    // the differential: an open one gives both rear wheels the same torque. With the clutch slipping that is half the
+    // clutch's; locked, the engine turns at the wheels' mean speed through the gears and its inertia (times the ratio
+    // squared) turns with them: the wheels' mean (the carrier) carries the engine, their difference is free (an open
+    // diff), so a wheel that lets go cannot race away and both get what it holds. Integrated as those two after the
+    // tyres (couple)
+    // (braking hard, or on the handbrake, the driver has the clutch in: the engine idles, the wheels are the brakes')
+    const declutched = inp.handbrake || brake > 0.3;
+    if (declutched && drive < 0) drive = 0;
+    const coupled = locked && !declutched;
+    const td = coupled ? 0 : (drive * ratio * s.eff) / 2;
+    const tq = [0, 0, td, td];
+    const engineT = drive * s.eff * ratio;
 
     // ---- the stability aid (an aid): a yaw rate well past the steering's is braked out of one front wheel
     let escL = 0, escR = 0;
@@ -402,13 +414,32 @@ export class Car {
         this.push(fwx * fx + lwx * fy, fwy * fx + lwy * fy, 0, wh.cx, wh.cy, wh.cz);
         // a kerb's edge pushes the tyre back as it climbs it
         if (wh.kx || wh.ky) this.push(wh.kx * wh.load, wh.ky * wh.load, 0, wh.cx, wh.cy, wh.cz);
-        // the wheel: drive, the tyre's reaction, rolling resistance; then the brake, which never turns it backwards
-        wh.w += ((tq[i] - fx * wh.r - Math.sign(wh.w) * s.rolling * wh.load * wh.r * Math.min(1, Math.abs(wh.w))) / s.wheelI) * dt;
+        // the wheel: drive, the tyre's reaction, rolling resistance (the driven pair, coupled, after the loop)
+        this.wt[i] = -fx * wh.r - Math.sign(wh.w) * s.rolling * wh.load * wh.r * Math.min(1, Math.abs(wh.w));
+      }
+      this.bt[i] = bt;
+      if (!(coupled && !wh.front) && wh.contact && wh.load > 0) {
+        wh.w += ((tq[i] + this.wt[i]) / s.wheelI) * dt;
+        // the brake, which never turns a wheel backwards
         const bd = (bt / s.wheelI) * dt;
         wh.w = Math.abs(wh.w) <= bd ? 0 : wh.w - Math.sign(wh.w) * bd;
       }
-      wh.angle += wh.w * dt;
     }
+    if (coupled) {
+      // the carrier (the engine with it) and the difference between the two wheels
+      const Ic = s.engineI * ratio * ratio + 2 * s.wheelI, Id = 2 * s.wheelI;
+      const tl = RL.contact && RL.load > 0 ? this.wt[2] : 0, tr = RR.contact && RR.load > 0 ? this.wt[3] : 0;
+      let wc = (RL.w + RR.w) / 2, wd = (RL.w - RR.w) / 2;
+      wc += ((engineT + tl + tr) / Ic) * dt;
+      wd += ((tl - tr - s.lsd * 800 * wd) / Id) * dt;
+      RL.w = wc + wd; RR.w = wc - wd;
+      // the brakes, each wheel (they slow the engine with it: shared by the carrier's inertia)
+      for (const i of [2, 3]) {
+        const wh = W[i], bd = (this.bt[i] / (s.wheelI + (s.engineI * ratio * ratio) / 2)) * dt;
+        wh.w = Math.abs(wh.w) <= bd ? 0 : wh.w - Math.sign(wh.w) * bd;
+      }
+    }
+    for (const wh of W) wh.angle += wh.w * dt;
 
     // ---- the air
     const sp = Math.hypot(this.vx, this.vy, this.vz), drag = 0.5 * 1.2 * s.cda * sp;
@@ -441,6 +472,8 @@ export class Car {
     this.matrix();
   }
   private lens = new Float64Array(4);
+  /** per wheel this step: the ground's torque on it and its brake's */
+  private wt = new Float64Array(4); private bt = new Float64Array(4);
 
   /**
    * The wheel: held (a key or a stick), the rack runs toward where the driver puts it at its own speed; let go, the

@@ -15,8 +15,14 @@ const cache = new WeakMap<object, Map<number, PassageFloor[]>>();
 export function passageFloors(f: CityFile): Map<number, PassageFloor[]> {
   let m = cache.get(f.buildings);
   if (m) return m;
-  m = new Map();
-  const O = f.buildings.openings ?? [];
+  m = openingFloors(f.buildings.openings ?? []);
+  cache.set(f.buildings, m);
+  return m;
+}
+
+/** The same from the map's `openings` as they stand (bi, clear dm, n, then n points in dm). */
+export function openingFloors(O: ArrayLike<number>): Map<number, PassageFloor[]> {
+  const m = new Map<number, PassageFloor[]>();
   for (let i = 0; i < O.length; ) {
     const bi = O[i], clear = O[i + 1] / 10, n = O[i + 2];
     const ring: Ring = { x: [], z: [] };
@@ -26,7 +32,6 @@ export function passageFloors(f: CityFile): Map<number, PassageFloor[]> {
     if (!l) m.set(bi, (l = []));
     l.push({ ring, clear });
   }
-  cache.set(f.buildings, m);
   return m;
 }
 
@@ -180,6 +185,8 @@ export function wallRuns(len: number, mouths: [number, number][] | undefined): [
  * clearance or PASSAGE_H. Never within a metre of the wall's top.
  */
 export const PASSAGE_H = 4.2;
+/** the lowest a passage is drawn (m): under this every passage is open, whatever the look */
+export const PASSAGE_MIN_H = 2.6;
 /** how much of the house's own colour a passage's sides keep (the light it leaves them falls off further: passagePieces) */
 export const PASSAGE_SHADE = 0.85;
 export function passageHeight(plan: { groundH: number; floors: number; floorH: number }, wallTop: number, clear: number) {
@@ -190,7 +197,7 @@ export function passageHeight(plan: { groundH: number; floors: number; floorH: n
     for (let s = 0; s < plan.floors && H < need; s++) H += plan.floorH;
   } else if (plan.floors > 0 && plan.floorH > 0) H = plan.floorH * Math.max(1, Math.ceil((Math.max(need, PASSAGE_H) - 0.01) / plan.floorH));
   else H = Math.max(need, PASSAGE_H);
-  return Math.max(2.6, Math.min(H, wallTop - 1));
+  return Math.max(PASSAGE_MIN_H, Math.min(H, wallTop - 1));
 }
 
 

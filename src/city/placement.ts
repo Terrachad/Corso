@@ -17,6 +17,7 @@
 import type { Raster } from './streetRules';
 import type { CityFile } from './data';
 import { signedArea, type Ring } from './geomUtil';
+import { openingFloors, passageShape, wallRuns, PASSAGE_MIN_H } from './passages';
 
 /** a building whose underside is below this (m) stands on the ground */
 export const GROUND_CLEAR = 4.5;
@@ -25,21 +26,30 @@ export const EAVE = 0.4;
 /** the smallest a tree is grown to fit its room (its instance scale) */
 export const CROWN_FLOOR = 0.6;
 
-/** the city file's buildings (decimetres); `kind`'s low three bits 5: a platform canopy, a slab 0.3 m deep at its top */
-export interface BuildingLayer { coords: ArrayLike<number>; rings: ArrayLike<number>; height: ArrayLike<number>; minHeight: ArrayLike<number>; kind?: ArrayLike<number> }
+/** the city file's buildings (decimetres); `kind`'s low three bits 5: a platform canopy, a slab 0.3 m deep at its top;
+ *  `openings`: the passages through the houses, as the map gives them (src/city/passages.ts) */
+export interface BuildingLayer { coords: ArrayLike<number>; rings: ArrayLike<number>; height: ArrayLike<number>; minHeight: ArrayLike<number>; kind?: ArrayLike<number>; openings?: ArrayLike<number> }
 
 /**
  * Every building's footprint (outer ring and courtyards) with its heights, indexed for the placement tests.
  * Coordinates in metres, x east, z south (the city file's y).
+ * A house a street passes through (its `openings`) is open over the passage's floor up to PASSAGE_MIN_H, the lowest
+ * any passage is drawn: there its walls are the passage's own, and the stretches of its outline that are the passage's
+ * mouths stand only from that height up. (Taken whole, it pushed the car you drive out of Via Agnello's passage at
+ * its mouth.)
  */
 export class Footprints {
   readonly count: number;
   /** per building: underside and top of its walls (m) */
   readonly bottom: Float32Array;
   readonly top: Float32Array;
-  /** wall segments ax, az, bx, bz, and the building of each */
+  /** wall segments ax, az, bx, bz, the building of each, and the heights it stands between (m) */
   private S: Float32Array;
   private SB: Int32Array;
+  private SH: Float32Array;
+  /** per house open over a passage: the passage's floors (as its walls are built round them) and its mouths (ax, az,
+   *  bx, bz along the outline) */
+  private open = new Map<number, { floors: Ring[]; mouths: number[] }>();
   /** per building: its rings as [start segment, count] runs, and its box */
   private ringRuns: Int32Array[] = [];
   private box: Float32Array;
@@ -55,7 +65,8 @@ export class Footprints {
     this.bottom = new Float32Array(n);
     this.top = new Float32Array(n);
     this.box = new Float32Array(n * 4);
-    const segs: number[] = [], owner: number[] = [];
+    const segs: number[] = [], owner: number[] = [], band: number[] = [];
+    const floors = b.openings ? openingFloors(b.openings) : null;
     let bi = 0;
     for (let i = 0; i < R.length; bi++) {
       const start = R[i], outerLen = R[i + 1], hc = R[i + 2];
@@ -68,23 +79,43 @@ export class Footprints {
       // It never stands on the ground, as the map pipeline has it: a low one is taken as if no lower than GROUND_CLEAR)
       if (b.kind && (b.kind[bi] & 7) === 5) { this.bottom[bi] = Math.max(this.bottom[bi], this.top[bi] - 0.3, GROUND_CLEAR); this.top[bi] = Math.max(this.top[bi], this.bottom[bi] + 0.3); }
       let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
-      const runs: number[] = [];
+      const runs: number[] = [], lo = this.bottom[bi], hi = this.top[bi];
+      // (a house open over a passage: its outline's stretches along the mouths stand from the passage's top, and the
+      // passage's own walls from the ground to it; its rings stay whole for `contains`)
+      const fl = floors?.get(bi);
+      const rings: Ring[] = [];
+      if (fl) { let s = start; for (const len of lens) { const r: Ring = { x: [], z: [] }; for (let k = 0; k < len; k++) { r.x.push(C[(s + k) * 2] / 10); r.z.push(C[(s + k) * 2 + 1] / 10); } rings.push(r); s += len; } }
+      const shape = fl && lo < PASSAGE_MIN_H && hi > PASSAGE_MIN_H ? passageShape(fl, rings) : null;
       let s = start;
-      for (const len of lens) {
-        runs.push(segs.length / 4, len);
+      for (let ri = 0; ri < lens.length; ri++) {
+        const len = lens[ri], first = segs.length / 4;
         for (let k = 0; k < len; k++) {
           const a = (s + k) * 2, c = (s + ((k + 1) % len)) * 2;
           const ax = C[a] / 10, az = C[a + 1] / 10, bx = C[c] / 10, bz = C[c + 1] / 10;
-          segs.push(ax, az, bx, bz); owner.push(bi);
+          const mouths = shape?.mouths.get(`${ri},${k}`);
+          if (!mouths) { segs.push(ax, az, bx, bz); owner.push(bi); band.push(lo, hi); }
+          else {
+            const L = Math.hypot(bx - ax, bz - az);
+            for (const [s0, s1, isOpen] of wallRuns(L, mouths)) {
+              segs.push(ax + ((bx - ax) * s0) / L, az + ((bz - az) * s0) / L, ax + ((bx - ax) * s1) / L, az + ((bz - az) * s1) / L);
+              owner.push(bi); band.push(isOpen ? PASSAGE_MIN_H : lo, hi);
+            }
+          }
           if (ax < x0) x0 = ax; if (ax > x1) x1 = ax; if (az < z0) z0 = az; if (az > z1) z1 = az;
         }
+        runs.push(first, segs.length / 4 - first);
         s += len;
       }
       this.ringRuns.push(Int32Array.from(runs));
+      if (shape) {
+        for (const w of shape.walls) { segs.push(w.ax, w.az, w.bx, w.bz); owner.push(bi); band.push(lo, PASSAGE_MIN_H); }
+        this.open.set(bi, { floors: shape.ceilings, mouths: shape.portals.flatMap((p) => [p.ax, p.az, p.bx, p.bz]) });
+      }
       this.box[bi * 4] = x0; this.box[bi * 4 + 1] = z0; this.box[bi * 4 + 2] = x1; this.box[bi * 4 + 3] = z1;
     }
     this.S = Float32Array.from(segs);
     this.SB = Int32Array.from(owner);
+    this.SH = Float32Array.from(band);
     const CELL = Footprints.CELL;
     const put = (m: Map<number, number[]>, x0: number, z0: number, x1: number, z1: number, v: number) => {
       for (let cx = Math.floor(x0 / CELL); cx <= Math.floor(x1 / CELL); cx++) for (let cz = Math.floor(z0 / CELL); cz <= Math.floor(z1 / CELL); cz++) {
@@ -124,9 +155,30 @@ export class Footprints {
   at(x: number, z: number, from = 0, to = GROUND_CLEAR) {
     const l = this.bldCells.get(key(Math.floor(x / Footprints.CELL), Math.floor(z / Footprints.CELL)));
     if (!l) return -1;
-    for (const k of l) if (this.spans(k, from, to) && this.contains(k, x, z)) return k;
+    for (const k of l) {
+      if (!this.spans(k, from, to) || !this.contains(k, x, z)) continue;
+      // (over a passage's floor the house stands from the passage's top; and on its mouths' line, where the floor's edge
+      // and the house's outline part by a few centimetres where the outline bends)
+      if (to <= PASSAGE_MIN_H && this.overPassage(k, x, z)) continue;
+      return k;
+    }
     return -1;
   }
+
+  private overPassage(k: number, x: number, z: number) {
+    const o = this.open.get(k);
+    if (!o) return false;
+    if (o.floors.some((r) => inRing(r, x, z))) return true;
+    const M = o.mouths;
+    for (let i = 0; i < M.length; i += 4) {
+      const dx = M[i + 2] - M[i], dz = M[i + 3] - M[i + 1], t = Math.max(0, Math.min(1, ((x - M[i]) * dx + (z - M[i + 1]) * dz) / (dx * dx + dz * dz || 1)));
+      if (Math.hypot(M[i] + dx * t - x, M[i + 1] + dz * t - z) <= ON_MOUTH) return true;
+    }
+    return false;
+  }
+
+  /** does wall segment s (its index in S) stand anywhere in the height band [from, to]? */
+  private segSpans(s: number, from: number, to: number) { const i = s / 2; return this.SH[i] < to && this.SH[i + 1] > from; }
 
   /**
    * Distance from (x, z) to the nearest wall of a building standing in [from, to], up to `max`; negative (minus the
@@ -142,7 +194,7 @@ export class Footprints {
       if (!l) continue;
       for (const s of l) {
         const k = this.SB[s / 4];
-        if (!this.spans(k, from, to)) continue;
+        if (!this.segSpans(s, from, to)) continue;
         const ax = S[s], az = S[s + 1], dx = S[s + 2] - ax, dz = S[s + 3] - az;
         const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
         const px = ax + dx * t, pz = az + dz * t, d = Math.hypot(px - x, pz - z);
@@ -177,7 +229,7 @@ export class Footprints {
       if (!l) continue;
       for (const sg of l) {
         const b = this.SB[sg / 4];
-        if (!this.spans(b, from, to)) continue;
+        if (!this.segSpans(sg, from, to)) continue;
         const ax = lx(S[sg] - x, S[sg + 1] - z), az = lz(S[sg] - x, S[sg + 1] - z);
         const ex = lx(S[sg + 2] - x, S[sg + 3] - z) - ax, ez = lz(S[sg + 2] - x, S[sg + 3] - z) - az;
         const t = Math.max(0, Math.min(1, -(ax * ex + az * ez) / (ex * ex + ez * ez || 1)));
@@ -213,7 +265,7 @@ export class Footprints {
       const l = this.segCells.get(key(i, j));
       if (!l) continue;
       for (const s of l) {
-        if (!this.spans(this.SB[s / 4], from, to)) continue;
+        if (!this.segSpans(s, from, to)) continue;
         const cx = S[s], cz = S[s + 1], ux = S[s + 2] - cx, uz = S[s + 3] - cz;
         const den = dx * uz - dz * ux;
         if (Math.abs(den) < 1e-9) continue;
@@ -227,6 +279,13 @@ export class Footprints {
 }
 
 const key = (i: number, j: number) => (i + 32768) * 65536 + (j + 32768);
+/** (m: a point this near a passage's mouth, on plan, is in the passage) */
+const ON_MOUTH = 0.15;
+const inRing = (r: Ring, x: number, z: number) => {
+  let c = false;
+  for (let i = 0, j = r.x.length - 1; i < r.x.length; j = i++) if ((r.z[i] > z) !== (r.z[j] > z) && x < ((r.x[j] - r.x[i]) * (z - r.z[i])) / (r.z[j] - r.z[i]) + r.x[i]) c = !c;
+  return c;
+};
 
 /**
  * The placement raster with the houses in it: `isRoad` stays the roadway (kerbs are still measured on it), and

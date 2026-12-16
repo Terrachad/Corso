@@ -1081,8 +1081,8 @@ self.onmessage = async (e: MessageEvent<{ url?: string; next?: boolean; detail?:
     // (the page takes these from this message and adds them to the build: they are not sent twice)
     if (does('buildings')) {
       const B = f.buildings;
-      const houses = { coords: Int32Array.from(B.coords), rings: Int32Array.from(B.rings), height: Int32Array.from(B.height), minHeight: Int32Array.from(B.minHeight), kind: Int32Array.from(B.kind) };
-      post({ type: 'map', map: { meta: { attribution: f.attribution, extracted: f.extracted, bounds: f.bounds, names: f.names, landmarks: f.landmarks }, graph: f.graph, asphalt: f.asphalt, furniture: f.furniture, trams: f.trams, houses } }, [houses.coords.buffer, houses.rings.buffer, houses.height.buffer, houses.minHeight.buffer, houses.kind.buffer]);
+      const houses = { coords: Int32Array.from(B.coords), rings: Int32Array.from(B.rings), height: Int32Array.from(B.height), minHeight: Int32Array.from(B.minHeight), kind: Int32Array.from(B.kind), openings: Int32Array.from(B.openings ?? []) };
+      post({ type: 'map', map: { meta: { attribution: f.attribution, extracted: f.extracted, bounds: f.bounds, names: f.names, landmarks: f.landmarks }, graph: f.graph, asphalt: f.asphalt, furniture: f.furniture, trams: f.trams, houses } }, [houses.coords.buffer, houses.rings.buffer, houses.height.buffer, houses.minHeight.buffer, houses.kind.buffer, houses.openings.buffer]);
     }
     const build: Partial<CityBuild> = {};
     const transfer: Transferable[] = [];

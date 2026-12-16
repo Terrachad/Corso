@@ -106,7 +106,7 @@ export class Decks {
  * it is an embankment. So no foot stands in an embankment, no crown grows through a deck and no lamp stands under one,
  * while what passes under a deck's underside (a tram's wire, a bin on the pavement below) is clear of it.
  */
-export function withDecks(b: { coords: ArrayLike<number>; rings: ArrayLike<number>; height: ArrayLike<number>; minHeight: ArrayLike<number>; kind?: ArrayLike<number> }, deck: PolySet | undefined, decks: Decks, side?: PolySet, built?: { position: ArrayLike<number>; index: ArrayLike<number> }) {
+export function withDecks(b: { coords: ArrayLike<number>; rings: ArrayLike<number>; height: ArrayLike<number>; minHeight: ArrayLike<number>; kind?: ArrayLike<number>; openings?: ArrayLike<number> }, deck: PolySet | undefined, decks: Decks, side?: PolySet, built?: { position: ArrayLike<number>; index: ArrayLike<number> }) {
   if (!deck || !deck.rings.length) return b;
   const coords = Array.from(b.coords), rings = Array.from(b.rings), height = Array.from(b.height), minHeight = Array.from(b.minHeight), kind = Array.from(b.kind ?? new Array(b.height.length).fill(0));
   // (the top as the worker built it, where it is at hand)
@@ -118,7 +118,8 @@ export function withDecks(b: { coords: ArrayLike<number>; rings: ArrayLike<numbe
     for (const v of [a, c, d]) coords.push(Math.round(P[v] * 10), Math.round(P[v + 2] * 10));
     height.push(Math.round((hi + 1.6) * 10)); minHeight.push(lo < EMBANKMENT ? 0 : Math.round((lo - DECK_DEPTH) * 10)); kind.push(0);
   }
-  return { coords, rings, height, minHeight, kind };
+  // (the decks come after the houses, so the openings' house numbers hold)
+  return { coords, rings, height, minHeight, kind, openings: b.openings };
 }
 
 /**

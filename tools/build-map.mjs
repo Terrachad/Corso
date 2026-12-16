@@ -1363,13 +1363,36 @@ if (process.env.HOUSES !== '0') {
   // a wall of the house that stands)
   const PASSAGE_LANE = 0.8, PASSAGE_WALL = 20;
   if (PASSAGES && passageRoad.some(Boolean)) {
+    const passageBufs = [];
     roads.forEach(([, w, f, , ids], i) => {
       if (passageRoad[i] === 3) { roads[i][2] = f | 128; return; }
       if (!passageRoad[i]) return;
       roads[i][2] = f | 32;
       const key = Math.round(Math.max(w / 10, 4.4) * 2) / 2;
-      roadwayPaths.push(...offsetPaths([ids.map((id) => ({ X: gNodes[id * 2] * CM, Y: gNodes[id * 2 + 1] * CM }))], (key / 2) * 100, false));
+      const buf = offsetPaths([ids.map((id) => ({ X: gNodes[id * 2] * CM, Y: gNodes[id * 2 + 1] * CM }))], (key / 2) * 100, false);
+      roadwayPaths.push(...buf); passageBufs.push(buf);
     });
+    // (a gap under 1.2 m left between a passage's street and the roadway beside it is closed: a kerb drawn along it
+    // stood in the carriageway. The Centrale's three lanes on Piazza Luigi di Savoia, two of them under its canopies,
+    // lay 0.3 to 0.45 m apart, a kerb down each gap)
+    {
+      const GAP = 60, M = 300; // cm: half the widest gap closed; the room round a passage it is looked for in
+      const boxes = roadwayPaths.map((p) => boxP([p])), fill = [];
+      const op = (a, b, type) => { const c = new Clipper.Clipper(); c.AddPaths(a, Clipper.PolyType.ptSubject, true); c.AddPaths(b, Clipper.PolyType.ptClip, true); const o = new Clipper.Paths(); c.Execute(type, o, Clipper.PolyFillType.pftNonZero, Clipper.PolyFillType.pftNonZero); return o; };
+      for (const buf of passageBufs) {
+        const [x0, y0, x1, y1] = boxP(buf), box = [x0 - M, y0 - M, x1 + M, y1 + M];
+        const near = op(roadwayPaths.filter((p, k) => meet(boxes[k], box)), [[{ X: box[0], Y: box[1] }, { X: box[2], Y: box[1] }, { X: box[2], Y: box[3] }, { X: box[0], Y: box[3] }]], Clipper.ClipType.ctIntersection);
+        const gap = op(offsetPaths(offsetPaths(near, GAP, true), -GAP, true), near, Clipper.ClipType.ctDifference);
+        // (a gap between two carriageways: roadway round three quarters of it or more; not the round of a corner where
+        // the passage's street meets a kerb, which the closing fills too)
+        for (const p of op(gap, offsetPaths(buf, 2 * GAP, true), Clipper.ClipType.ctIntersection)) {
+          if (Clipper.Clipper.Area(p) < 100) continue;
+          const ring = op(offsetPaths([p], 15, true), [p], Clipper.ClipType.ctDifference);
+          if (areaP(op(ring, near, Clipper.ClipType.ctIntersection)) >= 0.75 * areaP(ring)) fill.push(p);
+        }
+      }
+      if (fill.length) { roadwayPaths.push(...fill); console.log(`  gaps beside the passages closed: ${fill.length}, ${areaP(unionPaths(fill)).toFixed(1)} m2`); }
+    }
     // each passage's corridor, by the houses its centre line runs through
     const byHouse = new Map();
     const hits = [];
@@ -1401,7 +1424,9 @@ if (process.env.HOUSES !== '0') {
         e.corridors.push(...corridor); e.clear = Math.max(e.clear, clear); e.ways.push(roadWay[i]);
         // (the band its cars drive in: the lane's offset, the network's, src/sim/route.ts laneOffset, half a car and PASSAGE_LANE)
         const lw = r[1] / 10, two = !(r[2] & 3), off = !two ? 0 : lw >= 5.5 ? Math.max(0, Math.min(lw / 4, lw / 2 - 1.6, 3.2)) : Math.max(0, Math.min(0.95, lw / 2 - 1.3));
-        e.lines.push({ P, band: (off + 0.9 + PASSAGE_LANE) * 100 });
+        // (and its street as laid with the roadway above)
+        const key = Math.round(Math.max(lw, 4.4) * 2) / 2;
+        e.lines.push({ P, band: (off + 0.9 + PASSAGE_LANE) * 100, half: (key / 2) * 100 });
       }
     });
     const clip = (subject, clipBy, type) => {
@@ -1442,8 +1467,28 @@ if (process.env.HOUSES !== '0') {
         const areaOf = (ps) => ps.reduce((t, q) => t + Math.abs(area2(q.outer)) / 200, 0);
         if (kept.length && areaOf(kept) < areaOf(mouth) - 0.5) {
           opened.stand.push(`${b.id} ${b.h} m (${(areaOf(mouth) - areaOf(kept)).toFixed(1)} m2)`); mouth = kept;
-          // (and for the roadway, the house stands there too: its street stops at the wall)
-          standing = clip(rs, strip, Clipper.ClipType.ctIntersection);
+          // (and for the roadway, the house stands there too: its street stops at the wall. What of the passage's street
+          // lies past the wall, outside the house, is no carriageway either, but pavement: Via Anselmo Ronchetti is tagged
+          // 8.4 m wide, 2.2 m of it past the wall, and that strip of road ran beside the passage with a kerb between)
+          const past = [];
+          for (const [a, c] of along) {
+            const L = Math.hypot(c.X - a.X, c.Y - a.Y), mx = (a.X + c.X) / 2, my = (a.Y + c.Y) / 2;
+            let nx = -(c.Y - a.Y) / L, ny = (c.X - a.X) / L, best = Infinity, side = 0, R = 0;
+            for (const { P, half } of e.lines) {
+              R = Math.max(R, 2 * half + 200);
+              for (let q = 0; q + 1 < P.length; q++) {
+                const u = P[q], v = P[q + 1], dx = v.X - u.X, dy = v.Y - u.Y, w = Math.max(0, Math.min(1, ((mx - u.X) * dx + (my - u.Y) * dy) / (dx * dx + dy * dy || 1)));
+                const px = u.X + dx * w, py = u.Y + dy * w, d = Math.hypot(mx - px, my - py);
+                if (d < best) { best = d; side = nx * (mx - px) + ny * (my - py); }
+              }
+            }
+            if (side < 0) { nx = -nx; ny = -ny; }
+            past.push([a, c, { X: Math.round(c.X + nx * R), Y: Math.round(c.Y + ny * R) }, { X: Math.round(a.X + nx * R), Y: Math.round(a.Y + ny * R) }]);
+          }
+          const lanes = unionPaths(e.lines.flatMap(({ P, half }) => offsetPaths([P], half, false)));
+          const beyond = clip(clip(past, lanes, Clipper.ClipType.ctIntersection).map((p) => toP(p.outer)), rs, Clipper.ClipType.ctDifference);
+          standing = [...clip(rs, strip, Clipper.ClipType.ctIntersection), ...beyond];
+          opened.stand[opened.stand.length - 1] += beyond.length ? `, ${areaOf(beyond).toFixed(1)} m2 of its street past the wall paved` : '';
         }
       }
       const rest = clip(rs, corridor, Clipper.ClipType.ctDifference).filter((p) => Math.abs(area2(p.outer)) / 200 > 2);

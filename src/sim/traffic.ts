@@ -450,10 +450,7 @@ export class Traffic {
       // (and none whose way on puts the car's body off the road, as a fresh trip is refused: Route.offRoadAt, from where
       // the new way leaves the old one; what the car drives on already was its own trip's. Planned on unchecked,
       // traffic took service-road turns that cut a house's corner)
-      if (ROAD_BODY) {
-        const from = nr.s[nr.nodeSample[k - back]] - 2;
-        if (nr.offRoadAt.some((d) => d > from)) { this.contFail.road = (this.contFail.road ?? 0) + 1; continue; }
-      }
+      if (ROAD_BODY && !roadClear(nr, nr.s[nr.nodeSample[k - back]] - 2)) { this.contFail.road = (this.contFail.road ?? 0) + 1; continue; }
       this.contFail.ok = (this.contFail.ok ?? 0) + 1;
       c.route = nr; c.idx = i; c.idxF = i; c.progress = p.s;
       let stops = this.stopsOf.get(nr);
@@ -497,7 +494,7 @@ export class Traffic {
       if (nr.minRadius < 2.5) continue;
       const p = { s: 0, lat: 0, i: 0 };
       const i = nr.project(c.x, c.y, nr.sampleAt(Math.max(0, c.progress - r.s[r.nodeSample[back]])), p);
-      if (Math.abs(p.lat) > 1.5 || (ROAD_BODY && nr.offRoadAt.some((d) => d > nr.s[nr.nodeSample[k - back]] - 2))) continue;
+      if (Math.abs(p.lat) > 1.5 || (ROAD_BODY && !roadClear(nr, nr.s[nr.nodeSample[k - back]] - 2))) continue;
       c.route = nr; c.idx = i; c.idxF = i; c.progress = p.s;
       // (the new way's next stretch clear of every body, or it is no way out)
       const w = this.inWay(c, obstacles);
@@ -527,7 +524,7 @@ export class Traffic {
       const p = { s: 0, lat: 0, i: 0 };
       const i = nr.project(c.x, c.y, 0, p);
       if (Math.abs(p.lat) > 2 || Math.cos(headingAt(nr, p.s, i) - c.car.h) < 0.5) continue;
-      if (ROAD_BODY && nr.offRoadAt.some((d) => d > p.s)) continue;
+      if (ROAD_BODY && !roadClear(nr, p.s)) continue;
       c.route = nr; c.idx = i; c.idxF = i; c.progress = p.s; c.pathStamp = -1; c.nextTry = 0;
       let stops = this.stopsOf.get(nr);
       if (!stops) { stops = this.sig ? this.sig.stopsFor(nr) : []; this.stopsOf.set(nr, stops); }
@@ -1488,6 +1485,16 @@ export class Traffic {
     // a jam that isn't a red light dissolves out of sight (never drive through); in view it just waits
     if (!atLine && waitingOnCar && c.stuck > 20 && distToFocus > OUT_OF_SIGHT) this.remove(c, 'jam');
   }
+}
+
+/**
+ * A car's body stays on the road along route r from s on, to where it arrives (Route.bodyAt, every metre to 8 m short of
+ * the end, as Route.offRoadAt walks a trip's whole line every quarter metre: that walk, for every way on tried, made a
+ * step of the traffic several times dearer).
+ */
+function roadClear(r: Route, s: number) {
+  for (let d = Math.max(0, s); d <= r.length - 8; d += 1) if (!r.bodyAt(d)) return false;
+  return true;
 }
 
 const bufB = new Float64Array(26);

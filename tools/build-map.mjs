@@ -797,6 +797,8 @@ const inOldTown = (ids) => { const v = ids[ids.length >> 1]; return Math.hypot(g
 const keepsNoWalk = (ids, corridor) => !PAVE_ON || (inOldTown(ids) && (corridor ?? 0) < 8);
 // (how each road's width came about, for WIDTH_REPORT=<file>: a list by road, written with the map)
 const widthHow = [];
+// (the first facade along a ray, dm, for the kerb lines below: set with the width rule's grid of facades)
+let facadeRay = null;
 if (process.env.WIDTHS !== '0') {
   const CELLW = 200; // dm
   const grid = new Map();
@@ -832,6 +834,7 @@ if (process.env.WIDTHS !== '0') {
     }
     return best <= max ? best : Infinity;
   };
+  facadeRay = rayHit;
   // junction nodes: samples keep 12 m off them, where the cross street opens the row of facades
   const uses = new Map();
   for (const [, , , , ids] of roads) for (const id of ids) uses.set(id, (uses.get(id) ?? 0) + 1);
@@ -922,6 +925,48 @@ if (process.env.WIDTHS !== '0') {
       }
     }
   }
+  // the rings the simulation finds (Streets.findRings): roundabouts, and gyratories, a compact loop of one-way ways of
+  // one name round a piazza (under 1.5 km round and 420 m across); their carriageway circulates, and the lane cap
+  // leaves it as mapped (Piazza Oberdan's ring was cut from 24 m to 7.4 m and a turn's exit ran off it)
+  const ring = new Uint8Array(roads.length);
+  {
+    const byName = new Map();
+    roads.forEach((r, i) => {
+      if (r[2] & 8) { ring[i] = 1; return; }
+      if (!(r[2] & 3) || r[3] < 0) return;
+      for (let k = 0; k + 1 < r[4].length; k++) {
+        const [a, b] = r[2] & 2 ? [r[4][k + 1], r[4][k]] : [r[4][k], r[4][k + 1]];
+        if (!byName.has(r[3])) byName.set(r[3], []);
+        byName.get(r[3]).push([a, b, i]);
+      }
+    });
+    for (const list of byName.values()) {
+      if (list.length < 3) continue;
+      const out = new Map();
+      for (const e of list) { if (!out.has(e[0])) out.set(e[0], []); out.get(e[0]).push(e); }
+      const index = new Map(), low = new Map(), on = new Set(), st = [], comp = new Map();
+      let idx = 0, nc = 0;
+      const visit = (v) => {
+        index.set(v, idx); low.set(v, idx); idx++; st.push(v); on.add(v);
+        for (const [, w] of out.get(v) ?? []) {
+          if (!index.has(w)) { visit(w); low.set(v, Math.min(low.get(v), low.get(w))); } else if (on.has(w)) low.set(v, Math.min(low.get(v), index.get(w)));
+        }
+        if (low.get(v) === index.get(v)) { let w; do { w = st.pop(); on.delete(w); comp.set(w, nc); } while (w !== v); nc++; }
+      };
+      for (const v of out.keys()) if (!index.has(v)) visit(v);
+      const size = new Map(), len = new Map(), box = new Map();
+      for (const c of comp.values()) size.set(c, (size.get(c) ?? 0) + 1);
+      for (const [a, b] of list) if (comp.get(a) !== undefined && comp.get(a) === comp.get(b)) len.set(comp.get(a), (len.get(comp.get(a)) ?? 0) + Math.hypot(gNodes[b * 2] - gNodes[a * 2], gNodes[b * 2 + 1] - gNodes[a * 2 + 1]) / 10);
+      for (const [v, c] of comp) { const bb = box.get(c) ?? [Infinity, Infinity, -Infinity, -Infinity]; bb[0] = Math.min(bb[0], gNodes[v * 2]); bb[1] = Math.min(bb[1], gNodes[v * 2 + 1]); bb[2] = Math.max(bb[2], gNodes[v * 2]); bb[3] = Math.max(bb[3], gNodes[v * 2 + 1]); box.set(c, bb); }
+      for (const [a, b, i] of list) {
+        const c = comp.get(a);
+        if (c === undefined || c !== comp.get(b) || size.get(c) < 3 || (len.get(c) ?? 0) > 1500) continue;
+        const bb = box.get(c);
+        if (Math.max(bb[2] - bb[0], bb[3] - bb[1]) / 10 > 420) continue;
+        ring[i] = 1;
+      }
+    }
+  }
   roads.forEach((r, i) => {
     const m = roadMeta[i];
     m.twin = twin[i];
@@ -958,7 +1003,10 @@ if (process.env.WIDTHS !== '0') {
     const bus = (r[2] & 512 ? 1 : 0) + (r[2] & 1024 ? 1 : 0);
     if (m.lanes > 0 && LANE_CAP && (m.lanes + bus) * 3.5 + m.rows * 2 < w) {
       const cap = (m.lanes + bus) * 3.5 + m.rows * 2;
-      if (treesNear(r[4], (cap / 2 + 1.5) * 10) < 2) w = cap; else widthLog.capKept = (widthLog.capKept ?? 0) + 1;
+      // (a roundabout, or a piazza's loop by its name: Via Cenisio's and Via Melzi d'Eril's carriageways make loops too,
+      // and are streets)
+      if (ring[i] && (r[2] & 8 || /^(Piazza|Piazzale|Piazzetta|Largo)\b/.test(names[r[3]] ?? ''))) (widthLog.capRing ??= []).push(`${names[r[3]] ?? '-'} (way ${roadWay[i]})`);
+      else if (treesNear(r[4], (cap / 2 + 1.5) * 10) < 2) w = cap; else widthLog.capKept = (widthLog.capKept ?? 0) + 1;
     }
     // (kept for the houses' cut: the street's pavement, from its ways' samples pooled, so it does not step where OSM
     // splits the street; and the width by the whole corridor, which says what is one of the old city's lanes and how
@@ -1216,7 +1264,7 @@ let roadwayPaths = offsetPaths(offsetPaths(unionPaths(buffered), KERB_RADIUS, tr
 // over the whole corridor, and stay on the street's ground, a track's width (TRAM_HALF each side of it), the two tracks
 // of a line as one.
 const TRAM_HALF = 140; // cm
-const narrowedGround = new Clipper.Paths(), giveBack = new Clipper.Paths();
+const narrowedGround = new Clipper.Paths(), giveBack = new Clipper.Paths(), kerbLog = {};
 // (the houses' cut, before the pavement's, and the lanes' and turns' bands: what the outline's smoothing keeps to)
 let houseCut = null, laneBand = null;
 {
@@ -1594,9 +1642,9 @@ if (process.env.HOUSES !== '0') {
     // its line, laneOffset; a one-way street's on its line, but kept right like half a two-way street on a divided
     // road's carriageway (a one-way way of a name with another of its name running the other way 1.5 to 16 m off,
     // Streets.findTwins) and on the carriageways at a fork 7 m wide or more (Streets.markForks); and on a street with
-    // tram tracks along it, anywhere up to 1.1 m off its edge (Streets.markTramLanes moves a lane off the oncoming
-    // trams' track): there the band takes the whole roadway)
-    const laneAt = new Map(), rightAt = new Set(), tramAt = new Set();
+    // tram tracks along it, up to 2.2 m beyond the track's centre, as Streets.markTramLanes moves a lane off the
+    // oncoming trams' track, and 1.1 m off the roadway's edge at the most)
+    const laneAt = new Map(), rightAt = new Set(), tramAt = new Map();
     {
       const P = (v) => [gNodes[v * 2] / 10, gNodes[v * 2 + 1] / 10];
       const segs1 = []; // one-way pieces in the way cars take them: a, b, road
@@ -1635,40 +1683,63 @@ if (process.env.HOUSES !== '0') {
           kept(v, o.nb, o.i); kept(n.nb, v, n.i);
         }
       }
-      // tram tracks along a piece (within its half width and 0.5 m, on two of its quarter points): the whole roadway
+      // tram tracks by a lane (Streets.markTramLanes): on two of a piece's quarter points, a track along it within 2.2 m
+      // of where the lane usually runs; the lane may then run 2.2 m to either side of the track, to 1.1 m off the
+      // roadway's edge. Taken each way a car may go, the track's offset signed right of travel
       const tramGrid1 = new Map(), at10 = (x, y) => (Math.floor(x / 10) + 5000) * 10000 + Math.floor(y / 10) + 5000;
       trams.forEach((l, li) => { for (let k = 0; k + 3 < l.length; k += 2) { const kk = at10((l[k] + l[k + 2]) / 20, (l[k + 1] + l[k + 3]) / 20); let g = tramGrid1.get(kk); if (!g) tramGrid1.set(kk, (g = [])); g.push(li, k); } });
       roads.forEach(([, w, f, , ids]) => {
         if (f & (32 | 2048)) return;
-        for (let k = 0; k + 1 < ids.length; k++) {
-          const a = ids[k], b = ids[k + 1], [ax, ay] = P(a), [bx, by] = P(b), ux = bx - ax, uy = by - ay, l = Math.hypot(ux, uy);
+        const room = w / 20 - 1.1;
+        for (let k = 0; k + 1 < ids.length; k++) for (const [a, b] of [[ids[k], ids[k + 1]], [ids[k + 1], ids[k]]]) {
+          if (f & 3 && (b === ids[k + 1]) === !!(f & 2)) continue; // (not against a one-way)
+          const [ax, ay] = P(a), [bx, by] = P(b), ux = bx - ax, uy = by - ay, l = Math.hypot(ux, uy);
           if (l < 4) continue;
-          let hits = 0;
+          const nx = -uy / l, ny = ux / l; // right of travel
+          const base = !(f & 3) || rightAt.has(`${a}>${b}`) ? laneOff(w / 10) : 0;
+          let hits = 0, sum = 0;
           for (const t of [0.25, 0.5, 0.75]) {
             const x = ax + ux * t, y = ay + uy * t, gx0 = Math.floor(x / 10), gy0 = Math.floor(y / 10);
-            let found = false;
-            for (let gx = gx0 - 1; gx <= gx0 + 1 && !found; gx++) for (let gy = gy0 - 1; gy <= gy0 + 1 && !found; gy++) {
+            const found = [];
+            for (let gx = gx0 - 1; gx <= gx0 + 1; gx++) for (let gy = gy0 - 1; gy <= gy0 + 1; gy++) {
               const g = tramGrid1.get((gx + 5000) * 10000 + gy + 5000) ?? [];
-              for (let n = 0; n < g.length && !found; n += 2) {
+              for (let n = 0; n < g.length; n += 2) {
                 const tl = trams[g[n]], q = g[n + 1], px = tl[q] / 10, py = tl[q + 1] / 10, vx = tl[q + 2] / 10 - px, vy = tl[q + 3] / 10 - py, m = Math.hypot(vx, vy);
                 if (m < 0.5 || Math.abs((ux * vx + uy * vy) / (l * m)) < 0.9) continue;
                 const tt = Math.max(0, Math.min(1, ((x - px) * vx + (y - py) * vy) / (m * m)));
-                if (Math.hypot(px + vx * tt - x, py + vy * tt - y) < w / 20 + 0.5) found = true;
+                const s2 = (px + vx * tt - x) * nx + (py + vy * tt - y) * ny;
+                if (Math.abs(s2) < w / 20 + 0.5) found.push(s2);
               }
             }
-            if (found) hits++;
+            // (a double track keeps right, as Trams.keepRight reads it: of two tracks within 6 m of each other, the
+            // oncoming trams run on the left one; a single track may carry them either way)
+            found.sort((p, q) => p - q);
+            const onc = found.filter((t, j) => !found.some((u, k) => k !== j && u < t - 0.5 && t - u < 6));
+            let best = 2.2, lat = 0;
+            for (const t of onc) if (Math.abs(t - base) < best) { best = Math.abs(t - base); lat = t; }
+            if (best < 2.2) { hits++; sum += lat; }
           }
           if (hits < 2) continue;
-          const room = Math.max(laneOff(w / 10), w / 20 - 1.1);
-          for (const key of [`${a}>${b}`, `${b}>${a}`]) { laneAt.set(key, Math.max(laneAt.get(key) ?? 0, room)); tramAt.add(key); }
+          const track = sum / hits, offs = [track + 2.2, track - 2.2].map((o) => Math.max(-room, Math.min(room, o)));
+          const key = `${a}>${b}`;
+          laneAt.set(key, Math.max(laneAt.get(key) ?? 0, base, ...offs.map(Math.abs)));
+          tramAt.set(key, offs.map((o) => Math.round(o * 10)));
         }
       });
     }
     // (the lane line's offset on a piece taken from a toward b, dm: as far right as the simulation may draw it, for the
     // band; and every offset it may take there, for the turns: its usual one, and on a street with tram tracks moved off
     // the track to either side)
-    const offOn = (w, f, a, b) => Math.max(!(f & 3) ? laneOff(w / 10) : 0, laneAt.get(`${a}>${b}`) ?? 0) * 10;
-    const offsOn = (w, f, a, b) => { const base = !(f & 3) || rightAt.has(`${a}>${b}`) ? laneOff(w / 10) * 10 : 0, far = offOn(w, f, a, b); return tramAt.has(`${a}>${b}`) && far > base + 1 ? [base, far, -far] : [base]; };
+    // (and a one-way street 9 m or wider with a bus lane on one side: the car keeps off it, the lane moved up to 1.6 m
+    // from the line, right of it with the bus lane on its left, left with it on its right: src/sim/route.ts)
+    const busOff = (w, f, a, b) => {
+      const bus = (f & 512 ? 1 : 0) | (f & 1024 ? 2 : 0);
+      if (!(f & 3) || rightAt.has(`${a}>${b}`) || w < 90 || (bus !== 1 && bus !== 2)) return 0;
+      const sh = Math.min(1.6, w / 20 - 3.3);
+      return bus === 2 ? sh : -sh;
+    };
+    const offOn = (w, f, a, b) => Math.max(!(f & 3) ? laneOff(w / 10) : 0, Math.abs(busOff(w, f, a, b)), laneAt.get(`${a}>${b}`) ?? 0) * 10;
+    const offsOn = (w, f, a, b) => { const base = !(f & 3) || rightAt.has(`${a}>${b}`) ? laneOff(w / 10) * 10 : busOff(w, f, a, b) * 10; return [base, ...(tramAt.get(`${a}>${b}`) ?? [])]; };
     // (each node's ways out: toward which neighbour, whether a car may leave or arrive by it, and the lane line's
     // offset leaving and arriving)
     roads.forEach(([, w, f, , ids]) => {
@@ -1682,7 +1753,7 @@ if (process.env.HOUSES !== '0') {
     });
     // (a turn's arc is fitted from the widest the corner allows down, so its widest, at the junction radius, and the
     // fan between it and the corner of the two lane lines hold every arc a route may take there)
-    const turns = [], fans = [];
+    const turns = [], fans = [], probeTags = [];
     for (const [v, list] of ways) {
       // (a junction, or a way bending a third of a right angle or more: the routes fit an arc there too)
       if (list.length < 2) continue;
@@ -1706,6 +1777,7 @@ if (process.env.HOUSES !== '0') {
           const arc = [];
           for (let n = 0; n <= 8; n++) { const a = a0 + (phi * side * n) / 8; arc.push({ X: Math.round((ccx + Math.cos(a) * R) * CM), Y: Math.round((ccy + Math.sin(a) * R) * CM) }); }
           turns.push([{ X: Math.round((sx - dix * 20) * CM), Y: Math.round((sy - diy * 20) * CM) }, ...arc, { X: Math.round((ex + dox * 20) * CM), Y: Math.round((ey + doy * 20) * CM) }]);
+          probeTags.push(`turn at ${v}: from ${p.nb} to ${q.nb}, lanes ${(oi / 10).toFixed(1)} / ${(oo / 10).toFixed(1)} m`);
           // (wound the way Clipper takes for an outer ring, or its offset would shrink it as a hole)
           const fan = [...arc, { X: Math.round(cx * CM), Y: Math.round(cy * CM) }];
           fans.push(Clipper.Clipper.Orientation(fan) ? fan : fan.reverse());
@@ -1714,20 +1786,90 @@ if (process.env.HOUSES !== '0') {
     }
     core.push(...offsetPaths(turns, (0.925 + TURN_ROOM) * 100, false), ...offsetPaths(fans, (0.925 + TURN_ROOM) * 100, true));
     houseLog.turns = turns.length;
+    // (the kerb, KERB_LINES: a straight line each side of a way, parallel to its lanes, not the facades' every jog. Its
+    // offset: the facades on that side, the nearest tenth of them sampled every 2 m clear of the junctions, less the
+    // street's pavement, never into the lanes' band, never past the roadway's edge; a side with facades on under 40%
+    // of its samples keeps its roadway. The pavement is the strip from the kerb to the roadway's edge, less the other
+    // ways' carriageways and the lanes' and turns' bands. KERB_LINES=0: within the pavement's width of the facades.)
+    const KERB_LINES = process.env.KERB_LINES !== '0' && !!facadeRay;
+    const strips = [], carriageways = [], bodies = [];
+    kerbLog.lines = 0; kerbLog.kept = 0;
+    // (a strip between two offsets of a way's line, m, right of travel positive: mitred at its bends, square at its ends)
+    const strip = (P, a, b) => {
+      const n = P.length, seg = [];
+      for (let k = 0; k + 1 < n; k++) { const dx = P[k + 1][0] - P[k][0], dy = P[k + 1][1] - P[k][1], l = Math.hypot(dx, dy) || 1; seg.push([dy / l, -dx / l]); }
+      const nrm = P.map((_, j) => {
+        const p = seg[Math.max(0, j - 1)], q = seg[Math.min(seg.length - 1, j)], x = p[0] + q[0], y = p[1] + q[1], l = Math.hypot(x, y) || 1;
+        const c = Math.max(0.5, (x / l) * q[0] + (y / l) * q[1]);
+        return [x / l / c, y / l / c];
+      });
+      const ring = [...P.map((p, j) => ({ X: Math.round((p[0] + nrm[j][0] * a) * 100), Y: Math.round((p[1] + nrm[j][1] * a) * 100) })),
+        ...P.map((p, j) => ({ X: Math.round((p[0] + nrm[j][0] * b) * 100), Y: Math.round((p[1] + nrm[j][1] * b) * 100) })).reverse()];
+      return Clipper.Clipper.SimplifyPolygon(Clipper.Clipper.Orientation(ring) ? ring : ring.reverse(), Clipper.PolyFillType.pftNonZero);
+    };
+    const usesK = new Map();
+    roads.forEach(([, , , , ids]) => { for (const v of ids) usesK.set(v, (usesK.get(v) ?? 0) + 1); });
     roads.forEach(([, w, f, , ids], i) => {
       if (f & (32 | 2048)) return;
       const m = roadMeta[i];
+      let band = 1.5;
       for (let k = 0; k + 1 < ids.length; k++) {
         const off = Math.max(offOn(w, f, ids[k], ids[k + 1]), offOn(w, f, ids[k + 1], ids[k])) / 10;
-        core.push(...offsetPaths([pts([ids[k], ids[k + 1]])], (Math.max(1.5, off + 0.925 + LANE_ROOM)) * 100, false));
+        band = Math.max(band, off + 0.925 + LANE_ROOM);
+        const lb = offsetPaths([pts([ids[k], ids[k + 1]])], (Math.max(1.5, off + 0.925 + LANE_ROOM)) * 100, false);
+        core.push(...lb); bodies.push(...lb);
       }
-      if ((m.w0 ?? w) <= LANE_W || (m.walks === 0 && keepsNoWalk(ids, m.corridor))) return;
+      const H = Math.max(w / 10, 4.4) / 2, P = ids.map((v) => [gNodes[v * 2] / 10, gNodes[v * 2 + 1] / 10]);
+      const walks = !((m.w0 ?? w) <= LANE_W || (m.walks === 0 && keepsNoWalk(ids, m.corridor)));
       const side = Math.round(Math.max(1, Math.min(4, m.side ?? (w / 10) * 0.25)) * 2) / 2;
-      if (!zones.has(side)) zones.set(side, []);
-      zones.get(side).push(...butt(ids, (Math.max(w / 10, 4.4) / 2) * 100 + 150));
+      if (!KERB_LINES) {
+        if (!walks) return;
+        if (!zones.has(side)) zones.set(side, []);
+        zones.get(side).push(...butt(ids, (H * 100) + 150));
+        return;
+      }
+      const kerb = [H, H];
+      if (walks) for (const [si, sg] of [[0, 1], [1, -1]]) {
+        let d = [], total = 0;
+        // (a way too short to sample clear of its junctions, a link between two of them, is sampled all along: its
+        // facades are the corner houses)
+        for (const [clear, step] of [[6, 2], [0, 1]]) {
+          d = []; total = 0;
+          for (let k = 0; k + 1 < P.length; k++) {
+            const dx = P[k + 1][0] - P[k][0], dy = P[k + 1][1] - P[k][1], L = Math.hypot(dx, dy);
+            if (L < 1) continue;
+            const ux = dx / L, uy = dy / L, endA = k === 0 || usesK.get(ids[k]) > 1, endB = k + 2 === P.length || usesK.get(ids[k + 1]) > 1;
+            for (let t = step / 2; t < L; t += step) {
+              if ((endA && t < clear) || (endB && L - t < clear)) continue;
+              total++;
+              const h = facadeRay((P[k][0] + ux * t) * 10, (P[k][1] + uy * t) * 10, uy * sg, -ux * sg, (H + side + 3) * 10);
+              if (h < Infinity) d.push(h / 10);
+            }
+          }
+          if (total >= 3) break;
+        }
+        if (total < 3 || d.length < 0.4 * total) continue;
+        d.sort((p, q) => p - q);
+        kerb[si] = Math.min(H, Math.max(band, d[Math.floor(0.1 * (d.length - 1))] - side));
+        if (kerb[si] < H - 0.05) { strips.push(...strip(P, sg * kerb[si], sg * (H + 1))); kerbLog.lines++; } else kerbLog.kept++;
+      }
+      carriageways.push(...strip(P, -kerb[1], kerb[0]));
     });
     core.push(...offsetPaths(trams.map((l) => { const o = []; for (let k = 0; k + 1 < l.length; k += 2) o.push({ X: l[k] * CM, Y: l[k + 1] * CM }); return o; }), TRAM_HALF + 50, false));
-    const pave = [];
+    const pave = [...strips];
+    if (strips.length) core.push(...carriageways);
+    // (PROBE=x,y;x,y (m): what keeps the asphalt at each point, to the log)
+    if (process.env.PROBE) for (const q of process.env.PROBE.split(';')) {
+      const [px, py] = q.split(',').map(Number), P0 = { X: Math.round(px * 100), Y: Math.round(py * 100) };
+      const dist = (path, closed) => { let best = Infinity; for (let k = 0; k + (closed ? 0 : 1) < path.length; k++) { const a = path[k], b = path[(k + 1) % path.length], vx = b.X - a.X, vy = b.Y - a.Y, l2 = vx * vx + vy * vy || 1, t = Math.max(0, Math.min(1, ((P0.X - a.X) * vx + (P0.Y - a.Y) * vy) / l2)); best = Math.min(best, Math.hypot(a.X + vx * t - P0.X, a.Y + vy * t - P0.Y)); } return best; };
+      const hits = [];
+      turns.forEach((t, k) => { if (dist(t, false) <= (0.925 + TURN_ROOM) * 100) hits.push(probeTags[k]); });
+      fans.forEach((f, k) => { if (Clipper.Clipper.PointInPolygon(P0, f) || dist(f, true) <= (0.925 + TURN_ROOM) * 100) hits.push('fan of the ' + probeTags[k]); });
+      roads.forEach(([, w, f, n, ids]) => { if (f & (32 | 2048)) return; for (let k = 0; k + 1 < ids.length; k++) { const off = Math.max(offOn(w, f, ids[k], ids[k + 1]), offOn(w, f, ids[k + 1], ids[k])) / 10, r = Math.max(1.5, off + 0.925 + LANE_ROOM) * 100; if (dist(pts([ids[k], ids[k + 1]]), false) <= r) hits.push(`band of ${names[n] ?? '-'} ${ids[k]}>${ids[k + 1]}: lane ${off.toFixed(1)} m, ${(r / 100).toFixed(2)} m wide each side`); } });
+      trams.forEach((l, li) => { const o = []; for (let k = 0; k + 1 < l.length; k += 2) o.push({ X: l[k] * CM, Y: l[k + 1] * CM }); if (dist(o, false) <= TRAM_HALF + 50) hits.push(`tram track ${li}`); });
+      carriageways.forEach((c) => { if (Clipper.Clipper.PointInPolygon(P0, c)) hits.push('a carriageway between its kerb lines'); });
+      console.log(`probe ${q}:`, hits.length ? [...new Set(hits)].join(' | ') : 'nothing');
+    }
     for (const [side, zone] of zones) {
       const c = new Clipper.Clipper();
       c.AddPaths(offsetPaths(houses, side * 100, true), Clipper.PolyType.ptSubject, true);
@@ -1741,7 +1883,41 @@ if (process.env.HOUSES !== '0') {
     c.AddPaths(unionPaths(core), Clipper.PolyType.ptClip, true);
     const out = new Clipper.Paths();
     c.Execute(Clipper.ClipType.ctDifference, out, Clipper.PolyFillType.pftNonZero, Clipper.PolyFillType.pftNonZero);
-    const opened = offsetPaths(offsetPaths(out, -PAVE_ROUND, true), PAVE_ROUND, true);
+    // (a corner house at a junction of three ways or more stands behind 1.5 m of pavement at the least, along both its
+    // faces for 5 m from the corner: there the pavement comes before the room kept round the turns, though never into a
+    // lane's band, a tram's way or a turning car's body; the routes fit their turns to the asphalt left)
+    if (KERB_LINES) {
+      const jn = new Map(), JC = 200; // dm cells of the junctions
+      for (const [v, list] of ways) if (list.length >= 3) { const kk = Math.floor(gNodes[v * 2] / JC) * 100000 + Math.floor(gNodes[v * 2 + 1] / JC); if (!jn.has(kk)) jn.set(kk, []); jn.get(kk).push(v); }
+      const nearJ = (x, y) => { const cx = Math.floor(x / 10 / JC), cy = Math.floor(y / 10 / JC); for (let gx = cx - 1; gx <= cx + 1; gx++) for (let gy = cy - 1; gy <= cy + 1; gy++) for (const v of jn.get(gx * 100000 + gy) ?? []) if (Math.hypot(gNodes[v * 2] * CM - x, gNodes[v * 2 + 1] * CM - y) < 1500) return true; return false; };
+      const discs = [], owners = [];
+      for (const h of houses) {
+        const pos = Clipper.Clipper.Orientation(h) ? 1 : -1;
+        let took = false;
+        for (let k = 0; k < h.length; k++) {
+          const a = h[(k + h.length - 1) % h.length], b = h[k], c = h[(k + 1) % h.length];
+          const ux = b.X - a.X, uy = b.Y - a.Y, vx = c.X - b.X, vy = c.Y - b.Y, lu = Math.hypot(ux, uy), lv = Math.hypot(vx, vy);
+          if (lu < 100 || lv < 100) continue;
+          const cross = (ux * vy - uy * vx) * pos, dot = (ux * vx + uy * vy) / (lu * lv);
+          if (cross <= 0 || dot > Math.cos(0.5)) continue; // (a corner of the house, turning 30 degrees or more)
+          if (!nearJ(b.X, b.Y)) continue;
+          const d = []; for (let n = 0; n < 16; n++) d.push({ X: Math.round(b.X + Math.cos((n * Math.PI) / 8) * 500), Y: Math.round(b.Y + Math.sin((n * Math.PI) / 8) * 500) });
+          discs.push(d); took = true;
+        }
+        if (took) owners.push(h);
+      }
+      if (discs.length) {
+        const op = (type, a, b) => { const c = new Clipper.Clipper(); c.AddPaths(a, Clipper.PolyType.ptSubject, true); c.AddPaths(b, Clipper.PolyType.ptClip, true); const r = new Clipper.Paths(); c.Execute(type, r, Clipper.PolyFillType.pftNonZero, Clipper.PolyFillType.pftNonZero); return r; };
+        const tramWay = offsetPaths(trams.map((l) => { const o = []; for (let k = 0; k + 1 < l.length; k += 2) o.push({ X: l[k] * CM, Y: l[k + 1] * CM }); return o; }), TRAM_HALF + 50, false);
+        const zone = op(Clipper.ClipType.ctIntersection, offsetPaths(owners, 150, true), unionPaths(discs));
+        // (nor into a turning car's body on any arc a route may fit there, the widest or a tighter one in its fan, and
+        // 0.3 m: at Via Burigozzo x Via Aurispa the corner's pavement took the tighter turns' ground)
+        const add = op(Clipper.ClipType.ctDifference, zone, unionPaths([...bodies, ...tramWay, ...offsetPaths(turns, (0.925 + 0.3) * 100, false), ...offsetPaths(fans, (0.925 + 0.3) * 100, true)]));
+        kerbLog.corners = discs.length; kerbLog.cornerArea = Math.round(areaP(op(Clipper.ClipType.ctDifference, add, out)));
+        out.push(...add);
+      }
+    }
+    const opened = offsetPaths(offsetPaths(unionPaths(out), -PAVE_ROUND, true), PAVE_ROUND, true);
     // (what the pavement takes from the roadway is drawn as pavement: `carved`, to layRoadway)
     const before = new Clipper.Clipper();
     before.AddPaths(roadwayPaths, Clipper.PolyType.ptSubject, true);
@@ -1776,7 +1952,7 @@ if (process.env.HOUSES !== '0') {
     // by SLIVER, so neither is narrower than twice that, but never into a house, and the lanes' and turns' bands keep
     // all the asphalt they had; only round what the pavement took or the give-back brought, elsewhere the outline is
     // the houses' and the simulation fits its lanes to it)
-    const SLIVER = 60; // cm
+    const SLIVER = 75; // cm: no lobe or notch under 1.5 m
     let smooth = out;
     if (PAVE_ON && laneBand && houseCut) {
       const op = (type, a, b) => { const c = new Clipper.Clipper(); c.AddPaths(a, Clipper.PolyType.ptSubject, true); c.AddPaths(b, Clipper.PolyType.ptClip, true); const r = new Clipper.Paths(); c.Execute(type, r, Clipper.PolyFillType.pftNonZero, Clipper.PolyFillType.pftNonZero); return r; };
@@ -1786,7 +1962,61 @@ if (process.env.HOUSES !== '0') {
       const rounded = unionPaths([...opened, ...op(Clipper.ClipType.ctIntersection, out, laneBand)]);
       smooth = unionPaths([...op(Clipper.ClipType.ctDifference, out, near), ...op(Clipper.ClipType.ctIntersection, rounded, near)]);
     }
+    // (an island the asphalt leaves, under 6 m2 or under 1.2 m at its widest, with no house in it, is no island a
+    // street builds: it goes back to asphalt)
+    // (Douglas-Peucker on a closed ring, cm)
+    const dp = (ring, tol) => {
+      if (ring.length < 4) return ring;
+      const keep = new Uint8Array(ring.length); keep[0] = 1;
+      let far = 0, fd = -1;
+      for (let k = 1; k < ring.length; k++) { const d = Math.hypot(ring[k].X - ring[0].X, ring[k].Y - ring[0].Y); if (d > fd) { fd = d; far = k; } }
+      keep[far] = 1;
+      const go = (a, b) => {
+        const A = ring[a], B = ring[b % ring.length], vx = B.X - A.X, vy = B.Y - A.Y, l = Math.hypot(vx, vy) || 1;
+        let best = -1, bi = -1;
+        for (let k = a + 1; k < b; k++) { const P = ring[k % ring.length], d = Math.abs((P.X - A.X) * vy - (P.Y - A.Y) * vx) / l; if (d > best) { best = d; bi = k; } }
+        if (best > tol) { keep[bi % ring.length] = 1; go(a, bi); go(bi, b); }
+      };
+      go(0, far); go(far, ring.length);
+      const out = ring.filter((_, k) => keep[k]);
+      return out.length >= 3 ? out : ring;
+    };
+    if (PAVE_ON && houseCut) {
+      const c = new Clipper.Clipper();
+      c.AddPaths(smooth, Clipper.PolyType.ptSubject, true);
+      const tree = new Clipper.PolyTree();
+      c.Execute(Clipper.ClipType.ctUnion, tree, Clipper.PolyFillType.pftNonZero, Clipper.PolyFillType.pftNonZero);
+      const fill = [];
+      // (the houses' cut, by 20 m cells of its boxes, to test a hole against the few near it)
+      const HC = 2000, hGrid = new Map(), boxOf = (p) => { let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (const q of p) { x0 = Math.min(x0, q.X); y0 = Math.min(y0, q.Y); x1 = Math.max(x1, q.X); y1 = Math.max(y1, q.Y); } return [x0, y0, x1, y1]; };
+      houseCut.forEach((p, k) => { const b = boxOf(p); for (let gx = Math.floor(b[0] / HC); gx <= Math.floor(b[2] / HC); gx++) for (let gy = Math.floor(b[1] / HC); gy <= Math.floor(b[3] / HC); gy++) { const kk = gx * 100000 + gy; if (!hGrid.has(kk)) hGrid.set(kk, new Set()); hGrid.get(kk).add(k); } });
+      const housesNear = (r) => { const b = boxOf(r), got = new Set(); for (let gx = Math.floor(b[0] / HC); gx <= Math.floor(b[2] / HC); gx++) for (let gy = Math.floor(b[1] / HC); gy <= Math.floor(b[3] / HC); gy++) for (const k of hGrid.get(gx * 100000 + gy) ?? []) got.add(k); return [...got].map((k) => houseCut[k]); };
+      const walk = (n) => { for (const ch of n.Childs()) { if (ch.IsHole()) {
+        const h = ch.Contour().slice(), r = Clipper.Clipper.Orientation(h) ? h : h.reverse();
+        const small = Math.abs(Clipper.Clipper.Area(r)) < 6e4, thin = !offsetPaths([r], -60, true).length;
+        const t = new Clipper.Clipper(), o = new Clipper.Paths();
+        t.AddPath(r, Clipper.PolyType.ptSubject, true); t.AddPaths(housesNear(r), Clipper.PolyType.ptClip, true);
+        t.Execute(Clipper.ClipType.ctIntersection, o, Clipper.PolyFillType.pftNonZero, Clipper.PolyFillType.pftNonZero);
+        if (o.length) { /* a house's: as it is */ } else if (small || thin) { fill.push(r); kerbLog.islandsFilled = (kerbLog.islandsFilled ?? 0) + 1; } else {
+          // (an island a street builds is a simple shape, its tips rounded: its outline simplified to 0.4 m and drawn in
+          // as much, so it stays within the old one and out of the lanes, then rounded, tips and lobes, to the most of
+          // 1.5 m and under half its width; what it gives up is asphalt)
+          let lo = 0, hi = 3000;
+          while (hi - lo > 10) { const mid = (lo + hi) / 2; if (offsetPaths([r], -mid, true).length) lo = mid; else hi = mid; }
+          const rr = Math.max(30, Math.min(150, 0.45 * 2 * lo));
+          // (and a piece the rounding leaves too small or thin for an island goes too)
+          const shape = offsetPaths(offsetPaths([dp(r, 40)], -(40 + rr), true), rr, true).filter((q) => Clipper.Clipper.Orientation(q) && Math.abs(Clipper.Clipper.Area(q)) >= 6e4 && offsetPaths([q], -60, true).length);
+          const d = new Clipper.Clipper(), give = new Clipper.Paths();
+          d.AddPath(r, Clipper.PolyType.ptSubject, true); d.AddPaths(shape, Clipper.PolyType.ptClip, true);
+          d.Execute(Clipper.ClipType.ctDifference, give, Clipper.PolyFillType.pftNonZero, Clipper.PolyFillType.pftNonZero);
+          if (give.length) { fill.push(...give); kerbLog.islandsShaped = (kerbLog.islandsShaped ?? 0) + 1; }
+        }
+      } walk(ch); } };
+      walk(tree);
+      if (fill.length) smooth = unionPaths([...smooth, ...fill]);
+    }
     houseLog.asphaltBefore = Math.round(areaP(roadwayPaths)); houseLog.asphaltAfter = Math.round(areaP(smooth)); houseLog.slivers = Math.round(areaP(out) - areaP(smooth));
+    console.log('kerbs:', kerbLog);
     asphaltPaths = smooth;
   }
   // 3) a street's centre line inside a house: that piece is a passage, its surface the street's width round it, within

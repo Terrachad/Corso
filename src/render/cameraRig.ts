@@ -246,7 +246,7 @@ export class CameraRig {
    */
   drive = false;
   /** how much of the slide the view shows (0: along the car, 1: along its path), its lag (s) and the speed's lens */
-  driveTune = { slip: 0.35, lag: 0.06, fovPerMs: 0.13, fovMax: 7, kick: 0.35, shake: 1 };
+  driveTune = { slip: 0.55, lag: 0.17, fovPerMs: 0.13, fovMax: 7, kick: 0.35, shake: 1 };
   private dAzV = 0;
   private dKick = 0;
   private dShake = new THREE.Vector3();

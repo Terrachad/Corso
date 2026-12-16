@@ -222,9 +222,6 @@ const REPLAN_BUDGET = ENV.REPLAN_BUDGET !== '0';
 /** A/B switch (on in the app): ROAD_BODY=0: a car's way on is not checked for its body leaving the road, as before
  *  2026-12-16 (see continueTrip) */
 const ROAD_BODY = ENV.ROAD_BODY !== '0';
-/** A/B switch (on in the app): TRAM_ACROSS=0: the ring breaker may ask a car in front of a tram, on its track, to back
- *  off for it, as before 2026-12-15 (see the ring breaker) */
-const TRAM_ACROSS = ENV.TRAM_ACROSS !== '0';
 /** A/B switch (on in the app): BOX_PATH=0: the junction-box rule counts every car standing in the box's middle that
  *  is not going my way, as before 2026-12-15 (see driveStep, "the junction box") */
 const BOX_PATH = ENV.BOX_PATH !== '0';
@@ -764,14 +761,6 @@ export class Traffic {
       if (carOverlap(px, py, headingAt(r, s, hint), b) > 0) return true;
     }
     return false;
-  }
-
-  /** The heading of the front of the tram that `bodyId` belongs to, if it lies within 45 m of (x, y), or NaN. */
-  private tramHeading(bodyId: number, x: number, y: number, obstacles: Obstacles) {
-    const front = Math.floor(bodyId / 16) * 16;
-    let h = NaN;
-    obstacles.near(x, y, 45, (b) => { if (b.id === front) h = b.h; });
-    return h;
   }
 
   /** A body of the tram that `bodyId` belongs to lies within r m of (x, y). */
@@ -1349,10 +1338,6 @@ export class Traffic {
           for (let q = 0; q < tw; q += 2) {
             const o = this.byId.get(TW[q + 1]);
             if (!o || !o.active || o.roomLeft > 0 || o.giveWayFor > 0) continue;
-            // (only a car across the tram's way: one in front of it on its track, its way or the other, clears nothing
-            // by backing off, and backed into the tram behind it. At Largo D'Ancona two queues on the two tracks each
-            // had a tram behind, and the cars at their heads stood for good)
-            if (TRAM_ACROSS) { const th = this.tramHeading(TW[q], o.x, o.y, obstacles); if (Number.isNaN(th) || Math.abs(Math.cos(th - o.h)) >= 0.7) continue; }
             const f = this.clock - o.roomAt > 30, r = this.roomBehind(o, obstacles);
             if (!who || (f !== fresh ? f : r !== room ? r : o.id > who.id)) { who = o; tram = TW[q]; fresh = f; room = r; }
           }

@@ -59,7 +59,7 @@ const OUTLAW: CarSpec = {
   gears: [3.55, 2.24, 1.52, 1.16, 0.95], reverse: 3.4, final: 4.6, eff: 0.9, shiftTime: 0.18, upRpm: 6600, downRpm: 2300,
   lsd: 0,
   brakeF: 600, brakeR: 420, handbrake: 1400,
-  lock: 0.6, rackSpeed: 1.15, casterTrail: 0.03, tyreTrail: 0.045, centring: 420,
+  lock: 0.6, rackSpeed: 1.15, casterTrail: 0.05, tyreTrail: 0.045, centring: 120,
   cda: 0.55, rolling: 0.014,
   abs: false, tcs: false, esc: false, speedLock: false,
 };
@@ -352,8 +352,11 @@ export class Car {
     // squared) turns with them: the wheels' mean (the carrier) carries the engine, their difference is free (an open
     // diff), so a wheel that lets go cannot race away and both get what it holds. Integrated as those two after the
     // tyres (couple)
-    // (braking hard, or on the handbrake, the driver has the clutch in: the engine idles, the wheels are the brakes')
-    const declutched = inp.handbrake || brake > 0.3;
+    // (braking hard, or on the handbrake, the driver has the clutch in: the engine idles, the wheels are the brakes';
+    // off the gas it stays in until the driven wheels roll with the road again, as a driver lets the clutch up once
+    // the handbrake is off, not with the wheels still locked against the engine)
+    const rollsAgain = Math.max(Math.abs(RL.kappa), Math.abs(RR.kappa)) < 0.2;
+    const declutched = inp.handbrake || brake > 0.3 || (gas <= 0.05 && !rollsAgain);
     if (declutched && drive < 0) drive = 0;
     const coupled = locked && !declutched;
     const td = coupled ? 0 : (drive * ratio * s.eff) / 2;
@@ -478,7 +481,9 @@ export class Car {
   /**
    * The wheel: held (a key or a stick), the rack runs toward where the driver puts it at its own speed; let go, the
    * front tyres' aligning torque (their pneumatic and caster trail times their side force) and the geometry's centring
-   * turn it, so a slide's rear stepping out turns the wheels into it as it does in a real car with the hands off.
+   * turn it, so a slide's rear stepping out turns the wheels into it as it does in a real car with the hands off. Held
+   * the way that torque turns it (countersteering a slide), the wheel goes as fast as either the hands or the tyres
+   * turn it: the hands let it run through them.
    */
   private steering(dt: number, inp: CarInput, au: number) {
     const s = this.spec, W = this.wheels;
@@ -486,23 +491,21 @@ export class Car {
     // (an aid: the lock narrowing with speed to about where the front grip runs out)
     if (s.speedLock) lock = Math.min(lock, (s.wheelbase * s.muF * G) / Math.max(au * au, 1) + 0.08);
     const rack = s.rackSpeed * dt;
-    if (inp.held) {
-      const target = clamp(inp.steer, -1, 1) * lock;
-      this.steer += clamp(target - this.steer, -rack, rack);
-    } else {
-      // aligning torque about the kingpins: the side forces' trail (the pneumatic part fading past the peak), and the
-      // kingpins' centring, which lifts the front as the wheels turn (rolling: standing, the tyres' scrub holds them).
-      // The rack, damped, turns as that torque asks
-      const fz = W[0].load + W[1].load;
-      let t = -s.centring * (fz / 2000) * this.steer * Math.min(1, au / 3);
-      // (a side force acting behind the kingpin turns the wheel toward the way the tyre is going)
-      for (let i = 0; i < 2; i++) {
-        const wh = W[i], fade = clamp(1 - wh.slip, 0, 1);
-        t -= (s.casterTrail + s.tyreTrail * fade) * wh.fy;
-      }
-      const max = s.rackSpeed * 1.6;
-      this.steer += clamp(t / 60, -max, max) * dt;
+    // aligning torque about the kingpins: the side forces' trail (the pneumatic part fading past the peak), and the
+    // kingpins' centring, which lifts the front as the wheels turn (rolling: standing, the tyres' scrub holds them).
+    // The rack, damped, turns as that torque asks
+    const fz = W[0].load + W[1].load;
+    let t = -s.centring * (fz / 2000) * this.steer * Math.min(1, au / 3);
+    // (a side force acting behind the kingpin turns the wheel toward the way the tyre is going)
+    for (let i = 0; i < 2; i++) {
+      const wh = W[i], fade = clamp(1 - wh.slip, 0, 1);
+      t -= (s.casterTrail + s.tyreTrail * fade) * wh.fy;
     }
+    const max = s.rackSpeed * 1.6, free = clamp(t / 60, -max, max) * dt;
+    if (inp.held) {
+      const move = clamp(inp.steer, -1, 1) * lock - this.steer;
+      this.steer += Math.sign(free) === Math.sign(move) && Math.abs(free) > rack ? Math.sign(move) * Math.min(Math.abs(move), Math.abs(free)) : clamp(move, -rack, rack);
+    } else this.steer += free;
     this.steer = clamp(this.steer, -s.lock, s.lock);
   }
 }

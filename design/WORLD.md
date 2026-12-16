@@ -1303,8 +1303,10 @@ With these the order of work is: 21, 01 and 20 (the tram beds and wires), 09, 07
 
 ## Fourteenth sitting (2026-12-12 and 13): the reported list, the landmarks and roofs first
 
-Branch `world-fit`, main 78a554e merged in. Frames in `review/fixed-1211/` (1891 x 884; untracked), shot on the review
-server at port 5204 (`CORSO_SITE_PORT`, `tools/world/live.mjs`).
+Branch `world-fit`, main 78a554e merged in. Frames (1891 x 884) first in `review/fixed-1211/`, then, with the disk
+full, in a capture folder on another drive (`fixed-1211/`, `b3/` and on; the thirteenth sitting's `review/r13/` moved
+there as `r13/`): the review server takes `CORSO_SITE_PORT` (5204 here) and `CORSO_CAPTURE_DIR` (`tools/world/live.mjs`,
+`vite.config.ts`).
 
 ### 21, Piazza Sempione (`landmarkSites.ts` `sempioneSites`, `buildingsNext.ts`, `farCityBuild.ts`)
 
@@ -1368,3 +1370,89 @@ kept as patches in `review/fixed-1211/pending/` (apply with `git apply --recount
 - Job list for all of them and the kiosk diagnosis: `review/fixed-1211/jobs-batch2.json` (helpers in `prep/`).
 - Not started: 08, the kiosk at Via Ceresio (first find whether it is the kit's edicola, `streetLife.ts`, or a mapped
   small building: `prep/kiosk-diag.js` lists every edicola with the ground under it).
+
+## Fifteenth sitting (2026-12-15 and 16): the rest of the reported list
+
+Frames (1891 x 884, untracked) in `review/g4/` to `review/g8/`; the older befores in the capture folder above.
+- A job that runs past its time-out goes on in the page while the runner starts the next: five jobs of `g4` overlapped
+  (its `g4-du-eye` came out from 40 m up, not from eye height). They were shot again in `g5`, every job given 900 s.
+- A review shot of a follow view (`__milano.shot` with `at`) is taken before the camera's clearance has moved it (the
+  rig springs toward it over the next half second): it shows the camera's wish, not where the clearance puts it. The
+  camera frames are taken after 90 updates of the rig (`__settle` in `review/fixed-1211/jobs-batch8.json`), and the
+  before by the previous solver put in its place in the same page.
+
+### Roofs (`buildingsNext.ts`)
+
+- A stair housing for every 1,200 m2 of flat roof (up to four) and a machinery box for every 700 m2 (up to five), the
+  places taken from a 7 m grid set square to the roof as well as the triangles' centres (the centres alone gave a wide
+  rectangle two places, and the Commenda's big roof one housing). Run headless, the big roofs there take all they ask
+  (8,478 m2: nine; 5,696 m2: nine; 1,681 m2: four). 1,070,587 triangles in the building mesh (1,070,539 with the
+  kiosks below). Frames `g4-rd-commenda`,
+  `g4-rd-conserv-a` against `fixed-1211/fx-rc-commenda`, `fx-rc-conserv-a`.
+
+### 21, the toll houses' bases (`landmarkSites.ts`, `buildingsNext.ts`, `farCityBuild.ts`)
+
+- Each outline (24 m square, a corner rounded, a storey in the map) holds one part, the 12 m pavilion; nothing in the
+  map gives the outline a form of its own. It is the pavilion's ground and is not drawn; the pavilion stands on a
+  podium of two grey stone steps, 0.4 m each, 1.6 and 0.9 m out. (A 0.8 m plinth over the whole outline still read as
+  a slab from above.) Frames `g5-pl-arco-160`, `g5-pl-casello-eye` against `fixed-1211/fx-s3-arco-160`.
+
+### The Duomo's front (`buildingsNext.ts`, `bareGlsl.ts`)
+
+- The pinnacles as guglie: a slender shaft, a gablet over each face, a needle with crockets up its arrises at three
+  heights, a statue on the tip, about 50 triangles each (square shafts under one long pyramid before).
+- The lace: blind lancets in rows over the walls above the portals' string course and up the gable (0.9 m apart, 3.4 m
+  tall; on the piers half that), shading only, whole down to twelve pixels a lancet and gone at four.
+- Frames `g5-du-near`, `g5-du-eye` against `fixed-1211/d2-duomo-near`, `d2-duomo-eye`. Still short of the real front:
+  the lace is in the wall's shading, not in relief, and the real piers carry clusters of pinnacles, not one.
+
+### 08, the kiosk on Piazzale Baiamonti (`placement.ts` `pavedKiosks`, `buildingsNext.ts`, `farCityBuild.ts`)
+
+- What it is: OSM way 354923816, `building=kiosk`, a greengrocer's on Piazzale Antonio Baiamonti where Via Ceresio
+  meets it; not the street kit's edicola (all fifteen of those stand on pavement).
+- Why it stood on the asphalt: the street widths measured facade to facade are pooled by the street's name, and the
+  piazzale's ways (one lane each, some four) take its 24 m (`tools/build-map.mjs`, the measured widths). Their union
+  paves the whole piazzale with the kiosk's island; the asphalt keeps a hole of 57 m2 for its 44 m2, edged by the kerb.
+  The lanes' swept bodies pass 0.71 m from its walls (the map checker's lane raster): no island fits round it.
+- The rule (placement rule 4): a ground-standing house no taller than 4.5 m and under 70 m2, in a hole of the asphalt
+  at most 2.5 times its own area, stands on that hole drawn as an island in the pavements' poured-asphalt tone, a
+  centimetre over the street's kerb round it. First tried with the house left out and only the island drawn: that
+  took real kiosks away and left empty slabs, so the houses are drawn again on their islands. Eleven in the map, each checked in OSM and seen standing on the asphalt before: five newsagents' kiosks and a florist's
+  (305135002, 315667481, 481168613, 481168614, 481168616, 507715002), the greengrocer's, and three one-storey huts
+  (266915712, 421653267, 452827186) and a 2 m booth (992543290). Taller houses in such holes are kept: the Archi di
+  Porta Nuova's parts (6 m) and three columns of 18 to 21 m.
+- Frames: `g9/pairs-kiosks-a.jpg`, `-b.jpg` (each site from low, before against after; the befores `g7-before-*`),
+  `g9/pair-kiosk-az180.jpg` (the reported frame's view). The hole leaves 0.25 to 0.45 m of island round the walls, the
+  street's kerb on its edge: from the street it reads as the kerbed plinth the kiosk stood on before, so the fault as
+  reported stays until the island can be wider. The lanes' swept bodies pass 0.25 to 0.85 m from seven of the eleven
+  (0.71 m at Piazzale Baiamonti); 1.5 to 3.8 m from the other four.
+- The cause stays in the map pipeline: with the measured width capped by a way's tagged lanes (one lane, about 4.5 m)
+  the piazzale would keep its island and the kiosk could stand on it. That moves the lanes the cars drive: agreed in
+  principle, it belongs with the map's driven side.
+
+### 05, the camera at Viale Monte Grappa and the side view on Via Francesco Sforza (`cameraClear.ts`)
+
+- No pulling in to a fifth of the distance (with a wall nearer than that it put the camera in the wall, looking at a
+  front over the car's roof). Past half its distance the camera swings round the car up to 60 degrees, to the side the
+  line runs clearest (the swung line tested 6 degrees either side too), keeping the side it last took, and never drops
+  under 55% of its height. A swing is tried where it would end, pushed clear of the walls beside it: one that stands
+  2 m from every wall and sees the car is taken first (nearer on its line if need be, down to 4 m). On Viale Monte
+  Grappa the camera now settles swung 40 degrees, 2.8 m from the nearest wall (the first swing alone ended 0.9 m from a
+  front). Frames `g8/pair-viale.jpg` (the previous solver over the new, both settled), `g8/pair-manzoni.jpg` (a narrow
+  street: the same).
+- Where no swing fits (a car facing a wall in a lane between houses) the camera still comes in over the car's roof, at
+  55% of its height: headless, two of twelve headings at the Viale spot.
+- Tried and dropped: testing a swing from either side of the car a metre out, so a corner would not hide half the car.
+  With the car against a wall every swing failed and the camera came in over its roof again (`g5-cam-viale-st`).
+- The side view (`cameraRig.ts`): the rig asked the clearance only while it followed the car; a view held at its own
+  angle beside the car does not follow, and stood inside the houses with their balconies cut away. It now asks it for
+  any camera on the car (following it, or its target within 2 m of the car). The side view swings 60 degrees off its
+  77 and frames the car in the street, 6.2 m from the nearest wall: `g9/pair-sforza-side.jpg` (settled, no clearance
+  over the change). A chase view is unchanged: `g9/pair-manzoni-chase.jpg` (the same camera, 82.0, 5.7, 76.3), and the
+  Viale camera settles where it did (`g9-cam-viale`).
+
+### Checks
+
+- Map checker: 63 lanes off the asphalt, one pole foot, one parked car in a building, two spans, as before
+  (`review/fixed-1211/check-map-4.log`, with the kiosks on their islands). The page's audit in every batch: a panettone, two contact
+  wires, a parked car, as before.

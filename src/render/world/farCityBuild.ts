@@ -163,7 +163,7 @@ export function buildFarCity(f: CityFile): FarCity {
     }
     // (a thin deck far above the ground: alone against the sky it reads as a line; a roof on posts, a station's or a
     // platform's canopy, has no walls: as a prism it stood as a solid block under its own thin roof)
-    if (replaced.has(bi) || sem?.kind === 'arch' || sem?.kind === 'statue' || (B.kind[bi] & 7) === 5 || h - mh < 4 || (mh > 20 && h - mh < 8)) continue;
+    if (replaced.has(bi) || sem?.kind === 'arch' || sem?.kind === 'statue' || sem?.kind === 'plinth' || (B.kind[bi] & 7) === 5 || h - mh < 4 || (mh > 20 && h - mh < 8)) continue;
     const kind = B.kind[bi] & 7, r = rand(bi * 7919 + 13);
     const tall = kind !== 4 && kind !== 1 && (kind === 3 || h > 45 || (B.kind[bi] & 128) !== 0);
     const wc = B.wall[bi] === 0xece6dc ? LANDMARK_WALL : kind === 4 ? BRICK[Math.floor(r * BRICK.length)] : B.wall[bi] >= 0 ? hex(B.wall[bi])

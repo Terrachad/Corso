@@ -127,6 +127,23 @@ const GOTHIC_FRONT = /* glsl */ `
         // (a moulded frame round each, 0.3 m, paler)
         float frameL = clamp((sL + 0.3) / aaF + 0.5, 0.0, 1.0) * (1.0 - lanc);
         wallCol = mix(wallCol, wallCol * 1.1, frameL);
+        // the marble lace: over the walls above the portals' string course, and up the gable, blind tracery in rows of
+        // narrow lancets 0.9 m apart and 3.4 m tall, each a shallow pointed recess with a pale rim, and on the piers
+        // above the niches the same at half the size; it gives way as a lancet nears four pixels
+        {
+          float pitchL = pier > 0.5 ? 0.45 : 0.9, hL = pier > 0.5 ? 1.7 : 3.4;
+          float lx = (fract(xF / pitchL) - 0.5) * pitchL, ly = mod(yF - 13.8, hL);
+          float hwT = pitchL * 0.32, spT = hL - hwT * 1.7;
+          vec2 PT = vec2(lx, ly - 0.15);
+          float headT = min(2.0 * hwT - length(PT - vec2(-hwT, spT)), 2.0 * hwT - length(PT - vec2(hwT, spT)));
+          float sT = min(PT.y, PT.y < spT ? hwT - abs(PT.x) : headT);
+          // (a lancet 0.9 m wide is 17 pixels across from the piazza's middle: whole down to twelve, gone at four)
+          float keepT = 1.0 - smoothstep(0.08 * pitchL, 0.25 * pitchL, aaW);
+          float onT = step(13.8, yF) * step(yF, topB - 0.6) * (1.0 - frameL) * (1.0 - lanc) * keepT * (pier > 0.5 ? step(topB - 9.0, yF) : 1.0);
+          float recess = clamp(sT / aaF + 0.5, 0.0, 1.0), rim = clamp((sT + 0.06) / aaF + 0.5, 0.0, 1.0) * (1.0 - recess);
+          wallCol *= mix(1.0, mix(1.0 + 0.1 * rim, 0.84, recess), onT);
+          wallAo *= 1.0 - 0.18 * recess * onT;
+        }
         float glassF = lanc;
         if (glassF > 0.0 || portal > 0.0) {
           // tracery: a mullion, a transom at the spring, a ring in the head; in the great windows two mullions

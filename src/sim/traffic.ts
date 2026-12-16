@@ -521,8 +521,8 @@ export class Traffic {
       const a = this.rng.range(0, Math.PI * 2), d = this.rng.range(250, 600);
       const goal = this.st.nearest(this.st.x[n0] + Math.cos(a) * d, this.st.y[n0] + Math.sin(a) * d, 300, true);
       if (goal < 0 || goal === n0) continue;
-      // (from the step's searches, each with the plan's ceiling: unbounded, a car standing at its trip's end searched
-      // every 4 s, a search that found nothing walked the whole map, and the traffic's step cost half as much again)
+      // (from the step's searches, each with the plan's ceiling, as every other plan of traffic's: unbounded, a car
+      // standing at its trip's end searched every 4 s, and a search that found nothing walked the whole map)
       if (REPLAN_BUDGET) { if (this.searches.left <= 0) return false; this.searches.left--; }
       const nodes = this.st.route(n0, goal, -1, 4, null, REPLAN_BUDGET ? this.planCap : Infinity);
       if (!nodes || nodes.length < 3) continue;

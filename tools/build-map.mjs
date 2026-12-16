@@ -1792,7 +1792,7 @@ if (process.env.HOUSES !== '0') {
     // of its samples keeps its roadway. The pavement is the strip from the kerb to the roadway's edge, less the other
     // ways' carriageways and the lanes' and turns' bands. KERB_LINES=0: within the pavement's width of the facades.)
     const KERB_LINES = process.env.KERB_LINES !== '0' && !!facadeRay;
-    const strips = [], carriageways = [], bodies = [];
+    const strips = [], carriageways = [], bodies = [], walkWays = [];
     kerbLog.lines = 0; kerbLog.kept = 0;
     // (a strip between two offsets of a way's line, m, right of travel positive: mitred at its bends, square at its ends)
     const strip = (P, a, b) => {
@@ -1821,6 +1821,7 @@ if (process.env.HOUSES !== '0') {
       }
       const H = Math.max(w / 10, 4.4) / 2, P = ids.map((v) => [gNodes[v * 2] / 10, gNodes[v * 2 + 1] / 10]);
       const walks = !((m.w0 ?? w) <= LANE_W || (m.walks === 0 && keepsNoWalk(ids, m.corridor)));
+      if (walks) walkWays.push(...offsetPaths([pts(ids)], (H + 1) * 100, false));
       const side = Math.round(Math.max(1, Math.min(4, m.side ?? (w / 10) * 0.25)) * 2) / 2;
       if (!KERB_LINES) {
         if (!walks) return;
@@ -1883,39 +1884,19 @@ if (process.env.HOUSES !== '0') {
     c.AddPaths(unionPaths(core), Clipper.PolyType.ptClip, true);
     const out = new Clipper.Paths();
     c.Execute(Clipper.ClipType.ctDifference, out, Clipper.PolyFillType.pftNonZero, Clipper.PolyFillType.pftNonZero);
-    // (a corner house at a junction of three ways or more stands behind 1.5 m of pavement at the least, along both its
-    // faces for 5 m from the corner: there the pavement comes before the room kept round the turns, though never into a
-    // lane's band, a tram's way or a turning car's body; the routes fit their turns to the asphalt left)
-    if (KERB_LINES) {
-      const jn = new Map(), JC = 200; // dm cells of the junctions
-      for (const [v, list] of ways) if (list.length >= 3) { const kk = Math.floor(gNodes[v * 2] / JC) * 100000 + Math.floor(gNodes[v * 2 + 1] / JC); if (!jn.has(kk)) jn.set(kk, []); jn.get(kk).push(v); }
-      const nearJ = (x, y) => { const cx = Math.floor(x / 10 / JC), cy = Math.floor(y / 10 / JC); for (let gx = cx - 1; gx <= cx + 1; gx++) for (let gy = cy - 1; gy <= cy + 1; gy++) for (const v of jn.get(gx * 100000 + gy) ?? []) if (Math.hypot(gNodes[v * 2] * CM - x, gNodes[v * 2 + 1] * CM - y) < 1500) return true; return false; };
-      const discs = [], owners = [];
-      for (const h of houses) {
-        const pos = Clipper.Clipper.Orientation(h) ? 1 : -1;
-        let took = false;
-        for (let k = 0; k < h.length; k++) {
-          const a = h[(k + h.length - 1) % h.length], b = h[k], c = h[(k + 1) % h.length];
-          const ux = b.X - a.X, uy = b.Y - a.Y, vx = c.X - b.X, vy = c.Y - b.Y, lu = Math.hypot(ux, uy), lv = Math.hypot(vx, vy);
-          if (lu < 100 || lv < 100) continue;
-          const cross = (ux * vy - uy * vx) * pos, dot = (ux * vx + uy * vy) / (lu * lv);
-          if (cross <= 0 || dot > Math.cos(0.5)) continue; // (a corner of the house, turning 30 degrees or more)
-          if (!nearJ(b.X, b.Y)) continue;
-          const d = []; for (let n = 0; n < 16; n++) d.push({ X: Math.round(b.X + Math.cos((n * Math.PI) / 8) * 500), Y: Math.round(b.Y + Math.sin((n * Math.PI) / 8) * 500) });
-          discs.push(d); took = true;
-        }
-        if (took) owners.push(h);
-      }
-      if (discs.length) {
-        const op = (type, a, b) => { const c = new Clipper.Clipper(); c.AddPaths(a, Clipper.PolyType.ptSubject, true); c.AddPaths(b, Clipper.PolyType.ptClip, true); const r = new Clipper.Paths(); c.Execute(type, r, Clipper.PolyFillType.pftNonZero, Clipper.PolyFillType.pftNonZero); return r; };
-        const tramWay = offsetPaths(trams.map((l) => { const o = []; for (let k = 0; k + 1 < l.length; k += 2) o.push({ X: l[k] * CM, Y: l[k + 1] * CM }); return o; }), TRAM_HALF + 50, false);
-        const zone = op(Clipper.ClipType.ctIntersection, offsetPaths(owners, 150, true), unionPaths(discs));
-        // (nor into a turning car's body on any arc a route may fit there, the widest or a tighter one in its fan, and
-        // 0.3 m: at Via Burigozzo x Via Aurispa the corner's pavement took the tighter turns' ground)
-        const add = op(Clipper.ClipType.ctDifference, zone, unionPaths([...bodies, ...tramWay, ...offsetPaths(turns, (0.925 + 0.3) * 100, false), ...offsetPaths(fans, (0.925 + 0.3) * 100, true)]));
-        kerbLog.corners = discs.length; kerbLog.cornerArea = Math.round(areaP(op(Clipper.ClipType.ctDifference, add, out)));
-        out.push(...add);
-      }
+    // (a facade of a street with pavements stands behind 1.5 m of pavement at the least, carried round its corners: there
+    // the pavement comes before the room kept round the turns, though never into a lane's band, a tram's way or a
+    // turning car's body on any arc a route may fit, the widest or a tighter one in its fan, and 0.3 m; the routes fit
+    // their turns to the asphalt left. The kerb lines leave a side with facades on under 40% of it its roadway: a
+    // house alone there, as the pavilions by Porta Garibaldi on Piazza Venticinque Aprile, stood 0.4 m off the asphalt,
+    // the houses' margin, and at a junction a corner house behind no more than the turns left)
+    if (KERB_LINES && walkWays.length) {
+      const op = (type, a, b) => { const c = new Clipper.Clipper(); c.AddPaths(a, Clipper.PolyType.ptSubject, true); c.AddPaths(b, Clipper.PolyType.ptClip, true); const r = new Clipper.Paths(); c.Execute(type, r, Clipper.PolyFillType.pftNonZero, Clipper.PolyFillType.pftNonZero); return r; };
+      const tramWay = offsetPaths(trams.map((l) => { const o = []; for (let k = 0; k + 1 < l.length; k += 2) o.push({ X: l[k] * CM, Y: l[k + 1] * CM }); return o; }), TRAM_HALF + 50, false);
+      const zone = op(Clipper.ClipType.ctIntersection, offsetPaths(houses, 150, true), unionPaths(walkWays));
+      const add = op(Clipper.ClipType.ctDifference, zone, unionPaths([...bodies, ...tramWay, ...offsetPaths(turns, (0.925 + 0.3) * 100, false), ...offsetPaths(fans, (0.925 + 0.3) * 100, true)]));
+      kerbLog.facadeArea = Math.round(areaP(op(Clipper.ClipType.ctDifference, add, out)));
+      out.push(...add);
     }
     const opened = offsetPaths(offsetPaths(unionPaths(out), -PAVE_ROUND, true), PAVE_ROUND, true);
     // (what the pavement takes from the roadway is drawn as pavement: `carved`, to layRoadway)
@@ -1964,6 +1945,15 @@ if (process.env.HOUSES !== '0') {
     }
     // (an island the asphalt leaves, under 6 m2 or under 1.2 m at its widest, with no house in it, is no island a
     // street builds: it goes back to asphalt)
+    // (the convex hull of a ring, cm)
+    const hull = (p) => {
+      const s = p.slice().sort((a, b) => a.X - b.X || a.Y - b.Y), cr = (o, a, b) => (a.X - o.X) * (b.Y - o.Y) - (a.Y - o.Y) * (b.X - o.X);
+      const lo = [], hi = [];
+      for (const q of s) { while (lo.length >= 2 && cr(lo[lo.length - 2], lo[lo.length - 1], q) <= 0) lo.pop(); lo.push(q); }
+      for (const q of s.reverse()) { while (hi.length >= 2 && cr(hi[hi.length - 2], hi[hi.length - 1], q) <= 0) hi.pop(); hi.push(q); }
+      const h = lo.slice(0, -1).concat(hi.slice(0, -1));
+      return Clipper.Clipper.Orientation(h) ? h : h.reverse();
+    };
     // (Douglas-Peucker on a closed ring, cm)
     const dp = (ring, tol) => {
       if (ring.length < 4) return ring;
@@ -2005,7 +1995,24 @@ if (process.env.HOUSES !== '0') {
           while (hi - lo > 10) { const mid = (lo + hi) / 2; if (offsetPaths([r], -mid, true).length) lo = mid; else hi = mid; }
           const rr = Math.max(30, Math.min(150, 0.45 * 2 * lo));
           // (and a piece the rounding leaves too small or thin for an island goes too)
-          const shape = offsetPaths(offsetPaths([dp(r, 40)], -(40 + rr), true), rr, true).filter((q) => Clipper.Clipper.Orientation(q) && Math.abs(Clipper.Clipper.Area(q)) >= 6e4 && offsetPaths([q], -60, true).length);
+          let shape = offsetPaths(offsetPaths([dp(r, 40)], -(40 + rr), true), rr, true).filter((q) => Clipper.Clipper.Orientation(q) && Math.abs(Clipper.Clipper.Area(q)) >= 6e4 && offsetPaths([q], -60, true).length);
+          // (an island up to 2,000 m2 is drawn as a street draws one, a simple convex shape: its outline's hull, shrunk
+          // about its middle until it lies within the island drawn in by 0.4 m, its corners rounded as above; kept when
+          // it holds half the island or more, for a crescent between two turns has no such shape)
+          const A0 = Math.abs(Clipper.Clipper.Area(r));
+          if (A0 <= 2e7) {
+            const H = hull(r), inner = offsetPaths([dp(r, 40)], -40, true);
+            let cx = 0, cy = 0; for (const q of H) { cx += q.X; cy += q.Y; } cx /= H.length; cy /= H.length;
+            const at = (k) => H.map((q) => ({ X: Math.round(cx + (q.X - cx) * k), Y: Math.round(cy + (q.Y - cy) * k) }));
+            const fits = (k) => { const c = new Clipper.Clipper(), o = new Clipper.Paths(); c.AddPath(at(k), Clipper.PolyType.ptSubject, true); c.AddPaths(inner, Clipper.PolyType.ptClip, true); c.Execute(Clipper.ClipType.ctDifference, o, Clipper.PolyFillType.pftNonZero, Clipper.PolyFillType.pftNonZero); return Math.abs(o.reduce((a, q) => a + Clipper.Clipper.Area(q), 0)) < 1e3; };
+            let klo = 0, khi = 1;
+            if (fits(1)) klo = 1; else for (let n = 0; n < 12; n++) { const mid = (klo + khi) / 2; if (fits(mid)) klo = mid; else khi = mid; }
+            if (klo > 0) {
+              const conv = offsetPaths(offsetPaths([at(klo)], -rr, true), rr, true).filter((q) => Clipper.Clipper.Orientation(q));
+              const ca = conv.reduce((a, q) => a + Math.abs(Clipper.Clipper.Area(q)), 0);
+              if (ca >= 0.5 * A0 && ca >= 6e4) { shape = conv; kerbLog.islandsConvex = (kerbLog.islandsConvex ?? 0) + 1; }
+            }
+          }
           const d = new Clipper.Clipper(), give = new Clipper.Paths();
           d.AddPath(r, Clipper.PolyType.ptSubject, true); d.AddPaths(shape, Clipper.PolyType.ptClip, true);
           d.Execute(Clipper.ClipType.ctDifference, give, Clipper.PolyFillType.pftNonZero, Clipper.PolyFillType.pftNonZero);

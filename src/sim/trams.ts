@@ -37,6 +37,11 @@ const TRAM_KEEP_CLEAR = (globalThis as any).process?.env?.TRAM_KEEP_CLEAR !== '0
  *  short of the junction behind only as far as that piece reaches, and a light ends its green whoever is past the
  *  place to wait at, as before 2026-12-16 (see lightAhead, holdBack and callLight) */
 const HOLD_WAY = (globalThis as any).process?.env?.HOLD_WAY !== '0';
+/** A/B switch (on in the app): CROSS_HOLD=0: a tram waiting at a red keeps clear of junction boxes only, not of where
+ *  other tram tracks cross its own, as before 2026-12-16 (see holdBack, crossings) */
+const CROSS_HOLD = (globalThis as any).process?.env?.CROSS_HOLD !== '0';
+/** within this (m) of where two tracks cross, a tram stands across the other track */
+const CROSS_R = 3.5;
 /** how far ahead (m) a tram looks for the lights on its way, over the pieces of track it will take (the place to wait
  *  at may lie 100 m before a light in a square of close junctions, and the tram must see it in time to stop there) */
 const LIGHT_REACH = 160;
@@ -108,7 +113,7 @@ interface TrackLight { ctrl: number; group: number; sMin: number; sMax: number; 
 /** the junction boxes the trams keep clear of (nodes where three or more streets meet, with the reach of their box),
  *  in a 20 m grid (see obeySignals, inBox) */
 interface Boxes { grid: Map<number, number[]>; x: Float64Array; y: Float64Array; r: Float64Array; ctrl: Int32Array }
-interface Network { lines: Line[]; ends: End[][][]; way: Int8Array; oriented: boolean; lights?: WeakMap<Signals, TrackLight[][]>; boxes?: WeakMap<Signals, Boxes> }
+interface Network { lines: Line[]; ends: End[][][]; way: Int8Array; oriented: boolean; lights?: WeakMap<Signals, TrackLight[][]>; boxes?: WeakMap<Signals, Boxes>; crossings?: Map<number, number[]> }
 const NETWORKS = new WeakMap<object, Network>();
 
 export class Trams {
@@ -271,6 +276,48 @@ export class Trams {
       return out;
     });
     this.net.lights.set(sig, this.lights);
+  }
+
+  /**
+   * Where two tram tracks cross at 20 degrees or more (not where pieces join, nor a switch's fork): points in a 20 m
+   * grid, built once per network. A tram waiting at a red keeps its whole length off them as off a junction's box (see
+   * holdBack): one stood at its line across the track of another line in Largo Paolo D'Ancona, the other waited on
+   * it, it on the other, and both stood for minutes.
+   */
+  private crossings() {
+    if (this.net.crossings) return this.net.crossings;
+    const grid = new Map<number, number[]>(), segs = new Map<number, number[]>(), L = this.lines;
+    const key = (x: number, y: number) => Math.floor(x / 20) * 100003 + Math.floor(y / 20);
+    L.forEach((l, i) => { for (let k = 0; k + 1 < l.x.length; k++) { const c = key((l.x[k] + l.x[k + 1]) / 2, (l.y[k] + l.y[k + 1]) / 2); (segs.get(c) ?? segs.set(c, []).get(c)!).push(i, k); } });
+    for (const [c, list] of segs) {
+      const cells = [c, c + 1, c - 1, c + 100003, c - 100003, c + 100004, c - 100004, c + 100002, c - 100002];
+      for (let a = 0; a < list.length; a += 2) {
+        const la = L[list[a]], ka = list[a + 1];
+        const ax = la.x[ka], ay = la.y[ka], ux = la.x[ka + 1] - ax, uy = la.y[ka + 1] - ay, ul = hyp(ux, uy);
+        if (ul < 0.1) continue;
+        for (const c2 of cells) for (let q = 0, l2 = segs.get(c2) ?? []; q < l2.length; q += 2) {
+          if (l2[q] <= list[a]) continue;
+          const lb = L[l2[q]], kb = l2[q + 1];
+          const bx = lb.x[kb], by = lb.y[kb], vx = lb.x[kb + 1] - bx, vy = lb.y[kb + 1] - by, vl = hyp(vx, vy);
+          if (vl < 0.1 || Math.abs((ux * vx + uy * vy) / (ul * vl)) > 0.94) continue;
+          const den = ux * vy - uy * vx, t = ((bx - ax) * vy - (by - ay) * vx) / den, u = ((bx - ax) * uy - (by - ay) * ux) / den;
+          if (t < 0 || t > 1 || u < 0 || u > 1) continue;
+          const px = ax + ux * t, py = ay + uy * t;
+          (grid.get(key(px, py)) ?? grid.set(key(px, py), []).get(key(px, py))!).push(px, py);
+        }
+      }
+    }
+    return (this.net.crossings = grid);
+  }
+
+  /** (x, y) lies within CROSS_R of where two tram tracks cross (see crossings). */
+  private onCrossing(x: number, y: number) {
+    const g = this.crossings(), gx = Math.floor(x / 20), gy = Math.floor(y / 20);
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
+      const l = g.get((gx + i) * 100003 + gy + j);
+      if (l) for (let k = 0; k < l.length; k += 2) if (hyp(l[k] - x, l[k + 1] - y) < CROSS_R) return true;
+    }
+    return false;
   }
 
   /** The junction box (of a controller other than `but`) that (x, y) lies in: its index, or -1. */
@@ -478,7 +525,7 @@ export class Trams {
     let hold = dl;
     for (let round = 0; round < 6; round++) {
       let next = hold;
-      const kept = (x: number, y: number) => this.inBox(x, y, c.ctrl) >= 0;
+      const kept = (x: number, y: number) => this.inBox(x, y, c.ctrl) >= 0 || (CROSS_HOLD && this.onCrossing(x, y));
       for (let k = 1; k <= TRAM_LENGTH + 1; k++) {
         const at = hold - k;
         this.alongWay(t, at, p);

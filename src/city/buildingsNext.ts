@@ -11,7 +11,7 @@ import type { CityFile } from './data';
 import { replacedBuildings, sempioneSites, PAVILION_ROOF, type Sempione } from './landmarkSites';
 import { F32, U8, U32, rand, hex, offsetRing, signedArea, ringsTangle, pushUp, type Ring } from './geomUtil';
 import { BAY, planFacade, wallSalt, openingAt, AWNINGS, type FacadePlan } from './facadeRules';
-import { passageFloors, passageShape, passageHeight, wallRuns, passagePieces, PASSAGE_SHADE } from './passages';
+import { passageFloors, passageShape, passageHeight, wallRuns, passagePieces, PASSAGE_SHADE, SURROUND } from './passages';
 import { pavedKiosks, ISLAND_TOP } from './placement';
 
 export interface NextChunk {
@@ -1679,11 +1679,17 @@ export function buildDetail(f: CityFile, key: string): DetailMesh {
 
         // ---- along the whole wall: courses, the bed mould and modillions under the cornice, the gutter
         if (style < 2 && plan.floors >= 1 && plan.groundH > 0 && plan.groundH < top - 1) {
-          // (a course under a passage's top stops at its mouths)
+          // (a course lower than the top of a passage's surround stops at its mouths, one higher runs on over them; and
+          // where a mouth reaches the wall's end the course ends with it: it ran on 0.1 m past the end, and over a mouth
+          // that turns a corner the two ends hung in the air under the house, as small posts, Via Anselmo Ronchetti)
           const course = (u0: number, u1: number, y0: number, y1: number, o: number) => {
-            if (!mouthsU.length || y1 <= passH + 0.05) { box(u0, u1, y0, y1, 0, o, STONE); return; }
+            if (!mouthsU.length || y0 >= passH + SURROUND.lintel) { box(u0, u1, y0, y1, 0, o, STONE); return; }
             let at = u0;
-            for (const [m0, m1] of [...mouthsU].sort((p, q) => p[0] - q[0])) { if (m0 > at) box(at, m0, y0, y1, 0, o, STONE); at = Math.max(at, m1); }
+            for (const [a, b] of [...mouthsU].sort((p, q) => p[0] - q[0])) {
+              const m0 = a <= 0.05 ? u0 : a, m1 = b >= len - 0.05 ? u1 : b;
+              if (m0 > at) box(at, m0, y0, y1, 0, o, STONE);
+              at = Math.max(at, m1);
+            }
             if (u1 > at) box(at, u1, y0, y1, 0, o, STONE);
           };
           course(-0.1, len + 0.1, plan.groundH - 0.14, plan.groundH + 0.1, 0.1);
@@ -1706,8 +1712,9 @@ export function buildDetail(f: CityFile, key: string): DetailMesh {
           // roof, and along a bow window it stood in short crossed pieces)
           const [g0u, g1u] = eaveSpan(rr, sign, k, len, forward);
           box(g0u, g1u, h - mh - 0.11, h - mh + 0.02, EAVE, EAVE + 0.13, COPPER, DK.Metal, 0.45, 0.8);
-          if (len > 5 && rand(bi * 131 + k * 7 + ri) < 0.45) {
-            box(0.16, 0.27, inMouth(0.16, 0.27, 0) ? passH : 0.0, top - 0.36, 0.02, 0.13, COPPER, DK.Metal, 0.45, 0.8);
+          // (none where the wall's foot is a passage's mouth: cut short at its top it hung in the air)
+          if (len > 5 && rand(bi * 131 + k * 7 + ri) < 0.45 && !inMouth(0.16, 0.27, 0)) {
+            box(0.16, 0.27, 0, top - 0.36, 0.02, 0.13, COPPER, DK.Metal, 0.45, 0.8);
             box(0.16, 0.27, top - 0.36, h - mh - 0.11, 0.1, EAVE + 0.1, COPPER, DK.Metal, 0.45, 0.8);
           }
         }

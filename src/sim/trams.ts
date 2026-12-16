@@ -60,6 +60,9 @@ const TRAM_REACT = (globalThis as any).process?.env?.TRAM_REACT === '1';
 const TRAM_OUTLINE = (globalThis as any).process?.env?.TRAM_OUTLINE !== '0';
 const trackP = { x: 0, y: 0, hx: 0, hy: 0 }, flankA = { x: 0, y: 0 }, flankB = { x: 0, y: 0 };
 /** A/B switch: TURN_TRAIL=0 lays a tram that turns round along the piece of track under its rear (see reverse) */
+/** A/B switch (on in the app): TURN_CLEAR=0: a tram turns round whatever stands before its new front, as before
+ *  2026-12-16 (see reverse) */
+const TURN_CLEAR = (globalThis as any).process?.env?.TURN_CLEAR !== '0';
 const TURN_TRAIL = (globalThis as any).process?.env?.TURN_TRAIL !== '0';
 
 interface Line { x: Float32Array; y: Float32Array; s: Float32Array; len: number }
@@ -1191,12 +1194,25 @@ export class Trams {
     // laid along the track from its old rear, a tram whose rear stood on a curve or another piece of track can land a
     // little aside of where it stood, onto a car beside it: then it does not turn round (a car stood inside one at
     // Largo Cairoli for 6 s)
-    if (TRAM_OUTLINE && obstacles && !this.clearOf(t, obstacles, 0)) {
+    // ... nor where a car stands within 8 m before its new front, on its track: it would wait on that car, nose to nose,
+    // the car's way back held by the queue it waited in behind the tram's old rear (Largo Paolo D'Ancona, 7 min)
+    if ((TRAM_OUTLINE && obstacles && !this.clearOf(t, obstacles, 0)) || (TURN_CLEAR && obstacles && this.carBefore(t, obstacles))) {
       t.line = was.line; t.dir = was.dir as 1 | -1; t.s = was.s; t.trail = was.trail; t.v = was.v; t.dwell = was.dwell;
       this.pose(t);
       return false;
     }
     return true;
+  }
+
+  /** A body not a tram's stands within 8 m before the tram's front, within its half width and a car's of its track. */
+  private carBefore(t: Tram, obstacles: Obstacles) {
+    const p = { x: 0, y: 0, hx: 0, hy: 0 };
+    let hit = false;
+    for (let d = 1; d <= 8 && !hit; d += 1) {
+      this.alongWay(t, d, p);
+      obstacles.near(p.x, p.y, 3, (b) => { if (!hit && b.id < 16_000_000 && hyp(b.x - p.x, b.y - p.y) < 2.2) hit = true; });
+    }
+    return hit;
   }
 
   /** cumulative distance back along the trail from the front, per trail point (newest first), for `behind` */

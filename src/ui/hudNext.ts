@@ -55,7 +55,7 @@ export function nextMarkup() {
 
   <section class="c-hud" data-ref="hud" aria-live="off">
     <div class="c-drive" data-ref="driveHud">
-      <p class="c-figure"><span data-ref="speed">0</span><small><b class="c-gear" data-ref="gear"></b>km/h</small><small class="c-limit" data-ref="limit" hidden></small></p>
+      <p class="c-figure"><span data-ref="speed">0</span><small>km/h</small><small class="c-gear" data-ref="gear"></small><small class="c-limit" data-ref="limit" hidden></small></p>
       <p class="c-street" data-ref="street">—</p>
       <p class="c-trip"><i class="c-turn" aria-hidden="true"></i><span data-ref="dest">—</span><span class="c-sep">·</span><span data-ref="remain">—</span><span class="c-sep" data-ref="etaSep">·</span><span data-ref="eta"></span></p>
       <div class="c-hair"><i data-ref="tripBar"></i></div>

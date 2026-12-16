@@ -50,7 +50,7 @@ function classicMarkup() {
 
   <section class="hud" data-ref="hud" aria-live="off">
     <div class="hud-drive" data-ref="driveHud">
-      <div class="speed"><span data-ref="speed">0</span><small><b class="gear" data-ref="gear"></b>km/h</small><small class="limit" data-ref="limit" hidden></small></div>
+      <div class="speed"><span data-ref="speed">0</span><small>km/h</small><small class="gear" data-ref="gear"></small><small class="limit" data-ref="limit" hidden></small></div>
       <div class="street" data-ref="street">—</div>
       <div class="trip-line"><span class="arrow">→</span> <span data-ref="dest">—</span><span class="sep">·</span><span data-ref="remain">—</span><span class="sep" data-ref="etaSep">·</span><span data-ref="eta"></span></div>
       <div class="hair"><i data-ref="tripBar"></i></div>

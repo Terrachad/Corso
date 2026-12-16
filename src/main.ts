@@ -1134,7 +1134,7 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
     ui.speed.textContent = String(Math.round(Math.abs(f.v) * 3.6));
     // (the gear the car you drive is in: R in the accent colour, the forward gears as figures)
     const k = world.manual.car;
-    ui.gear.textContent = driving ? (k.reversing ? 'R' : String(k.gear)) : '';
+    ui.gear.textContent = driving ? `gear ${k.reversing ? 'R' : k.gear}` : '';
     ui.gear.classList.toggle('fwd', driving && !k.reversing);
     const r = f.route;
     if (driving && r) {

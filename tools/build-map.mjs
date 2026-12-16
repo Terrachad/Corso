@@ -1587,24 +1587,102 @@ if (process.env.HOUSES !== '0') {
     const LANE_ROOM = Number(process.env.LANE_ROOM ?? 1.3), TURN_ROOM = Number(process.env.TURN_ROOM ?? 1.7); // m
     const laneOff = (w) => (w >= 5.5 ? Math.max(0, Math.min(w / 4, w / 2 - 1.6, 3.2)) : Math.max(0, Math.min(0.95, w / 2 - 1.3)));
     const core = [], zones = new Map(), ways = new Map();
-    // (each node's ways out: toward which neighbour, and whether a car may leave or arrive by it, with the lane line's
-    // offsets: both ways, right of the line; one way, on the line or kept right, as the simulation keeps a divided
-    // road's carriageway or a street with tram tracks)
+    // (where the simulation draws a piece's car lane, as an offset right of the line (m): a two-way street's right of
+    // its line, laneOffset; a one-way street's on its line, but kept right like half a two-way street on a divided
+    // road's carriageway (a one-way way of a name with another of its name running the other way 1.5 to 16 m off,
+    // Streets.findTwins) and on the carriageways at a fork 7 m wide or more (Streets.markForks); and on a street with
+    // tram tracks along it, anywhere up to 1.1 m off its edge (Streets.markTramLanes moves a lane off the oncoming
+    // trams' track): there the band takes the whole roadway)
+    const laneAt = new Map(), rightAt = new Set(), tramAt = new Set();
+    {
+      const P = (v) => [gNodes[v * 2] / 10, gNodes[v * 2 + 1] / 10];
+      const segs1 = []; // one-way pieces in the way cars take them: a, b, road
+      roads.forEach(([, , f, , ids], i) => { if (!(f & 3) || f & (32 | 2048)) return; for (let k = 0; k + 1 < ids.length; k++) segs1.push(f & 2 ? [ids[k + 1], ids[k], i] : [ids[k], ids[k + 1], i]); });
+      const grid1 = new Map(), at = (x, y) => (Math.floor(x / 20) + 5000) * 10000 + Math.floor(y / 20) + 5000;
+      segs1.forEach(([a, b], e) => { const [ax, ay] = P(a), [bx, by] = P(b), l = Math.hypot(bx - ax, by - ay); for (let d = 0; d <= l; d += 8) { const t = l ? d / l : 0, k = at(ax + (bx - ax) * t, ay + (by - ay) * t); let g = grid1.get(k); if (!g) grid1.set(k, (g = [])); if (g[g.length - 1] !== e) g.push(e); } });
+      const kept = (a, b, r) => { rightAt.add(`${a}>${b}`); laneAt.set(`${a}>${b}`, Math.max(laneAt.get(`${a}>${b}`) ?? 0, laneOff(roads[r][1] / 10))); };
+      // divided roads' carriageways
+      segs1.forEach(([a, b, r], e) => {
+        if (roads[r][3] < 0) return;
+        const [ax, ay] = P(a), [bx, by] = P(b), ux = bx - ax, uy = by - ay, l = Math.hypot(ux, uy);
+        if (l < 1) return;
+        const mx = (ax + bx) / 2, my = (ay + by) / 2, cx = Math.floor(mx / 20), cy = Math.floor(my / 20);
+        for (let gx = cx - 1; gx <= cx + 1; gx++) for (let gy = cy - 1; gy <= cy + 1; gy++) for (const f of grid1.get((gx + 5000) * 10000 + gy + 5000) ?? []) {
+          const [c, d, q] = segs1[f];
+          if (f === e || roads[q][3] !== roads[r][3]) continue;
+          const [px, py] = P(c), [qx, qy] = P(d), vx = qx - px, vy = qy - py, m = Math.hypot(vx, vy);
+          if (m < 1 || (ux * vx + uy * vy) / (l * m) > -0.8) continue;
+          const t = Math.max(0, Math.min(1, ((mx - px) * vx + (my - py) * vy) / (m * m))), dist = Math.hypot(px + vx * t - mx, py + vy * t - my);
+          if (dist > 1.5 && dist < 16) kept(a, b, r);
+        }
+      });
+      // forks: a node with one two-way street and one-way carriageways 7 m wide or more out and in, leaving on its far
+      // side close together
+      const at1 = new Map();
+      roads.forEach(([, w, f, , ids], i) => { if (f & 8) return; for (let k = 0; k < ids.length; k++) for (const j of [k - 1, k + 1]) { if (j < 0 || j >= ids.length) continue; if (!at1.has(ids[k])) at1.set(ids[k], []); at1.get(ids[k]).push({ nb: ids[j], i, two: !(f & 3), out: !(f & 3) || (j > k ? !(f & 2) : !(f & 1)), wide: w >= 70 }); } });
+      const unit = (v, n) => { const [ax, ay] = P(v), [bx, by] = P(n), l = Math.hypot(bx - ax, by - ay) || 1; return [(bx - ax) / l, (by - ay) / l]; };
+      for (const [v, list] of at1) {
+        const two = list.filter((x) => x.two), outs = list.filter((x) => !x.two && x.wide && x.out), ins = list.filter((x) => !x.two && x.wide && !x.out);
+        if (two.length !== 1 || !outs.length || !ins.length) continue;
+        const [tx, ty] = unit(v, two[0].nb);
+        for (const o of outs) for (const n of ins) {
+          if (o.nb === n.nb) continue;
+          const [ox, oy] = unit(v, o.nb), [ix, iy] = unit(v, n.nb);
+          if (ox * tx + oy * ty > -0.5 || ix * tx + iy * ty > -0.5 || ox * ix + oy * iy < 0.34) continue;
+          kept(v, o.nb, o.i); kept(n.nb, v, n.i);
+        }
+      }
+      // tram tracks along a piece (within its half width and 0.5 m, on two of its quarter points): the whole roadway
+      const tramGrid1 = new Map(), at10 = (x, y) => (Math.floor(x / 10) + 5000) * 10000 + Math.floor(y / 10) + 5000;
+      trams.forEach((l, li) => { for (let k = 0; k + 3 < l.length; k += 2) { const kk = at10((l[k] + l[k + 2]) / 20, (l[k + 1] + l[k + 3]) / 20); let g = tramGrid1.get(kk); if (!g) tramGrid1.set(kk, (g = [])); g.push(li, k); } });
+      roads.forEach(([, w, f, , ids]) => {
+        if (f & (32 | 2048)) return;
+        for (let k = 0; k + 1 < ids.length; k++) {
+          const a = ids[k], b = ids[k + 1], [ax, ay] = P(a), [bx, by] = P(b), ux = bx - ax, uy = by - ay, l = Math.hypot(ux, uy);
+          if (l < 4) continue;
+          let hits = 0;
+          for (const t of [0.25, 0.5, 0.75]) {
+            const x = ax + ux * t, y = ay + uy * t, gx0 = Math.floor(x / 10), gy0 = Math.floor(y / 10);
+            let found = false;
+            for (let gx = gx0 - 1; gx <= gx0 + 1 && !found; gx++) for (let gy = gy0 - 1; gy <= gy0 + 1 && !found; gy++) {
+              const g = tramGrid1.get((gx + 5000) * 10000 + gy + 5000) ?? [];
+              for (let n = 0; n < g.length && !found; n += 2) {
+                const tl = trams[g[n]], q = g[n + 1], px = tl[q] / 10, py = tl[q + 1] / 10, vx = tl[q + 2] / 10 - px, vy = tl[q + 3] / 10 - py, m = Math.hypot(vx, vy);
+                if (m < 0.5 || Math.abs((ux * vx + uy * vy) / (l * m)) < 0.9) continue;
+                const tt = Math.max(0, Math.min(1, ((x - px) * vx + (y - py) * vy) / (m * m)));
+                if (Math.hypot(px + vx * tt - x, py + vy * tt - y) < w / 20 + 0.5) found = true;
+              }
+            }
+            if (found) hits++;
+          }
+          if (hits < 2) continue;
+          const room = Math.max(laneOff(w / 10), w / 20 - 1.1);
+          for (const key of [`${a}>${b}`, `${b}>${a}`]) { laneAt.set(key, Math.max(laneAt.get(key) ?? 0, room)); tramAt.add(key); }
+        }
+      });
+    }
+    // (the lane line's offset on a piece taken from a toward b, dm: as far right as the simulation may draw it, for the
+    // band; and every offset it may take there, for the turns: its usual one, and on a street with tram tracks moved off
+    // the track to either side)
+    const offOn = (w, f, a, b) => Math.max(!(f & 3) ? laneOff(w / 10) : 0, laneAt.get(`${a}>${b}`) ?? 0) * 10;
+    const offsOn = (w, f, a, b) => { const base = !(f & 3) || rightAt.has(`${a}>${b}`) ? laneOff(w / 10) * 10 : 0, far = offOn(w, f, a, b); return tramAt.has(`${a}>${b}`) && far > base + 1 ? [base, far, -far] : [base]; };
+    // (each node's ways out: toward which neighbour, whether a car may leave or arrive by it, and the lane line's
+    // offset leaving and arriving)
     roads.forEach(([, w, f, , ids]) => {
       if (f & (32 | 2048)) return;
-      const lo = laneOff(w / 10) * 10, offs = !(f & 3) ? [lo] : lo > 0 ? [0, lo] : [0]; // dm
       for (let k = 0; k < ids.length; k++) for (const j of [k - 1, k + 1]) {
         if (j < 0 || j >= ids.length) continue;
         const ahead = j > k, leave = ahead ? !(f & 2) : !(f & 1), arrive = ahead ? !(f & 1) : !(f & 2);
         if (!ways.has(ids[k])) ways.set(ids[k], []);
-        ways.get(ids[k]).push({ nb: ids[j], offs, leave, arrive });
+        ways.get(ids[k]).push({ nb: ids[j], offsOut: offsOn(w, f, ids[k], ids[j]), offsIn: offsOn(w, f, ids[j], ids[k]), leave, arrive });
       }
     });
     // (a turn's arc is fitted from the widest the corner allows down, so its widest, at the junction radius, and the
     // fan between it and the corner of the two lane lines hold every arc a route may take there)
     const turns = [], fans = [];
     for (const [v, list] of ways) {
-      if (list.length < 3) continue;
+      // (a junction, or a way bending a third of a right angle or more: the routes fit an arc there too)
+      if (list.length < 2) continue;
       const vx = gNodes[v * 2], vy = gNodes[v * 2 + 1];
       for (const p of list) if (p.arrive) for (const q of list) {
         if (q === p || !q.leave || q.nb === p.nb) continue;
@@ -1613,10 +1691,10 @@ if (process.env.HOUSES !== '0') {
         if (li < 1 || lo < 1) continue;
         dix /= li; diy /= li; dox /= lo; doy /= lo;
         const phi = Math.acos(Math.max(-1, Math.min(1, dix * dox + diy * doy)));
-        if (phi < 0.15 || phi > 2.7) continue;
+        if (phi < (list.length < 3 ? 0.5 : 0.15) || phi > 2.7) continue;
         const cr = dix * doy - diy * dox, side = cr > 0 ? 1 : -1;
         const tan = Math.tan(phi / 2), R = side > 0 ? 65 : 100, T = R * tan;
-        for (const oi of p.offs) for (const oo of q.offs) {
+        for (const oi of p.offsIn) for (const oo of q.offsOut) {
           // (the two lane lines, right of travel, and where they meet)
           const ix = vx - diy * oi, iy = vy + dix * oi, ox = vx - doy * oo, oy = vy + dox * oo;
           const t = ((ox - ix) * doy - (oy - iy) * dox) / cr, cx = ix + dix * t, cy = iy + diy * t;
@@ -1636,7 +1714,10 @@ if (process.env.HOUSES !== '0') {
     roads.forEach(([, w, f, , ids], i) => {
       if (f & (32 | 2048)) return;
       const m = roadMeta[i];
-      core.push(...offsetPaths([pts(ids)], (Math.max(1.5, laneOff(w / 10) + 0.925 + LANE_ROOM)) * 100, false));
+      for (let k = 0; k + 1 < ids.length; k++) {
+        const off = Math.max(offOn(w, f, ids[k], ids[k + 1]), offOn(w, f, ids[k + 1], ids[k])) / 10;
+        core.push(...offsetPaths([pts([ids[k], ids[k + 1]])], (Math.max(1.5, off + 0.925 + LANE_ROOM)) * 100, false));
+      }
       if ((m.w0 ?? w) <= LANE_W || (m.walks === 0 && keepsNoWalk(ids, m.corridor))) return;
       const side = Math.round(Math.max(1, Math.min(4, m.side ?? (w / 10) * 0.25)) * 2) / 2;
       if (!zones.has(side)) zones.set(side, []);

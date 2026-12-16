@@ -247,7 +247,7 @@ export class Car {
     this.fX = 0; this.fY = 0; this.fZ = -s.mass * G; this.tX = 0; this.tY = 0; this.tZ = 0;
     const u = this.forward, au = Math.abs(u);
     // ---- the driver: the wheel, then the pedals (the brake held at a standstill selects reverse, and back)
-    this.steering(dt, inp, au);
+    this.steering(dt, inp, au, u);
     const gasIn = clamp(inp.gas, 0, 1), brakeIn = clamp(inp.brake, 0, 1);
     if (au < 0.5) {
       const ask = this.gear > 0 ? brakeIn > 0.5 && gasIn < 0.1 : gasIn > 0.5 && brakeIn < 0.1;
@@ -485,7 +485,7 @@ export class Car {
    * the way that torque turns it (countersteering a slide), the wheel goes as fast as either the hands or the tyres
    * turn it: the hands let it run through them.
    */
-  private steering(dt: number, inp: CarInput, au: number) {
+  private steering(dt: number, inp: CarInput, au: number, u: number) {
     const s = this.spec, W = this.wheels;
     let lock = s.lock;
     // (an aid: the lock narrowing with speed to about where the front grip runs out)
@@ -505,6 +505,9 @@ export class Car {
     if (inp.held) {
       const move = clamp(inp.steer, -1, 1) * lock - this.steer;
       this.steer += Math.sign(free) === Math.sign(move) && Math.abs(free) > rack ? Math.sign(move) * Math.min(Math.abs(move), Math.abs(free)) : clamp(move, -rack, rack);
+    } else if (u < -1) {
+      // (going backwards the trail turns the wheel away, not back: the driver's hands keep it straight)
+      this.steer += clamp(-this.steer, -rack, rack);
     } else this.steer += free;
     this.steer = clamp(this.steer, -s.lock, s.lock);
   }

@@ -107,6 +107,7 @@ export function passageShape(floors: PassageFloor[], rings: Ring[]): PassageShap
   }
   // the mouths: each wall of the house where it runs through a passage's floor or along its edge (cut where the
   // floor's edges cross it, each stretch taken by its middle)
+  const open = new Map<string, [number, number][]>();
   for (const e of edges) {
     const ux = e.bx - e.ax, uz = e.bz - e.az, ts = [0, 1];
     for (const R of ceilings) for (let k = 0, n = R.x.length; k < n; k++) {
@@ -127,7 +128,23 @@ export function passageShape(floors: PassageFloor[], rings: Ring[]): PassageShap
       const last = out[out.length - 1];
       if (last && t0 * e.len <= last[1] + 0.05) last[1] = t1 * e.len; else out.push([t0 * e.len, t1 * e.len]);
     }
-    const kept = out.filter(([s0, s1]) => s1 - s0 >= 0.3);
+    open.set(e.key, out);
+  }
+  // (a stretch under 0.3 m is no mouth, unless it runs on round a corner from a mouth of the wall before or after it:
+  // Porta Ticinese's front turns through a 0.2 m wall between two walls of its mouth, and that 0.2 m stood in the
+  // middle of the opening as a pier, framed on both sides)
+  const at = (x: number, z: number) => `${x},${z}`, from = new Set<string>(), to = new Set<string>();
+  const keep = (e: (typeof edges)[number], [s0, s1]: [number, number]) => s1 - s0 >= 0.3 || (s0 <= 0.05 && to.has(at(e.ax, e.az))) || (s1 >= e.len - 0.05 && from.has(at(e.bx, e.bz)));
+  for (let pass = 0, grew = true; grew && pass < 4; pass++) {
+    grew = false;
+    for (const e of edges) for (const m of open.get(e.key)!) {
+      if (!keep(e, m)) continue;
+      if (m[0] <= 0.05 && !from.has(at(e.ax, e.az))) { from.add(at(e.ax, e.az)); grew = true; }
+      if (m[1] >= e.len - 0.05 && !to.has(at(e.bx, e.bz))) { to.add(at(e.bx, e.bz)); grew = true; }
+    }
+  }
+  for (const e of edges) {
+    const kept = open.get(e.key)!.filter((m) => keep(e, m));
     if (kept.length) mouths.set(e.key, kept);
   }
   // (each mouth along its wall, the wall's face outward as the house's walls are built: an outline's sign by its area,

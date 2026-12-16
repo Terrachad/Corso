@@ -33,6 +33,9 @@ export interface CarSpec {
   /** steering: road-wheel lock (rad), how fast hands turn it (rad/s at the road wheels), caster trail (m), pneumatic
    *  trail (m), the kingpins' centring (Nm per rad at 2 kN on the front axle) */
   lock: number; rackSpeed: number; casterTrail: number; tyreTrail: number; centring: number;
+  /** turning in, held hands stop adding lock once the wheel goes light (the front past its grip), above this push-back
+   *  (Nm); 0: they turn it on to the lock, as a held key does */
+  feel: number;
   /** air drag area (m2), rolling resistance */
   cda: number; rolling: number;
   /** aids (off unless named): ABS, traction control, a stability aid, the lock narrowing with speed */
@@ -59,7 +62,7 @@ const OUTLAW: CarSpec = {
   gears: [3.55, 2.24, 1.52, 1.16, 0.95], reverse: 3.4, final: 4.6, eff: 0.9, shiftTime: 0.18, upRpm: 6600, downRpm: 2300,
   lsd: 0,
   brakeF: 500, brakeR: 350, handbrake: 1400,
-  lock: 0.6, rackSpeed: 1.15, casterTrail: 0.05, tyreTrail: 0.045, centring: 120,
+  lock: 0.6, rackSpeed: 1.15, casterTrail: 0.05, tyreTrail: 0.045, centring: 120, feel: 0,
   cda: 0.55, rolling: 0.014,
   abs: false, tcs: false, esc: false, speedLock: false,
 };
@@ -123,6 +126,7 @@ export class Car {
   readonly wheels = [new Wheel(), new Wheel(), new Wheel(), new Wheel()]; // FL, FR, RL, RR
   /** front road-wheel angle (rad) */
   steer = 0;
+  private feelDir = 0; private feelPeak = 0;
   gear = 1; rpm = 900; throttle = 0; private shifting = 0; private held = 0; private clutch = 1;
   /** the engine's load (0..1, torque as a share of the curve), for the sound */
   load = 0;
@@ -505,12 +509,22 @@ export class Car {
     }
     const max = s.rackSpeed * 1.6, free = clamp(t / 60, -max, max) * dt;
     if (inp.held) {
-      const move = clamp(inp.steer, -1, 1) * lock - this.steer;
-      this.steer += Math.sign(free) === Math.sign(move) && Math.abs(free) > rack ? Math.sign(move) * Math.min(Math.abs(move), Math.abs(free)) : clamp(move, -rack, rack);
+      const move = clamp(inp.steer, -1, 1) * lock - this.steer, dir = Math.sign(move);
+      let step = Math.sign(free) === dir && Math.abs(free) > rack ? dir * Math.abs(free) : dir * rack;
+      // (a setting, off in the presets: hands with feel. Turning in, the wheel pushes back harder the more it is
+      // turned until the front tyres reach their grip; once more lock makes it go light, they stop adding it)
+      const resist = -dir * t;
+      if (dir !== this.feelDir || Math.sign(this.steer) !== dir) { this.feelDir = dir; this.feelPeak = resist; }
+      if (s.feel > 0 && Math.sign(step) === dir && Math.sign(this.steer) === dir) {
+        if (resist > this.feelPeak) this.feelPeak = resist;
+        else if (this.feelPeak > s.feel && resist < this.feelPeak * 0.97 && Math.max(W[0].slip, W[1].slip) > 0.8) step = 0;
+      }
+      this.steer += dir > 0 ? Math.min(step, move) : dir < 0 ? Math.max(step, move) : 0;
     } else if (u < -1) {
+      this.feelDir = 0;
       // (going backwards the trail turns the wheel away, not back: the driver's hands keep it straight)
       this.steer += clamp(-this.steer, -rack, rack);
-    } else this.steer += free;
+    } else { this.steer += free; this.feelDir = 0; }
     this.steer = clamp(this.steer, -s.lock, s.lock);
   }
 }

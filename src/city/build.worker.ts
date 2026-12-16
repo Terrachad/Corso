@@ -10,6 +10,7 @@ import { tramLines as tramLinesOf } from '../sim/appSetup';
 import { kerbDistance, settle, offRoad, neighbours, type Mouth } from './streetRules';
 import { Footprints, withFootprints, fitTree, type BuildingLayer, FOREST_CROWNS, forestKind, forestTurn, forestStretch, TREE_FOOT } from './placement';
 import { replacedBuildings } from './landmarkSites';
+import { passageFloors, passageShape, passageHeight, wallRuns, pushDown } from './passages';
 import { buildBuildingsNext, buildDetail, stationNames, type DetailMesh } from './buildingsNext';
 import { buildPavement, pavementSwitches, type Pavement } from './pavement';
 import { F32 as NextF32 } from './geomUtil';
@@ -343,6 +344,10 @@ function buildBuildings(f: CityFile): { chunks: BuildingChunk[]; tris: number; p
     // ---- walls: each wall gets a whole number of bays; u runs left→right seen from outside
     const corniceH = tall || h < 6 ? 0 : 0.55;
     const wallTop = h - corniceH;
+    // (a house a street runs through at street level, src/city/passages.ts: its walls open over the passage's mouths)
+    const floors = mh === 0 ? passageFloors(f).get(bi) : undefined;
+    const pass = floors ? passageShape(floors, rings) : null;
+    const passH = floors ? passageHeight({ groundH: 0, floors: 0, floorH: 0 }, wallTop, Math.max(...floors.map((q) => q.clear))) : 0;
     for (let ri = 0; ri < rings.length; ri++) {
       const rr = rings[ri], sign = signs[ri], n = rr.x.length;
       for (let k = 0; k < n; k++) {
@@ -355,7 +360,14 @@ function buildBuildings(f: CityFile): { chunks: BuildingChunk[]; tris: number; p
         // texture +u = cross(up, n) = (nz, -nx); orient the bay coordinate to match
         const forward = (dx * nz - dz * nx) > 0;
         const ua = forward ? 0 : bays, ub = forward ? bays : 0;
-        quad([[ax, mh, az], [bx, mh, bz], [bx, wallTop, bz], [ax, wallTop, az]], [nx, 0, nz], wall,
+        const mouths = pass?.mouths.get(`${ri},${k}`);
+        if (mouths) {
+          for (const [s0, s1, open] of wallRuns(len, mouths)) {
+            const t0 = s0 / len, t1 = s1 / len, y0 = open ? passH : mh, u0 = ua + (ub - ua) * t0, u1 = ua + (ub - ua) * t1;
+            quad([[ax + dx * t0, y0, az + dz * t0], [ax + dx * t1, y0, az + dz * t1], [ax + dx * t1, wallTop, az + dz * t1], [ax + dx * t0, wallTop, az + dz * t0]], [nx, 0, nz], wall,
+              [[u0, y0, h], [u1, y0, h], [u1, wallTop, h], [u0, wallTop, h]], style);
+          }
+        } else quad([[ax, mh, az], [bx, mh, bz], [bx, wallTop, bz], [ax, wallTop, az]], [nx, 0, nz], wall,
           [[ua, mh, h], [ub, mh, h], [ub, wallTop, h], [ua, wallTop, h]], style);
         if (corniceH > 0) {
           // stone cornice: overhanging band with a soffit, catches the low sun beautifully
@@ -364,6 +376,19 @@ function buildBuildings(f: CityFile): { chunks: BuildingChunk[]; tris: number; p
           quad([[cax, wallTop, caz], [cbx, wallTop, cbz], [cbx, h, cbz], [cax, h, caz]], [nx, 0, nz], STONE, [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]], 30);
           quad([[ax, wallTop, az], [bx, wallTop, bz], [cbx, wallTop, cbz], [cax, wallTop, caz]], [0, -1, 0], STONE_DARK, [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]], 30);
         }
+      }
+    }
+    // the passage through the house: its walls, facing in, and its ceiling
+    if (pass) {
+      const side: [number, number, number] = [wall[0] * 0.9, wall[1] * 0.9, wall[2] * 0.9];
+      for (const w of pass.walls) quad([[w.ax, 0, w.az], [w.bx, 0, w.bz], [w.bx, passH, w.bz], [w.ax, passH, w.az]], [w.nx, 0, w.nz], side, [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]], 30);
+      for (const c of pass.ceilings) {
+        const flat: number[] = [];
+        for (let k = 0; k < c.x.length; k++) flat.push(c.x[k], c.z[k]);
+        const tri = earcut(flat, [], 2), base = A.p.n / 3;
+        for (let k = 0; k < c.x.length; k++) v(c.x[k], passH, c.z[k], 0, -1, 0, STONE_DARK, 0, 0, 0, 30);
+        pushDown(A.idx, tri, flat, base);
+        tris += tri.length / 3;
       }
     }
 

@@ -253,6 +253,12 @@ export class CameraRig {
   private dShakeV = new THREE.Vector3();
   private dRand = 1;
 
+  /** Drive: straight to behind the car where it now stands (it was set down somewhere else) */
+  snapDrive(x: number, z: number, heading: number) {
+    this.jumpTo(x, z); this.goalAz = this.azimuth = heading; this.dAzV = 0; this.userIdle = 9;
+    this.dShake.set(0, 0, 0); this.dShakeV.set(0, 0, 0);
+  }
+
   /** `vx, vz`: the car's velocity (m/s); `ahead`: its acceleration along itself (m/s2); `bump`: a jolt (m/s) */
   updateDrive(dt: number, x: number, z: number, heading: number, vx: number, vz: number, reversing: boolean, ahead: number, bump: number) {
     if (!(dt > 0)) dt = 0;

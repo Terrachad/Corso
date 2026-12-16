@@ -23,6 +23,7 @@ import { setCarNight } from './render/carLamps';
 import { loadTreeModels } from './render/props';
 import { RouteLine, Rays, Beacon, Halo } from './render/overlays';
 import { SkidMarks } from './render/skidMarks';
+import { Driver } from './sim/driveMoves';
 import type { CityBuild, CityMap, WorkerMsg } from './city/build.worker';
 import type { DetailMesh } from './city/buildingsNext';
 import { World, STEP, type Mode, type Destination, type WorldEvent } from './sim/world';
@@ -1947,84 +1948,6 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
    */
   let probeHeard: ((e: WorldEvent) => void) | null = null;
   world.on((e) => probeHeard?.(e));
-  /**
-   * Manoeuvres driven as a person on keys would (drivePlay `move`): bang-bang keys, the wheel let go between taps, the
-   * car seen 0.2 s late. A slalom at 50 km/h, a lift-off mid-corner, a handbrake hairpin, catching a slide.
-   */
-  type Seen = { t: number; h: number; r: number; b: number; u: number; x: number; y: number };
-  const aimP = { x: 0, y: 0 }, aimQ = { x: 0, y: 0 }, a3P = { x: 0, y: 0 }, b3P = { x: 0, y: 0 };
-  const moveState: { hist: Seen[]; next: number; until: number; dir: number; x0: number; y0: number; h0: number; i: number } = { hist: [], next: 0, until: 0, dir: 0, x0: 0, y0: 0, h0: 0, i: 0.3 };
-  const wrapA = (a: number) => { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; return a; };
-  /** the car as the driver saw it 0.2 s ago, in the frame of where the manoeuvre began */
-  const seen = (t: number, k: import('./sim/carPhysics').Car) => {
-    const M = moveState;
-    if (t < 0.02 || !M.hist.length || t < M.hist[M.hist.length - 1].t) { M.hist = []; M.x0 = k.px; M.y0 = k.py; M.h0 = k.heading; M.next = 0; M.until = 0; M.i = 0.3; }
-    const c = Math.cos(-M.h0), s = Math.sin(-M.h0), dx = k.px - M.x0, dy = k.py - M.y0;
-    M.hist.push({ t, h: wrapA(k.heading - M.h0), r: k.yawRate, b: k.beta, u: k.forward, x: dx * c - dy * s, y: dx * s + dy * c });
-    while (M.hist.length > 1 && M.hist[1].t <= t - 0.2) M.hist.shift();
-    return M.hist[0];
-  };
-  const keysTo = (inp: import('./sim/carPhysics').CarInput, L: boolean, R: boolean, W: boolean, S: boolean, SP: boolean) => {
-    inp.steer = (R ? 1 : 0) - (L ? 1 : 0); inp.held = L || R; inp.gas = W ? 1 : 0; inp.brake = S ? 1 : 0; inp.handbrake = SP;
-  };
-  const MOVES: Record<string, (t: number, k: import('./sim/carPhysics').Car, inp: import('./sim/carPhysics').CarInput) => void> = {
-    // through gates 18 m apart, a metre either side, at 50 km/h: a look every 0.08 s after a tap, a tap as long as the
-    // error asks; gas only while nearly straight
-    slalom: (t, k, inp) => {
-      const M = moveState, v = seen(t, k);
-      if (t >= M.next) {
-        const ax = v.x + 10, ay = Math.sin((Math.PI * ax) / 18);
-        const err = wrapA(Math.atan2(ay - v.y, ax - v.x) - v.h) - 0.18 * v.r;
-        if (Math.abs(err) > 0.02) { M.dir = Math.sign(err); M.until = t + Math.min(0.2, Math.max(0.04, Math.abs(err) * 1.2)); } else M.until = t;
-        M.next = M.until + 0.08;
-      }
-      keysTo(inp, t < M.until && M.dir < 0, t < M.until && M.dir > 0, v.u < 50 / 3.6 && Math.abs(v.r) < 0.25, false, false);
-    },
-    // a steady 0.6-0.75 g turn at 55 km/h on a pad (stick and gas held), then the gas let go at 4 s
-    lift: (t, k, inp) => {
-      const M = moveState; seen(t, k);
-      if (t < 4) { const e = 55 / 3.6 - k.forward; M.i += e * (1 / 60) * 0.4; inp.gas = Math.max(0, Math.min(1, 0.5 * e + M.i)); } else inp.gas = 0;
-      inp.steer = 0.16; inp.held = true; inp.brake = 0; inp.handbrake = false;
-    },
-    // at 40 km/h: the key into the turn, the handbrake pulled for 0.6 s, let go, gas once it points back
-    hairpin: (t, k, inp) => {
-      const v = seen(t, k), turned = Math.abs(wrapA(k.heading - moveState.h0));
-      if (t < 0.25) return keysTo(inp, false, false, false, false, false);
-      if (t < 1.2 && turned < 2.4) return keysTo(inp, false, true, false, false, t > 0.35 && t < 0.95);
-      keysTo(inp, v.b < -0.08, v.b > 0.08, turned > 2.6, false, false);
-    },
-    // the streets: the route ahead on keys, a tap toward a point 9 m along it, the gas while under the speed the next
-    // bends allow at 0.6 g, the brake key when well over it
-    street: (t, k, inp) => {
-      const M = moveState, v = seen(t, k), h = world.hero, r = h.route;
-      if (!r) return keysTo(inp, false, false, false, false, false);
-      if (t >= M.next) {
-        r.at(h.progress + 6 + Math.max(0, k.forward) * 0.25, aimP, h.idx);
-        const err = wrapA(Math.atan2(aimP.y - h.y, aimP.x - h.x) - k.heading) - 0.15 * v.r;
-        if (Math.abs(err) > 0.03) { M.dir = Math.sign(err); M.until = t + Math.min(0.22, Math.max(0.04, Math.abs(err) * 0.9)); } else M.until = t;
-        M.next = M.until + 0.07;
-      }
-      let vt = 55 / 3.6;
-      for (let d = 2; d < 45; d += 2) {
-        r.at(h.progress + d - 3, a3P, h.idx); r.at(h.progress + d, aimQ, h.idx); r.at(h.progress + d + 3, b3P, h.idx);
-        const area = Math.abs((aimQ.x - a3P.x) * (b3P.y - a3P.y) - (aimQ.y - a3P.y) * (b3P.x - a3P.x));
-        if (area < 1e-4) continue;
-        const R = (Math.hypot(aimQ.x - a3P.x, aimQ.y - a3P.y) * Math.hypot(b3P.x - aimQ.x, b3P.y - aimQ.y) * Math.hypot(a3P.x - b3P.x, a3P.y - b3P.y)) / (2 * area);
-        vt = Math.min(vt, Math.sqrt(0.6 * 9.81 * R + 2 * 5 * Math.max(0, d - 4)));
-      }
-      if (h.leadGap < 60) { const room = Math.max(0, h.leadGap - 4); vt = Math.min(vt, Math.sqrt(Math.max(0, h.leadV) ** 2 + 2 * 4 * room)); }
-      keysTo(inp, t < M.until && M.dir < 0, t < M.until && M.dir > 0, v.u < vt - 0.5, v.u > vt + 2.5, false);
-    },
-    // at 60 km/h a flick (a key right, then left) unsettles the rear; the driver countersteers against the slide it
-    // sees and lets go once it is under 4 degrees
-    catch: (t, k, inp) => {
-      const v = seen(t, k);
-      if (t < 0.6) return keysTo(inp, false, false, true, false, false);
-      if (t < 1.0) return keysTo(inp, false, true, false, false, false);
-      if (t < 1.45) return keysTo(inp, true, false, false, false, false);
-      keysTo(inp, v.b > 0.07, v.b < -0.07, t > 2.2 && Math.abs(v.b) < 0.1, false, false);
-    },
-  };
   /** do two car outlines (CAR's length and width) at these poses overlap? (separating axes) */
   const boxesOverlap = (ax: number, ay: number, ah: number, bx: number, by: number, bh: number) => {
     const hl = CAR.length / 2, hw = CAR.width / 2;
@@ -2052,10 +1975,11 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
       world.manual.ground?.wheel(px, py, Math.cos(ph), Math.sin(ph), 0.34, 0.2, gh);
       k.place(px + Math.cos(ph) * k.cgx, py + Math.sin(ph) * k.cgx, ph, gh.h, kmh / 3.6);
       world.manual.settle(world.hero);
+      rig.snapDrive(world.hero.x, world.hero.y, world.hero.h);
     }
-    // (`move`: a manoeuvre driven as a person on keys would, 0.2 s behind what the car does: review/drive moves)
-    const mv = o.move ? MOVES[o.move] : null;
-    probeDriver = mv ? (inp) => mv((performance.now() - t0) / 1000, world.manual.car, inp) : null;
+    // (`move`: a manoeuvre driven as a person on keys would, 0.2 s behind what the car does: src/sim/driveMoves.ts)
+    const mv = o.move ? new Driver(o.move) : null;
+    probeDriver = mv ? (inp) => mv.drive((performance.now() - t0) / 1000, world.manual.car, inp, world.hero) : null;
     const press = (key: string, down: boolean) => document.body.dispatchEvent(new KeyboardEvent(down ? 'keydown' : 'keyup', { key, bubbles: true }));
     const keys = (o.keys ?? []).filter((e) => !e[3]), later = (o.keys ?? []).filter((e) => e[3]), pad = o.pad ?? [];
     const events: (number | string | boolean)[][] = [];

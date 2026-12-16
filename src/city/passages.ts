@@ -50,6 +50,9 @@ export interface PassageShape { mouths: Map<string, [number, number][]>; walls: 
 
 /** (a floor point this close to a wall of the house lies on it: the map's points are whole decimetres) */
 const ON_WALL = 0.15;
+/** (a floor edge moved onto a wall runs along it to within this: the points of the house a floor edge passes over
+ *  were dropped by the map as in line, a centimetre or so off it) */
+const ALONG = 0.03;
 
 const inRing = (r: Ring, x: number, z: number) => {
   let c = false;
@@ -73,6 +76,8 @@ export function passageShape(floors: PassageFloor[], rings: Ring[]): PassageShap
     const ux = (e.bx - e.ax) / e.len, uz = (e.bz - e.az) / e.len, s = (x - e.ax) * ux + (z - e.az) * uz;
     return { s, off: Math.abs((x - e.ax) * uz - (z - e.az) * ux) };
   };
+  /** within ON_WALL of a wall of the house */
+  const onHouse = (x: number, z: number) => edges.some((e) => { const { s, off } = onEdge(e, x, z); return off < ON_WALL && s > -ON_WALL && s < e.len + ON_WALL; });
   for (const { ring } of floors) {
     const n = ring.x.length;
     // the floor's points on the house's walls, moved onto them (so the passage's walls meet the facade exactly)
@@ -88,29 +93,38 @@ export function passageShape(floors: PassageFloor[], rings: Ring[]): PassageShap
     ceilings.push(R);
     for (let k = 0; k < n; k++) {
       const j = (k + 1) % n, ax = R.x[k], az = R.z[k], bx = R.x[j], bz = R.z[j], len = Math.hypot(bx - ax, bz - az);
-      if (len < 0.05) continue;
-      // an edge along a wall of the house is the passage's mouth in it; any other is a wall of the passage
-      const wall = edges.find((e) => { const p = onEdge(e, ax, az), q = onEdge(e, bx, bz); return p.off < ON_WALL && q.off < ON_WALL && Math.min(p.s, q.s) > -ON_WALL && Math.max(p.s, q.s) < e.len + ON_WALL; });
-      if (wall) {
-        const p = onEdge(wall, ax, az).s, q = onEdge(wall, bx, bz).s;
-        const s0 = Math.max(0, Math.min(p, q)), s1 = Math.min(wall.len, Math.max(p, q));
-        if (s1 - s0 < 0.3) continue;
-        let l = mouths.get(wall.key);
-        if (!l) mouths.set(wall.key, (l = []));
-        l.push([s0, s1]);
-        continue;
-      }
+      // (an edge along the house's walls is a mouth, found below, wall by wall: it may run along several of them; any
+      // other is a wall of the passage)
+      if (len < 0.05 || (onHouse(ax, az) && onHouse(bx, bz) && onHouse((ax + bx) / 2, (az + bz) / 2))) continue;
       let nx = -(bz - az) / len, nz = (bx - ax) / len;
       if (!inRing(R, (ax + bx) / 2 + nx * 0.05, (az + bz) / 2 + nz * 0.05)) { nx = -nx; nz = -nz; }
       walls.push({ ax, az, bx, bz, nx, nz });
     }
   }
-  // (each wall's mouths in order, those that touch joined)
-  for (const [key, l] of mouths) {
-    l.sort((p, q) => p[0] - q[0]);
+  // the mouths: each wall of the house where it runs through a passage's floor or along its edge (cut where the
+  // floor's edges cross it, each stretch taken by its middle)
+  for (const e of edges) {
+    const ux = e.bx - e.ax, uz = e.bz - e.az, ts = [0, 1];
+    for (const R of ceilings) for (let k = 0, n = R.x.length; k < n; k++) {
+      const j = (k + 1) % n, vx = R.x[j] - R.x[k], vz = R.z[j] - R.z[k], den = ux * vz - uz * vx;
+      if (Math.abs(den) < 1e-9) continue;
+      const wx = R.x[k] - e.ax, wz = R.z[k] - e.az, t = (wx * vz - wz * vx) / den, u = (wx * uz - wz * ux) / den;
+      if (t > 0 && t < 1 && u >= 0 && u <= 1) ts.push(t);
+    }
+    // (and at the floor's corners on it: an edge of the floor that ends on the wall crosses it only to within rounding)
+    for (const R of ceilings) for (let k = 0; k < R.x.length; k++) { const { s: at, off } = onEdge(e, R.x[k], R.z[k]); if (off < ALONG && at > 0 && at < e.len) ts.push(at / e.len); }
+    ts.sort((p, q) => p - q);
     const out: [number, number][] = [];
-    for (const m of l) { const last = out[out.length - 1]; if (last && m[0] <= last[1] + 0.05) last[1] = Math.max(last[1], m[1]); else out.push([m[0], m[1]]); }
-    mouths.set(key, out);
+    for (let k = 0; k + 1 < ts.length; k++) {
+      const t0 = ts[k], t1 = ts[k + 1];
+      if ((t1 - t0) * e.len < 0.05) continue;
+      const t = (t0 + t1) / 2;
+      if (!inPassage(ceilings.map((ring) => ({ ring, clear: 0 })), e.ax + ux * t, e.az + uz * t, ALONG)) continue;
+      const last = out[out.length - 1];
+      if (last && t0 * e.len <= last[1] + 0.05) last[1] = t1 * e.len; else out.push([t0 * e.len, t1 * e.len]);
+    }
+    const kept = out.filter(([s0, s1]) => s1 - s0 >= 0.3);
+    if (kept.length) mouths.set(e.key, kept);
   }
   return { mouths, walls, ceilings };
 }

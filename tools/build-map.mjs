@@ -844,7 +844,7 @@ if (process.env.WIDTHS !== '0') {
     if (m.tagged || m.tunnel || m.bridge || r[2] & 2048) return;
     const ids = r[4], P = ids.map((id) => [gNodes[id * 2], gNodes[id * 2 + 1]]);
     const junction = ids.map((id, k) => k === 0 || k === ids.length - 1 || (uses.get(id) ?? 0) > 1);
-    const vals = [], near = [];
+    const vals = [], near = [], shift = [];
     let total = 0;
     for (let k = 0; k + 1 < P.length; k++) {
       const [ax, ay] = P[k], [bx, by] = P[k + 1], L = Math.hypot(bx - ax, by - ay);
@@ -855,10 +855,10 @@ if (process.env.WIDTHS !== '0') {
         total++;
         const x = ax + ux * d, y = ay + uy * d;
         const l = rayHit(x, y, -uy, ux, 300), rr = rayHit(x, y, uy, -ux, 300);
-        if (l < Infinity && rr < Infinity) { vals.push(l + rr); near.push(Math.min(l, rr)); }
+        if (l < Infinity && rr < Infinity) { vals.push(l + rr); near.push(Math.min(l, rr)); shift.push((rr - l) / 2); }
       }
     }
-    samples[i] = { vals, near, total };
+    samples[i] = { vals, near, shift, total };
   });
   // pieces of one street: same name, sharing a node
   const byNode = new Map();
@@ -980,7 +980,7 @@ if (process.env.WIDTHS !== '0') {
   // its 10 m roadway ran under the ramp's embankment): where the deck beside it has risen off the street (its mouth,
   // DECK_MOUTH), the street's centre line is moved to the middle of the room left between the deck's edge and the
   // facades on its other side, and its width becomes that room
-  const sib = { moved: 0, narrowed: [] };
+  const sib = { moved: 0, narrowed: [] }, besideDeck = new Set();
   const usesN = new Map();
   roads.forEach((r) => { for (const id of r[4]) usesN.set(id, (usesN.get(id) ?? 0) + 1); });
   const nearestOn = (x, y, ids) => {
@@ -1038,11 +1038,146 @@ if (process.env.WIDTHS !== '0') {
           room = Math.min(room, far - hwD);
         }
         for (const [u, nx, ny] of moves) { gNodes[u * 2] = Math.round(nx); gNodes[u * 2 + 1] = Math.round(ny); sib.moved++; }
+        if (moves.length) besideDeck.add(si);
         if (moves.length && room < S[1]) { sib.narrowed.push(`${names[S[3]] ?? '-'} (way ${roadWay[si]}): ${(S[1] / 10).toFixed(1)} m to ${(room / 10).toFixed(1)} m`); S[1] = Math.round(room); }
       });
     }
   });
   widthLog.besideDeck = sib;
+  // A way drawn off its street's middle (a third of the streets whose facades stood on the asphalt, 33 km of them):
+  // the roadway is drawn the same width either side of the way, so it ran to the nearer facades and left the far ones
+  // a wide pavement. Such a way is moved to the middle of its facades (each sample's offset from the middle, the
+  // median, when 70% of the samples lie off it the same way by 0.3 m or more; at most OFF_MOST), its nodes with it; a
+  // node it shares with other streets moves as all of them ask, sliding along a street that stays. Not a carriageway of
+  // a divided road (its middle is the median's), an old city's lane, a service road, a street with tram tracks within
+  // 8 m of its line (the tracks are where they are), nor anything on a deck, a bridge or in a tunnel. A moved line runs
+  // into no building and across no street it did not cross before: a street that would stays. OFF_MIDDLE=0 or PAVE=0:
+  // as before
+  const OFF_LEAST = 6, OFF_MOST = 40; // dm
+  const offLog = { ways: 0, nodes: 0, most: 0 };
+  if (PAVE_ON && process.env.OFF_MIDDLE !== '0') {
+    const tramGrid = new Map();
+    for (let t = 0; t < trams.length; t++) { const l = trams[t]; for (let k = 0; k + 1 < l.length; k += 2) { const kk = key(Math.floor(l[k] / TG), Math.floor(l[k + 1] / TG)); let g = tramGrid.get(kk); if (!g) tramGrid.set(kk, (g = [])); g.push(t * 100000 + k); } }
+    const tramNear = (ids) => {
+      for (let k = 0; k + 1 < ids.length; k++) {
+        const ax = gNodes[ids[k] * 2], ay = gNodes[ids[k] * 2 + 1], bx = gNodes[ids[k + 1] * 2], by = gNodes[ids[k + 1] * 2 + 1], ux = bx - ax, uy = by - ay, L2 = ux * ux + uy * uy || 1;
+        for (let cx = Math.floor((Math.min(ax, bx) - 80) / TG); cx <= Math.floor((Math.max(ax, bx) + 80) / TG); cx++) for (let cy = Math.floor((Math.min(ay, by) - 80) / TG); cy <= Math.floor((Math.max(ay, by) + 80) / TG); cy++) {
+          for (const code of tramGrid.get(key(cx, cy)) ?? []) {
+            const l = trams[Math.floor(code / 100000)], q = code % 100000, x = l[q], y = l[q + 1];
+            const u = Math.max(0, Math.min(1, ((x - ax) * ux + (y - ay) * uy) / L2));
+            if (Math.hypot(ax + ux * u - x, ay + uy * u - y) < 80) return true;
+          }
+        }
+      }
+      return false;
+    };
+    const want = new Float64Array(roads.length);
+    roads.forEach((r, i) => {
+      const m = roadMeta[i], sm = samples[i];
+      if (!sm || sm.shift.length < 3 || sm.shift.length < sm.total * 0.4 || m.twin || m.highway === 'service' || m.tagged || m.tunnel || m.bridge || m.raised || r[2] & (32 | 2048)) return;
+      const sorted = sm.shift.slice().sort((p, q) => p - q), med = sorted[sorted.length >> 1];
+      m.off = Math.round(med) / 10;
+      if (Math.abs(med) < OFF_LEAST) return;
+      // (41 dm: the old city's lanes, LANE_W below)
+      if ((m.w0 ?? r[1]) <= 41) { m.offWhy = 'lane'; return; }
+      if (besideDeck.has(i)) { m.offWhy = 'deck'; return; }
+      if (tramNear(r[4])) { m.offWhy = 'tram'; return; }
+      if (sm.shift.filter((d) => Math.sign(d) === Math.sign(med) && Math.abs(d) >= 3).length < sm.shift.length * 0.7) { m.offWhy = 'mixed'; return; }
+      if (Math.abs(med) > OFF_MOST) m.offWhy = 'limited';
+      want[i] = Math.sign(med) * Math.min(OFF_MOST, Math.abs(med));
+    });
+    // per node: what every street through it asks (its offset along its normal there; 0 for one that stays), solved
+    // for the least-squares move; a node on a deck, a bridge or a tunnel stays
+    const ask = new Map(), stay = new Set();
+    roads.forEach((r, i) => {
+      const ids = r[4], m = roadMeta[i], fixed = r[2] & (32 | 2048) || m.bridge || m.tunnel || m.raised;
+      for (let k = 0; k < ids.length; k++) {
+        if (fixed || lift.has(ids[k])) { stay.add(ids[k]); continue; }
+        const a = ids[Math.max(0, k - 1)], b = ids[Math.min(ids.length - 1, k + 1)];
+        let ux = gNodes[b * 2] - gNodes[a * 2], uy = gNodes[b * 2 + 1] - gNodes[a * 2 + 1];
+        const L = Math.hypot(ux, uy);
+        if (L < 1) continue;
+        ux /= L; uy /= L;
+        let e = ask.get(ids[k]);
+        if (!e) ask.set(ids[k], (e = { xx: 0, xy: 0, yy: 0, bx: 0, by: 0, any: false }));
+        // (the samples' offset runs along (uy, -ux))
+        const nx = uy, ny = -ux, d = want[i];
+        e.xx += nx * nx; e.xy += nx * ny; e.yy += ny * ny; e.bx += nx * d; e.by += ny * d;
+        if (d) e.any = true;
+      }
+    });
+    // (each node's move, as the streets through it ask; a street that wants none keeps its line across it)
+    const solve = () => {
+      const out = new Map();
+      for (const [v, e] of ask) {
+        if (!e.any || stay.has(v)) continue;
+        const eps = 0.05 * (e.xx + e.yy), a11 = e.xx + eps, a22 = e.yy + eps, det = a11 * a22 - e.xy * e.xy;
+        if (Math.abs(det) < 1e-9) continue;
+        let dx = (a22 * e.bx - e.xy * e.by) / det, dy = (a11 * e.by - e.xy * e.bx) / det;
+        const len = Math.hypot(dx, dy);
+        if (len > OFF_MOST * 1.5) { dx *= (OFF_MOST * 1.5) / len; dy *= (OFF_MOST * 1.5) / len; }
+        if (Math.hypot(dx, dy) >= 1) out.set(v, [Math.round(gNodes[v * 2] + dx), Math.round(gNodes[v * 2 + 1] + dy)]);
+      }
+      return out;
+    };
+    // (a moved line may not run into a building, nor across a street it did not cross before; a street that would is
+    // left where it is, and the moves are solved again)
+    const at = (mv, v) => mv.get(v) ?? [gNodes[v * 2], gNodes[v * 2 + 1]];
+    const crosses = (p1, p2, p3, p4) => {
+      const o = (a, b, c) => Math.sign((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]));
+      return o(p1, p2, p3) * o(p1, p2, p4) < 0 && o(p3, p4, p1) * o(p3, p4, p2) < 0;
+    };
+    const flat = []; // at-grade road pieces: a, b
+    roads.forEach((r, i) => { const m = roadMeta[i]; if (r[2] & (32 | 2048) || m.tunnel || m.bridge || m.raised) return; for (let k = 0; k + 1 < r[4].length; k++) flat.push(r[4][k], r[4][k + 1], i); });
+    const flatGrid = new Map();
+    const cellsOf = (a, b, pad, fn) => { for (let cx = Math.floor((Math.min(a[0], b[0]) - pad) / CELLW); cx <= Math.floor((Math.max(a[0], b[0]) + pad) / CELLW); cx++) for (let cy = Math.floor((Math.min(a[1], b[1]) - pad) / CELLW); cy <= Math.floor((Math.max(a[1], b[1]) + pad) / CELLW); cy++) fn(key(cx, cy)); };
+    let mv = new Map();
+    for (let round = 0; round < 4; round++) {
+      mv = solve();
+      flatGrid.clear();
+      for (let f = 0; f < flat.length; f += 3) { const a = at(mv, flat[f]), b = at(mv, flat[f + 1]); cellsOf(a, b, 0, (kk) => { let l = flatGrid.get(kk); if (!l) flatGrid.set(kk, (l = [])); l.push(f); }); }
+      const bad = new Set();
+      roads.forEach((r, i) => {
+        const ids = r[4];
+        if (!ids.some((v) => mv.has(v))) return;
+        for (let k = 0; k + 1 < ids.length && !bad.has(i); k++) {
+          const a = at(mv, ids[k]), b = at(mv, ids[k + 1]), a0 = [gNodes[ids[k] * 2], gNodes[ids[k] * 2 + 1]], b0 = [gNodes[ids[k + 1] * 2], gNodes[ids[k + 1] * 2 + 1]];
+          cellsOf(a, b, 0, (kk) => {
+            if (bad.has(i)) return;
+            for (const si of grid.get(kk) ?? []) if (crosses(a, b, [segs[si], segs[si + 1]], [segs[si + 2], segs[si + 3]]) && !crosses(a0, b0, [segs[si], segs[si + 1]], [segs[si + 2], segs[si + 3]])) { bad.add(i); return; }
+            for (const f of flatGrid.get(kk) ?? []) {
+              const u = flat[f], w = flat[f + 1];
+              if (u === ids[k] || u === ids[k + 1] || w === ids[k] || w === ids[k + 1]) continue;
+              if (crosses(a, b, at(mv, u), at(mv, w)) && !crosses(a0, b0, [gNodes[u * 2], gNodes[u * 2 + 1]], [gNodes[w * 2], gNodes[w * 2 + 1]])) { bad.add(i); return; }
+            }
+          });
+        }
+      });
+      if (!bad.size) break;
+      // (a street that wanted to move stays; one that was only dragged by a shared node holds its nodes)
+      for (const i of bad) { if (want[i]) { want[i] = 0; roadMeta[i].offWhy = 'refused'; offLog.refused = (offLog.refused ?? 0) + 1; } else for (const v of roads[i][4]) stay.add(v); }
+      for (const e of ask.values()) { e.xx = e.xy = e.yy = e.bx = e.by = 0; e.any = false; }
+      roads.forEach((r, i) => {
+        const ids = r[4];
+        for (let k = 0; k < ids.length; k++) {
+          const e = ask.get(ids[k]);
+          if (!e) continue;
+          const a = ids[Math.max(0, k - 1)], b = ids[Math.min(ids.length - 1, k + 1)];
+          let ux = gNodes[b * 2] - gNodes[a * 2], uy = gNodes[b * 2 + 1] - gNodes[a * 2 + 1];
+          const L = Math.hypot(ux, uy);
+          if (L < 1) continue;
+          ux /= L; uy /= L;
+          const nx = uy, ny = -ux, d = want[i];
+          e.xx += nx * nx; e.xy += nx * ny; e.yy += ny * ny; e.bx += nx * d; e.by += ny * d;
+          if (d) e.any = true;
+        }
+      });
+    }
+    const moved = new Set();
+    for (const [v, [x, y]] of mv) { offLog.most = Math.max(offLog.most, Math.round(Math.hypot(x - gNodes[v * 2], y - gNodes[v * 2 + 1])) / 10); gNodes[v * 2] = x; gNodes[v * 2 + 1] = y; moved.add(v); }
+    offLog.ways = want.filter((d) => d !== 0).length; offLog.nodes = moved.size;
+  }
+  widthLog.offMiddle = offLog;
 }
 console.log('street widths:', JSON.stringify(widthLog));
 
@@ -1930,7 +2065,7 @@ const out = {
 mkdirSync('public/data', { recursive: true });
 const s = JSON.stringify(out);
 writeFileSync(OUT, s);
-if (process.env.WIDTH_REPORT) writeFileSync(process.env.WIDTH_REPORT, JSON.stringify(roads.map(([cls, w, f, n, ids], i) => ({ road: i, way: roadWay[i], name: names[n] ?? null, cls, highway: roadMeta[i].highway, w: w / 10, lanes: roadMeta[i].lanes, sidewalk: roadMeta[i].sidewalk, flags: f, ...(widthHow[i] ?? { how: 'kept' }) }))));
+if (process.env.WIDTH_REPORT) writeFileSync(process.env.WIDTH_REPORT, JSON.stringify(roads.map(([cls, w, f, n, ids], i) => ({ road: i, way: roadWay[i], name: names[n] ?? null, cls, highway: roadMeta[i].highway, w: w / 10, lanes: roadMeta[i].lanes, sidewalk: roadMeta[i].sidewalk, flags: f, off: roadMeta[i].off, offWhy: roadMeta[i].offWhy ?? (roadMeta[i].off !== undefined && Math.abs(roadMeta[i].off) >= 0.6 ? 'moved' : undefined), ...(widthHow[i] ?? { how: 'kept' }) }))));
 console.log({
   buildings: buildings.length, hiddenOutlines, parts: parts.length, roads: roads.length, graphNodes: gNodes.length / 2,
   signals: furniture.signals.length, stopSigns: furniture.stops.length, giveWays: furniture.giveWays.length, crossings: furniture.crossings.length / 2, busStops: furniture.busStops.length / 2,

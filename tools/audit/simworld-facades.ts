@@ -18,7 +18,7 @@ import { parkingSpots } from '../../src/sim/parking';
 import { st, save, fmt, roadName } from './simworld-lib';
 
 const TAG = process.env.TAG ?? 'now', PAVE = Number(process.env.PAVE ?? 1.0), NONE = 0.6, STEP = 2, CLEAR = 8;
-type How = { how: string; w: number; lanes: number; sidewalk: string; corridor?: number; near?: number; side?: number; sw?: number; w0?: number; highway: string };
+type How = { how: string; w: number; lanes: number; sidewalk: string; corridor?: number; near?: number; side?: number; sw?: number; w0?: number; offWhy?: string; highway: string };
 const report: How[] | null = process.env.REPORT ? JSON.parse(readFileSync(process.env.REPORT, 'utf8')) : null;
 const fp = new Footprints(city.buildings);
 const deg = new Uint16Array(st.count);
@@ -43,7 +43,7 @@ const family = (r: number, a: number, b: number) => {
     if (w > room + 0.3) return 'floor over the corridor (lanes x 3 m or 3 m)';
     if (w >= 23.9) return 'the 24 m cap';
     // (the nearer facade, by the same 40th percentile, well inside half the corridor: the way is drawn off the middle)
-    if (h.near !== undefined && h.near < (h.corridor ?? 0) / 2 - 0.5) return 'measured, the way off its street\'s middle';
+    if (h.near !== undefined && h.near < (h.corridor ?? 0) / 2 - 0.5) return `measured, the way off its street's middle${h.offWhy ? ` (${h.offWhy})` : ''}`;
     return 'measured (facades closer here than the street at large)';
   }
   return h.how;

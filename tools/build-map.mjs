@@ -770,6 +770,8 @@ const toPolygons = (paths) => {
 // the pavements (see below). Streets without facades close on both sides (boulevards, parks, squares) keep the old
 // value, and so do ways with a width tag, service roads, tunnels and bridges. WIDTHS=0: as before.
 const widthLog = { measured: 0, kept: 0, tagged: 0, narrower: 0, wider: 0 };
+// (how each road's width came about, for WIDTH_REPORT=<file>: a list by road, written with the map)
+const widthHow = [];
 if (process.env.WIDTHS !== '0') {
   const CELLW = 200; // dm
   const grid = new Map();
@@ -857,11 +859,11 @@ if (process.env.WIDTHS !== '0') {
   });
   roads.forEach((r, i) => {
     const m = roadMeta[i];
-    if (m.tagged) { widthLog.tagged++; return; }
-    if (!samples[i]) { widthLog.kept++; return; }
+    if (m.tagged) { widthLog.tagged++; widthHow[i] = { how: 'tagged' }; return; }
+    if (!samples[i]) { widthLog.kept++; widthHow[i] = { how: m.tunnel ? 'tunnel' : m.bridge || r[2] & 2048 ? 'bridge' : m.highway === 'service' ? 'service' : 'kept' }; return; }
     let { vals, total } = samples[i];
     if ((vals.length < 2 || vals.length < total * 0.4) && street[i] >= 0) ({ vals, total } = pooled.get(street[i]));
-    if (vals.length < 2 || vals.length < total * 0.4) { widthLog.kept++; return; }
+    if (vals.length < 2 || vals.length < total * 0.4) { widthLog.kept++; widthHow[i] = { how: 'unmeasured', got: vals.length, of: total }; return; }
     // (the 40th percentile: a facade set back behind a forecourt or a gap opening onto a square makes a few
     // samples far too wide, never too narrow)
     vals = vals.slice().sort((p, q) => p - q);
@@ -876,6 +878,7 @@ if (process.env.WIDTHS !== '0') {
     if (w < was - 0.5) widthLog.narrower++; else if (w > was + 0.5) widthLog.wider++;
     r[1] = Math.round(w * 10);
     widthLog.measured++;
+    widthHow[i] = { how: 'measured', corridor: Math.round(corridor * 10) / 10, side: Math.round(side * 10) / 10, sw };
   });
   // A street that leaves a deck's foot beside it (Via Maurizio Quadrio beside the Cavalcavia Bussa's west ramp: OSM
   // draws the two from one node, 1 to 6 m apart, and the facades measured across the street stood beyond the ramp, so
@@ -1687,6 +1690,7 @@ const out = {
 mkdirSync('public/data', { recursive: true });
 const s = JSON.stringify(out);
 writeFileSync(OUT, s);
+if (process.env.WIDTH_REPORT) writeFileSync(process.env.WIDTH_REPORT, JSON.stringify(roads.map(([cls, w, f, n, ids], i) => ({ road: i, way: roadWay[i], name: names[n] ?? null, cls, highway: roadMeta[i].highway, w: w / 10, lanes: roadMeta[i].lanes, sidewalk: roadMeta[i].sidewalk, flags: f, ...(widthHow[i] ?? { how: 'kept' }) }))));
 console.log({
   buildings: buildings.length, hiddenOutlines, parts: parts.length, roads: roads.length, graphNodes: gNodes.length / 2,
   signals: furniture.signals.length, stopSigns: furniture.stops.length, giveWays: furniture.giveWays.length, crossings: furniture.crossings.length / 2, busStops: furniture.busStops.length / 2,

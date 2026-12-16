@@ -7,6 +7,8 @@ import type { Ground } from './carPhysics';
 
 /** the pavement over the roadway (m): the drawn kerb's height */
 export const KERB_H = 0.15;
+/** the most a kerb's edge pushes a tyre back across it, per newton of its load (the sidewall and the edge give) */
+export const KERB_PUSH = 1;
 const CELL = 8;
 
 export class DriveGround implements Ground {
@@ -114,8 +116,9 @@ export class DriveGround implements Ground {
     const lift = KERB_H - (r - Math.sqrt(r * r - s * s));
     if (lift <= 0) { out.h = this.base; return; }
     out.h = this.base + lift;
-    // the arris pushes back across the kerb, by the slope of the contact (per newton of load)
+    // the arris pushes back across the kerb, by the slope of the contact (per newton of load); the tyre's sidewall
+    // and the stone's rounded edge give, so never more than as steep as a 45-degree face (KERB_PUSH)
     const push = s / Math.sqrt(Math.max(1e-4, r * r - s * s));
-    out.nx = -k.nx * Math.min(push, 3); out.ny = -k.ny * Math.min(push, 3);
+    out.nx = -k.nx * Math.min(push, KERB_PUSH); out.ny = -k.ny * Math.min(push, KERB_PUSH);
   }
 }

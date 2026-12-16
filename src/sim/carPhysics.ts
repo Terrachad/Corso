@@ -53,22 +53,23 @@ const DRAWN = { wheelbase: 2.225, trackF: 1.698, trackR: 1.71, radiusF: 0.338, r
 
 /**
  * The car on screen: a wide-bodied Fiat 500 restomod ("Outlaw") with a rear-mounted 1.4 litre four of about 100 PS,
- * a five-speed box and sticky 195 street tyres (about 1 g on its own). 760 kg with its driver, 62 % on the rear
- * wheels; the roll stiffness split 5:3 front to rear, so it holds a line and still turns in on a lift.
+ * a five-speed box and sticky 195 street tyres, wider at the back (about 1 g on its own). 760 kg with its driver,
+ * 62 % on the rear wheels, lowered (centre of mass 0.42 m); the roll stiffness split 5:3 front to rear; the brakes
+ * biased to the front and the engine's braking mild, so a lift or a stab of the brake tightens the line, not the rear.
  */
 const OUTLAW: CarSpec = {
   name: 'Outlaw',
-  mass: 760, rearShare: 0.62, cgHeight: 0.5,
+  mass: 760, rearShare: 0.62, cgHeight: 0.42,
   izz: 760, ixx: 260, iyy: 780,
   ...DRAWN, tyreW: 0.2, wheelI: 0.9,
   springF: 17000, springR: 26000, bumpF: 1500, bumpR: 1900, reboundF: 2300, reboundR: 2900,
   arbF: 5000, arbR: 3000, travelUp: 0.09, travelDown: 0.08,
-  muF: 1.15, muR: 1.2, loadSens: 0.12, slipPeak: 0.1, anglePeak: 0.13, anglePeakR: 0.13, relaxX: 0.25, relaxY: 0.35,
+  muF: 1.15, muR: 1.3, loadSens: 0.12, slipPeak: 0.1, anglePeak: 0.13, anglePeakR: 0.13, relaxX: 0.25, relaxY: 0.35,
   torque: [70, 98, 112, 122, 128, 130, 126, 116, 100],
-  idle: 900, redline: 6900, limiter: 7100, engineI: 0.12, engineBrake: 30,
+  idle: 900, redline: 6900, limiter: 7100, engineI: 0.12, engineBrake: 15,
   gears: [3.55, 2.24, 1.52, 1.16, 0.95], reverse: 3.4, final: 4.6, eff: 0.9, shiftTime: 0.18, upRpm: 6600, downRpm: 2300,
   lsd: 0,
-  brakeF: 600, brakeR: 420, handbrake: 1400,
+  brakeF: 650, brakeR: 300, handbrake: 1400,
   lock: 0.6, rackSpeed: 1.8, casterTrail: 0.05, tyreTrail: 0.045, centring: 120, feel: 0.85, keyGas: 0.25, keyBrake: 0.15, keyCentre: true, feelWind: 0,
   cda: 0.55, rolling: 0.014,
   abs: false, tcs: false, esc: false, speedLock: false,

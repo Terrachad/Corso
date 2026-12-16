@@ -1051,7 +1051,8 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
       // (the springs lean the whole car about 2.4 degrees a g; the body on its wheels leans as much again, so a turn
       // and a stop read from behind: out of a turn, nose down braking, squatting as it pulls)
       const kk = world.manual.car;
-      poseBody(hero, BODY_PITCH * (kk.ax / 9.81), -BODY_ROLL * (kk.ay / 9.81), 0);
+      const gx = Math.max(-1.2, Math.min(1.2, kk.ax / 9.81)), gy = Math.max(-1.2, Math.min(1.2, kk.ay / 9.81));
+      poseBody(hero, BODY_PITCH * gx, -BODY_ROLL * gy, 0);
       skids.update(world.manual.car);
       const k = world.manual.car;
       return finishCars(P[0], P[1], k.heading, P[2], alpha);

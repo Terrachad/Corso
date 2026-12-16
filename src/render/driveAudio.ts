@@ -41,6 +41,8 @@ export class DriveAudio {
     const tap = ctx.createMediaStreamDestination();
     comp.connect(tap);
     this.stream = tap.stream;
+    this.analyser = ctx.createAnalyser(); this.analyser.fftSize = 8192;
+    comp.connect(this.analyser);
     // white noise, looped, for the roar, the tyres, the road and the wind
     const noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate), nd = noise.getChannelData(0);
     for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
@@ -85,6 +87,21 @@ export class DriveAudio {
   }
 
   stop() { if (this.ctx && this.ctx.state === 'running') void this.ctx.suspend(); }
+
+  private analyser: AnalyserNode | null = null;
+  /** (checks) the strongest frequency under 600 Hz now (Hz), the loudest sample (1 is full scale) and the level (rms) */
+  listen() {
+    const a = this.analyser, ctx = this.ctx;
+    if (!a || !ctx) return null;
+    const f = new Float32Array(a.frequencyBinCount), w = new Float32Array(a.fftSize);
+    a.getFloatFrequencyData(f); a.getFloatTimeDomainData(w);
+    let best = -Infinity, at = 0;
+    const hz = ctx.sampleRate / a.fftSize;
+    for (let i = 2; i * hz < 600; i++) if (f[i] > best) { best = f[i]; at = i * hz; }
+    let peak = 0, sum = 0;
+    for (const v of w) { peak = Math.max(peak, Math.abs(v)); sum += v * v; }
+    return { hz: Math.round(at), peak: Math.round(peak * 1000) / 1000, rms: Math.round(Math.sqrt(sum / w.length) * 1000) / 1000, state: ctx.state };
+  }
 
   /** Each frame in Drive: the car as it is, the strongest hit (m/s) and jolt this frame. */
   update(car: Car, hit: number, jolt: number) {

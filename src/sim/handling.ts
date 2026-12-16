@@ -72,6 +72,9 @@ export class HandDrive {
     this.wx = c.x; this.wy = c.y; this.wh = c.h;
   }
 
+  /** After the car was set down by hand (a review helper): no jump drawn from where it stood. */
+  settle() { this.snap(this.cur); this.prev.set(this.cur); this.alpha = 1; this.acc = 0; }
+
   /** the road's height under the agent (a deck, a ramp) */
   private baseZ(a: Driven) { const r = a.route; return r && a.progress !== undefined ? r.zAt(Math.max(0, Math.min(r.length, a.progress))) : 0; }
 

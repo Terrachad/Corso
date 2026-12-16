@@ -11,6 +11,7 @@ import type { CityFile } from './data';
 import { replacedBuildings, sempioneSites, PAVILION_ROOF, type Sempione } from './landmarkSites';
 import { F32, U8, U32, rand, hex, offsetRing, signedArea, ringsTangle, pushUp, type Ring } from './geomUtil';
 import { BAY, planFacade, wallSalt, openingAt, AWNINGS, type FacadePlan } from './facadeRules';
+import { pavedKiosks, ISLAND_TOP } from './placement';
 
 export interface NextChunk {
   position: Float32Array; normal: Float32Array; color: Uint8Array;
@@ -65,8 +66,11 @@ const M_W = 1.5, M_PITCH = 2.5;
 /** the Duomo's heights: the outer aisles (its outline), the inner aisles, the nave's walls, the nave's ridge */
 const CATH_H = [26, 35, 43, 48];
 /** Porta Sempione: the arch's marble, the toll houses' pavilions' stone, their pyramids' height and copper */
+const PLINTH_STONE: [number, number, number] = [176, 166, 150];
 const ARCH_STONE: [number, number, number] = [234, 228, 214], PAVILION_STONE: [number, number, number] = [230, 220, 200];
 const COPPER_GREEN: [number, number, number] = [92, 108, 96];
+/** a road island's top, in the tone of the pavements' poured asphalt (src/render/cityNext.ts) */
+const ISLAND_PAVE: [number, number, number] = [128, 123, 116];
 
 interface Prep {
   bi: number; h: number; mh: number; kind: number; flags: number;
@@ -574,7 +578,7 @@ class Sites {
     // (the Castello's own walls end in a corbel table and merlons: its brick curtain walls and its two round towers of
     // grey stone, which stood as pale silos under a cone)
     const castello = fortress && !low && this.castle.some((q) => this.within(q, rings[0].x[0], rings[0].z[0], 45));
-    const corniceH = sem?.kind === 'portico' ? CORNICE_H : station === 1 || tall || h < 6 ? 0 : castello ? CORBEL_H : CORNICE_H;
+    const corniceH = station === 1 || tall || h < 6 ? 0 : castello ? CORBEL_H : CORNICE_H;
     const wallTop = h - corniceH;
     return {
       bi, h, mh, kind, flags, wall, style, rings, signs, corniceH, wallTop,
@@ -582,7 +586,7 @@ class Sites {
       // (a church given a red wall by the map is brick like a fortress)
       crenel: castello,
       station, stationRow: stn ? stn.row : -1, cathedral, monument, sempione: sem,
-      bare: greyFort ? (castello ? 4 : 2) : fortress || (sacred && wall[0] > wall[2] * 1.5 && wall[1] < wall[0] * 0.72) ? 1 : sem?.kind === 'portico' ? 4 : sacred || monument || sem ? 2 : 3,
+      bare: greyFort ? (castello ? 4 : 2) : fortress || (sacred && wall[0] > wall[2] * 1.5 && wall[1] < wall[0] * 0.72) ? 1 : sacred || monument || sem ? 2 : 3,
     };
   }
 }
@@ -736,6 +740,7 @@ function runOffsets(r: Ring, sign: number): Float64Array {
 /** `chunk`: the side of a cell of house blocks (m). `occluders`: every wall that stands on the ground, as drawn (ax, az, bx, bz, top). */
 export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK): { chunks: NextChunk[]; tris: number; pitched: number; cells: string[]; occluders: Float32Array } {
   const S = sitesOf(f);
+  const kiosks = pavedKiosks(f);
   const occ = new F32();
   type Acc = { p: F32; nrm: F32; col: U8; fac: F32; f2: F32; idx: U32; minX: number; maxX: number; minZ: number; maxZ: number };
   const acc = new Map<string, Acc>();
@@ -743,9 +748,12 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK): {
 
   for (const site of S.list) {
     const P = S.prep(site);
-    if (!P || P.sempione?.kind === 'statue') continue;
+    // (a statue on the arch is the arch's own; a toll house's outline is the ground its pavilion stands on: its podium
+    // is the pavilion's, drawn below)
+    if (!P || P.sempione?.kind === 'statue' || P.sempione?.kind === 'plinth') continue;
     const { bi, h, mh, rings, signs, wall, style, corniceH, wallTop, plan } = P;
     const x0 = rings[0].x[0], z0 = rings[0].z[0];
+    const hole = kiosks.get(bi);
     // (a station with a name carries its lettering in the relief, and nothing else)
     if (!P.canopy && !P.spire && style !== 30 && (style !== 3 || (P.station === 1 && P.stationRow >= 0))) {
       const ck = `${Math.floor(x0 / DETAIL_CELL)},${Math.floor(z0 / DETAIL_CELL)}`;
@@ -782,6 +790,17 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK): {
       tris++;
     };
     const Z4 = [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]];
+
+    // a kiosk the roadway was paved round (src/city/placement.ts, rule 4) stands on an island: the hole the asphalt
+    // keeps for it, drawn in the pavements' poured asphalt a centimetre over the street's own kerb round it
+    if (hole) {
+      const flat: number[] = [];
+      for (let k = 0; k < hole.x.length; k++) flat.push(hole.x[k], hole.z[k]);
+      const tri = earcut(flat, [], 2), base = A.p.n / 3;
+      for (let k = 0; k < hole.x.length; k++) v(hole.x[k], ISLAND_TOP, hole.z[k], 0, 1, 0, ISLAND_PAVE, hole.x[k], hole.z[k], 0, 22);
+      pushUp(A.idx, tri, flat, base);
+      tris += tri.length / 3;
+    }
 
     const sem = P.sempione;
     if (sem && sem.kind === 'arch') {
@@ -1192,15 +1211,35 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK): {
       band(ux, uz, vx * K.vc, vz * K.vc, K.nave[0], K.nave[1], 8.5, H2, H3, HR, K.hiFront ? 1 : -1);
       band(vx, vz, ux * K.ut, uz * K.ut, K.tInner[0], K.tInner[1], 17, H1, H2, H2);
       band(vx, vz, ux * K.ut, uz * K.ut, K.tNave[0], K.tNave[1], 8.5, H2, H3, HR);
-      // a pinnacle: a square shaft of white marble and its spire
+      // a pinnacle (a guglia): a slender square shaft, a gablet over each face, a needle of a spire with crockets up
+      // its four arrises at three heights, and a statue on its tip. (They stood as square shafts under one pyramid,
+      // long white blades.) About 50 triangles each
+      const Z3 = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
       const pin = (x: number, z: number, y: number, hw: number, shaft: number, tip: number) => {
-        const c = [[-hw, -hw], [hw, -hw], [hw, hw], [-hw, hw]];
+        const c = [[-hw, -hw], [hw, -hw], [hw, hw], [-hw, hw]], top = y + shaft, gab = hw * 1.6, apex = top + tip, sw = hw * 0.62;
         for (let q = 0; q < 4; q++) {
           const [ax, az] = c[q], [bx, bz] = c[(q + 1) % 4], nx = Math.sign(ax + bx), nz = Math.sign(az + bz);
-          quad([[x + ax, y, z + az], [x + bx, y, z + bz], [x + bx, y + shaft, z + bz], [x + ax, y + shaft, z + az]], [nx, 0, nz], marble, Z4, 30);
-          const l = Math.hypot(tip, hw);
-          tri3([[x + ax, y + shaft, z + az], [x + bx, y + shaft, z + bz], [x, y + shaft + tip, z]], [(nx * tip) / l, hw / l, (nz * tip) / l], marble, [[0, 0, 0], [0, 0, 0], [0, 0, 0]], 30);
+          quad([[x + ax, y, z + az], [x + bx, y, z + bz], [x + bx, top, z + bz], [x + ax, top, z + az]], [nx, 0, nz], marble, Z4, 30);
+          // the gablet, its peak over the face's middle
+          tri3([[x + ax, top, z + az], [x + bx, top, z + bz], [x + (ax + bx) / 2, top + gab, z + (az + bz) / 2]], [nx, 0, nz], marble, Z3, 30);
+          // the needle, from a square of its own a little within the shaft's
+          const sa = [ax * 0.62, az * 0.62], sb = [bx * 0.62, bz * 0.62], l = Math.hypot(tip, sw);
+          tri3([[x + sa[0], top, z + sa[1]], [x + sb[0], top, z + sb[1]], [x, apex, z]], [(nx * tip) / l, sw / l, (nz * tip) / l], marble, Z3, 30);
+          // crockets: a small leaf standing out from the arris at the needle's corner, at a quarter, a half and three quarters up
+          for (const f of [0.25, 0.5, 0.75]) {
+            const cy = top + tip * f, cr = sw * (1 - f), ox = Math.sign(ax), oz = Math.sign(az), r = 0.22 + 0.25 * (1 - f);
+            const px = x + ox * cr, pz = z + oz * cr;
+            const leaf = [[px, cy - 0.25, pz], [px + ox * r * 0.7, cy + 0.15, pz + oz * r * 0.7], [px, cy + 0.35, pz]];
+            for (const sg of [1, -1]) tri3(leaf, [(-oz * sg) / Math.SQRT2, 0, (ox * sg) / Math.SQRT2], marble, Z3, 30);
+          }
         }
+        // the statue on its tip: a figure on a small plinth
+        const fh = Math.max(0.9, tip * 0.22), fw = Math.max(0.14, hw * 0.4);
+        for (let q = 0; q < 4; q++) {
+          const [ax, az] = c[q], [bx, bz] = c[(q + 1) % 4], nx = Math.sign(ax + bx), nz = Math.sign(az + bz), k = fw / hw;
+          quad([[x + ax * k, apex - 0.2, z + az * k], [x + bx * k, apex - 0.2, z + bz * k], [x + bx * k, apex + fh, z + bz * k], [x + ax * k, apex + fh, z + az * k]], [nx, 0, nz], marble, Z4, 30);
+        }
+        quad([[x - fw, apex + fh, z - fw], [x + fw, apex + fh, z - fw], [x + fw, apex + fh, z + fw], [x - fw, apex + fh, z + fw]], [0, 1, 0], marble, Z4, 22);
       };
       // along the outer walls, every 9.4 m round the outline, 0.9 m in
       {
@@ -1215,7 +1254,7 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK): {
           while (at0 + l < c && k < n - 1) { at0 += l; k++; l = Math.hypot(rr.x[(k + 1) % n] - rr.x[k], rr.z[(k + 1) % n] - rr.z[k]); }
           if (l < 0.05) continue;
           const tx = (rr.x[(k + 1) % n] - rr.x[k]) / l, tz = (rr.z[(k + 1) % n] - rr.z[k]) / l, u = c - at0;
-          pin(rr.x[k] + tx * u - sign * tz * 1.1, rr.z[k] + tz * u + sign * tx * 1.1, h, 0.5, 8, 4.5);
+          pin(rr.x[k] + tx * u - sign * tz * 1.1, rr.z[k] + tz * u + sign * tx * 1.1, h, 0.38, 7, 6);
         }
       }
       // on the steps' edges, every 9.4 m; on the front, at the steps' ends, taller
@@ -1224,17 +1263,17 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK): {
         const wx = -lz, wz = lx, count = Math.max(1, Math.round((s1 - s0) / 9.4));
         for (const sg of [-1, 1]) for (let m = 0; m <= count; m++) {
           const sv = s0 + ((s1 - s0) * m) / count, t = sg * (w - 1), tall = (front > 0 && m === count) || (front < 0 && m === 0);
-          pin(cx + lx * sv + wx * t, cz + lz * sv + wz * t, y, tall ? 0.55 : 0.45, tall ? 11 : 7, tall ? 5 : 4);
+          pin(cx + lx * sv + wx * t, cz + lz * sv + wz * t, y, tall ? 0.42 : 0.34, tall ? 9 : 6, tall ? 7 : 5);
         }
       };
       edge(ux, uz, vx * K.vc, vz * K.vc, K.inner[0], K.inner[1], 17, H2, K.hiFront ? 1 : -1);
       edge(vx, vz, ux * K.ut, uz * K.ut, K.tInner[0], K.tInner[1], 17, H2, 0);
       // the front's two tallest, where the nave's walls meet it
       const fs0 = K.hiFront ? K.nave[1] : K.nave[0];
-      for (const sg of [-1, 1]) pin(ux * fs0 + vx * (K.vc + sg * 7.8), uz * fs0 + vz * (K.vc + sg * 7.8), H3, 0.55, 11, 5);
+      for (const sg of [-1, 1]) pin(ux * fs0 + vx * (K.vc + sg * 7.8), uz * fs0 + vz * (K.vc + sg * 7.8), H3, 0.45, 9, 8);
       // and on its outer piers, over the aisles
       const fin = K.front - (K.hiFront ? 1.2 : -1.2);
-      for (const sg of [-1, 1]) pin(ux * fin + vx * (K.vc + sg * 30.35), uz * fin + vz * (K.vc + sg * 30.35), h, 0.6, 10, 4.5);
+      for (const sg of [-1, 1]) pin(ux * fin + vx * (K.vc + sg * 30.35), uz * fin + vz * (K.vc + sg * 30.35), h, 0.45, 9, 7);
     }
 
     // ---- a station's canopy, where it has none of its own: a white concrete slab 4.5 m deep over the middle of its
@@ -1265,6 +1304,28 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK): {
       for (let k = 0, n = rr.x.length; k < n; k++) { const j = (k + 1) % n; perim += Math.hypot(rr.x[j] - rr.x[k], rr.z[j] - rr.z[k]); }
     }
     const thickness = (2 * area) / Math.max(perim, 1);
+    if (P.sempione?.kind === 'pavilion') {
+      // its podium: two steps of grey stone round it, 0.4 m each, 1.6 and 0.9 m out (the outline round it, a 24 m
+      // square, drawn as a block of its own had stood as a white platform)
+      for (const [off, top] of [[1.6, 0.4], [0.9, 0.8]]) {
+        const pr = offsetRing(rings[0], signs[0], off), n = pr.x.length, flat: number[] = [];
+        g0 = plan.seedRow + 64 * 4; g3 = 1;
+        let along = 0;
+        for (let k = 0; k < n; k++) {
+          const j = (k + 1) % n, ex = pr.x[j] - pr.x[k], ez = pr.z[j] - pr.z[k], l = Math.hypot(ex, ez);
+          if (l < 0.05) continue;
+          quad([[pr.x[k], 0, pr.z[k]], [pr.x[j], 0, pr.z[j]], [pr.x[j], top, pr.z[j]], [pr.x[k], top, pr.z[k]]], [(signs[0] * ez) / l, 0, (-signs[0] * ex) / l], PLINTH_STONE,
+            [[along, 0, top], [along + l, 0, top], [along + l, top, top], [along, top, top]], 30);
+          along += l;
+          flat.push(pr.x[k], pr.z[k]);
+        }
+        g0 = g3 = 0;
+        const tri = earcut(flat, [], 2), base = A.p.n / 3;
+        for (let k = 0; k < flat.length / 2; k++) v(flat[k * 2], top, flat[k * 2 + 1], 0, 1, 0, PLINTH_STONE, flat[k * 2], flat[k * 2 + 1], 0, 22);
+        pushUp(A.idx, tri, flat, base);
+        tris += tri.length / 3;
+      }
+    }
     if (P.spire || P.sempione?.kind === 'pavilion') {
       const apex = P.spire ? h + Math.min(14, Math.max(2.5, Math.sqrt(area) * 1.7)) : h + PAVILION_ROOF;
       const roofCol = P.spire ? LANDMARK_WALL : COPPER_GREEN, roofStyle = P.spire ? 30 : 23;
@@ -1376,9 +1437,9 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK): {
       pushUp(A.idx, tri, flat, base);
       tris += tri.length / 3;
       // ---- what stands on a flat roof of 250 m2 and more (it read from above as a plain slab): the parapet's coping, a
-      // band of pale stone 0.4 m wide along every edge of 4 m and more that has no neighbour's roof against it; a stair
-      // and lift housing in the house's own render; on 700 m2 and more, a machinery box. (About 60,000 triangles in all,
-      // a sixteenth of the houses'.) Each set square to the roof's longest edge,
+      // band of pale stone 0.4 m wide along every edge of 4 m and more that has no neighbour's roof against it; stair
+      // and lift housings in the house's own render, one for every 1,200 m2 of roof; machinery boxes, one for every
+      // 700 m2. About 85,000 triangles in all, a twelfth of the houses'. Each set square to the roof's longest edge,
       // where the roof is clear for it (1 m from every edge, apart from each other)
       if (area >= 250 && !P.cathedral && !P.sempione && !P.monument && !P.station && !P.sacred && !P.crenel) {
         const y = h + 0.05;
@@ -1407,12 +1468,27 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK): {
           }
           return true;
         };
-        // (candidate places: the roof's triangles' centres, the largest first, a seeded shuffle among them)
+        // (candidate places: a grid of points 7 m apart on the roof, set square to it, and its triangles' centres, in a
+        // seeded order. The centres alone gave a plain rectangle two places, and a big roof one housing)
         const cand: [number, number, number][] = [];
-        for (let k = 0; k < tri.length; k += 3) {
-          const a = tri[k] * 2, b = tri[k + 1] * 2, c = tri[k + 2] * 2;
-          const ta = Math.abs((flat[b] - flat[a]) * (flat[c + 1] - flat[a + 1]) - (flat[c] - flat[a]) * (flat[b + 1] - flat[a + 1])) / 2;
-          if (ta > 6) cand.push([(flat[a] + flat[b] + flat[c]) / 3, (flat[a + 1] + flat[b + 1] + flat[c + 1]) / 3, ta * (0.6 + 0.8 * rand(bi * 17 + k))]);
+        {
+          let a0 = Infinity, a1 = -Infinity, b0 = Infinity, b1 = -Infinity;
+          for (let k = 0; k < o.x.length; k++) { const a = o.x[k] * ux + o.z[k] * uz, b = -o.x[k] * uz + o.z[k] * ux; a0 = Math.min(a0, a); a1 = Math.max(a1, a); b0 = Math.min(b0, b); b1 = Math.max(b1, b); }
+          const inside = (x: number, z: number) => {
+            let n = 0;
+            for (const rr of rings) for (let k = 0, j = rr.x.length - 1; k < rr.x.length; j = k++) if ((rr.z[k] > z) !== (rr.z[j] > z) && x < ((rr.x[j] - rr.x[k]) * (z - rr.z[k])) / (rr.z[j] - rr.z[k]) + rr.x[k]) n++;
+            return (n & 1) === 1;
+          };
+          let q = 0;
+          for (let a = a0 + 3.5; a < a1; a += 7) for (let b = b0 + 3.5; b < b1; b += 7) {
+            const x = ux * a - uz * b, z = uz * a + ux * b;
+            if (inside(x, z)) cand.push([x, z, rand(bi * 17 + q++)]);
+          }
+          // (and the triangles' centres, for a narrow roof the grid misses)
+          for (let k = 0; k < tri.length; k += 3) {
+            const i0 = tri[k] * 2, i1 = tri[k + 1] * 2, i2 = tri[k + 2] * 2;
+            cand.push([(flat[i0] + flat[i1] + flat[i2]) / 3, (flat[i0 + 1] + flat[i1 + 1] + flat[i2 + 1]) / 3, rand(bi * 17 + q++)]);
+          }
         }
         cand.sort((p, q) => q[2] - p[2]);
         const placed: [number, number, number][] = [];
@@ -1434,9 +1510,13 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK): {
             return;
           }
         };
-        const r1 = rand(bi * 23 + 5);
-        stand(1.6 + r1, 2.0 + r1 * 0.8, 2.7, wall, FLAT_ROOFS[Math.floor(rand(bi + 31) * FLAT_ROOFS.length)], 30);
-        if (area >= 700) stand(0.7, 0.45, 1.1, [118, 116, 112], [96, 94, 92], 23);
+        // (a housing for every 1,200 m2 of roof, up to four; a machinery box for every 700 m2, up to five)
+        const top = FLAT_ROOFS[Math.floor(rand(bi + 31) * FLAT_ROOFS.length)];
+        for (let m = 0, n = Math.min(4, 1 + Math.floor(area / 1200)); m < n; m++) {
+          const r1 = rand(bi * 23 + 5 + m * 7);
+          stand(1.6 + r1, 2.0 + r1 * 0.8, 2.7, wall, top, 30);
+        }
+        for (let m = 0, n = Math.min(5, Math.floor(area / 700)); m < n; m++) stand(0.8, 0.5, 1.2, [118, 116, 112], [96, 94, 92], 23);
       }
     }
   }

@@ -45,6 +45,10 @@ const MAXG = 6;
 const CROSS_COS = Math.SQRT1_2;
 /** a tram runs along an approach when their bearings lie within 35 degrees of each other or of opposite ways */
 const ALONG_COS = 0.82;
+/** CYCLE_SHARE=0: every group's green may run to maxGreen however many groups a controller has (see update) */
+const CYCLE_SHARE = SENV.CYCLE_SHARE !== '0';
+/** the longest red (s) a controller with three or four groups of cars aims at (see update) */
+const RED_MOST = 60;
 /** SQUARES=0: no lights added at the tram squares (see lightTramSquares) */
 const SQUARES = SENV.SQUARES !== '0';
 /** SIG_FIXED=1: every light on the old fixed cycle (green 13 s, amber 3 s, all-red 1.5 s, no detectors) */
@@ -383,7 +387,13 @@ export class Signals {
         const used = this.waiting[base + g] > 0 || this.arriving[base + g] > 0;
         // (a trams' own green, once its tram has gone over its line, is used by nobody)
         const min = g >= nc ? A.tramEarly : tramThere && !tramHere && (!used || TRAM_EARLY_ALWAYS) ? Math.min(A.minGreen, A.tramEarly) : A.minGreen;
-        const max = tramHere && !owed ? A.maxGreen + A.tramHold : A.maxGreen;
+        // (a controller with three or four groups of cars keeps every red to about a minute: each group's green ends
+        // sooner, and runs on for no tram. Given 45 s each, with the all-reds of a big square, a car waited through
+        // three greens, 100 s and more, at Piazzale Biancamano, and the network's car stood long enough there to count
+        // as stuck)
+        const share = CYCLE_SHARE && nc > 2;
+        const most = share ? Math.max(A.minGreen, RED_MOST / (nc - 1) - AMBER - this.clearFor[c]) : A.maxGreen;
+        const max = tramHere && !owed && !share ? most + A.tramHold : most;
         if (t >= min && wantOther && (!keep || t >= max || (tramThere && !tramHere))) { this.lastGreen[base + g] = t; this.go(c, Phase.Amber); }
       } else if (this.phase[c] === Phase.Amber) {
         if (t >= AMBER) this.go(c, Phase.AllRed);

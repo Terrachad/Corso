@@ -209,8 +209,11 @@ export class CameraRig {
     // (out of the houses: a critically damped spring toward what the walls ask, so the camera's own speed never
     // jumps; in within about half a second, back out over about one)
     this.clearAsk.set(0, 0, 0);
-    // (the follow camera only: from Evolve's 170 m or Drive's 60 m a house by the car stands under the line of sight)
-    if (this.clear && this.following && this.distance < 45) {
+    // (a camera on the car, following it or held at its own angle beside it as a side view is: Via Francesco Sforza's
+    // side view stood inside the houses and drew their balconies in the street. Not from Evolve's 170 m or Drive's
+    // 60 m, where a house by the car stands under the line of sight, nor once panned away from the car)
+    const onCar = this.following || Math.hypot(this.target.x - fx, this.target.z - fz) < 2;
+    if (this.clear && onCar && this.distance < 45) {
       this.clearCar.set(this.target.x, 1.2 + this.raise, this.target.z);
       this.clear.solve(this.camera.position, this.clearCar, this.clearAsk);
       this.clearAsk.sub(this.camera.position);

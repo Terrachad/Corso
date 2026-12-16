@@ -7,7 +7,8 @@
 //   - the share of the cars' time standing 30, 60 and 120 s or more in a row;
 //   - every standing tram, by what holds it: a red light, a junction it cannot clear (Trams.boxAhead), a car, a tram,
 //     a stop, the end of its line;
-//   - the cars standing 30 s or more, by what holds them (light, tram, ring, a car that waits on something else).
+//   - the cars standing 30 s or more, by what holds them (light, tram, ring, a car that waits on something else);
+//   - the longest a car stood at its stop line held by it without a break (a red light's wait, redMax).
 //   npx tsx tools/audit/junction-watch.ts <spot|x,y> [minutes] [seeds]    spots: biancamano, ancona
 //   env: R=60 (m), SHOW=1 prints each ring of 20 s or more once
 import { readFileSync } from 'node:fs';
@@ -29,7 +30,7 @@ const lm = city.landmarks.map(([label, x, y]) => ({ label, x: x / 10, y: y / 10 
 const r1 = (v) => Math.round(v * 10) / 10;
 const add = (o, k, v) => { o[k] = (o[k] ?? 0) + v; };
 
-const sum = { carT: 0, s30: 0, s60: 0, s120: 0, rings: 0, ringsTram: 0, ringMax: 0, ring30: 0, tramT: 0, tramStand: {}, carStand: {} };
+const sum = { carT: 0, s30: 0, s60: 0, s120: 0, rings: 0, ringsTram: 0, ringMax: 0, ring30: 0, redMax: 0, tramT: 0, tramStand: {}, carStand: {} };
 for (const seed of SEEDS) {
   const w = new World(city.graph, city.asphalt, city.furniture, city.names, new Brain(), lm, seed, city.bounds.map((v) => v / 10));
   setupLikeApp(w, city.trams);
@@ -52,7 +53,8 @@ for (const seed of SEEDS) {
   const next = (id) => (id >= TRAM_IDS ? (T.tramWaitOn ? T.tramWaitOn(id) : 0) : id >= PARKED_IDS || id < 1_000_000 ? 0 : byId.get(id)?.active ? byId.get(id).blocker : 0);
   const tramOf = (id) => (id >= TRAM_IDS ? Math.floor(id / 16) * 16 : id);
   const rings = new Map(), inRing = new Map();
-  let carT = 0, s30 = 0, s60 = 0, s120 = 0, ringMax = 0, tramT = 0;
+  let carT = 0, s30 = 0, s60 = 0, s120 = 0, ringMax = 0, tramT = 0, redMax = 0;
+  const atLineFor = new Map();
   const tramStand = {}, carStand = {};
   const steps = Math.round((MIN * 60) / STEP), every = Math.round(0.5 / STEP);
   for (let k = 0; k < steps; k++) {
@@ -92,6 +94,7 @@ for (const seed of SEEDS) {
     for (const c of T.cars) {
       if (!c.active || Math.hypot(c.x - X, c.y - Y) > R) continue;
       carT += dtS;
+      if (c.atLine && c.v < 0.3) { const a = (atLineFor.get(c.id) ?? 0) + dtS; atLineFor.set(c.id, a); if (a > redMax) redMax = a; } else atLineFor.delete(c.id);
       if (c.stuck >= 30) s30 += dtS;
       if (c.stuck >= 60) s60 += dtS;
       if (c.stuck >= 120) s120 += dtS;
@@ -100,6 +103,21 @@ for (const seed of SEEDS) {
         const why = now.has(c.id) ? 'ring' : !b ? (c.atLine ? 'light' : 'nothing') : b >= TRAM_IDS ? 'tram' : b >= PARKED_IDS ? 'parked car' : b < 1_000_000 ? 'network car' : c.boxWait ? 'box' : 'a car';
         add(carStand, why, dtS);
       }
+    }
+    // (SHOW=1: each car standing 90 s, once, with its waits to where they end)
+    if (process.env.SHOW === '1') for (const c of T.cars) {
+      if (!c.active || c.stuck < 90 || c.shown90 || Math.hypot(c.x - X, c.y - Y) > R) continue;
+      c.shown90 = true;
+      const chain = [];
+      let x = c.id;
+      for (let n = 0; n < 12 && x; n++) {
+        if (x >= TRAM_IDS) { const t = tr.trams[Math.floor(x / 16) - 1_000_000]; chain.push({ tram: x, v: r1(t.v), dwell: r1(t.dwell), waitOn: t.waitOn, red: r1(Math.min(99, tr.lightAhead(t))), x: r1(t.bodies[0].x), y: r1(t.bodies[0].y) }); x = next(x); continue; }
+        if (x < 1_000_000 || x >= PARKED_IDS) { chain.push({ other: x }); break; }
+        const o = byId.get(x);
+        chain.push({ car: x, x: r1(o.x), y: r1(o.y), h: Math.round(o.h * 57.3), stuck: r1(o.stuck), on: o.blocker, box: o.boxWait, soft: o.soft, line: o.atLine, room: r1(o.roomLeft), gap: r1(o.gap) });
+        x = o.blocker;
+      }
+      console.log(JSON.stringify({ seed, t: r1(w.time), stood90: chain }));
     }
     // the trams round it
     if (tr) for (const t of tr.trams) {
@@ -111,10 +129,11 @@ for (const seed of SEEDS) {
     }
   }
   const R_ = [...rings.values()];
-  const row = { seed, spot, min: MIN, carT: Math.round(carT), s30: r1((100 * s30) / carT), s60: r1((100 * s60) / carT), s120: r1((100 * s120) / carT), rings: R_.length, ringsTram: R_.filter((r) => r.tram).length, ringMax: r1(ringMax), ring30: R_.filter((r) => r.last - r.first >= 30).length, tramT: Math.round(tramT), tramStand: Object.fromEntries(Object.entries(tramStand).map(([k, v]) => [k, Math.round(v)])), carStand: Object.fromEntries(Object.entries(carStand).map(([k, v]) => [k, Math.round(v)])) };
+  const row = { seed, spot, min: MIN, carT: Math.round(carT), s30: r1((100 * s30) / carT), s60: r1((100 * s60) / carT), s120: r1((100 * s120) / carT), rings: R_.length, ringsTram: R_.filter((r) => r.tram).length, ringMax: r1(ringMax), ring30: R_.filter((r) => r.last - r.first >= 30).length, redMax: r1(redMax), tramT: Math.round(tramT), tramStand: Object.fromEntries(Object.entries(tramStand).map(([k, v]) => [k, Math.round(v)])), carStand: Object.fromEntries(Object.entries(carStand).map(([k, v]) => [k, Math.round(v)])) };
   console.log(JSON.stringify(row));
+  sum.redMax = Math.max(sum.redMax, redMax);
   sum.carT += carT; sum.s30 += s30; sum.s60 += s60; sum.s120 += s120; sum.rings += R_.length; sum.ringsTram += row.ringsTram; sum.ringMax = Math.max(sum.ringMax, ringMax); sum.ring30 += row.ring30; sum.tramT += tramT;
   for (const [k, v] of Object.entries(tramStand)) add(sum.tramStand, k, Math.round(v));
   for (const [k, v] of Object.entries(carStand)) add(sum.carStand, k, Math.round(v));
 }
-console.log(`SUM ${spot} ${MIN} min seeds ${SEEDS.join(',')}: ` + JSON.stringify({ ...sum, carT: Math.round(sum.carT), s30: r1((100 * sum.s30) / sum.carT), s60: r1((100 * sum.s60) / sum.carT), s120: r1((100 * sum.s120) / sum.carT), ringMax: r1(sum.ringMax), tramT: Math.round(sum.tramT) }));
+console.log(`SUM ${spot} ${MIN} min seeds ${SEEDS.join(',')}: ` + JSON.stringify({ ...sum, carT: Math.round(sum.carT), s30: r1((100 * sum.s30) / sum.carT), s60: r1((100 * sum.s60) / sum.carT), s120: r1((100 * sum.s120) / sum.carT), ringMax: r1(sum.ringMax), redMax: r1(sum.redMax), tramT: Math.round(sum.tramT) }));

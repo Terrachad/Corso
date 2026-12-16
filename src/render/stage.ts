@@ -384,7 +384,9 @@ export class Stage {
 
   /**
    * The scene's environment at night `t`, and how strongly it is taken. Full night: the night's capture (the street
-   * under the night's own light: its lit windows, dark fronts) at a share. Otherwise the day's capture, or the sky's
+   * under the night's own light: its lit windows, dark fronts) at a small share, for the glints of lit rooms in glass
+   * and paint. (At 0.15 its share of the light depended on what the capture held: a night reached from the day came
+   * out a third brighter than one opened at night, fronts back at dusk.) Otherwise the day's capture, or the sky's
    * own dome before there is one, fading out as the night comes: the day's sky gives no light at night (at 0.15 it
    * was most of the night's light, and a cool daylight). The two meet at nothing, so the change from one to the
    * other is never seen.
@@ -397,7 +399,7 @@ export class Stage {
     const night = t >= 0.9 && this.nightEnv;
     const tex = night ? this.nightEnv!.texture : (this.dayEnv?.texture ?? this.skyEnv);
     if (this.scene.environment !== tex) this.scene.environment = tex;
-    this.scene.environmentIntensity = night ? base * 0.15 * THREE.MathUtils.smoothstep(t, 0.9, 1) : base * (1 - 0.85 * t) * (1 - t) * (1 - THREE.MathUtils.smoothstep(t, 0.8, 0.9));
+    this.scene.environmentIntensity = night ? base * 0.025 * THREE.MathUtils.smoothstep(t, 0.9, 1) : base * (1 - 0.85 * t) * (1 - t) * (1 - THREE.MathUtils.smoothstep(t, 0.8, 0.9));
   }
 
   private reflectSky(strength: number) {

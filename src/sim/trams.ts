@@ -33,6 +33,8 @@ const TRAM_AHEAD = (globalThis as any).process?.env?.TRAM_AHEAD !== '0';
 /** A/B switch: TRAM_KEEP_CLEAR=0: a tram stops at a stop wherever its count runs out, and at a red wherever its tail
  *  falls, as before 2026-12-13 (see update's stops and holdBefore) */
 const TRAM_KEEP_CLEAR = (globalThis as any).process?.env?.TRAM_KEEP_CLEAR !== '0';
+/** A/B switch: TRAM_BOX_ALL=0 lets a tram into an unlit junction it can't clear, as before 2026-12-15 (see anyBoxAhead) */
+const TRAM_BOX_ALL = (globalThis as any).process?.env?.TRAM_BOX_ALL !== '0';
 /** A/B switch: TRAM_BOX=0 lets a tram into a lit junction it can't clear (see boxAhead) */
 const TRAM_BOX = (globalThis as any).process?.env?.TRAM_BOX !== '0';
 /** TRAM_REACT=1 (research/driving/PLAN.md item 16; off until a review adopts it): a tram driver's late emergency brake.
@@ -278,19 +280,27 @@ export class Trams {
     if (!TRAM_KEEP_CLEAR) return s;
     const p = trackP;
     let hold = s;
-    for (let b = 1; b <= TRAM_LENGTH + 1; b += 1) {
-      const at = s - b * dir;
-      if (at < 0 || at > l.len) break;
-      this.point(l, at, p);
-      if (this.inBox(p.x, p.y, ctrl) < 0) continue;
-      // (the box from the tram's side: back to where it begins)
-      let e = at;
-      while (e - dir >= 0 && e - dir <= l.len) { this.point(l, e - dir, p); if (this.inBox(p.x, p.y, ctrl) < 0) break; e -= dir; }
-      hold = e - dir;
-      break;
+    // (again from there, as held before one junction its tail may lie across the next one back; three times at most,
+    // then the light's own line)
+    for (let round = 0; round < 3; round++) {
+      let next = hold;
+      for (let b = 1; b <= TRAM_LENGTH + 1; b += 1) {
+        const at = hold - b * dir;
+        if (at < 0 || at > l.len) break;
+        this.point(l, at, p);
+        if (this.inBox(p.x, p.y, ctrl) < 0) continue;
+        // (the box from the tram's side: back to where it begins)
+        let e = at;
+        while (e - dir >= 0 && e - dir <= l.len) { this.point(l, e - dir, p); if (this.inBox(p.x, p.y, ctrl) < 0) break; e -= dir; }
+        next = e - dir;
+        break;
+      }
+      if (next === hold) return hold;
+      hold = next;
     }
-    return hold;
+    return s;
   }
+
 
   /** None of the tram's body, its front `ahead` m on along its track and 35 m back from there, lies in a junction's
    *  box: on its line (carried on straight past the line's end ahead), or on its trail behind the line's start. */
@@ -330,6 +340,26 @@ export class Trams {
       if (gap > d && gap < d + (c.sMax - c.sMin) + 2 * LIGHT_BACK + TRAM_LENGTH * 0.8) best = d;
     }
     return best;
+  }
+
+  /**
+   * Distance (m) from the tram's front to a metre before a junction's box, lit or not, that it can't clear: something
+   * stands `gap` m ahead, past the box's start but closer than the box's end and the whole tram beyond it; or
+   * Infinity. A tram queued behind a car stood with its body across the junction behind it, the cross street turning
+   * into its flank and its own queue waiting on that street: two such at Largo D'Ancona, one on each track, stood for
+   * good (tools/audit/junction-watch.ts).
+   */
+  private anyBoxAhead(t: Tram, gap: number) {
+    if (!this.boxes || gap > 40 + TRAM_LENGTH) return Infinity;
+    const l = this.lines[t.line], p = trackP;
+    let start = -1;
+    for (let d = 0; d <= Math.min(gap, 40); d += 1) {
+      this.trackAt(l, t.s + d * t.dir, p);
+      const inside = this.inBox(p.x, p.y) >= 0;
+      if (start < 0 && inside) start = d;
+      if (start >= 0 && !inside) return start > 0.5 && gap < d + TRAM_LENGTH + 1 ? start - 1 : Infinity;
+    }
+    return start > 0.5 ? start - 1 : Infinity;
   }
 
   /** Distance (m) from the tram's front to the stop line of a light it has to stop for, or Infinity. On amber it
@@ -859,7 +889,7 @@ export class Trams {
       // a lit junction it can't clear: something stands beyond it too close for the whole tram to get across, so it
       // waits at the line, as a red (at Via Carducci trams queued behind a car through the junction, every green of
       // the cross street went to trams standing across it, and its queue stood for good; TRAM_BOX=0: they go in)
-      const box = TRAM_BOX && blocker && bv < 0.5 ? this.boxAhead(t, gap) : Infinity;
+      const box = TRAM_BOX && blocker && bv < 0.5 ? Math.min(this.boxAhead(t, gap), TRAM_BOX_ALL ? this.anyBoxAhead(t, gap) : Infinity) : Infinity;
       // a red light ahead (see obeySignals); and the tram calls the next light for priority (Signals.call), unless
       // it waits for room beyond (its green would only hold the cross street)
       if (box === Infinity) this.callLight(t);

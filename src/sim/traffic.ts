@@ -124,6 +124,10 @@ export class TrafficCar implements Body {
   idx = 0;
   idxF = 0;
   progress = 0;
+  /** when this car last looked for another way on (Traffic's clock, see detour) */
+  detourAt = -Infinity;
+  /** seconds standing at the end of its trip, with no way on planned (see update) */
+  endFor = 0;
   /** seconds stopped in a row (used for junction priority and deadlock clearing) */
   stuck = 0;
   /** seconds in a row whose steps were undone: it would have driven into something (see Traffic.drive) */
@@ -204,6 +208,20 @@ const ENV = (globalThis as any).process?.env ?? {};
 const SOLID = ENV.SOLID !== '0', IN_WAY = ENV.IN_WAY !== '0';
 /** A/B switch: BACK_OFF=0: two cars standing in each other's way wait (see driveStep) */
 const BACK_OFF = ENV.BACK_OFF !== '0';
+/** A/B switches (on in the app): CONT_HINT=0: a way on is matched to the car from its route's start, as before
+ *  2026-12-15 (see continueTrip); END_REPLAN=0: a car standing at its trip's end keeps waiting for one (see update) */
+const CONT_HINT = ENV.CONT_HINT !== '0', END_REPLAN = ENV.END_REPLAN !== '0';
+/** A/B switch (on in the app): ONE_LANE_TRACK=0: a tram anywhere along a one-lane stretch holds a car at its start,
+ *  as before 2026-12-15 (see driveStep, the one-lane road) */
+const ONE_LANE_TRACK = ENV.ONE_LANE_TRACK !== '0';
+/** A/B switch (on in the app): DETOUR=0: a car held for long keeps its way however long it waits (see detour) */
+const DETOUR = ENV.DETOUR !== '0';
+/** A/B switch (on in the app): REPLAN_BUDGET=0: a fresh trip from where a car stands searches beyond the step's
+ *  budget and the plan's ceiling, as before 2026-12-16 (see replanFrom) */
+const REPLAN_BUDGET = ENV.REPLAN_BUDGET !== '0';
+/** A/B switch (on in the app): ROAD_BODY=0: a car's way on is not checked for its body leaving the road, as before
+ *  2026-12-16 (see continueTrip) */
+const ROAD_BODY = ENV.ROAD_BODY !== '0';
 /** A/B switch (on in the app): BOX_PATH=0: the junction-box rule counts every car standing in the box's middle that
  *  is not going my way, as before 2026-12-15 (see driveStep, "the junction box") */
 const BOX_PATH = ENV.BOX_PATH !== '0';
@@ -339,7 +357,7 @@ export class Traffic {
       if (!clear) continue;
       if (SPAWN_RULES && !this.spawnFits(c, r, s, i, x, y, obstacles)) continue;
       r.at(s + 2, tmp, i);
-      c.route = r; c.idx = i; c.idxF = i; c.progress = s; c.stuck = 0; c.pressed = 0; c.backed = 0; c.giveWayFor = 0; c.roomLeft = 0; c.blocker = 0; c.ignore = 0; c.ignoreFor = 0; c.nextTry = 0; c.aside = 0; c.goFirst = 0; c.faceHero = 0;
+      c.route = r; c.idx = i; c.idxF = i; c.progress = s; c.stuck = 0; c.pressed = 0; c.backed = 0; c.giveWayFor = 0; c.roomLeft = 0; c.endFor = 0; c.blocker = 0; c.ignore = 0; c.ignoreFor = 0; c.nextTry = 0; c.aside = 0; c.goFirst = 0; c.faceHero = 0;
       // include stop lines just ahead, and arrive slowly enough to honour them
       let stops = this.stopsOf.get(r);
       if (!stops) { stops = this.sig ? this.sig.stopsFor(r) : []; this.stopsOf.set(r, stops); }
@@ -423,8 +441,16 @@ export class Traffic {
       // the script-driven traffic takes a slightly tighter turn than a fresh trip is allowed (3.5 m)
       if (nr.minRadius < 2.5) { this.contFail.radius = (this.contFail.radius ?? 0) + 1; continue; }
       const p = { s: 0, lat: 0, i: 0 };
-      const i = nr.project(c.x, c.y, 0, p);
+      // (from where the car is along the kept stretch: Route.project looks 40 samples on from its hint, and from the
+      // start it never reached a car 80 m or more along a long street piece; its way on failed as 'off its lane' at
+      // seven tries in eight, and the car stood at its trip's end, in view for good: Largo D'Ancona, where the street
+      // pieces run long)
+      const i = nr.project(c.x, c.y, CONT_HINT ? nr.sampleAt(Math.max(0, c.progress - r.s[r.nodeSample[back]])) : 0, p);
       if (Math.abs(p.lat) > 1.5) { this.contFail.lat = (this.contFail.lat ?? 0) + 1; continue; }
+      // (and none whose way on puts the car's body off the road, as a fresh trip is refused: Route.offRoadAt, from where
+      // the new way leaves the old one; what the car drives on already was its own trip's. Planned on unchecked,
+      // traffic took service-road turns that cut a house's corner)
+      if (ROAD_BODY && !roadClear(nr, nr.s[nr.nodeSample[k - back]] - 2)) { this.contFail.road = (this.contFail.road ?? 0) + 1; continue; }
       this.contFail.ok = (this.contFail.ok ?? 0) + 1;
       c.route = nr; c.idx = i; c.idxF = i; c.progress = p.s;
       let stops = this.stopsOf.get(nr);
@@ -439,6 +465,52 @@ export class Traffic {
   }
 
   /** A fresh trip from the street nearest the car, if the car sits on its lane line. */
+  /**
+   * Another way on from the next junction ahead, one that leaves it by another street than the planned one and whose
+   * next stretch is clear (see inWay): true if the car takes it. A driver held for long at a junction by what will not
+   * move (a queue across the turn it wants, a tram's flank) goes on another way: at Largo D'Ancona a car turning off
+   * Corso Magenta waited on the queue standing across its turn, a tram stood behind it, and the street's cars behind the
+   * tram, for minutes.
+   */
+  private detour(c: TrafficCar, obstacles: Obstacles) {
+    const r = c.route, front = c.progress + CAR.length / 2;
+    const k = r.nodeAhead(front, 0);
+    if (k <= 0 || k >= r.nodes.length - 1 || r.s[r.nodeSample[k]] - front > 25) return false;
+    const from = r.nodes[k], prev = r.nodes[k - 1], planned = r.nodes[k + 1];
+    let back = Math.max(0, r.nodeAhead(c.progress, 0) - 1);
+    while (back > 0 && c.progress - r.s[r.nodeSample[back]] < 40) back--;
+    if (back >= k) return false;
+    const avoid = new Set([planned]);
+    const was = { route: r, idx: c.idx, idxF: c.idxF, progress: c.progress };
+    for (let t = 0; t < 4; t++) {
+      if (this.searches.left <= 0) return false;
+      const a = this.rng.range(0, Math.PI * 2), d = this.rng.range(250, 600);
+      const goal = this.st.nearest(this.st.x[from] + Math.cos(a) * d, this.st.y[from] + Math.sin(a) * d, 300, true);
+      if (goal < 0 || goal === from) continue;
+      this.searches.left--;
+      const tail = this.st.route(from, goal, prev, 4, avoid, this.planCap);
+      if (!tail || tail.length < 3 || tail[1] === planned) continue;
+      const nr = new Route(this.st, r.nodes.slice(back, k + 1).concat(tail.slice(1)), this.names);
+      if (nr.minRadius < 2.5) continue;
+      const p = { s: 0, lat: 0, i: 0 };
+      const i = nr.project(c.x, c.y, nr.sampleAt(Math.max(0, c.progress - r.s[r.nodeSample[back]])), p);
+      if (Math.abs(p.lat) > 1.5 || (ROAD_BODY && !roadClear(nr, nr.s[nr.nodeSample[k - back]] - 2))) continue;
+      c.route = nr; c.idx = i; c.idxF = i; c.progress = p.s;
+      // (the new way's next stretch clear of every body, or it is no way out)
+      const w = this.inWay(c, obstacles);
+      if (w.id && w.gap < 6) { c.route = was.route; c.idx = was.idx; c.idxF = was.idxF; c.progress = was.progress; continue; }
+      let stops = this.stopsOf.get(nr);
+      if (!stops) { stops = this.sig ? this.sig.stopsFor(nr) : []; this.stopsOf.set(nr, stops); }
+      c.stops.reset(stops, p.s - 1);
+      c.pathStamp = -1; c.cGap = Infinity; c.cBlocker = 0; c.nextTry = 0; c.planTries = 0;
+      this.detours++;
+      return true;
+    }
+    return false;
+  }
+  /** detours taken (see detour), for the audits */
+  detours = 0;
+
   private replanFrom(c: TrafficCar) {
     const n0 = this.st.nearest(c.x, c.y, 25);
     if (n0 < 0) return false;
@@ -446,12 +518,16 @@ export class Traffic {
       const a = this.rng.range(0, Math.PI * 2), d = this.rng.range(250, 600);
       const goal = this.st.nearest(this.st.x[n0] + Math.cos(a) * d, this.st.y[n0] + Math.sin(a) * d, 300, true);
       if (goal < 0 || goal === n0) continue;
-      const nodes = this.st.route(n0, goal, -1, 4);
+      // (from the step's searches, each with the plan's ceiling, as every other plan of traffic's: unbounded, a car
+      // standing at its trip's end searched every 4 s, and a search that found nothing walked the whole map)
+      if (REPLAN_BUDGET) { if (this.searches.left <= 0) return false; this.searches.left--; }
+      const nodes = this.st.route(n0, goal, -1, 4, null, REPLAN_BUDGET ? this.planCap : Infinity);
       if (!nodes || nodes.length < 3) continue;
       const nr = new Route(this.st, nodes, this.names);
       const p = { s: 0, lat: 0, i: 0 };
       const i = nr.project(c.x, c.y, 0, p);
       if (Math.abs(p.lat) > 2 || Math.cos(headingAt(nr, p.s, i) - c.car.h) < 0.5) continue;
+      if (ROAD_BODY && !roadClear(nr, p.s)) continue;
       c.route = nr; c.idx = i; c.idxF = i; c.progress = p.s; c.pathStamp = -1; c.nextTry = 0;
       let stops = this.stopsOf.get(nr);
       if (!stops) { stops = this.sig ? this.sig.stopsFor(nr) : []; this.stopsOf.set(nr, stops); }
@@ -517,7 +593,16 @@ export class Traffic {
         this.spawn(c, fx, fy, obstacles, true);
         continue;
       }
-      if (atEnd) { c.car.step(dt, 0, -1); c.stuck = c.car.v < 0.3 ? c.stuck + dt : 0; continue; }
+      if (atEnd) {
+        c.car.step(dt, 0, -1); c.stuck = c.car.v < 0.3 ? c.stuck + dt : 0;
+        // (it waits on nothing: what it last waited on is long gone, and the loop breaker followed it there)
+        c.endFor += dt;
+        if (END_REPLAN) { c.blocker = 0; c.soft = false; }
+        // ... and after 8 s, a fresh trip from the street it stands on, every 4 s
+        if (END_REPLAN && c.endFor > 8 && (c.endFor - 8) % 4 < dt) this.replanFrom(c);
+        continue;
+      }
+      c.endFor = 0;
       // (on its own level: a car in a tunnel and the street above don't meet)
       obstacles.level = obstacles.underAt ? (c.lvl ?? (c.under ? 1 : 0)) : null;
       if (this.lodRadius && d > this.lodRadius) {
@@ -646,6 +731,26 @@ export class Traffic {
     return free;
   }
 
+  /** Route r's lane line runs on a tram track (within 2.1 m of its centre, along it) somewhere from s0 to s1 (at most
+   *  300 m of it), as Streets.trackNear knows the tracks. */
+  private laneOnTrack(r: Route, s0: number, s1: number) {
+    const key = Math.round(s0);
+    let m = laneTrack.get(r);
+    if (!m) laneTrack.set(r, (m = new Map()));
+    let on = m.get(key);
+    if (on === undefined) {
+      on = false;
+      let hint = 0;
+      for (let s = s0; s <= Math.min(s1, s0 + 300) && !on; s += 3) {
+        hint = r.at(s, tmp, hint);
+        const tb = this.st.trackNear(tmp.x, tmp.y, 2.1);
+        if (!Number.isNaN(tb) && Math.abs(Math.cos(tb - headingAt(r, s, hint))) >= 0.82) on = true;
+      }
+      m.set(key, on);
+    }
+    return on;
+  }
+
   /** My outline, along route r's lane line from s0 to s1 (every metre), would overlap body b's somewhere. */
   private meets(r: Route, s0: number, s1: number, b: Body) {
     let hint = 0;
@@ -718,7 +823,7 @@ export class Traffic {
       car.x = car.px = x0; car.y = car.py = y0; car.h = car.ph = h0; car.v = 0;
       // backing off into the car behind: not a metre backed, and that car makes room in turn, as a queue backs off from
       // its head (a car with a car behind it could never back off, and the knot it should have opened stood)
-      if (c.backStep > 0) {
+      if (c.backStep > 0 && ROOM_CASCADE) {
         if (c.roomLeft > 0) c.roomBacked -= c.backStep; else c.backed -= c.backStep;
         const o = ROOM_CASCADE && undo >= 1_000_000 && undo < PARKED_IDS ? this.byId.get(undo) : undefined;
         if (o && o.roomLeft <= 0 && o.giveWayFor <= 0) { o.roomFor = c.id; o.roomLeft = 10; o.roomBacked = 0; o.roomMax = 3; }
@@ -932,6 +1037,9 @@ export class Traffic {
         let held = 0;
         obstacles.near(r.x[mi], r.y[mi], (s1 - s0) / 2 + 20, (b) => {
           if (held || b.id === c.id || (b.id >= PARKED_IDS && b.id < TRAM_IDS)) return;
+          // (a tram only where my lane runs on its tracks: beside them the two pass. A car stood 100 s and more at the
+          // start of a one-lane stretch of Corso Magenta for a tram 365 m off on the tracks beside its lane)
+          if (b.id >= TRAM_IDS && ONE_LANE_TRACK && !this.laneOnTrack(r, s0, s1)) return;
           r.project(b.x, b.y, q0, oneProj);
           if (Math.abs(oneProj.lat) > 2.5 || oneProj.s < s0 - 3 || oneProj.s > s1 + 20) return;
           if (Math.cos(b.h - headingAt(r, oneProj.s, oneProj.i)) > -0.3) return; // not coming the other way
@@ -1237,6 +1345,12 @@ export class Traffic {
         }
       }
     }
+    // held for long at a junction by what will not move: another way on (see detour), every 10 s
+    if (DETOUR && c.stuck > 30 && waitingOnCar && !atLine && c.passFor <= 0 && c.giveWayFor <= 0 && c.roomLeft <= 0 && this.clock - c.detourAt > 10) {
+      const b = blocker, o = b >= 1_000_000 && b < PARKED_IDS ? this.byId.get(b) : undefined;
+      const still = b >= TRAM_IDS || (b > 0 && b < 1_000_000 && this.heroStill > 20) || (!!o && o.stuck > 20);
+      if (still) { c.detourAt = this.clock; this.detour(c, obstacles); }
+    }
     // giving way to the network's car while it stands still (its way crosses mine, a merge, face to face) can last for
     // good: it may be waiting itself, for a tram or a queue that waits on me. A knot at Stazione Centrale stood for
     // minutes: the network's car waited for a tram, the tram for a car, that car for two others, the last of them for
@@ -1364,7 +1478,19 @@ export class Traffic {
   }
 }
 
+/**
+ * A car's body stays on the road along route r from s on, to where it arrives (Route.bodyAt, every metre to 8 m short of
+ * the end, as Route.offRoadAt walks a trip's whole line every quarter metre: that walk, for every way on tried, made a
+ * step of the traffic several times dearer).
+ */
+function roadClear(r: Route, s: number) {
+  for (let d = Math.max(0, s); d <= r.length - 8; d += 1) if (!r.bodyAt(d)) return false;
+  return true;
+}
+
 const bufB = new Float64Array(26);
+/** per route: whether its lane runs on tram tracks along each one-lane stretch, by where the stretch begins */
+const laneTrack = new WeakMap<Route, Map<number, boolean>>();
 /** the ring breaker's trams and the cars they wait on (pairs of ids) */
 const TW = new Float64Array(16);
 /** inWay's outline centres along the lane (x, y, heading and distance on, at most 26) and along the arc steered now

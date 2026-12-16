@@ -788,6 +788,13 @@ const toPolygons = (paths) => {
 // value, and so do ways with a width tag, service roads, tunnels and bridges. WIDTHS=0: as before.
 const widthLog = { measured: 0, kept: 0, tagged: 0, narrower: 0, wider: 0 };
 const LANE_CAP = process.env.LANE_CAP !== '0', PAVE_ON = process.env.PAVE !== '0';
+// OSM's sidewalk=no is kept in the old city, within the Cerchia dei Navigli (OLD_TOWN: about 900 m round the Duomo) and
+// between facades under 8 m apart, where the lanes have none (Via San Maurilio, Via dei Piatti, Via Borgospesso).
+// Elsewhere it is taken for a slip of the map (Via Arnolfo di Cambio, Via Piero della Francesca, Via Monte Asolone,
+// Via Chizzolini): the street has the pavements any street of its kind has. PAVE=0: kept everywhere, as before.
+const OLD_TOWN = [1180, 6470, 9000]; // dm: the Duomo, and the reach round it
+const inOldTown = (ids) => { const v = ids[ids.length >> 1]; return Math.hypot(gNodes[v * 2] - OLD_TOWN[0], gNodes[v * 2 + 1] - OLD_TOWN[1]) < OLD_TOWN[2]; };
+const keepsNoWalk = (ids, corridor) => !PAVE_ON || (inOldTown(ids) && (corridor ?? 0) < 8);
 // (how each road's width came about, for WIDTH_REPORT=<file>: a list by road, written with the map)
 const widthHow = [];
 if (process.env.WIDTHS !== '0') {
@@ -913,10 +920,14 @@ if (process.env.WIDTHS !== '0') {
     // the pavements: in Milan about a fifth of the space between the facades each side (1.4 m in an 8 m street,
     // 2.5 m in a 14 m one), at least 1 m, at most 4 m; none where OSM says there is none, one side for left/right
     const side = Math.max(1, Math.min(4, corridor * 0.18));
-    const sw = /^(no|none)$/.test(m.sidewalk) ? 0 : /^(left|right)$/.test(m.sidewalk) ? 1 : 2;
+    const sw = /^(no|none)$/.test(m.sidewalk) ? (keepsNoWalk(r[4], corridor) ? 0 : 2) : /^(left|right)$/.test(m.sidewalk) ? 1 : 2;
+    m.corridor = corridor;
     // never narrower than its driving lanes (3 m each) nor 3 m; at most 24 m
     const rule = (room) => Math.min(Math.max(24, m.lanes > 0 ? m.lanes * 3.5 : 0), Math.max(room, m.lanes > 0 ? m.lanes * 3 : 3, 3));
     const whole = rule(corridor - side * sw);
+    // (the old city's lanes are the streets this rule makes 4.1 m or narrower by OSM's own sidewalk tag: a street that
+    // gets back the pavements OSM forgot does not become one)
+    const lane = /^(no|none)$/.test(m.sidewalk) && sw ? rule(corridor) : whole;
     // a carriageway of a divided road reaches no nearer its own facades than their pavement: it is drawn the same width
     // either side of its way, and its corridor took the median and the other carriageway (Viale Monte Nero's, 23-24 m
     // each, ran to the facades). PAVE=0: as before
@@ -931,8 +942,8 @@ if (process.env.WIDTHS !== '0') {
     const pool = street[i] >= 0 && m.highway !== 'service' ? pooled.get(street[i]) : null;
     const streetCorridor = pool && pool.vals.length >= 2 && pool.vals.length >= pool.total * 0.4 ? pool.vals.slice().sort((p, q) => p - q)[Math.floor(pool.vals.length * 0.4)] / 10 : corridor;
     m.side = Math.max(1, Math.min(4, streetCorridor * 0.18));
-    if (m.highway !== 'service' || PAVE_ON) m.w0 = Math.round(whole * 10);
-    widthHow[i] = { how: m.highway === 'service' ? 'service' : 'measured', corridor: Math.round(corridor * 10) / 10, near: Math.round(m.near * 10) / 10, side: Math.round(m.side * 10) / 10, sw, w0: Math.round(whole * 10) / 10, twin: m.twin, narrowed: w < whole - 0.05 };
+    if (m.highway !== 'service' || PAVE_ON) m.w0 = Math.round(lane * 10);
+    widthHow[i] = { how: m.highway === 'service' ? 'service' : 'measured', corridor: Math.round(corridor * 10) / 10, near: Math.round(m.near * 10) / 10, side: Math.round(m.side * 10) / 10, sw, w0: Math.round(lane * 10) / 10, twin: m.twin, narrowed: w < whole - 0.05 };
     if (m.highway === 'service') return;
     if (w < whole - 0.05) m.wasW = Math.round(whole * 10);
     const was = r[1] / 10;
@@ -1415,7 +1426,7 @@ if (process.env.HOUSES !== '0') {
       if (f & (32 | 2048)) return;
       const m = roadMeta[i];
       core.push(...offsetPaths([pts(ids)], (Math.max(1.5, laneOff(w / 10) + 0.925 + LANE_ROOM)) * 100, false));
-      if ((m.w0 ?? w) <= LANE_W || m.walks === 0) return;
+      if ((m.w0 ?? w) <= LANE_W || (m.walks === 0 && keepsNoWalk(ids, m.corridor))) return;
       const side = Math.round(Math.max(1, Math.min(4, m.side ?? (w / 10) * 0.25)) * 2) / 2;
       if (!zones.has(side)) zones.set(side, []);
       zones.get(side).push(...butt(ids, (Math.max(w / 10, 4.4) / 2) * 100 + 150));

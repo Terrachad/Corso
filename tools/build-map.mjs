@@ -423,6 +423,14 @@ const walksOf = (t) => {
   const side = (k) => t[`sidewalk:${k}`] ?? both ?? (/^(no|none)$/.test(s) || (s === 'left' && k === 'right') || (s === 'right' && k === 'left') ? 'no' : undefined);
   return (no(side('left')) ? 0 : 1) + (no(side('right')) ? 0 : 1);
 };
+// the rows of cars parked along it, 0 to 2: parking:both|left|right (and the older parking:lane:*) = no|separate|
+// no_parking|no_stopping|fire_lane: none that side; any other value, or none given, a row (Milan parks along nearly
+// every street)
+const rowsOf = (t) => {
+  const none = (v) => v !== undefined && /^(no|separate|no_parking|no_stopping|fire_lane)$/.test(v);
+  const side = (k) => t[`parking:${k}`] ?? t['parking:both'] ?? t[`parking:lane:${k}`] ?? t['parking:lane:both'];
+  return (none(side('left')) ? 0 : 1) + (none(side('right')) ? 0 : 1);
+};
 const surfKind = (v) => (v === 'sett' ? 1 : /cobblestone/.test(v || '') ? 2 : /^(paving_stones|stone|granite)$/.test(v || '') ? 3 : 0);
 const paths = [];
 const trams = [];
@@ -460,7 +468,7 @@ for (const w of ways.values()) {
     roads.push([cls, Math.round(width * 10), flags, nameId(t.name), w.nodes.map(gi)]);
     roadWay.push(w.id);
     roadSurf.push(surfKind(t.surface));
-    roadMeta.push({ tagged: num(t.width) > 2 && num(t.width) < 40, lanes, sidewalk: t.sidewalk || '', walks: walksOf(t), highway: t.highway, tunnel, bridge: !!(t.bridge && t.bridge !== 'no'),
+    roadMeta.push({ tagged: num(t.width) > 2 && num(t.width) < 40, lanes, sidewalk: t.sidewalk || '', walks: walksOf(t), rows: rowsOf(t), highway: t.highway, tunnel, bridge: !!(t.bridge && t.bridge !== 'no'),
       raised: !tunnel && ((t.bridge && t.bridge !== 'no') || t.embankment === 'yes' || num(t.layer) > 0), incline: !!t.incline, layer: num(t.layer) || 0 });
   } else if (t.highway && PATH[t.highway] && t.area !== 'yes') {
     if (tunnel || t.indoor === 'yes') continue;
@@ -779,7 +787,7 @@ const toPolygons = (paths) => {
 // the pavements (see below). Streets without facades close on both sides (boulevards, parks, squares) keep the old
 // value, and so do ways with a width tag, service roads, tunnels and bridges. WIDTHS=0: as before.
 const widthLog = { measured: 0, kept: 0, tagged: 0, narrower: 0, wider: 0 };
-const PAVE_ON = process.env.PAVE !== '0';
+const LANE_CAP = process.env.LANE_CAP !== '0', PAVE_ON = process.env.PAVE !== '0';
 // (how each road's width came about, for WIDTH_REPORT=<file>: a list by road, written with the map)
 const widthHow = [];
 if (process.env.WIDTHS !== '0') {
@@ -914,6 +922,9 @@ if (process.env.WIDTHS !== '0') {
     // each, ran to the facades). PAVE=0: as before
     m.near = near.slice().sort((p, q) => p - q)[Math.floor(near.length * 0.4)] / 10;
     let w = m.twin && PAVE_ON ? rule(Math.min(corridor - side * sw, 2 * (m.near - side))) : whole;
+    // with its lanes given, no wider than they and a row of parked cars each side need (3.5 m a lane, 2 m a row:
+    // Piazzale Baiamonti's one-lane ways were 24 m and ran over the kiosks' islands). LANE_CAP=0: as before
+    if (m.lanes > 0 && LANE_CAP) w = Math.min(w, m.lanes * 3.5 + m.rows * 2);
     // (kept for the houses' cut: the street's pavement, from its ways' samples pooled, so it does not step where OSM
     // splits the street; and the width by the whole corridor, which says what is one of the old city's lanes and how
     // far a narrowed street's tram tracks keep their ground. A service road keeps its class's width)

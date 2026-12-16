@@ -10,10 +10,11 @@ const fnv = (b: ArrayBufferView) => {
   for (let i = 0; i < u.length; i++) { h ^= u[i]; h = Math.imul(h, 0x01000193); }
   return (h >>> 0).toString(16).padStart(8, '0');
 };
-// (since 2026-12-16 every street keeps its pavement, tools/build-map.mjs: before, 95ae07f6 4371efd2 8fb7e826 2ce3cce9
-// ac6d668e; and the old city's lanes run to their walls: before, a83d44f4 9e048fd0 4480368f 8be151a5 f432fddf; since
-// 2026-12-10 the houses cut the roadway: before, d74760a1 eaa162e0 a3712e06 2bc6fcb5 9b68628c)
-const WANT = { position: 'e182937e', index: '47a828da', surf: '4b03a06e', color: 'f28d3745', outline: '0bcca28b' };
+// (since 2026-12-16 a street's carriageway is what its lanes need, tools/build-map.mjs: before, e182937e 47a828da
+// 4b03a06e f28d3745 0bcca28b; every street keeps its pavement: before, 95ae07f6 4371efd2 8fb7e826 2ce3cce9 ac6d668e;
+// and the old city's lanes run to their walls: before, a83d44f4 9e048fd0 4480368f 8be151a5 f432fddf; since 2026-12-10
+// the houses cut the roadway: before, d74760a1 eaa162e0 a3712e06 2bc6fcb5 9b68628c)
+const WANT = { position: 'e9a36778', index: '9df8a50d', surf: '62f86747', color: '5aa9ed01', outline: '0a3dc95a' };
 
 const g = globalThis as any;
 const t0 = performance.now();

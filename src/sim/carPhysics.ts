@@ -58,7 +58,7 @@ const OUTLAW: CarSpec = {
   idle: 900, redline: 6900, limiter: 7100, engineI: 0.12, engineBrake: 30,
   gears: [3.55, 2.24, 1.52, 1.16, 0.95], reverse: 3.4, final: 4.6, eff: 0.9, shiftTime: 0.18, upRpm: 6600, downRpm: 2300,
   lsd: 0,
-  brakeF: 600, brakeR: 420, handbrake: 1400,
+  brakeF: 500, brakeR: 350, handbrake: 1400,
   lock: 0.6, rackSpeed: 1.15, casterTrail: 0.05, tyreTrail: 0.045, centring: 120,
   cda: 0.55, rolling: 0.014,
   abs: false, tcs: false, esc: false, speedLock: false,

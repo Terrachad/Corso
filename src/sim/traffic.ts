@@ -232,6 +232,9 @@ const TRAM_LOOK = ENV.TRAM_LOOK !== '0';
 const TRAM_CLEAR = ENV.TRAM_CLEAR !== '0', ROOM_CASCADE = ENV.ROOM_CASCADE !== '0';
 /** A/B switch (on in the app): HERO_ROOM=0: a car and the network's car standing in each other's way wait (see driveStep) */
 const HERO_ROOM = ENV.HERO_ROOM !== '0';
+/** A/B switch (on in the app): TRAM_BEHIND=0: a car backs off for a tram that waits on it from behind, going its way,
+ *  and stands for it, as before 2026-12-16 (see the ring breaker and the room state) */
+const TRAM_BEHIND = ENV.TRAM_BEHIND !== '0';
 /** how fast a car backs off to clear a tram's way (m/s), and how far at most (m) */
 const ROOM_PACE = 0.8, ROOM_MAX = 6;
 /** a car that backed out of a tram's way stands while any of the tram is this close (m). (At 9 m it drove back into
@@ -721,6 +724,18 @@ export class Traffic {
       out.facing = along < -0.6 && b.id < PARKED_IDS;
     }
     return out;
+  }
+
+  /** The front of the tram that `bodyId` belongs to stands behind car o, heading its way: the tram follows o on its
+   *  track (backing off would bring o nearer its nose). */
+  private tramBehind(bodyId: number, o: TrafficCar, obstacles: Obstacles) {
+    const front = Math.floor(bodyId / 16) * 16, hx = Math.cos(o.car.h), hy = Math.sin(o.car.h);
+    let behind = false;
+    obstacles.near(o.x, o.y, 16, (b) => {
+      if (b.id !== front) return;
+      behind = (b.x - o.x) * hx + (b.y - o.y) * hy < 0 && Math.cos(b.h - o.car.h) > 0.5;
+    });
+    return behind;
   }
 
   /** Nothing stands within a metre behind this car's outline (it could back off: see driveStep). */
@@ -1338,6 +1353,9 @@ export class Traffic {
           for (let q = 0; q < tw; q += 2) {
             const o = this.byId.get(TW[q + 1]);
             if (!o || !o.active || o.roomLeft > 0 || o.giveWayFor > 0) continue;
+            // (never a car the tram follows on its track: backing off brings it nearer the tram's nose, the tram waits on
+            // it still, and both stood a minute and more on Corso Magenta by Largo D'Ancona, the car's way ahead clear)
+            if (TRAM_BEHIND && this.tramBehind(TW[q], o, obstacles)) continue;
             const f = this.clock - o.roomAt > 30, r = this.roomBehind(o, obstacles);
             if (!who || (f !== fresh ? f : r !== room ? r : o.id > who.id)) { who = o; tram = TW[q]; fresh = f; room = r; }
           }
@@ -1413,10 +1431,14 @@ export class Traffic {
       c.roomLeft -= dt;
       const f = c.roomFor;
       let need = false;
-      if (f >= TRAM_IDS) need = !!this.tramWaitOn && this.tramWaitOn(f) === c.id;
-      else if (f < 1_000_000) need = this.heroLead === c.id;
+      let behind = false;
+      if (f >= TRAM_IDS) {
+        need = !!this.tramWaitOn && this.tramWaitOn(f) === c.id;
+        // (a tram behind me going my way is waiting for me to go on, not to back off: see the ring breaker)
+        if (TRAM_BEHIND && this.tramBehind(f, c, obstacles)) { need = false; behind = true; }
+      } else if (f < 1_000_000) need = this.heroLead === c.id;
       else { const o = this.byId.get(f); need = !!o && o.active && ((o.roomLeft > 0 && o.roomBacked < o.roomMax) || (o.giveWayFor > 0 && o.backed < 3)); }
-      if (!need && (f < TRAM_IDS || !this.tramBy(f, car.x, car.y, obstacles))) c.roomLeft = 0;
+      if (behind || (!need && (f < TRAM_IDS || !this.tramBy(f, car.x, car.y, obstacles)))) c.roomLeft = 0;
       else {
         if (need && c.roomBacked < c.roomMax) { const d = ROOM_PACE * dt; car.x -= Math.cos(car.h) * d; car.y -= Math.sin(car.h) * d; c.roomBacked += d; c.backStep = d; }
         car.v = 0;

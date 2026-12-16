@@ -178,6 +178,17 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth,
     // beside them, never under them: it takes none. Its slope from the depth round the pixel)
     vec3 nW = normalize(cross(dFdy(world), dFdx(world)));
     if (dot(nW, ray) > 0.0) nW = -nW;
+    // (a thin thing, a span wire across the street or along a front, a pole's edge: nearer than the pixels on both
+    // sides of it. The slope read from the depth is noise there, a block of four pixels at a time, and lit by it a
+    // wire came out a row of bright dashes that crawled as the car drove. Such a pixel takes no lamp light: the wire
+    // stays the thin dark line it is drawn as. The test is on the depth as stored, which runs straight across any
+    // flat surface however steeply it is seen, so a wall or the far street is never taken for a wire; four reads)
+    {
+      float wc = 1.0 - depth;
+      float wx = 0.5 * ((1.0 - readDepth(uv - vec2(texelSize.x, 0.0))) + (1.0 - readDepth(uv + vec2(texelSize.x, 0.0))));
+      float wy = 0.5 * ((1.0 - readDepth(uv - vec2(0.0, texelSize.y))) + (1.0 - readDepth(uv + vec2(0.0, texelSize.y))));
+      lamp *= 1.0 - smoothstep(0.004, 0.012, max(abs(wc - wx), abs(wc - wy)) / max(wc, 1e-7));
+    }
     lamp *= 1.0 - smoothstep(0.35, 0.6, nW.y) * smoothstep(3.0, 4.5, world.y);
     // (a house front beside a lamp takes under half of what the pavement under it does, less the higher it is and
     // none above the third storey: taken whole by its plan, a row of lit fronts was a street at dusk, not at night)

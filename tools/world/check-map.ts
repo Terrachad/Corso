@@ -6,9 +6,10 @@
 //    car follows (Route, with one more node of the most straight-on street before and after, so each bend shares
 //    its straights as it does on a trip), swept with the car's body from the middle of a -> v to the middle of
 //    v -> b, every 0.5 m. Flagged: a corner off the asphalt (training counts it a crash), the body in a building
-//    that stands on the ground (raised ones apart), the body on a parked car (a collision), the asphalt drawn as
-//    something else.
-//  - Buildings: ground-standing footprints on the visible asphalt (1 m2 or more), roads drawn through them.
+//    that stands on the ground (raised ones apart, and a passage through one: src/city/passages.ts), the body on a
+//    parked car (a collision), the asphalt drawn as something else.
+//  - Buildings: ground-standing footprints on the visible asphalt (1 m2 or more; a passage's floor apart), roads drawn
+//    through them.
 //  - What is placed: the city's worker run headless (the single trees as the page gets them), then the page's own
 //    placers called in the order main.ts calls them (furniture, tram overhead, lamps, tree rows, street life),
 //    with the street kit's batches recording each part. Feet in houses, crowns, arms and spans into walls at their
@@ -38,6 +39,7 @@ import { placementRaster } from '../../src/city/placement';
 import { Decks, withDecks } from '../../src/city/decks';
 import { ON_STREET as ON_STREET_ONLY, ON_DECK, ON_BOTH } from '../../src/sim/surface';
 import { levelsMeet, LEVEL } from '../../src/sim/decks';
+import { passageFloors, inPassage } from '../../src/city/passages';
 
 const t0 = performance.now();
 const secs = () => ((performance.now() - t0) / 1000).toFixed(1);
@@ -71,6 +73,8 @@ const st = world.streets, sf = world.surface;
 const seen = new Surface({ coords: city.asphalt.coords, rings: city.asphalt.rings });
 /** the houses (for the lanes: a car on a deck passes over the houses lower than it) */
 const fp = new Footprints(city.buildings);
+/** the passages through houses, by house: their floors are street (the city draws the house open over them) */
+const passages = passageFloors(city);
 /** the houses and the decks as solids, as the app places its trees, lamps and poles (src/city/decks.ts withDecks) */
 const decks = new Decks(city.graph);
 const fpPlace = new Footprints(withDecks(city.buildings, city.asphalt.deck, decks, city.asphalt.deckSide));
@@ -216,7 +220,7 @@ const hitParked = (x: number, z: number, h: number, lvl: number = LEVEL.street) 
       // (2) the body in a building (nine points), not in a tunnel
       if (!tunnel && (!inB || !raised)) for (const [L, W] of [[0, 0], [1, 1], [1, -1], [-1, 1], [-1, -1], [1, 0], [-1, 0], [0, 1], [0, -1]]) {
         const x = p.x + hx * HL * L - hy * HW * W, z = p.y + hy * HL * L + hx * HW * W;
-        if (!inB && fp.at(x, z, base, base + GROUND_CLEAR) >= 0 && !sf.isUnder(x, z)) { inB = true; flag('lane.building', p.x, p.y, undefined, label); }
+        if (!inB) { const kb = fp.at(x, z, base, base + GROUND_CLEAR); if (kb >= 0 && !sf.isUnder(x, z) && !inPassage(passages.get(kb), x, z)) { inB = true; flag('lane.building', p.x, p.y, undefined, label); } }
         if (!raised && fp.at(x, z, base + GROUND_CLEAR, 1e4) >= 0) { raised = true; flag('lane.underRaised', p.x, p.y, undefined, label); }
       }
       // (3) asphalt the city draws as something else (a lawn, a footpath, a square) under the car's corners
@@ -290,7 +294,7 @@ const hitParked = (x: number, z: number, h: number, lvl: number = LEVEL.street) 
     if (!(x1 > x0)) continue;
     let cells = 0, sx = 0, sz = 0;
     for (let x = Math.floor(x0 / RES) * RES + RES / 2; x < x1; x += RES) for (let z = Math.floor(z0 / RES) * RES + RES / 2; z < z1; z += RES) {
-      if (!seen.isRoad(x, z) || !fp.contains(k, x, z)) continue;
+      if (!seen.isRoad(x, z) || !fp.contains(k, x, z) || inPassage(passages.get(k), x, z)) continue;
       cells++; sx += x; sz += z;
     }
     const area = cells * RES * RES;

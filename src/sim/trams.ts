@@ -1070,7 +1070,10 @@ export class Trams {
             // the wrong-way one turns back; if neither (or both) is, the one with the lower id
             const mine = me !== them ? me > them : t.bodies[0].id < o.bodies[0].id;
             // (if the one whose turn it is can't, the other does)
-            if (mine ? this.reverse(t, obstacles) || this.reverse(o, obstacles) : false) { t.waitFor = 0; t.waitOn = 0; continue; }
+            // (TURN_CLEAR: if neither may, a car standing before both new fronts, the one whose turn it is turns round
+            // all the same after 20 s: two trams face to face stood for good at Largo Cairoli, their queues behind them)
+            const anyway = t.waitFor > 20;
+            if (mine ? this.reverse(t, obstacles) || this.reverse(o, obstacles) || (anyway && this.reverse(t, obstacles, true)) : false) { t.waitFor = 0; t.waitOn = 0; continue; }
           }
         }
       } else { t.waitOn = 0; t.waitFor = 0; }
@@ -1161,7 +1164,7 @@ export class Trams {
    * Turns a standing tram round: its rear becomes its front (the model is the same both ways round: a cab at each
    * end, modules mirrored), and it drives back along its track. Only when its rear is on the same track piece.
    */
-  private reverse(t: Tram, obstacles?: Obstacles) {
+  private reverse(t: Tram, obstacles?: Obstacles, anyway = false) {
     // (as it was, to put back if the tram turned round would stand in something: see the end)
     const was = { line: t.line, dir: t.dir, s: t.s, trail: t.trail.slice(), v: t.v, dwell: t.dwell };
     t.holds.clear();
@@ -1209,7 +1212,7 @@ export class Trams {
     // Largo Cairoli for 6 s)
     // ... nor where a car stands within 8 m before its new front, on its track: it would wait on that car, nose to nose,
     // the car's way back held by the queue it waited in behind the tram's old rear (Largo Paolo D'Ancona, 7 min)
-    if ((TRAM_OUTLINE && obstacles && !this.clearOf(t, obstacles, 0)) || (TURN_CLEAR && obstacles && this.carBefore(t, obstacles))) {
+    if ((TRAM_OUTLINE && obstacles && !this.clearOf(t, obstacles, 0)) || (TURN_CLEAR && !anyway && obstacles && this.carBefore(t, obstacles))) {
       t.line = was.line; t.dir = was.dir as 1 | -1; t.s = was.s; t.trail = was.trail; t.v = was.v; t.dwell = was.dwell;
       this.pose(t);
       return false;

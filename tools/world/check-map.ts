@@ -6,7 +6,8 @@
 //    car follows (Route, with one more node of the most straight-on street before and after, so each bend shares
 //    its straights as it does on a trip), swept with the car's body from the middle of a -> v to the middle of
 //    v -> b, every 0.5 m. Flagged: a corner off the asphalt (training counts it a crash), the body in a building
-//    that stands on the ground (raised ones apart, and a passage through one: src/city/passages.ts), the body on a
+//    that stands on the ground (raised ones apart, and a passage through one: src/city/passages.ts; in a passage, off
+//    its floor: lane.passageWall), the body on a
 //    parked car (a collision), the asphalt drawn as something else.
 //  - Buildings: ground-standing footprints on the visible asphalt (1 m2 or more; a passage's floor apart), roads drawn
 //    through them.
@@ -75,6 +76,8 @@ const seen = new Surface({ coords: city.asphalt.coords, rings: city.asphalt.ring
 const fp = new Footprints(city.buildings);
 /** the passages through houses, by house: their floors are street (the city draws the house open over them) */
 const passages = passageFloors(city);
+/** (the map's points are whole decimetres: a passage's floor and the house's outline lie a few centimetres apart) */
+const PASSAGE_TOL = 0.05;
 /** the houses and the decks as solids, as the app places its trees, lamps and poles (src/city/decks.ts withDecks) */
 const decks = new Decks(city.graph);
 const fpPlace = new Footprints(withDecks(city.buildings, city.asphalt.deck, decks, city.asphalt.deckSide));
@@ -177,7 +180,7 @@ const hitParked = (x: number, z: number, h: number, lvl: number = LEVEL.street) 
   const inTrips = (x: number, z: number) => x > TRIP[0] && x < TRIP[2] && z > TRIP[1] && z < TRIP[3];
   /** sweep a route from arc length s1 to s2; `road(s)`: the road under that stretch */
   const sweep = (r: Route, s1: number, s2: number, roadAt: (s: number) => number, label: string, into = -1) => {
-    let off = false, inB = false, raised = false, drawn = false, park = false;
+    let off = false, inB = false, raised = false, drawn = false, park = false, inW = false;
     // (never driven by a trip, so listed apart: a bend tighter than 3.5 m, which training's trips have none of
     // (src/sim/trips.ts) and the planner goes round (src/sim/world.ts DRIVABLE); and a turn into a street a car can't
     // leave without a U-turn, where no trip ends (its goal is a through node) and none turns back)
@@ -220,8 +223,15 @@ const hitParked = (x: number, z: number, h: number, lvl: number = LEVEL.street) 
       // (2) the body in a building (nine points), not in a tunnel
       if (!tunnel && (!inB || !raised)) for (const [L, W] of [[0, 0], [1, 1], [1, -1], [-1, 1], [-1, -1], [1, 0], [-1, 0], [0, 1], [0, -1]]) {
         const x = p.x + hx * HL * L - hy * HW * W, z = p.y + hy * HL * L + hx * HW * W;
-        if (!inB) { const kb = fp.at(x, z, base, base + GROUND_CLEAR); if (kb >= 0 && !sf.isUnder(x, z) && !inPassage(passages.get(kb), x, z)) { inB = true; flag('lane.building', p.x, p.y, undefined, label); } }
+        if (!inB) { const kb = fp.at(x, z, base, base + GROUND_CLEAR); if (kb >= 0 && !sf.isUnder(x, z) && !inPassage(passages.get(kb), x, z, PASSAGE_TOL)) { inB = true; flag('lane.building', p.x, p.y, undefined, label); } }
         if (!raised && fp.at(x, z, base + GROUND_CLEAR, 1e4) >= 0) { raised = true; flag('lane.underRaised', p.x, p.y, undefined, label); }
+      }
+      // (2b) in a passage through a house (a covered road): the body off the passage's floor, into the house's walls
+      if (tunnel && !inW) for (const [L, W] of [[0, 0], [1, 1], [1, -1], [-1, 1], [-1, -1], [1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const x = p.x + hx * HL * L - hy * HW * W, z = p.y + hy * HL * L + hx * HW * W, kb = fp.at(x, z, base, base + GROUND_CLEAR);
+        if (kb < 0 || !passages.has(kb)) continue;
+        count('passage body points (under a house)');
+        if (!inPassage(passages.get(kb), x, z, PASSAGE_TOL)) { inW = true; flag('lane.passageWall', p.x, p.y, undefined, label); break; }
       }
       // (3) asphalt the city draws as something else (a lawn, a footpath, a square) under the car's corners
       if (!drawn && !tunnel && !deck) for (const [L, W] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
@@ -294,7 +304,7 @@ const hitParked = (x: number, z: number, h: number, lvl: number = LEVEL.street) 
     if (!(x1 > x0)) continue;
     let cells = 0, sx = 0, sz = 0;
     for (let x = Math.floor(x0 / RES) * RES + RES / 2; x < x1; x += RES) for (let z = Math.floor(z0 / RES) * RES + RES / 2; z < z1; z += RES) {
-      if (!seen.isRoad(x, z) || !fp.contains(k, x, z) || inPassage(passages.get(k), x, z)) continue;
+      if (!seen.isRoad(x, z) || !fp.contains(k, x, z) || inPassage(passages.get(k), x, z, PASSAGE_TOL)) continue;
       cells++; sx += x; sz += z;
     }
     const area = cells * RES * RES;
@@ -633,7 +643,7 @@ writeFileSync(`${OUT}.json`, JSON.stringify({ map: MAP, when: new Date().toISOSt
     else if (sf.isRoad(x, z)) set(i, j, [196, 196, 200]);
   }
   const COL: Record<string, number[]> = {
-    'lane.offAsphalt': [230, 20, 20], 'lane.building': [150, 0, 180], 'lane.parkedCar': [255, 120, 0], 'lane.drawnNotRoad': [0, 160, 230], 'lane.underRaised': [120, 120, 255],
+    'lane.offAsphalt': [230, 20, 20], 'lane.building': [150, 0, 180], 'lane.passageWall': [210, 0, 120], 'lane.parkedCar': [255, 120, 0], 'lane.drawnNotRoad': [0, 160, 230], 'lane.underRaised': [120, 120, 255],
     'building.onAsphalt': [90, 40, 20], 'building.roadThrough': [200, 0, 120], 'tree.foot': [0, 120, 0], 'tree.crown': [40, 200, 40], 'tree.onLane': [0, 90, 60], 'tree.lowCrownOverLane': [150, 200, 120],
     'avenue.foot': [0, 80, 120], 'avenue.crown': [60, 170, 170], 'avenue.onLane': [0, 60, 90], 'parked.building': [255, 200, 0], 'parked.offAsphalt': [255, 170, 120],
     'pole.foot': [20, 20, 20], 'pole.onLane': [90, 90, 0], 'pole.arm': [120, 60, 0], 'pole.span': [255, 0, 255],

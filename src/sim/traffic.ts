@@ -235,6 +235,9 @@ const HERO_ROOM = ENV.HERO_ROOM !== '0';
 /** A/B switch (on in the app): TRAM_BEHIND=0: a car backs off for a tram that waits on it from behind, going its way,
  *  and stands for it, as before 2026-12-16 (see the ring breaker and the room state) */
 const TRAM_BEHIND = ENV.TRAM_BEHIND !== '0';
+/** A/B switch (on in the app): MERGE_TRAM=0: a car entering a ring gives way to a tram standing at the merge that waits
+ *  on it, as before 2026-12-16 (see driveStep, "rings") */
+const MERGE_TRAM = ENV.MERGE_TRAM !== '0';
 /** how fast a car backs off to clear a tram's way (m/s), and how far at most (m) */
 const ROOM_PACE = 0.8, ROOM_MAX = 6;
 /** a car that backed out of a tram's way stands while any of the tram is this close (m). (At 9 m it drove back into
@@ -1203,6 +1206,9 @@ export class Traffic {
         // Grappa, once streets had their real widths and a parking place came within 6.5 m of a merge)
         if (b.id >= PARKED_IDS && b.id < TRAM_IDS) return;
         const isTram = b.id >= TRAM_IDS;
+        // (nor a tram standing at the merge that waits on me: I am in its way, and the two stood 5 min in Largo Paolo
+        // D'Ancona; its body still stops me if it is in my way)
+        if (MERGE_TRAM && isTram && b.waitingFor === c.id) return;
         const ox = b.x - car.x, oy = b.y - car.y;
         const side = Math.abs(-ox * hy + oy * hx);
         const other = b.id < 1_000_000 || isTram ? null : this.byId.get(b.id);

@@ -299,9 +299,15 @@ export class CameraRig {
       const a = (this.dRand / 2147483647) * Math.PI * 2, k = Math.min(0.6, bump * 0.05) * T.shake;
       this.dShakeV.x += Math.cos(a) * k; this.dShakeV.y += k * 1.2; this.dShakeV.z += Math.sin(a) * k;
     }
-    for (const c of ['x', 'y', 'z'] as const) {
-      this.dShakeV[c] += (-400 * this.dShake[c] - 18 * this.dShakeV[c]) * dt;
-      this.dShake[c] += this.dShakeV[c] * dt;
+    // (stepped at 240 Hz whatever the frame rate: a spring this stiff stepped by a slow or stalled frame at once
+    // flings the camera off; and it is let go after a quarter of a second without frames)
+    if (dt > 0.25) { this.dShake.set(0, 0, 0); this.dShakeV.set(0, 0, 0); }
+    else for (let left = dt; left > 1e-6; left -= 1 / 240) {
+      const h = Math.min(1 / 240, left);
+      for (const c of ['x', 'y', 'z'] as const) {
+        this.dShakeV[c] += (-400 * this.dShake[c] - 18 * this.dShakeV[c]) * h;
+        this.dShake[c] += this.dShakeV[c] * h;
+      }
     }
     const sp = Math.sin(this.polar);
     const lookY = Math.min(1.2 + dist * 0.02, 6);

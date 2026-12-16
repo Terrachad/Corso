@@ -243,6 +243,9 @@ const MERGE_TRAM = ENV.MERGE_TRAM !== '0';
 /** A/B switch (on in the app): UNDO_WAIT=0: a car whose every step into a body is undone waits on nothing it sees, as
  *  before 2026-12-16 (see driveStep, "pressed against a body") */
 const UNDO_WAIT = ENV.UNDO_WAIT !== '0';
+/** A/B switch (on in the app): BOX_KEEP=0: a car keeps a junction's box clear only behind a queue moving under 2 m/s, and
+ *  never where its lane runs on a tram track, as before 2026-12-16 (see driveStep, "keep junctions clear") */
+const BOX_KEEP = ENV.BOX_KEEP !== '0';
 /** how fast a car backs off to clear a tram's way (m/s), and how far at most (m) */
 const ROOM_PACE = 0.8, ROOM_MAX = 6;
 /** a car that backed out of a tram's way stands while any of the tram is this close (m). (At 9 m it drove back into
@@ -1004,7 +1007,10 @@ export class Traffic {
     //      more streets meet, with no room for my whole length behind its last car, I wait before the junction
     //      instead of stopping inside it, where I would block the crossing traffic (and, on a ring, the cars
     //      entering it: a car parked in the network car's entry lane kept it waiting until it counted as stuck)
-    if (KEEP_CLEAR && this.sig && waitingOnCar && blocker && !oncomingId && leadV < 2 && gap < 26) {
+    // (BOX_KEEP) ... and a queue moving under 5 m/s, whose head will have stopped before I am across: at 2 m/s the
+    //      queues of Corso Magenta rolled into the junctions behind them and stood there, a car turning off across one
+    //      of them waited on it, the queue behind that car on the car, and both ways of the street stood 3 min
+    if (KEEP_CLEAR && this.sig && waitingOnCar && blocker && !oncomingId && leadV < (BOX_KEEP ? 5 : 2) && gap < 26) {
       const front = c.progress + CAR.length / 2;
       for (let k = r.nodeAhead(front, 0); k >= 0 && k < r.nodes.length - 1; k++) {
         const sj = r.s[r.nodeSample[k]];
@@ -1014,9 +1020,12 @@ export class Traffic {
         const entry = sj - 6 - front;                  // the junction box: ~6 m either side of the node
         const room = gap - (sj + 6 - front);           // free road between the box's far side and the car I follow
         // ... but never wait on tram tracks: the trams it held up locked whole knots (Largo D'Ancona)
+        // (BOX_KEEP: tracks that cross my way; on a lane that runs along its track the tram is behind me in the same
+        // queue, and waiting in the box held up both ways of the street instead)
         if (entry > 0.3 && room < CAR.length + 1 && this.onTrack) {
           const a = r.sampleAt(front + entry), b = r.sampleAt(front + entry - CAR.length);
-          if (this.onTrack(r.x[a], r.y[a]) || this.onTrack(r.x[b], r.y[b])) break;
+          const along = (i: number) => { const tb = this.st.trackNear(r.x[i], r.y[i], 2.1); return !Number.isNaN(tb) && Math.abs(Math.cos(tb - headingAt(r, r.s[i], i))) >= 0.82; };
+          if ((this.onTrack(r.x[a], r.y[a]) && !(BOX_KEEP && along(a))) || (this.onTrack(r.x[b], r.y[b]) && !(BOX_KEEP && along(b)))) break;
         }
         if (entry > 0.3 && room < CAR.length + 1) { gap = Math.max(0.1, entry); leadV = 0; }
         break;

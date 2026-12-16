@@ -181,8 +181,11 @@
 /* (the speed's digits stand against their unit: km/h never stands apart from its figure) */
 .v-next .c-figure [data-ref='speed'] { text-align: right; }
 .v-next .c-figure small { font: 500 var(--s-label)/1 var(--f-sans); letter-spacing: 0; color: var(--c-film-2); }
-/* reverse, on the speedo; the street's limit beside it in Drive (the car is no longer held to it) */
-.v-next .c-gear { margin-right: 6px; font-weight: 600; color: var(--c-signal); }
+/* the gear beside the unit in Drive, and the street's limit (the car is no longer held to it): reverse in the accent */
+.v-next .c-figure .c-gear { margin-left: -4px; color: var(--c-signal); }
+.v-next .c-figure .c-gear.fwd { color: var(--c-film-2); }
+.v-next { --icon-sound: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2317140f' stroke-width='1.5'%3E%3Cpath d='M4 9.5h3.5L12 5.5v13l-4.5-4H4z' fill='%2317140f' stroke='none'/%3E%3Cpath d='M15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a7.8 7.8 0 0 1 0 11'/%3E%3C/svg%3E"); }
+.v-next .c-views button[data-icon='sound'] i { -webkit-mask-image: var(--icon-sound); mask-image: var(--icon-sound); }
 .v-next .c-gear:empty { display: none; }
 .v-next .c-figure .c-limit { margin-left: -4px; }
 .v-next .c-figure .c-limit.over { color: var(--c-signal); }

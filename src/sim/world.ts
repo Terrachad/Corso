@@ -473,9 +473,7 @@ export class World {
       h.car.v = v;
       const f0 = h.fate as Fate;
       if (f0 === Fate.OffRoute || f0 === Fate.Stalled || f0 === Fate.RanSignal) h.fate = Fate.Driving; // humans may wander
-      // a kerb is a jolt, not a crash: the car's middle off the road is, and its leading end into another car (a car
-      // that touched it from the side or behind stays where it is: nothing vanishes, nobody reverses)
-      if (h.fate === Fate.Driving && hand.crashed) h.fate = Fate.Crashed;
+      // (the car you drive meets kerbs, walls and cars as bodies, src/sim/handling.ts: never a crash and a new start)
       // (the line after this branch adds h.v · dt: the driven car's metres are the ones it drove, reversing included)
       this.stats.metres += hand.takeMetres() - h.v * dt;
     } else {
@@ -502,7 +500,7 @@ export class World {
     } else if (fate !== Fate.Driving) {
       this.stats.crashes++;
       // (the car you drive is put back to touching what it hit: its rules say which it was)
-      const collision = this.mode === 'drive' ? this.manual.crashed === 'collision' : this.obstacles.overlaps(h.x, h.y, h.h, h.id) || (CRASH_OUTLINE && this.obstacles.outlineOverlapping(h.x, h.y, h.h, h.id) !== 0);
+      const collision = this.obstacles.overlaps(h.x, h.y, h.h, h.id) || (CRASH_OUTLINE && this.obstacles.outlineOverlapping(h.x, h.y, h.h, h.id) !== 0);
       this.emit({ type: 'crashed', reason: fate === Fate.RanSignal ? 'signal' : fate === Fate.Stalled ? 'stalled' : collision ? 'collision' : 'off-road' });
       this.hold = 1.4;
       this.holdAction = () => this.respawn();

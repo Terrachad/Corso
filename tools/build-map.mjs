@@ -1190,8 +1190,13 @@ const furniture = { signals: [], stops: [], giveWays: [], crossings: [], busStop
 //  - a passage: where a street's centre line itself runs inside a house, that piece of street is driven out of sight,
 //    like a tunnel (a gateway into a courtyard, a street under a building).
 // HOUSES=0: as before.
+// The old city's lanes, mapped LANE_W or narrower (Via Bagnera, Via Ciovassino, Via Cornaggia, Via Medici): no
+// pavement, the roadway runs to the walls, and 0.4 m off each wall left Via Bagnera 1.2 m where its houses stand 2 m
+// apart. Within such a lane's own roadway the houses cut with LANE_MARGIN; everywhere else, and wherever a wider
+// street's roadway meets it, with HOUSE_MARGIN. LANE_MARGIN=40: as before.
 const GROUND_CLEAR = 4.5; // m: a building whose underside is lower stands on the ground (src/city/placement.ts)
 const HOUSE_MARGIN = 40, BRIDGE_MARGIN = 50; // cm
+const LANE_W = 41, LANE_MARGIN = Number(process.env.LANE_MARGIN ?? 10); // dm, cm
 const houseLog = { bridgeCut: 0, bridgePieces: 0, lowered: [], cut: [], lowDeck: 0, passages: 0, asphaltBefore: 0, asphaltAfter: 0 };
 const DECK_DEPTH_M = 1.0; // the deck's depth under its top (src/city/decks.ts DECK_DEPTH)
 // m: below DECK_MOUTH a deck is its street's ground (src/city/decks.ts); a car needs CAR_CLEAR under a deck's underside
@@ -1254,6 +1259,29 @@ if (process.env.HOUSES !== '0') {
   for (const b of buildings) if (ground(b)) own.push(...rings(b));
   const houses = unionPaths(own);
   const grown = offsetPaths(houses, HOUSE_MARGIN, true);
+  // (what cuts the roadway: the grown houses, but within a narrow lane's roadway the houses grown by LANE_MARGIN; the
+  // passages below keep to `grown`)
+  let cut = grown;
+  if (LANE_MARGIN !== HOUSE_MARGIN) {
+    const lane = [];
+    // (square ends at the lane's end nodes: the cross street beyond keeps HOUSE_MARGIN)
+    for (const [, w, f, , ids] of roads) {
+      if (w > LANE_W || f & (32 | 2048)) continue;
+      const co = new Clipper.ClipperOffset(2, 20), o = new Clipper.Paths();
+      co.AddPath(ids.map((id) => ({ X: gNodes[id * 2] * CM, Y: gNodes[id * 2 + 1] * CM })), Clipper.JoinType.jtRound, Clipper.EndType.etOpenButt);
+      co.Execute(o, (Math.max(w / 10, 4.4) / 2) * 100);
+      lane.push(...o);
+    }
+    if (lane.length) {
+      const c = new Clipper.Clipper();
+      c.AddPaths(grown, Clipper.PolyType.ptSubject, true);
+      c.AddPaths(unionPaths(lane), Clipper.PolyType.ptClip, true);
+      const out = new Clipper.Paths();
+      c.Execute(Clipper.ClipType.ctDifference, out, Clipper.PolyFillType.pftNonZero, Clipper.PolyFillType.pftNonZero);
+      cut = unionPaths([...out, ...offsetPaths(houses, LANE_MARGIN, true)]);
+      houseLog.lanes = lane.length; houseLog.laneArea = Math.round(areaP(unionPaths(lane)));
+    }
+  }
   // ... and so does a deck where it is too low for a car to pass under it, above its foot: its embankment or its low
   // span stands there (Via Maurizio Quadrio runs beside the Cavalcavia Bussa's west ramp, their centre lines 4 m apart:
   // its kerbside cars stood in the embankment). Where the deck meets the street at grade it is the street's ground.
@@ -1273,11 +1301,11 @@ if (process.env.HOUSES !== '0') {
       if (run && run.length > 1) lowDeck.push(...offsetPaths([run], hw, false));
     }
   }
-  if (lowDeck.length) { grown.push(...unionPaths(lowDeck)); houseLog.lowDeck = Math.round(areaP(unionPaths(lowDeck))); }
+  if (lowDeck.length) { const low = unionPaths(lowDeck); grown.push(...low); if (cut !== grown) cut.push(...low); houseLog.lowDeck = Math.round(areaP(low)); }
   {
     const c = new Clipper.Clipper();
     c.AddPaths(roadwayPaths, Clipper.PolyType.ptSubject, true);
-    c.AddPaths(grown, Clipper.PolyType.ptClip, true);
+    c.AddPaths(cut, Clipper.PolyType.ptClip, true);
     const out = new Clipper.Paths();
     c.Execute(Clipper.ClipType.ctDifference, out, Clipper.PolyFillType.pftNonZero, Clipper.PolyFillType.pftNonZero);
     houseLog.asphaltBefore = Math.round(areaP(roadwayPaths)); houseLog.asphaltAfter = Math.round(areaP(out));

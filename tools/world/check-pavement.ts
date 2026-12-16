@@ -10,8 +10,9 @@ const fnv = (b: ArrayBufferView) => {
   for (let i = 0; i < u.length; i++) { h ^= u[i]; h = Math.imul(h, 0x01000193); }
   return (h >>> 0).toString(16).padStart(8, '0');
 };
-// (since 2026-12-10 the houses cut the roadway, tools/build-map.mjs: before, d74760a1 eaa162e0 a3712e06 2bc6fcb5 9b68628c)
-const WANT = { position: 'a83d44f4', index: '9e048fd0', surf: '4480368f', color: '8be151a5', outline: 'f432fddf' };
+// (since 2026-12-16 the old city's lanes run to their walls, tools/build-map.mjs: before, a83d44f4 9e048fd0 4480368f
+// 8be151a5 f432fddf; since 2026-12-10 the houses cut the roadway: before, d74760a1 eaa162e0 a3712e06 2bc6fcb5 9b68628c)
+const WANT = { position: '95ae07f6', index: '4371efd2', surf: '8fb7e826', color: '2ce3cce9', outline: 'ac6d668e' };
 
 const g = globalThis as any;
 const t0 = performance.now();

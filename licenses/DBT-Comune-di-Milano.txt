@@ -1,0 +1,18 @@
+Comune di Milano: Database Topografico (DBT / DBGT) 2020
+
+Used for: data-raw/dbt/bussa.json, the road surfaces, the bridge's outline and the retaining walls round the
+Cavalcavia Eugenio Bussa, each vertex with its height above sea level. tools/build-map.mjs takes the deck's heights,
+its span and its slab's heights from it. tools/fetch-dbt.mjs fetches it.
+
+Source: Comune di Milano, Database Topografico 2020
+  Catalogue: https://dati.comune.milano.it/dataset/ds2889_database-topografico-dbt-2020-shp
+  Service:   https://gisportal.comune.milano.it/federated/rest/services/DBGT/Milano_2020_DBGT/FeatureServer
+  Layers:    34 (020301 ponte/viadotto/cavalcavia), 37 (010103 area di circolazione ciclabile),
+             38 (010102 area di circolazione pedonale), 39 (010101 area di circolazione veicolare),
+             41 (010104 area stradale), 49 (020401 muro di sostegno e ritenuta del terreno)
+  Fetched:   2026-12-16
+
+Licence: Creative Commons Attribution. The catalogue lists the dataset as "cc-by" (its resources carry the code
+A25_CCBY25IT, CC BY 2.5 Italia); the map service's description states CC BY 4.0. Attribution: "Comune di Milano".
+The extract is cut to a box round the bridge and its coordinates are put in the map's own frame; nothing else in it
+is changed.

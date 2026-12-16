@@ -672,6 +672,153 @@ console.log('raised roads:', { ...deckLog, list: undefined, atGrade: undefined }
 for (const l of deckLog.list ?? []) console.log('  deck', l);
 for (const l of deckLog.atGrade ?? []) console.log('  bridge', l);
 
+// ---------- the decks' real heights, from the city's topographic database ----------
+// The rules above give a deck the clearance a bridge of its kind needs and climb to it from each foot at RAMP_GRADE:
+// the Cavalcavia Eugenio Bussa stood 5.6 to 6.8 m up on ramps of 58 and 67 m. The Comune di Milano's topographic
+// database (DBT 2020, data-raw/dbt/bussa.json, tools/fetch-dbt.mjs) surveys the road surfaces in 3D: the deck lies at
+// 127.7 to 127.9 m, its east foot at 123.4 m (Via Pietro Borsieri) and its west foot at 123.0 m (Via Maurizio
+// Quadrio), so it stands 4.4 to 4.8 m over its feet, on ramps of about 95 and 85 m. Each deck node takes the height of
+// the surveyed surface round it over the street at its feet (their two heights blended along the deck, by the
+// distance to each foot), the ways' own nodes, straight between them as before.
+// In a flat city what passes under the deck stands on the street's ground, while in Milan Via Giuseppe Ferrari runs
+// under the Bussa 1.6 m below its west foot and the rail yard 2.3 to 3 m below it. So the deck keeps over a tram line
+// the clearance the database gives over the street it runs in (6.5 m over Via Ferrari: the tram's contact wire hangs
+// 5.5 m up and the deck is 1 m deep), never more than a tram's own (CLEAR.tram), and over a street the room a car needs
+// under its 1 m depth (4.5 m: CAR_CLEAR below); each node nearest such a crossing is raised to hold it, and the deck
+// comes back down to its surveyed height along its next segment. BUSSA_DBT=0: the rules' heights, as before.
+const dbt = (() => {
+  if (process.env.BUSSA_DBT === '0' || !deckLog.roads || !existsSync('data-raw/dbt/bussa.json')) return null;
+  const src = JSON.parse(readFileSync('data-raw/dbt/bussa.json', 'utf8')).layers;
+  // (each surface: its rings in dm, its vertices' heights in m; the road surfaces carry traffic, the bridge's outline
+  // its deck; level '01' is a surface in an underpass, under something, '02' the rest)
+  const polys = [];
+  const RANK = { veicolare: 0, ciclabile: 1, pedonale: 2, ponte: 3, stradale: 4 };
+  for (const [layer, rank] of Object.entries(RANK)) for (const ft of src[layer] ?? []) {
+    const rings = ft.rings.map((r) => { const out = []; for (let k = 0; k + 2 < r.length; k += 3) out.push([r[k], r[k + 1], r[k + 2] / 100]); return out; }).filter((r) => r.length >= 3);
+    if (!rings.length) continue;
+    polys.push({ layer, rank, id: ft.id, under: ft.liv === '01', rings, bb: bboxOf(rings[0]) });
+  }
+  const G = 400, grid = new Map();
+  polys.forEach((p, i) => { for (let gx = Math.floor(p.bb[0] / G); gx <= Math.floor(p.bb[2] / G); gx++) for (let gy = Math.floor(p.bb[1] / G); gy <= Math.floor(p.bb[3] / G); gy++) { const k = gx * 100000 + gy; let l = grid.get(k); if (!l) grid.set(k, (l = [])); l.push(i); } });
+  // the surface's height at (x, y) (dm): of the most specific surface of that level that covers the point, its six
+  // nearest vertices weighted by their nearness (a ramp's outline has its vertices along both edges); a point on none
+  // takes the nearest vertex within `near` dm of the most specific surface of that level that has one, or null
+  const at = (x, y, under, near = 0) => {
+    let best = null, bestV = null, bd = Infinity, br = Infinity;
+    for (const i of grid.get(Math.floor(x / G) * 100000 + Math.floor(y / G)) ?? []) {
+      const p = polys[i];
+      if (p.under !== under) continue;
+      if (x >= p.bb[0] && x <= p.bb[2] && y >= p.bb[1] && y <= p.bb[3] && inside([x, y], p.rings[0]) && !p.rings.slice(1).some((h) => inside([x, y], h)) && (!best || p.rank < best.rank)) best = p;
+      if (near) for (const r of p.rings) for (const v of r) { const d = Math.hypot(v[0] - x, v[1] - y); if (d < near && (p.rank < br || (p.rank === br && d < bd))) { bd = d; br = p.rank; bestV = v; } }
+    }
+    if (!best) return bestV ? bestV[2] : null;
+    const vs = [];
+    for (const r of best.rings) for (const v of r) vs.push([Math.hypot(v[0] - x, v[1] - y), v[2]]);
+    vs.sort((a, b) => a[0] - b[0]);
+    let sw = 0, sz = 0;
+    for (const [d, z] of vs.slice(0, 6)) { const w = 1 / ((d / 10) ** 2 + 1); sw += w; sz += w * z; }
+    return sz / sw;
+  };
+  return { polys, top: (x, y, near = 30) => at(x, y, false, near), under: (x, y, near = 0) => at(x, y, true, near) };
+})();
+const dbtLog = { decks: 0, nodes: 0, floored: [], feet: [] };
+if (dbt) {
+  const CLEAR_CAR = 4.5; // m: a car's 3.5 m under the deck's 1 m (CAR_CLEAR + DECK_DEPTH_M, "the roadway yields")
+  const isDeck = (i) => !!(roads[i][2] & 2048);
+  const at = new Map();
+  roads.forEach((r, i) => { for (const id of r[4]) { let l = at.get(id); if (!l) at.set(id, (l = [])); if (!l.includes(i)) l.push(i); } });
+  const nx = (id) => gNodes[id * 2], ny = (id) => gNodes[id * 2 + 1];
+  // (the decks, road by road, joined where they share a node; a foot is a deck node a street meets)
+  const seen = new Set();
+  roads.forEach((r0, i0) => {
+    if (!isDeck(i0) || seen.has(i0)) return;
+    const comp = [], stack = [i0];
+    seen.add(i0);
+    while (stack.length) { const i = stack.pop(); comp.push(i); for (const id of roads[i][4]) for (const j of at.get(id) ?? []) if (isDeck(j) && !seen.has(j)) { seen.add(j); stack.push(j); } }
+    const adj = new Map(), link = (a, b) => { const l = Math.hypot(nx(a) - nx(b), ny(a) - ny(b)) / 10; for (const [u, v] of [[a, b], [b, a]]) { let x = adj.get(u); if (!x) adj.set(u, (x = [])); x.push([v, l]); } };
+    for (const i of comp) for (let k = 0; k + 1 < roads[i][4].length; k++) link(roads[i][4][k], roads[i][4][k + 1]);
+    const feet = [...adj.keys()].filter((id) => (at.get(id) ?? []).some((j) => !isDeck(j) && !(roads[j][2] & 32)));
+    const zFeet = feet.map((f) => dbt.top(nx(f), ny(f)));
+    if (feet.length < 2 || zFeet.some((z) => z === null) || [...adj.keys()].some((id) => dbt.top(nx(id), ny(id)) === null)) return;
+    // (the distance along the deck from each foot)
+    const dist = feet.map((f) => {
+      const d = new Map([[f, 0]]), q = [f];
+      while (q.length) { q.sort((a, b) => d.get(b) - d.get(a)); const u = q.pop(); for (const [v, l] of adj.get(u) ?? []) if (!d.has(v) || d.get(u) + l < d.get(v)) { d.set(v, d.get(u) + l); q.push(v); } }
+      return d;
+    });
+    const h = new Map();
+    for (const id of adj.keys()) {
+      if (feet.includes(id)) { h.set(id, 0); continue; }
+      let sw = 0, sz = 0;
+      feet.forEach((f, k) => { const w = 1 / Math.max(1e-3, dist[k].get(id) ?? Infinity); sw += w; sz += w * zFeet[k]; });
+      h.set(id, Math.max(0, dbt.top(nx(id), ny(id)) - sz / sw));
+    }
+    // what passes under: tram tracks and streets (within their half width) crossing the deck's line at more than 30
+    // degrees, sampled every metre along it; not the streets that meet the deck at its feet
+    const mine = new Set(adj.keys());
+    const segs = [];
+    roads.forEach((r, i) => { if (isDeck(i) || r[2] & 32 || r[4].some((id) => mine.has(id))) return; for (let k = 0; k + 1 < r[4].length; k++) segs.push({ ax: nx(r[4][k]), ay: ny(r[4][k]), bx: nx(r[4][k + 1]), by: ny(r[4][k + 1]), hw: Math.max(r[1], 44) / 2, tram: false }); });
+    // (a tram's contact wire hangs over the track's middle: the deck holds its height where the track crosses it)
+    for (const l of trams) for (let k = 0; k + 3 < l.length; k += 2) segs.push({ ax: l[k], ay: l[k + 1], bx: l[k + 2], by: l[k + 3], hw: 6, tram: true });
+    const needs = [];
+    for (const i of comp) {
+      const ids = roads[i][4];
+      for (let k = 0; k + 1 < ids.length; k++) {
+        const a = ids[k], b = ids[k + 1], L = Math.hypot(nx(b) - nx(a), ny(b) - ny(a));
+        for (let d = 0; d <= L; d += 10) {
+          const t = d / (L || 1), x = nx(a) + (nx(b) - nx(a)) * t, y = ny(a) + (ny(b) - ny(a)) * t;
+          let need = 0;
+          for (const s of segs) {
+            if (Math.min(s.ax, s.bx) - s.hw > x || Math.max(s.ax, s.bx) + s.hw < x || Math.min(s.ay, s.by) - s.hw > y || Math.max(s.ay, s.by) + s.hw < y) continue;
+            const vx = s.bx - s.ax, vy = s.by - s.ay, vl = Math.hypot(vx, vy) || 1, u = Math.max(0, Math.min(1, ((x - s.ax) * vx + (y - s.ay) * vy) / (vl * vl)));
+            if (Math.hypot(s.ax + vx * u - x, s.ay + vy * u - y) > s.hw || Math.abs((vx * (nx(b) - nx(a)) + vy * (ny(b) - ny(a))) / (vl * (L || 1))) >= 0.87) continue;
+            // (the database draws a tramway's own bed apart from the street's surfaces: under a track, the street's
+            // surface nearest it, within 10 m)
+            const zu = dbt.under(x, y, s.tram ? 100 : 0), room = zu === null ? Infinity : dbt.top(x, y) - zu;
+            need = Math.max(need, s.tram ? Math.min(CLEAR.tram, room) : Math.min(CLEAR_CAR, room));
+          }
+          if (need > 0) needs.push([a, b, t, need]);
+        }
+      }
+    }
+    // (no steeper than a ramp may climb, RAMP_GRADE, between two of the ways' nodes: the surveyed surface sampled at
+    // two nodes a few decimetres apart can differ by more than the road does)
+    // (as the map stores them, to the decimetre, with a fifth to spare, and two nodes under 2 m apart level: a foot's
+    // first nodes are moved up to 1.5 m off the street beside it afterwards, "a street that leaves a deck's foot")
+    const dm = (v) => Math.round(v * 10) / 10;
+    for (let pass = 0; pass < 8; pass++) for (const [u, l] of adj) for (const [v, len] of l) { const cap = dm(h.get(u)) + (len < 2 ? 0 : Math.floor(RAMP_GRADE * len * 8) / 10); if (dm(h.get(v)) > cap) h.set(v, cap); }
+    const surveyed = new Map(h);
+    for (let pass = 0; pass < 20; pass++) {
+      let raised = false;
+      for (const [a, b, t, need] of needs) {
+        const ha = h.get(a), hb = h.get(b), short = need - (ha + (hb - ha) * t);
+        if (short <= 0.005) continue;
+        const [n, w] = t >= 0.5 ? [b, t] : [a, 1 - t];
+        h.set(n, h.get(n) + short / w + 0.001); raised = true;
+      }
+      if (!raised) break;
+    }
+    for (const [id, v] of h) {
+      if (Math.abs(v - (lift.get(id) ?? 0)) > 0.05) dbtLog.nodes++;
+      if (v > 0.05) lift.set(id, v); else lift.delete(id);
+      if (v > surveyed.get(id) + 0.05) dbtLog.floored.push(`node ${id} (${(nx(id) / 10).toFixed(0)}, ${(ny(id) / 10).toFixed(0)}): ${v.toFixed(2)} m, surveyed ${surveyed.get(id).toFixed(2)} m`);
+    }
+    dbtLog.decks++;
+    dbtLog.feet.push(...feet.map((f, k) => `node ${f} (${(nx(f) / 10).toFixed(0)}, ${(ny(f) / 10).toFixed(0)}) at ${zFeet[k].toFixed(2)} m`));
+    for (const i of comp) {
+      const ids = roads[i][4];
+      let len = 0, top = 0, steep = 0;
+      for (let k = 0; k + 1 < ids.length; k++) { const l = Math.hypot(nx(ids[k + 1]) - nx(ids[k]), ny(ids[k + 1]) - ny(ids[k])) / 10; len += l; if (l > 0.5) steep = Math.max(steep, Math.abs(h.get(ids[k + 1]) - h.get(ids[k])) / l); }
+      for (const id of ids) top = Math.max(top, h.get(id));
+      dbtLog.roads = (dbtLog.roads ?? []).concat(`${names[roads[i][3]] ?? '-'} (road ${i}, way ${roadWay[i]}): ${len.toFixed(0)} m, ${h.get(ids[0]).toFixed(2)} to ${h.get(ids[ids.length - 1]).toFixed(2)} m, top ${top.toFixed(2)} m, steepest ${(steep * 100).toFixed(1)} %`);
+    }
+  });
+}
+if (dbt) {
+  console.log('deck heights from the DBT:', { decks: dbtLog.decks, nodes: dbtLog.nodes }, '\n  feet:', dbtLog.feet.join('; '), '\n  held over what passes under:', dbtLog.floored.join('; '));
+  for (const l of dbtLog.roads ?? []) console.log('  deck', l);
+}
+
 // ---------- trees ----------
 const trees = [];
 for (const n of nodes.values()) {
@@ -1375,6 +1522,203 @@ const clipTo = (subject, clip, type) => {
 const sidePaths = deckSide.flatMap((p) => [p.outer, ...p.holes].map((r) => r.map(([x, y]) => ({ X: x * CM, Y: y * CM }))));
 const deckCycle = deckCyclePaths.length && sidePaths.length ? toPolygons(clipTo(unionPaths(deckCyclePaths), sidePaths, Clipper.ClipType.ctIntersection)) : [];
 const deckWalk = deckWalkPaths.length && sidePaths.length ? toPolygons(clipTo(clipTo(unionPaths(deckWalkPaths), sidePaths, Clipper.ClipType.ctIntersection), unionPaths(deckCyclePaths), Clipper.ClipType.ctDifference)) : [];
+// With the database's heights (BUSSA_DBT, "the decks' real heights"), what is drawn beside and round the deck follows
+// the place too:
+//  - the span: the bridge's own outline in the database (020301 ponte, 127.7 to 128.0 m, from 12 m past OSM's bridge
+//    at its west end to 18 m short of it at its east end) is where the deck is a structure over the yard and Via
+//    Ferrari, with its fascia, parapet and piers (`graph.deckSpan`). Off it the deck is a ramp on an earth bank
+//    (src/city/decks.ts), and its slab is no longer one piece from parapet to parapet: there the footways and the
+//    cycle track keep their own bands, as the cycle path beside the east ramp runs on its own bank;
+//  - the slab beside the carriageway takes the surveyed height at its own place: the carriageway's height at the
+//    nearest point of its line, plus how far the database's surface there lies above or below that point's (the
+//    cycle path's bank comes down to Via Borsieri on its own, short of the ramp). `graph.liftField`, on a 2 m grid;
+//  - at a foot, where the deck has risen off the street, it gives way to the carriageway of every street that meets it
+//    there: Via Guglielmo Pepe leaves the Bussa's east foot from its node, beside the ramp, and the ramp's edge, its
+//    wall and the car parked on it stood in Pepe's lane (the owner's frame of 2026-12-16);
+//  - the houses whose height is only a guess and that stand under the deck (the platform canopies in the yard, the
+//    station's hall) are lowered to stand under its underside, as the lowered deck says they must.
+let liftField = null, deckSpanPolys = null;
+const deckEdgeLog = {};
+if (dbt && deckAsphalt.length) {
+  const toP = (r) => r.map(([x, y]) => ({ X: x * CM, Y: y * CM }));
+  const pathsOf = (polys) => polys.flatMap((p) => [p.outer, ...p.holes].map(toP));
+  const replace = (arr, items) => { arr.length = 0; arr.push(...items); };
+  const deckSegs = [];
+  roads.forEach((r) => { if (!(r[2] & 2048)) return; for (let k = 0; k + 1 < r[4].length; k++) { const a = r[4][k], b = r[4][k + 1]; deckSegs.push([gNodes[a * 2], gNodes[a * 2 + 1], gNodes[b * 2], gNodes[b * 2 + 1], lift.get(a) ?? 0, lift.get(b) ?? 0, Math.max(r[1], 44) / 2]); } });
+  // (the nearest point of the decks' lines to (x, y) dm, and their height there: the lines within 6 m of the nearest
+  // weighted by their nearness, as src/city/decks.ts blends them, so two lines at different heights meet in a slope)
+  const nearestLine = (x, y) => {
+    let best = Infinity, px = x, py = y, hw = 0;
+    const near = [];
+    for (const [ax, ay, bx, by, ha, hb, w] of deckSegs) {
+      const dx = bx - ax, dy = by - ay, t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1)));
+      const d = Math.hypot(ax + dx * t - x, ay + dy * t - y);
+      near.push([d, ha + (hb - ha) * t]);
+      if (d < best) { best = d; px = ax + dx * t; py = ay + dy * t; hw = w; }
+    }
+    let sw = 0, sh = 0;
+    // (each weight fading to nothing 6 m past the nearest, so the height runs on smoothly as the lines change)
+    for (const [d, h] of near) if (d < best + 60) { const w = (1 - (d - best) / 60) / ((d / 10) ** 2 + 1); sw += w; sh += w * h; }
+    return { d: best, h: sh / sw, px, py, hw };
+  };
+  // the height of the deck's surface at (x, y) dm: its lines' there, and off the span the surveyed difference between
+  // the surface there and at the nearest point of its line (a bank's surface may lie up to 1.5 m off its ramp's; more
+  // is another surface's, a street's beside it). On the span the slab is the bridge's own deck, level across with its
+  // carriageway (the database's cross-fall there is a few centimetres, and its surfaces change at their seams)
+  let onSpanAt = () => false;
+  const slabAt = (x, y) => {
+    const n = nearestLine(x, y);
+    if (onSpanAt(x, y)) return Math.max(0, n.h);
+    const z = dbt.top(x, y, 20), z0 = dbt.top(n.px, n.py, 30);
+    if (z === null || z0 === null || Math.abs(z - z0) > 1.5) return Math.max(0, n.h);
+    // (the difference comes in from 1 to 4 m off the span and from 0.5 to 3.5 m past the carriageway's edge, so the
+    // bank's slab meets the bridge's and its own carriageway's without a step)
+    let near = 40;
+    for (let r = 10; r < near; r += 10) for (let k = 0; k < 8 && near === 40; k++) if (onSpanAt(x + r * Math.cos((k * Math.PI) / 4), y + r * Math.sin((k * Math.PI) / 4))) near = r;
+    const f = Math.min((near - 10) / 30, Math.max(0, Math.min(1, (n.d - n.hw - 5) / 30)));
+    return Math.max(0, n.h + (z - z0) * f);
+  };
+  // 0) a cycle track that runs on from the deck's own, off the bridge, down beside a ramp to its foot (the Bussa's
+  // cycle path, on its own bank from the deck to Via Borsieri: OSM tags it a bridge only on the deck) is the slab's
+  // too: each cycleway that shares a node with one already taken, bears the deck's name or none, and lies within 25 m
+  // of a deck's line all along
+  {
+    const deckNames = new Set();
+    roads.forEach((r) => { if (r[2] & 2048 && names[r[3]]) deckNames.add(names[r[3]]); });
+    const sideWay = (t) => t?.highway === 'cycleway' && !(t.tunnel && t.tunnel !== 'no') && !(num(t.layer) < 0);
+    const raisedWay = (t) => (t.bridge && t.bridge !== 'no') || num(t.layer) > 0;
+    const byNode = new Map(), taken = new Set();
+    for (const w of ways.values()) {
+      if (!sideWay(w.tags)) continue;
+      for (const n of w.nodes) { let l = byNode.get(n); if (!l) byNode.set(n, (l = [])); l.push(w); }
+      if (raisedWay(w.tags)) taken.add(w);
+    }
+    const nearDeck = (w) => w.nodes.every((n) => { const q = pt(n); return q && nearestLine(q[0], q[1]).d < 250; });
+    const added = [];
+    for (let grew = true; grew; ) {
+      grew = false;
+      for (const w of [...taken]) for (const n of w.nodes) for (const v of byNode.get(n) ?? []) {
+        if (taken.has(v) || v.tags.highway !== w.tags.highway || (v.tags.name && !deckNames.has(v.tags.name)) || !nearDeck(v)) continue;
+        taken.add(v); added.push(v); grew = true;
+      }
+    }
+    for (const w of added) {
+      const band = offsetPaths([w.nodes.map(pt).map(([x, y]) => ({ X: x * CM, Y: y * CM }))], 150, false);
+      sidePaths.push(...band);
+      deckCyclePaths.push(...band);
+    }
+    if (added.length) { replace(deckSide, toPolygons(clipTo(unionPaths(sidePaths), deckDrivePaths, Clipper.ClipType.ctDifference))); replace(sidePaths, pathsOf(deckSide)); }
+    deckEdgeLog.pathsOnBanks = added.map((w) => `${w.id} ${w.tags.highway}`);
+  }
+  // 1) the span
+  const outline = () => unionPaths([...deckDrivePaths, ...sidePaths]);
+  const spanRings = dbt.polys.filter((p) => p.layer === 'ponte' && !p.under).flatMap((p) => p.rings.map((r) => toP(r.map(([x, y]) => [x, y]))));
+  // (grown 2 m, so the deck's own edges along it, where OSM draws it a little wider, are the structure's too)
+  const span = spanRings.length ? clipTo(offsetPaths(unionPaths(spanRings), 200, true), offsetPaths(outline(), 300, true), Clipper.ClipType.ctIntersection) : [];
+  deckSpanPolys = toPolygons(span);
+  onSpanAt = (x, y) => { let n = 0; for (const r of span) if (Clipper.Clipper.PointInPolygon({ X: x * CM, Y: y * CM }, r) !== 0) n++; return n % 2 === 1; };
+  // off the span the slab keeps only its footways' and cycle track's own bands
+  if (sidePaths.length) {
+    const bands = unionPaths([...deckWalkPaths, ...deckCyclePaths]);
+    const onSpan = clipTo(sidePaths, offsetPaths(span, 100, true), Clipper.ClipType.ctIntersection);
+    const offSpan = clipTo(clipTo(sidePaths, offsetPaths(span, 100, true), Clipper.ClipType.ctDifference), bands, Clipper.ClipType.ctIntersection);
+    const kept = toPolygons(unionPaths([...onSpan, ...offSpan])).filter((p) => Math.abs(area2(p.outer)) / 200 > 4);
+    deckEdgeLog.slabOffSpan = Math.round((deckSide.reduce((t, p) => t + Math.abs(area2(p.outer)) / 200, 0) - kept.reduce((t, p) => t + Math.abs(area2(p.outer)) / 200, 0)));
+    replace(deckSide, kept);
+  }
+  // 2) at a foot, the carriageways of the streets that meet the deck there, past the foot's own mouth (4 m round
+  // its node), where the deck has risen 0.15 m or more: cut from the deck, so its edge runs along the street's
+  const feet = new Set();
+  roads.forEach((r) => { if (r[2] & 2048) for (const id of [r[4][0], r[4][r[4].length - 1]]) if ((lift.get(id) ?? 0) < 0.05) feet.add(id); });
+  const streetCut = [], mouths = [];
+  roads.forEach((r) => {
+    if (r[2] & (2048 | 32) || !r[4].some((id) => feet.has(id))) return;
+    streetCut.push(...offsetPaths([r[4].map((id) => ({ X: gNodes[id * 2] * CM, Y: gNodes[id * 2 + 1] * CM }))], (Math.max(r[1] / 10, 4.4) / 2) * 100, false));
+  });
+  for (const id of feet) mouths.push(...offsetPaths([[{ X: gNodes[id * 2] * CM, Y: gNodes[id * 2 + 1] * CM }]], 400, false));
+  // (as far as the street's asphalt itself reaches there: where a low deck has taken the street's ground, the street
+  // has yielded to it already, see "the roadway yields to the houses", and the deck stays)
+  const zone = streetCut.length ? clipTo(clipTo(unionPaths(streetCut), asphaltPaths, Clipper.ClipType.ctIntersection), unionPaths(mouths), Clipper.ClipType.ctDifference) : [];
+  if (zone.length) {
+    const risen = (paths) => {
+      // (each piece of the deck in the zone, cut if any of its points stands 0.15 m up)
+      const pieces = clipTo(paths, zone, Clipper.ClipType.ctIntersection);
+      return pieces.filter((ring) => { const [sx, sy] = ring.reduce(([a, b], q) => [a + q.X, b + q.Y], [0, 0]); return [...ring, { X: sx / ring.length, Y: sy / ring.length }].some((q) => slabAt(q.X / CM, q.Y / CM) >= 0.15); });
+    };
+    const cutDrive = risen(deckDrivePaths), cutSide = sidePaths.length ? risen(sidePaths) : [];
+    const area = (ps) => Math.round(ps.reduce((t, r) => t + Math.abs(Clipper.Clipper.Area(r)), 0) / 1e4);
+    deckEdgeLog.cutAtFeet = { carriageway: area(cutDrive), slab: area(cutSide) };
+    if (cutDrive.length) { const kept = clipTo(deckDrivePaths, cutDrive, Clipper.ClipType.ctDifference); replace(deckDrivePaths, kept); replace(deckAsphalt, toPolygons(kept)); }
+    if (cutSide.length) replace(deckSide, toPolygons(clipTo(pathsOf(deckSide), cutSide, Clipper.ClipType.ctDifference)).filter((p) => Math.abs(area2(p.outer)) / 200 > 1));
+  }
+  // (the slab's parts again, on what is left of it)
+  replace(sidePaths, pathsOf(deckSide));
+  replace(deckCycle, deckCyclePaths.length && sidePaths.length ? toPolygons(clipTo(unionPaths(deckCyclePaths), sidePaths, Clipper.ClipType.ctIntersection)) : []);
+  replace(deckWalk, deckWalkPaths.length && sidePaths.length ? toPolygons(clipTo(clipTo(unionPaths(deckWalkPaths), sidePaths, Clipper.ClipType.ctIntersection), unionPaths(deckCyclePaths), Clipper.ClipType.ctDifference)) : []);
+  // 3) the slab's heights, on a 2 m grid over the deck and 2 m round it: [step dm, then rows: iy, ix0, n, n heights cm].
+  // Over a street's carriageway the slab holds the room a car needs under it, as its carriageway does ("the decks' real
+  // heights"); over a tram track it is held by its carriageway's height there, which holds the tram's
+  const deckNodes = new Set();
+  roads.forEach((r) => { if (r[2] & 2048) for (const id of r[4]) deckNodes.add(id); });
+  const below = [];
+  roads.forEach((r) => { if (r[2] & (2048 | 32) || r[4].some((id) => deckNodes.has(id))) return; for (let k = 0; k + 1 < r[4].length; k++) below.push([gNodes[r[4][k] * 2], gNodes[r[4][k] * 2 + 1], gNodes[r[4][k + 1] * 2], gNodes[r[4][k + 1] * 2 + 1], Math.max(r[1], 44) / 2, 0]); });
+  const heldAt = (x, y) => {
+    let need = 0;
+    for (const [ax, ay, bx, by, hw] of below) {
+      if (Math.min(ax, bx) - hw > x || Math.max(ax, bx) + hw < x || Math.min(ay, by) - hw > y || Math.max(ay, by) + hw < y) continue;
+      const dx = bx - ax, dy = by - ay, t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1)));
+      if (Math.hypot(ax + dx * t - x, ay + dy * t - y) > hw) continue;
+      const zu = dbt.under(x, y, 30), zt = dbt.top(x, y, 30), room = zu === null || zt === null ? Infinity : zt - zu;
+      need = Math.max(need, Math.min(4.5, room));
+    }
+    return need;
+  };
+  {
+    const STEP = 20, all = offsetPaths(outline(), 200, true);
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const r of all) for (const q of r) { x0 = Math.min(x0, q.X / CM); x1 = Math.max(x1, q.X / CM); y0 = Math.min(y0, q.Y / CM); y1 = Math.max(y1, q.Y / CM); }
+    const inAll = (x, y) => { let n = 0; for (const r of all) if (Clipper.Clipper.PointInPolygon({ X: x * CM, Y: y * CM }, r) !== 0) n++; return n % 2 === 1; };
+    const inZone = (x, y) => { let n = 0; for (const r of zone) if (Clipper.Clipper.PointInPolygon({ X: x * CM, Y: y * CM }, r) !== 0) n++; return n % 2 === 1; };
+    liftField = [STEP];
+    let points = 0;
+    for (let iy = Math.floor(y0 / STEP); iy <= Math.ceil(y1 / STEP); iy++) {
+      let run = null;
+      const flush = () => { if (run) { liftField.push(iy, run.ix0, run.h.length, ...run.h); points += run.h.length; run = null; } };
+      for (let ix = Math.floor(x0 / STEP); ix <= Math.ceil(x1 / STEP); ix++) {
+        if (!inAll(ix * STEP, iy * STEP)) { flush(); continue; }
+        // (on the carriageway of a street that meets the deck at its foot, past the foot's mouth: the street's level)
+        const h = inZone(ix * STEP, iy * STEP) ? 0 : slabAt(ix * STEP, iy * STEP);
+        (run ??= { ix0: ix, h: [] }).h.push(Math.round((h > 0.6 ? Math.max(h, heldAt(ix * STEP, iy * STEP)) : h) * 100));
+      }
+      flush();
+    }
+    deckEdgeLog.fieldPoints = points;
+  }
+  // 4) the houses with a guessed height under the deck, lowered to stand under its underside
+  {
+    const all = outline();
+    const inAll = (x, y) => { let n = 0; for (const r of all) if (Clipper.Clipper.PointInPolygon({ X: x * CM, Y: y * CM }, r) !== 0) n++; return n % 2 === 1; };
+    deckEdgeLog.lowered = [];
+    let bx0 = Infinity, by0 = Infinity, bx1 = -Infinity, by1 = -Infinity;
+    for (const r of all) for (const q of r) { bx0 = Math.min(bx0, q.X / CM); bx1 = Math.max(bx1, q.X / CM); by0 = Math.min(by0, q.Y / CM); by1 = Math.max(by1, q.Y / CM); }
+    for (const b of buildings) {
+      if (!b.est && !b.canopy) continue;
+      const bb = bboxOf(b.outer);
+      if (bb[2] < bx0 || bb[0] > bx1 || bb[3] < by0 || bb[1] > by1) continue;
+      // (a canopy along a platform, wherever the deck passes over it; a house whose middle stands under the deck)
+      const [cx, cy] = centroid(b.outer);
+      if (!b.canopy && !inAll(cx, cy)) continue;
+      let low = Infinity;
+      for (const [x, y] of [...b.outer, [cx, cy]]) if (inAll(x, y)) low = Math.min(low, slabAt(x, y));
+      if (low === Infinity) continue;
+      const under = Math.round((low - DECK_DEPTH_M - 0.4) * 10) / 10;
+      if (b.h <= under) continue;
+      deckEdgeLog.lowered.push(`${b.id} ${b.canopy ? 'canopy' : b.kind} ${b.h} m -> ${Math.max(2.5, under)} m`);
+      b.h = Math.max(2.5, under); b.mh = Math.min(b.mh, b.h - 0.5);
+    }
+  }
+}
+if (dbt) console.log('deck edges and slab from the DBT:', JSON.stringify({ ...deckEdgeLog, span: deckSpanPolys?.length ?? 0 }));
 // The car park's bays, as the aerial reference of the Bussa from straight above shows them: rows along the deck beside
 // its carriageway, the bays 2.5 by 5 m square to it, a row against the carriageway's side and one along the far parapet
 // with the aisle between (below); a bay is kept where all of it lies on the car park (the slab less its footways and
@@ -1544,7 +1888,7 @@ const out = {
   origin: [LAT0, LON0],
   bounds: [minX, minY, maxX, maxY],
   names,
-  graph: { ...(RULES ? { nodes: gNodes, roads: rOut, bans } : { nodes: gNodes, roads: rOut }), lift: [...lift].flatMap(([id, h]) => [id, Math.round(h * 10)]) },
+  graph: { ...(RULES ? { nodes: gNodes, roads: rOut, bans } : { nodes: gNodes, roads: rOut }), lift: [...lift].flatMap(([id, h]) => [id, Math.round(h * 10)]), ...(liftField ? { liftField } : {}), ...(deckSpanPolys ? { deckSpan: packPolys(deckSpanPolys) } : {}) },
   buildings: { coords: bOut.c, rings: bRings, height: bOut.h, minHeight: bOut.m, wall: bOut.w, roof: bOut.r, kind: bOut.k, stations: stationsOut },
   areas: { kind: aOut.k, coords: aOut.c, rings: aOut.rings },
   furniture,

@@ -1456,3 +1456,117 @@ Frames (1891 x 884, untracked) in `review/g4/` to `review/g8/`; the older before
 - Map checker: 63 lanes off the asphalt, one pole foot, one parked car in a building, two spans, as before
   (`review/fixed-1211/check-map-4.log`, with the kiosks on their islands). The page's audit in every batch: a panettone, two contact
   wires, a parked car, as before.
+
+## Fix round, step 1 (2026-12-16): the Cavalcavia Bussa on its real heights, its banks and its feet
+
+Branch `ramps`, from `main` at ef797be. The audit behind it (`review/ramps/`, gitignored) set the map against the
+Comune di Milano's topographic database (DBT 2020, CC BY): the Bussa's deck stood 5.6 to 6.8 m over flat streets,
+where the survey has it 4.4 to 4.8 m over its feet on ramps of 85 to 95 m. The owner's frame 6
+(`review/ramps/owner-refs/6-ramp-at-via-pepe-app.webp`) showed the east ramp's wall ending as a block in the lane a
+car takes from Via Gaetano De Castillia into Via Guglielmo Pepe, and a raised slab with its own wall corner on the
+pavement beside it.
+
+### The heights (`tools/build-map.mjs`, "the decks' real heights"; `BUSSA_DBT=0`: as before, byte for byte)
+
+- The data: `data-raw/dbt/bussa.json`, a 140 kB extract of six DBT layers round the bridge (vehicle, cycle and foot
+  surfaces, road areas, the bridge's outline, retaining walls), every vertex with its height; `tools/fetch-dbt.mjs`
+  fetches it from the city's service; credit in `licenses/DBT-Comune-di-Milano.txt`.
+- Each deck node takes the surveyed surface round it (the most specific surface covering it, its six nearest vertices
+  weighted by nearness) over the street at its feet: east foot 123.44 m (node 1076, Via Pietro Borsieri), west foot
+  123.01 m (node 1077, Via Maurizio Quadrio), the two blended along the deck by the distance to each. No piece between
+  two nodes climbs more than RAMP_GRADE as the map stores the heights (to the decimetre, with a fifth to spare).
+- In a flat city what passes under the deck stands on the street's ground, while Via Giuseppe Ferrari runs 1.6 m below
+  the west foot and the yard 2.3 to 3 m below it. So over a tram track the deck keeps the survey's own clearance over
+  the street the track runs in (127.8 over 121.35 m: 6.45 m; the tram's wire hangs at 5.5 m, the deck is 1 m deep, the
+  tram model's collector reaches 5.16 m), and over a street the 4.5 m a car needs. One node is raised for it: 8694,
+  over Via Ferrari's tram, 6.60 m against a surveyed 4.67 m. With the ways' own nodes the deck rises to it from the
+  west ramp's top at 6 % (4.5 m at node 3529, 35 m away) and comes down over the yard at 1.7 % (4.4 m at node 8695,
+  131 m on); the survey has the deck level there. Over the yard nothing in the map needs more.
+- By road (heights at the ways' nodes, m):
+
+  | Road | Length | Main | Now |
+  |---|---|---|---|
+  | 242, west ramp (Quadrio) | 58 m | 0, 0.5, 3.6, 4.0, 4.3, 4.8, 5.3 | 0, 0, 1.4, 1.7, 1.9, 2.5, 3.2 |
+  | 769, west approach | 25 m | 5.3, 6.0, 6.8 | 3.2, 3.8, 4.5 |
+  | 2116, the span | 202 m | 6.8 all along | 4.5, 6.6, 4.4, 4.5, 4.4 |
+  | 2665 and 1711 | 28 + 29 m | 6.8 down to 5.6 | 4.4 to 4.5, then 4.5 down to 3.5 |
+  | 241, east ramp (Pepe) | 67 m | 5.6, 5.1, 4.4, 3.4, 2.3, 1.0, 0.8, 0 | 3.5, 3.0, 2.4, 2.0, 1.1, 0.3, 0.3, 0 |
+
+  The west ramp climbs 4.5 m over 83 m and the east one 4.5 m over 96 m (main: 6.8 m over 83 m, 5.6 m over 67 m). The
+  steepest piece between two nodes, as stored, is now 9.3 % (main 27.5 % over 0.7 m at the east foot, 13 % on the
+  west ramp).
+- What stands under the lower deck and has a guessed height is lowered to stand under its underside, as the hall
+  already was: Porta Garibaldi's hall 251066029 to 4.4 m (5.4 m on main), nine platform canopies from 5 m to 3.0 to
+  4.3 m. Nothing is cut.
+
+### The span, the banks and the slab (`tools/build-map.mjs`; `src/city/decks.ts`)
+
+- The span is the database's own bridge outline, grown 2 m (`graph.deckSpan`): from 12 m past OSM's bridge at its west
+  end to 18 m short of it at its east end. Over it the deck keeps its fascia, parapet with mesh, piers, underside and
+  its lights, and an abutment across its end where it begins. Off it the deck is a ramp on an earth bank, as the Street
+  View frames of the east foot show it (`review/ramps/pairs/_sv/`): a grass slope from its edge to the ground, out
+  1.5 m a metre of height as far as the open ground goes, and a galvanised guardrail along its edge (posts every 2 m,
+  a W-beam 0.45 to 0.75 m up). Where a street leaves the slope less than 0.6 m a metre the bank is a concrete wall
+  instead: 43 m in all, along Via Maurizio Quadrio beside the west ramp (the Earth view `p09b` shows a parapet wall on
+  the school's side there) and 4 m at the span's east end by Via Pepe, where the database has a retaining wall (5215).
+  Off the span the bank is solid to the ground for the placement rules.
+- Off the span the slab is no longer one piece from parapet to parapet: the footways and cycle tracks keep their own
+  bands (320 m2 of filled gaps beside the ramps gone). The cycle tracks that run on from the bridge's own down beside
+  its ramps (OSM tags them a bridge only on the deck: 345552958 and 392238359 to Via Borsieri, 711958015, an
+  embankment, to Via Quadrio) are the slab's too, each on its own bank, with no guardrail.
+- The slab takes the height of its own place (`graph.liftField`, a 2 m grid, 2,696 points): its carriageways' height
+  there (the lines within 6 m of the nearest blended by nearness, each weight fading out at 6 m), and off the span the
+  surveyed difference between the surface there and at the nearest point of its line, up to 1.5 m, coming in from
+  0.5 to 3.5 m past the carriageway's edge and 1 to 4 m off the span. Over a street's carriageway it holds 4.5 m; on a
+  street that meets the deck at its foot it lies at the street's level. The cycle path beside the east ramp comes down
+  to Via Borsieri on its own bank, short of the ramp, where before the slab beside the ramp took the ramp's height
+  from 40 m away.
+
+### The east foot and frame 6
+
+- What made it: the east ramp (road 241) and Via Guglielmo Pepe (road 491) leave the same node, 1076, about 60
+  degrees apart, and the deck's surface is its centre line buffered by its half width, 3.6 m: for its last 6 m it lay
+  over Pepe's carriageway and the zebra there. Its edge stood 0.3 to 0.7 m up there (the rules lifted the ramp to 1.0 m
+  9 m from the foot), and the fascia was drawn wherever the edge stood 0.3 m or more and stopped dead below it, its
+  kerb and railing at 0.6 m: blocks of 0.45 and 0.75 m in Pepe's lane. In the simulation the deck above 0.6 m is not
+  the street's ground, so a car turning from De Castillia into Pepe met the ramp's corner as a kerb and stood
+  (`review/ramps/frames/before-eastfoot-pepe-04` to `-08`). The same held for any deck end where a street forks off.
+- The fix, for every deck end: the deck gives way to the carriageway of each street that meets it at its foot, past
+  4 m round the foot's node, wherever it has risen 0.15 m or more and the street's asphalt is there (23 m2 of
+  carriageway and 21 m2 of slab at the two feet; at the west foot the ramp's mouth is left as a disc round its node
+  and Quadrio's asphalt runs between it and the ramp, where the ramp lies at 0 to 0.1 m); an edge no taller than 0.2 m
+  with the street's asphalt beside it draws nothing; and an edge comes down with the deck: the fascia's top and the
+  kerb fall to the ground instead of ending in a block. `tools/world/deck-report.ts` now lists every deck road's
+  heights and steepest piece, and counts every piece of fascia, bank wall, slope or abutment standing 0.1 m or more,
+  below 4.5 m, whose middle lies in another street's carriageway or by a zebra: main 11 (5 of them 0.3 m or more, what
+  main draws), now 0. The car now turns from De Castillia into Pepe without stopping
+  (`review/ramps/frames/after-eastfoot-pepe-*`).
+
+### Frames and checks
+
+- Frames (1891 x 884, untracked) in `review/ramps/frames/`: `f6-before-after.jpg` (the owner's frame 6 on main and
+  now, Drive, chase camera, De Castillia toward the foot); `before-across-*`, `after-across-*` (Drive over the whole
+  Bussa, Via Quadrio to Via Borsieri, the way it runs one-way); `before-`, `after-eastfoot-pepe-*` (De Castillia into
+  Via Pepe past the east foot); `before-`, `after-westfoot-quadrio-*` (Via Quadrio past the west foot, beside the ramp).
+  The pairs `p07`, `p07b`, `p08`, `p09` and the new `p09b` (the west ramp, Google Earth for looking only) are retaken
+  in `review/ramps/pairs/`, their befores in `review/ramps/pairs/before/`.
+- Map checker: the same findings as main. Counts that moved: lane samples on a deck 736 to 630 and at a ramp's foot
+  99 to 204 (the ramps are lower for longer: a car is on both levels under 2.5 m); lamp posts 2,827 to 2,822, all on
+  the deck (21 to 16), a bin and a panettone: along the ramps' low ends, where their feet now stand in the solid bank.
+- The deck report: no piece steeper than 9.3 %; nothing in a lane or on a zebra; the structure 59,358 triangles
+  against 76,146; 22 triangles of the top steeper than 15 % against 6, where a cycle track's or footway's own surface
+  meets its carriageway's at another height (11 by the span's west end at node 3529, where the survey has the walk
+  beside the approach up to 1 m below it; 6 along the west ramp's cycle track; 5 by the east span's end and at the
+  east foot's bend).
+- Gates against main (`review/ramps/gates/`), the network over trips 0 to 299 and the reference driver over 0 to 99
+  of main's sample, three traffic seeds each (per seed, main then now):
+
+  | Driver | Arrived | Failures | Kerb |
+  |---|---|---|---|
+  | Network | 291 / 294 / 297, now 291 / 293 / 297 | 84 / 102 / 77, now 84 / 101 / 77 | 45 / 57 / 50, the same |
+  | Reference driver | 95 / 98 / 97, the same | 55 / 54 / 52, the same | 36 / 38 / 38, the same |
+
+  The tram checks are main's (no car against a tram, the same one jump far from the Bussa; the map-wide tram audit
+  the same, line for line); the frame time over the yard is the same with main's map and this one on this branch's
+  code (from 520 m up: 13.6 and 13.1 ms of scene on the graphics card; the Farini bridge 6.1 ms a frame, vsync);
+  `npx tsc --noEmit` and `npm run build` clean. With `BUSSA_DBT=0` the build writes main's map, byte for byte.

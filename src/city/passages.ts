@@ -149,6 +149,8 @@ export function wallRuns(len: number, mouths: [number, number][] | undefined): [
  * clearance or PASSAGE_H. Never within a metre of the wall's top.
  */
 export const PASSAGE_H = 4.2;
+/** how much of the house's own colour a passage's walls keep (they stand in its shade) */
+export const PASSAGE_SHADE = 0.6;
 export function passageHeight(plan: { groundH: number; floors: number; floorH: number }, wallTop: number, clear: number) {
   const need = Math.max(clear, 3);
   let H: number;

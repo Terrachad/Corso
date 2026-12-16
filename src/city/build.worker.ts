@@ -10,7 +10,7 @@ import { tramLines as tramLinesOf } from '../sim/appSetup';
 import { kerbDistance, settle, offRoad, neighbours, type Mouth } from './streetRules';
 import { Footprints, withFootprints, fitTree, type BuildingLayer, FOREST_CROWNS, forestKind, forestTurn, forestStretch, TREE_FOOT } from './placement';
 import { replacedBuildings } from './landmarkSites';
-import { passageFloors, passageShape, passageHeight, wallRuns, pushDown } from './passages';
+import { passageFloors, passageShape, passageHeight, wallRuns, pushDown, PASSAGE_SHADE } from './passages';
 import { buildBuildingsNext, buildDetail, stationNames, type DetailMesh } from './buildingsNext';
 import { buildPavement, pavementSwitches, type Pavement } from './pavement';
 import { F32 as NextF32 } from './geomUtil';
@@ -380,13 +380,14 @@ function buildBuildings(f: CityFile): { chunks: BuildingChunk[]; tris: number; p
     }
     // the passage through the house: its walls, facing in, and its ceiling
     if (pass) {
-      const side: [number, number, number] = [wall[0] * 0.9, wall[1] * 0.9, wall[2] * 0.9];
+      // (in the house's shade, under its storeys: darker than its street front, the ceiling darker still)
+      const side: [number, number, number] = [wall[0] * PASSAGE_SHADE, wall[1] * PASSAGE_SHADE, wall[2] * PASSAGE_SHADE], ceil: [number, number, number] = [STONE_DARK[0] * PASSAGE_SHADE * 0.8, STONE_DARK[1] * PASSAGE_SHADE * 0.8, STONE_DARK[2] * PASSAGE_SHADE * 0.8];
       for (const w of pass.walls) quad([[w.ax, 0, w.az], [w.bx, 0, w.bz], [w.bx, passH, w.bz], [w.ax, passH, w.az]], [w.nx, 0, w.nz], side, [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]], 30);
       for (const c of pass.ceilings) {
         const flat: number[] = [];
         for (let k = 0; k < c.x.length; k++) flat.push(c.x[k], c.z[k]);
         const tri = earcut(flat, [], 2), base = A.p.n / 3;
-        for (let k = 0; k < c.x.length; k++) v(c.x[k], passH, c.z[k], 0, -1, 0, STONE_DARK, 0, 0, 0, 30);
+        for (let k = 0; k < c.x.length; k++) v(c.x[k], passH, c.z[k], 0, -1, 0, ceil, 0, 0, 0, 30);
         pushDown(A.idx, tri, flat, base);
         tris += tri.length / 3;
       }

@@ -11,7 +11,7 @@ import type { CityFile } from './data';
 import { replacedBuildings, sempioneSites, PAVILION_ROOF, type Sempione } from './landmarkSites';
 import { F32, U8, U32, rand, hex, offsetRing, signedArea, ringsTangle, pushUp, type Ring } from './geomUtil';
 import { BAY, planFacade, wallSalt, openingAt, AWNINGS, type FacadePlan } from './facadeRules';
-import { passageFloors, passageShape, passageHeight, wallRuns, pushDown } from './passages';
+import { passageFloors, passageShape, passageHeight, wallRuns, pushDown, PASSAGE_SHADE } from './passages';
 import { pavedKiosks, ISLAND_TOP } from './placement';
 
 export interface NextChunk {
@@ -1165,7 +1165,8 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK): {
 
     // ---- the passage through the house: its walls in dressed stone of the house's colour, facing in, and its ceiling
     if (pass) {
-      const side: [number, number, number] = [wall[0] * 0.9, wall[1] * 0.9, wall[2] * 0.9];
+      // (in the house's shade, under its storeys: darker than its street front, the ceiling darker still)
+      const side: [number, number, number] = [wall[0] * PASSAGE_SHADE, wall[1] * PASSAGE_SHADE, wall[2] * PASSAGE_SHADE], ceil: [number, number, number] = [STONE_DARK[0] * PASSAGE_SHADE * 0.8, STONE_DARK[1] * PASSAGE_SHADE * 0.8, STONE_DARK[2] * PASSAGE_SHADE * 0.8];
       g0 = plan.seedRow + 64 * 2;
       for (const w of pass.walls) {
         const l = Math.hypot(w.bx - w.ax, w.bz - w.az);
@@ -1177,7 +1178,7 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK): {
         const flat: number[] = [];
         for (let k = 0; k < c.x.length; k++) flat.push(c.x[k], c.z[k]);
         const tri = earcut(flat, [], 2), base = A.p.n / 3;
-        for (let k = 0; k < c.x.length; k++) v(c.x[k], passH, c.z[k], 0, -1, 0, STONE_DARK, 0, 0, 0, 30);
+        for (let k = 0; k < c.x.length; k++) v(c.x[k], passH, c.z[k], 0, -1, 0, ceil, 0, 0, 0, 30);
         pushDown(A.idx, tri, flat, base);
         tris += tri.length / 3;
       }

@@ -383,8 +383,11 @@ function buildBuildings(f: CityFile): { chunks: BuildingChunk[]; tris: number; p
     if (pass) {
       const k = (c: readonly number[], f: number): [number, number, number] => [Math.min(255, c[0] * f), Math.min(255, c[1] * f), Math.min(255, c[2] * f)];
       for (const pc of passagePieces(pass, passH, wallTop, style !== 3)) {
-        const base = pc.part === 'stone' ? STONE : pc.part === 'ceiling' ? k(wall, 0.62) : k(wall, 0.86);
-        const ids = pc.p.map((q, i) => v(q[0], q[1], q[2], pc.n[0], pc.n[1], pc.n[2], k(base, pc.occ[i]), 0, 0, 0, 30));
+        // (this look's fronts are its facade sheet over the house's colour, paler than the colour itself: the sides take
+        // the colour half way to its pale stone, and the passage's light falls off more gently)
+        const pale = [wall[0] + (STONE[0] - wall[0]) * 0.5, wall[1] + (STONE[1] - wall[1]) * 0.5, wall[2] + (STONE[2] - wall[2]) * 0.5];
+        const base = pc.part === 'stone' ? STONE : pc.part === 'ceiling' ? k(pale, 0.74) : k(pale, 0.92);
+        const ids = pc.p.map((q, i) => v(q[0], q[1], q[2], pc.n[0], pc.n[1], pc.n[2], k(base, 1 - (1 - pc.occ[i]) * 0.6), 0, 0, 0, 30));
         const [p0, p1, p2] = pc.p, e1 = [p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]], e2 = [p2[0] - p0[0], p2[1] - p0[1], p2[2] - p0[2]];
         const f = (e1[1] * e2[2] - e1[2] * e2[1]) * pc.n[0] + (e1[2] * e2[0] - e1[0] * e2[2]) * pc.n[1] + (e1[0] * e2[1] - e1[1] * e2[0]) * pc.n[2] >= 0;
         if (ids.length === 4) { if (f) A.idx.quad(ids[0], ids[1], ids[2], ids[3]); else A.idx.quad(ids[0], ids[3], ids[2], ids[1]); tris += 2; }

@@ -2,6 +2,7 @@ import earcut from 'earcut';
 import type { CityFile } from '../../city/data';
 import { rand, F32, U8, U32 } from '../../city/geomUtil';
 import { replacedBuildings, sempioneSites, PAVILION_ROOF } from '../../city/landmarkSites';
+import { passageFloors, inPassage, type PassageFloor } from '../../city/passages';
 
 // The far city (?v=next): what stands where the detailed city is not held, in one buffer.
 //  - Every mapped building again as a plain prism in its own wall and roof colour, drawn a little inside the
@@ -83,6 +84,26 @@ function shrink(q: P2[], labs: number[], d: number): [P2[], number[]] {
   }
   return tidy(out, ol);
 }
+const WHOLE: [number, number, boolean][] = [[0, 1, false]];
+/** a wall from a to b in its stretches, [from, to, over a passage] (fractions of its length) */
+function acrossPassage(floors: PassageFloor[], ax: number, az: number, bx: number, bz: number): [number, number, boolean][] {
+  const ts = [0, 1], dx = bx - ax, dz = bz - az;
+  for (const { ring: r } of floors) for (let i = 0, j = r.x.length - 1; i < r.x.length; j = i++) {
+    const ex = r.x[i] - r.x[j], ez = r.z[i] - r.z[j], den = dx * ez - dz * ex;
+    if (Math.abs(den) < 1e-9) continue;
+    const wx = r.x[j] - ax, wz = r.z[j] - az, t = (wx * ez - wz * ex) / den, u = (wx * dz - wz * dx) / den;
+    if (t > 0 && t < 1 && u >= 0 && u <= 1) ts.push(t);
+  }
+  ts.sort((p, q) => p - q);
+  const out: [number, number, boolean][] = [];
+  for (let k = 0; k + 1 < ts.length; k++) {
+    if (ts[k + 1] - ts[k] < 1e-6) continue;
+    const t = (ts[k] + ts[k + 1]) / 2, over = inPassage(floors, ax + dx * t, az + dz * t, 0);
+    const last = out[out.length - 1];
+    if (last && last[2] === over) last[1] = ts[k + 1]; else out.push([ts[k], ts[k + 1], over]);
+  }
+  return out;
+}
 const inPoly = (q: P2[], x: number, z: number) => {
   for (let k = 0; k < q.length; k++) { const a = q[k], b = q[(k + 1) % q.length]; if ((b[0] - a[0]) * (z - a[1]) - (b[1] - a[1]) * (x - a[0]) < 0) return false; }
   return true;
@@ -136,6 +157,7 @@ export function buildFarCity(f: CityFile): FarCity {
   // ---- the mapped buildings
   const B = f.buildings, K = B.coords;
   const replaced = replacedBuildings(f);
+  const passages = passageFloors(f);
   // (Porta Sempione's arch stands open through its passages, and its statues on it: their prisms, in the fortress's
   // brick, filled the passages; a toll house's pavilion's prism stood over its copper pyramid as a flat block)
   const sempione = sempioneSites(f);
@@ -174,6 +196,10 @@ export function buildFarCity(f: CityFile): FarCity {
     const sacred = kind === 1 || B.wall[bi] === 0xece6dc, postwar = !sacred && kind !== 4 && !tall && rand(bi + 77) < 0.16;
     const rc = tall || mh > 0 || postwar || (sacred && h > 30) ? FLAT_ROOFS[Math.floor(rand(bi + 9) * FLAT_ROOFS.length)] : TERRACOTTA[Math.floor(rand(bi * 5 + 3) * TERRACOTTA.length)];
     const top = h - DROP, base = mh > 0 ? mh + 0.3 : 0;
+    // (a house a street runs through: over the passage its prism stands no lower than the passage's top can be, its
+    // ground storey or the storey that clears what is tagged, src/city/passages.ts passageHeight)
+    const floors = mh === 0 ? passages.get(bi) : undefined;
+    const passTop = floors ? Math.min(top - 0.5, Math.max(4.6, ...floors.map((q) => q.clear)) + 3.6) : 0;
     const flat: number[] = [], holes: number[] = [];
     let at = start, ok = true;
     for (let ri = 0; ri < lens.length && ok; ri++) {
@@ -209,8 +235,15 @@ export function buildFarCity(f: CityFile): FarCity {
       }
       if (ri > 0) holes.push(flat.length / 2);
       for (const v of inset) flat.push(v);
-      // (the outside of the solid is to the right of an outline that runs with `side` positive)
-      for (let k = 0; k < m; k++) { const j = (k + 1) % m; wall(inset[k * 2], inset[k * 2 + 1], inset[j * 2], inset[j * 2 + 1], base, top, wc, 0, side > 0 ? 1 : -1, tall && B.wall[bi] < 0); }
+      // (the outside of the solid is to the right of an outline that runs with `side` positive; over a passage through
+      // the house its walls stand only above it, src/city/passages.ts: the house's own passage is drawn round it)
+      for (let k = 0; k < m; k++) {
+        const j = (k + 1) % m, ax = inset[k * 2], az = inset[k * 2 + 1], bx = inset[j * 2], bz = inset[j * 2 + 1];
+        for (const [t0, t1, over] of floors ? acrossPassage(floors, ax, az, bx, bz) : WHOLE) {
+          if (over && passTop >= top) continue;
+          wall(ax + (bx - ax) * t0, az + (bz - az) * t0, ax + (bx - ax) * t1, az + (bz - az) * t1, over ? passTop : base, top, wc, 0, side > 0 ? 1 : -1, tall && B.wall[bi] < 0);
+        }
+      }
     }
     if (!ok) continue;
     const tri = earcut(flat, holes, 2), v0 = nv;

@@ -11,6 +11,7 @@ import type { CityFile } from './data';
 import { replacedBuildings, sempioneSites, PAVILION_ROOF, type Sempione } from './landmarkSites';
 import { F32, U8, U32, rand, hex, offsetRing, signedArea, ringsTangle, pushUp, type Ring } from './geomUtil';
 import { BAY, planFacade, wallSalt, openingAt, AWNINGS, type FacadePlan } from './facadeRules';
+import { passageFloors, passageShape, passageHeight, wallRuns, passagePieces, PASSAGE_SHADE, SURROUND } from './passages';
 import { pavedKiosks, ISLAND_TOP } from './placement';
 
 export interface NextChunk {
@@ -1033,6 +1034,19 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK): {
 
     // ---- walls
     const gf = P.station === 2 ? S.grandFront(bi) : null;
+    // (a house a street runs through at street level, src/city/passages.ts: its walls open over the passage's mouths)
+    const floors = mh === 0 ? passageFloors(f).get(bi) : undefined;
+    const pass = floors ? passageShape(floors, rings) : null;
+    const passH = floors ? passageHeight(plan, wallTop, Math.max(...floors.map((q) => q.clear))) : 0;
+    /** the edge's wall in its stretches: a mouth walled only above the passage. `u0`, `u1`: the facade's along at its
+     *  ends, `vt` its up at the wall's top */
+    const openWall = (ax: number, az: number, dx: number, dz: number, len: number, nx: number, nz: number, mouths: [number, number][], u0: number, u1: number, vt: number, fw: number) => {
+      for (const [s0, s1, open] of wallRuns(len, mouths)) {
+        const t0 = s0 / len, t1 = s1 / len, y0 = open ? passH : mh, ua = u0 + (u1 - u0) * t0, ub = u0 + (u1 - u0) * t1;
+        quad([[ax + dx * t0, y0, az + dz * t0], [ax + dx * t1, y0, az + dz * t1], [ax + dx * t1, wallTop, az + dz * t1], [ax + dx * t0, wallTop, az + dz * t0]], [nx, 0, nz], wall,
+          [[ua, y0 - mh, vt], [ub, y0 - mh, vt], [ub, vt, vt], [ua, vt, vt]], fw);
+      }
+    };
     for (let ri = 0; ri < rings.length; ri++) {
       const rr = rings[ri], sign = signs[ri], n = rr.x.length;
       // (a grand hall's, and a toll house's pavilion in the same stone and bays)
@@ -1049,10 +1063,23 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK): {
         const ax = rr.x[k], az = rr.z[k], bx = rr.x[j], bz = rr.z[j];
         const dx = bx - ax, dz = bz - az, len = Math.hypot(dx, dz);
         if (len < 0.05) continue;
-        if (mh === 0) { occ.p4(ax, az, bx, bz); occ.p2(wallTop, 0); }
+        const mouths = pass?.mouths.get(`${ri},${k}`);
+        // (an occluder from the ground up: a wall with a passage's mouth in it, only beside the mouth)
+        if (mh === 0) for (const [s0, s1, open] of wallRuns(len, mouths)) if (!open) { occ.p4(ax + (dx * s0) / len, az + (dz * s0) / len, ax + (dx * s1) / len, az + (dz * s1) / len); occ.p2(wallTop, 0); }
         const nx = (sign * dz) / len, nz = (-sign * dx) / len;
         const forward = (dx * nz - dz * nx) > 0;
-        if (style === 30) {
+        if (mouths) {
+          // a wall with a passage's mouth in it: the facade it carries (plain, or bays as below, a bow taken flat)
+          if (style === 30) { g0 = plan.seedRow + 64 * P.bare; g1 = g2 = 0; g3 = len; openWall(ax, az, dx, dz, len, nx, nz, mouths, forward ? along : along + len, forward ? along + len : along, wallTop - mh, 30); }
+          else {
+            const bays = Math.max(1, Math.round(len / BAY));
+            const against = P.isPart ? 0 : S.against(P, ax, az, bx, bz, nx, nz), blind = against > 0;
+            g0 = plan.seedRow + 64 * wallSalt(bi, ri, k); g1 = P.station ? -P.station : P.sempione?.kind === 'pavilion' ? -2 : plan.floors; g2 = runs ? runs[k] : plan.groundH;
+            g3 = blind ? -(Math.min(2047, Math.max(1, Math.round(len * 8))) + 2048 * Math.min(1023, Math.round(against * 4))) : len / bays;
+            const far = blind ? len : bays;
+            openWall(ax, az, dx, dz, len, nx, nz, mouths, forward ? 0 : far, forward ? far : 0, plan.top, style);
+          }
+        } else if (style === 30) {
           // plain wall: metres along and up, for the plaster and stone detail. What it is built of rides with the
           // building's row (1 bare brick, 2 dressed stone, 3 a low rendered wall); the shader of the older look reads none of it
           g0 = plan.seedRow + 64 * P.bare; g1 = g2 = 0; g3 = len;
@@ -1135,6 +1162,30 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK): {
       }
     }
     g0 = g1 = g2 = g3 = 0;
+
+    // ---- the passage through the house: its sides in the house's own render (a plain wall's: the stone of a fortress,
+    // the brick of a church), its ceiling, and the light the passage leaves them falling off toward its middle (a plain
+    // wall's second facade number, read by the wall's look); each mouth in a surround of the house's base stone,
+    // jambs and a lintel standing proud of the facade and its reveal inside (src/city/passages.ts)
+    if (pass) {
+      const k = (c: readonly number[], f: number): [number, number, number] => [Math.min(255, c[0] * f), Math.min(255, c[1] * f), Math.min(255, c[2] * f)];
+      const frame = style !== 3;
+      // (a house of brick or red render frames its mouths in its own wall, a shade darker: Porta Ticinese's red front
+      // round a surround of pale stone read as a grey box set into it)
+      const red = wall[0] > wall[2] * 1.5 && wall[1] < wall[0] * 0.72, base = style < 2 && !red;
+      const stone = base ? STONE : style === 2 ? k(wall, 1.06) : k(wall, 0.9), stoneBare = base ? 2 : style < 2 ? 0 : style === 2 ? 3 : P.bare;
+      const side = k(wall, PASSAGE_SHADE), ceil = k(wall, PASSAGE_SHADE * 0.72), wallBare = style === 30 ? P.bare : 0;
+      for (const pc of passagePieces(pass, passH, wallTop, frame)) {
+        const col = pc.part === 'stone' ? stone : pc.part === 'ceiling' ? ceil : side;
+        g0 = plan.seedRow + 64 * (pc.part === 'stone' ? stoneBare : wallBare); g2 = 0; g3 = 1.5;
+        const ids = pc.p.map((q, i) => { g1 = pc.occ[i]; return v(q[0], q[1], q[2], pc.n[0], pc.n[1], pc.n[2], col, pc.fc[i][0], pc.fc[i][1], pc.fc[i][2], 30); });
+        const [p0, p1, p2] = pc.p, e1 = [p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]], e2 = [p2[0] - p0[0], p2[1] - p0[1], p2[2] - p0[2]];
+        const f = (e1[1] * e2[2] - e1[2] * e2[1]) * pc.n[0] + (e1[2] * e2[0] - e1[0] * e2[2]) * pc.n[1] + (e1[0] * e2[1] - e1[1] * e2[0]) * pc.n[2] >= 0;
+        if (ids.length === 4) { if (f) A.idx.quad(ids[0], ids[1], ids[2], ids[3]); else A.idx.quad(ids[0], ids[3], ids[2], ids[1]); tris += 2; }
+        else { if (f) A.idx.p3(ids[0], ids[1], ids[2]); else A.idx.p3(ids[0], ids[2], ids[1]); tris++; }
+      }
+      g0 = g1 = g2 = g3 = 0;
+    }
 
     // ---- a grand hall's front ends in two pavilions: 7 m over its roof, 0.6 m proud of the wall, as wide as a fifth
     // of the front (24 m at most) and as deep, in its own stone and bays
@@ -1602,6 +1653,10 @@ export function buildDetail(f: CityFile, key: string): DetailMesh {
     }
     const top = wallTop - mh;
     const trim: [number, number, number] = style === 2 ? [Math.min(255, wall[0] * 1.06), Math.min(255, wall[1] * 1.06), Math.min(255, wall[2] * 1.06)] : STONE;
+    // (a passage's mouths: no relief of a storey under the passage's height in them, src/city/passages.ts)
+    const floors = mh === 0 ? passageFloors(f).get(bi) : undefined;
+    const pass = floors ? passageShape(floors, rings) : null;
+    const passH = floors ? passageHeight(plan, wallTop, Math.max(...floors.map((q) => q.clear))) : 0;
     for (let ri = 0; ri < rings.length; ri++) {
       const rr = rings[ri], sign = signs[ri], n = rr.x.length;
       const bows = style < 3 ? bowRuns(rr, sign) : null;
@@ -1618,13 +1673,29 @@ export function buildDetail(f: CityFile, key: string): DetailMesh {
         // (a facet of a bow window takes its run's bays: those whose middles fall on it, by the run's numbering)
         const bow = bows?.[k] ?? null;
         const bays = bow ? bow.bays : Math.max(1, Math.round(len / BAY)), bayW = bow ? bow.total / bow.bays : len / bays, salt = wallSalt(bi, ri, bow ? bow.first : k);
+        // (the mouths along this wall, as the bays count from its end o)
+        const mouthsU = (pass?.mouths.get(`${ri},${k}`) ?? []).map(([s0, s1]) => (forward ? [s0, s1] : [len - s1, len - s0]));
+        const inMouth = (u0: number, u1: number, y0: number) => y0 < passH && mouthsU.some(([m0, m1]) => u1 > m0 - 0.1 && u0 < m1 + 0.1);
 
         // ---- along the whole wall: courses, the bed mould and modillions under the cornice, the gutter
         if (style < 2 && plan.floors >= 1 && plan.groundH > 0 && plan.groundH < top - 1) {
-          box(-0.1, len + 0.1, plan.groundH - 0.14, plan.groundH + 0.1, 0, 0.1, STONE);
+          // (a course lower than the top of a passage's surround stops at its mouths, one higher runs on over them; and
+          // where a mouth reaches the wall's end the course ends with it: it ran on 0.1 m past the end, and over a mouth
+          // that turns a corner the two ends hung in the air under the house, as small posts, Via Anselmo Ronchetti)
+          const course = (u0: number, u1: number, y0: number, y1: number, o: number) => {
+            if (!mouthsU.length || y0 >= passH + SURROUND.lintel) { box(u0, u1, y0, y1, 0, o, STONE); return; }
+            let at = u0;
+            for (const [a, b] of [...mouthsU].sort((p, q) => p[0] - q[0])) {
+              const m0 = a <= 0.05 ? u0 : a, m1 = b >= len - 0.05 ? u1 : b;
+              if (m0 > at) box(at, m0, y0, y1, 0, o, STONE);
+              at = Math.max(at, m1);
+            }
+            if (u1 > at) box(at, u1, y0, y1, 0, o, STONE);
+          };
+          course(-0.1, len + 0.1, plan.groundH - 0.14, plan.groundH + 0.1, 0.1);
           for (let s = 2; s <= plan.floors; s++) {
             const y = plan.groundH + (s - 1) * plan.floorH;
-            box(-0.05, len + 0.05, y - 0.07, y + 0.05, 0, 0.05, STONE);
+            course(-0.05, len + 0.05, y - 0.07, y + 0.05, 0.05);
           }
         }
         if (corniceH > 0) {
@@ -1641,8 +1712,9 @@ export function buildDetail(f: CityFile, key: string): DetailMesh {
           // roof, and along a bow window it stood in short crossed pieces)
           const [g0u, g1u] = eaveSpan(rr, sign, k, len, forward);
           box(g0u, g1u, h - mh - 0.11, h - mh + 0.02, EAVE, EAVE + 0.13, COPPER, DK.Metal, 0.45, 0.8);
-          if (len > 5 && rand(bi * 131 + k * 7 + ri) < 0.45) {
-            box(0.16, 0.27, 0.0, top - 0.36, 0.02, 0.13, COPPER, DK.Metal, 0.45, 0.8);
+          // (none where the wall's foot is a passage's mouth: cut short at its top it hung in the air)
+          if (len > 5 && rand(bi * 131 + k * 7 + ri) < 0.45 && !inMouth(0.16, 0.27, 0)) {
+            box(0.16, 0.27, 0, top - 0.36, 0.02, 0.13, COPPER, DK.Metal, 0.45, 0.8);
             box(0.16, 0.27, top - 0.36, h - mh - 0.11, 0.1, EAVE + 0.1, COPPER, DK.Metal, 0.45, 0.8);
           }
         }
@@ -1661,6 +1733,7 @@ export function buildDetail(f: CityFile, key: string): DetailMesh {
             // (on a bow window, only what fits on its facet: a sill or a balcony past the facet's end stood in the air)
             if (bow && (uc - o.hw - 0.5 < 0 || uc + o.hw + 0.5 > len)) continue;
             const fy = s === 0 ? 0 : plan.groundH + (s - 1) * plan.floorH;
+            if (inMouth(uc - bayW / 2, uc + bayW / 2, fy)) continue;
             if (o.kind === 1 || o.kind === 5) {
               box(uc - o.hw - 0.16, uc + o.hw + 0.16, fy + o.y0 - 0.08, fy + o.y0, 0, 0.11, trim);
               if (style < 2 && s === 1) box(uc - o.hw - 0.24, uc + o.hw + 0.24, fy + o.y1 + 0.2, fy + o.y1 + 0.3, 0, 0.13, STONE);

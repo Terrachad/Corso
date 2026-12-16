@@ -10,6 +10,7 @@ import { tramLines as tramLinesOf } from '../sim/appSetup';
 import { kerbDistance, settle, offRoad, neighbours, type Mouth } from './streetRules';
 import { Footprints, withFootprints, fitTree, type BuildingLayer, FOREST_CROWNS, forestKind, forestTurn, forestStretch, TREE_FOOT } from './placement';
 import { replacedBuildings } from './landmarkSites';
+import { passageFloors, passageShape, passageHeight, wallRuns, passagePieces } from './passages';
 import { buildBuildingsNext, buildDetail, stationNames, type DetailMesh } from './buildingsNext';
 import { buildPavement, pavementSwitches, type Pavement } from './pavement';
 import { F32 as NextF32 } from './geomUtil';
@@ -343,6 +344,10 @@ function buildBuildings(f: CityFile): { chunks: BuildingChunk[]; tris: number; p
     // ---- walls: each wall gets a whole number of bays; u runs left→right seen from outside
     const corniceH = tall || h < 6 ? 0 : 0.55;
     const wallTop = h - corniceH;
+    // (a house a street runs through at street level, src/city/passages.ts: its walls open over the passage's mouths)
+    const floors = mh === 0 ? passageFloors(f).get(bi) : undefined;
+    const pass = floors ? passageShape(floors, rings) : null;
+    const passH = floors ? passageHeight({ groundH: 0, floors: 0, floorH: 0 }, wallTop, Math.max(...floors.map((q) => q.clear))) : 0;
     for (let ri = 0; ri < rings.length; ri++) {
       const rr = rings[ri], sign = signs[ri], n = rr.x.length;
       for (let k = 0; k < n; k++) {
@@ -355,7 +360,14 @@ function buildBuildings(f: CityFile): { chunks: BuildingChunk[]; tris: number; p
         // texture +u = cross(up, n) = (nz, -nx); orient the bay coordinate to match
         const forward = (dx * nz - dz * nx) > 0;
         const ua = forward ? 0 : bays, ub = forward ? bays : 0;
-        quad([[ax, mh, az], [bx, mh, bz], [bx, wallTop, bz], [ax, wallTop, az]], [nx, 0, nz], wall,
+        const mouths = pass?.mouths.get(`${ri},${k}`);
+        if (mouths) {
+          for (const [s0, s1, open] of wallRuns(len, mouths)) {
+            const t0 = s0 / len, t1 = s1 / len, y0 = open ? passH : mh, u0 = ua + (ub - ua) * t0, u1 = ua + (ub - ua) * t1;
+            quad([[ax + dx * t0, y0, az + dz * t0], [ax + dx * t1, y0, az + dz * t1], [ax + dx * t1, wallTop, az + dz * t1], [ax + dx * t0, wallTop, az + dz * t0]], [nx, 0, nz], wall,
+              [[u0, y0, h], [u1, y0, h], [u1, wallTop, h], [u0, wallTop, h]], style);
+          }
+        } else quad([[ax, mh, az], [bx, mh, bz], [bx, wallTop, bz], [ax, wallTop, az]], [nx, 0, nz], wall,
           [[ua, mh, h], [ub, mh, h], [ub, wallTop, h], [ua, wallTop, h]], style);
         if (corniceH > 0) {
           // stone cornice: overhanging band with a soffit, catches the low sun beautifully
@@ -364,6 +376,24 @@ function buildBuildings(f: CityFile): { chunks: BuildingChunk[]; tris: number; p
           quad([[cax, wallTop, caz], [cbx, wallTop, cbz], [cbx, h, cbz], [cax, h, caz]], [nx, 0, nz], STONE, [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]], 30);
           quad([[ax, wallTop, az], [bx, wallTop, bz], [cbx, wallTop, cbz], [cax, wallTop, caz]], [0, -1, 0], STONE_DARK, [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]], 30);
         }
+      }
+    }
+    // the passage through the house: its sides and ceiling in the house's colour, the light the passage leaves them
+    // falling off toward its middle, and a stone surround at each mouth (src/city/passages.ts)
+    if (pass) {
+      const k = (c: readonly number[], f: number): [number, number, number] => [Math.min(255, c[0] * f), Math.min(255, c[1] * f), Math.min(255, c[2] * f)];
+      // (this look's fronts are its facade sheet over the house's colour, paler than the colour itself: the sides take
+      // the colour half way to its pale stone, and the passage's light falls off more gently. A house of brick or red
+      // render frames its mouths in that colour, a shade darker, not in the pale stone)
+      const pale = [wall[0] + (STONE[0] - wall[0]) * 0.5, wall[1] + (STONE[1] - wall[1]) * 0.5, wall[2] + (STONE[2] - wall[2]) * 0.5];
+      const frameCol = wall[0] > wall[2] * 1.5 && wall[1] < wall[0] * 0.72 ? k(pale, 0.86) : STONE;
+      for (const pc of passagePieces(pass, passH, wallTop, style !== 3)) {
+        const base = pc.part === 'stone' ? frameCol : pc.part === 'ceiling' ? k(pale, 0.74) : k(pale, 0.92);
+        const ids = pc.p.map((q, i) => v(q[0], q[1], q[2], pc.n[0], pc.n[1], pc.n[2], k(base, 1 - (1 - pc.occ[i]) * 0.6), 0, 0, 0, 30));
+        const [p0, p1, p2] = pc.p, e1 = [p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]], e2 = [p2[0] - p0[0], p2[1] - p0[1], p2[2] - p0[2]];
+        const f = (e1[1] * e2[2] - e1[2] * e2[1]) * pc.n[0] + (e1[2] * e2[0] - e1[0] * e2[2]) * pc.n[1] + (e1[0] * e2[1] - e1[1] * e2[0]) * pc.n[2] >= 0;
+        if (ids.length === 4) { if (f) A.idx.quad(ids[0], ids[1], ids[2], ids[3]); else A.idx.quad(ids[0], ids[3], ids[2], ids[1]); tris += 2; }
+        else { if (f) A.idx.p3(ids[0], ids[1], ids[2]); else A.idx.p3(ids[0], ids[2], ids[1]); tris++; }
       }
     }
 

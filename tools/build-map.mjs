@@ -948,6 +948,105 @@ if (process.env.WIDTHS !== '0') {
 }
 console.log('street widths:', JSON.stringify(widthLog));
 
+// ---------- passages: streets that run through a house at street level ----------
+// A street that runs through a house at street level, under its upper storeys (Milan's voltoni and androni: the Vicolo
+// San Giovanni sul Muro under the house on Via San Giovanni sul Muro, Via Melchiorre Gioia, the arch of the Porta
+// Ticinese), is mapped as a tunnel (tunnel=building_passage, or tunnel=yes with covered=yes) or only as covered. A
+// tunnel was driven out of sight, and so was a covered street's piece inside a house (the passage rule, below): its
+// cars drove into the facade and were gone, and the house stood whole across the street (seen on 2026-12-16 at the
+// Vicolo). Such a piece is now a passage: drawn as street, its cars seen, the house over it opened (see "the houses
+// open over the passages"). It keeps, or takes, flag 32, a covered road's: nothing is parked, lit, painted or planted
+// along it (src/sim/parking.ts, src/render/nightLights.ts), and its cars meet the street's at its mouths
+// (Streets.levelAt). Real underpasses stay tunnels: a ramp, and a way below the street (layer < 0), unless its run is
+// short, touches a house and meets streets at grade at both ends with no ramp (Via Agnello's, layer -1 through a
+// palazzo and its courtyard, with no way down to it). PASSAGES=0 (or HOUSES=0): as before.
+const PASSAGES = process.env.PASSAGES !== '0' && process.env.HOUSES !== '0';
+const PASSAGE_RUN = 400; // dm: the longest run below the street still taken to be at grade
+/** per road: 1 a tunnel at grade, 2 a covered street through a house (passages), 3 a ramp into a house; 0 none */
+const passageRoad = new Uint8Array(roads.length);
+const passageLog = [];
+/** the houses opened over a passage: { b, rings (the passage's floor within the house, dm), clear (m, as tagged) } */
+const passageOpen = [];
+if (PASSAGES) {
+  const tagsOf = (i) => ways.get(roadWay[i])?.tags ?? {};
+  const lenOf = (ids) => { let L = 0; for (let k = 1; k < ids.length; k++) L += Math.hypot(gNodes[ids[k] * 2] - gNodes[ids[k - 1] * 2], gNodes[ids[k] * 2 + 1] - gNodes[ids[k - 1] * 2 + 1]); return L; };
+  // the houses standing on the ground (as the roadway's cut below takes them: GROUND_CLEAR, no canopy), in cells of 20 m
+  const G = 200, grid = new Map();
+  for (const b of buildings) {
+    if (!(b.mh < 4.5) || b.canopy) continue;
+    const bb = bboxOf(b.outer);
+    for (let gx = Math.floor(bb[0] / G); gx <= Math.floor(bb[2] / G); gx++) for (let gy = Math.floor(bb[1] / G); gy <= Math.floor(bb[3] / G); gy++) {
+      const k = gx * 100000 + gy; let l = grid.get(k); if (!l) grid.set(k, (l = [])); l.push({ b, bb });
+    }
+  }
+  const houseAt = (x, y) => {
+    for (const { b, bb } of grid.get(Math.floor(x / G) * 100000 + Math.floor(y / G)) ?? []) {
+      if (x < bb[0] || x > bb[2] || y < bb[1] || y > bb[3]) continue;
+      if (inside([x, y], b.outer) && !b.holes.some((h) => inside([x, y], h))) return b;
+    }
+    return null;
+  };
+  // how much of a road's centre line runs inside houses (dm), and which
+  const inHouses = (ids) => {
+    let len = 0;
+    const hs = new Set();
+    for (let k = 0; k + 1 < ids.length; k++) {
+      const ax = gNodes[ids[k] * 2], ay = gNodes[ids[k] * 2 + 1], bx = gNodes[ids[k + 1] * 2], by = gNodes[ids[k + 1] * 2 + 1];
+      const L = Math.hypot(bx - ax, by - ay), n = Math.max(1, Math.ceil(L / 2.5));
+      for (let q = 0; q < n; q++) { const t = (q + 0.5) / n, h = houseAt(ax + (bx - ax) * t, ay + (by - ay) * t); if (h) { len += L / n; hs.add(h); } }
+    }
+    return { len, hs };
+  };
+  // the runs of tunnel roads joined end to end, and their mouths: the nodes they share with roads in the open
+  const roadsAt = new Map();
+  roads.forEach((r, i) => { for (const id of r[4]) { let l = roadsAt.get(id); if (!l) roadsAt.set(id, (l = [])); if (!l.includes(i)) l.push(i); } });
+  const runOf = new Int32Array(roads.length).fill(-1), runs = [];
+  roads.forEach((r, i) => {
+    if (!(r[2] & 32) || runOf[i] >= 0) return;
+    const run = { roads: [], mouths: new Set() }, stack = [i];
+    runOf[i] = runs.length; runs.push(run);
+    while (stack.length) {
+      const j = stack.pop();
+      run.roads.push(j);
+      for (const id of roads[j][4]) for (const k of roadsAt.get(id)) {
+        if (roads[k][2] & 32) { if (runOf[k] < 0) { runOf[k] = runOf[i]; stack.push(k); } } else run.mouths.add(id);
+      }
+    }
+  });
+  // (a run below the street at grade: short, no ramp in it, touching a house, and at two mouths or more a street at
+  // grade with no ramp)
+  const atGrade = runs.map((run) => {
+    if (run.roads.some((j) => roadMeta[j].incline) || run.roads.reduce((t, j) => t + lenOf(roads[j][4]), 0) > PASSAGE_RUN) return false;
+    if (!run.roads.some((j) => inHouses(roads[j][4]).len >= 5)) return false;
+    let level = 0;
+    for (const id of run.mouths) if (roadsAt.get(id).some((k) => !(roads[k][2] & (32 | 2048)) && roadMeta[k].layer === 0 && !roadMeta[k].incline)) level++;
+    return level >= 2;
+  });
+  roads.forEach((r, i) => {
+    const t = tagsOf(i), m = roadMeta[i];
+    let kind = 0, why = '';
+    if (r[2] & 32) {
+      if (m.incline) return;
+      if (t.tunnel === 'building_passage') { kind = 1; why = 'building_passage'; }
+      else if (!(m.layer < 0) && t.tunnel && t.tunnel !== 'no') { kind = 1; why = `tunnel=${t.tunnel} at layer ${m.layer}`; }
+      else if (atGrade[runOf[i]]) { kind = 1; why = `layer ${m.layer}, its run at grade`; }
+    } else if (t.covered === 'yes' && !(r[2] & 2048) && m.layer === 0 && !m.incline && inHouses(r[4]).len >= 5) { kind = 2; why = 'covered, through a house'; }
+    else if (!(r[2] & 2048) && (m.incline || m.layer !== 0 || (num(t.level) || 0) !== 0)) {
+      // (a ramp that ends inside a house: down to its garage, up to a car park on its roof, a way on an upper level.
+      // The flat city has none of them: such a way is closed to cars (flag 128), so no trip begins or ends at its end
+      // inside the house, where a car stood in the wall and drove out of it; the passage rule still hides its piece)
+      const end = r[4].find((id, k) => (k === 0 || k === r[4].length - 1) && roadsAt.get(id).length === 1 && houseAt(gNodes[id * 2], gNodes[id * 2 + 1]));
+      if (end !== undefined && inHouses(r[4]).len >= 5) { kind = 3; why = 'a ramp into a house, closed to cars'; }
+    }
+    if (!kind) return;
+    passageRoad[i] = kind;
+    const { len, hs } = inHouses(r[4]);
+    passageLog.push({ way: roadWay[i], name: names[r[3]] ?? '', why, m: Math.round(lenOf(r[4])) / 10, inHouse: Math.round(len) / 10, houses: [...hs].map((b) => `${b.id} ${b.h} m`).join(', ') });
+  });
+  console.log('passages:', passageLog.length, 'roads,', passageLog.filter((p) => p.inHouse > 0).length, 'through houses');
+  for (const p of passageLog) console.log(`  passage way ${p.way} ${p.name || '-'}: ${p.why}, ${p.m} m, ${p.inHouse} m in ${p.houses || 'no house'}`);
+}
+
 const buffered = [];
 const bufferedTunnel = [];
 const bufferedDeck = [];
@@ -1249,6 +1348,175 @@ if (process.env.HOUSES !== '0') {
     if (pieces.length) { buildings[i] = pieces[0]; extra.push(...pieces.slice(1)); } else buildings.splice(i, 1);
   }
   buildings.push(...extra);
+  // ---------- the houses open over the passages ----------
+  // (see "passages") A passage's street is laid with the roadway here, as its own way's width (a tunnel's surface was
+  // kept apart, out of sight; the roadway's union and kerbs elsewhere are left as they were). A house a passage runs
+  // through is opened over it: the city draws its walls with the passage's mouths cut out of them up to its first
+  // storey, and the passage's own walls and ceiling inside (`openings`, written with the houses;
+  // src/city/buildingsNext.ts), and the house keeps its footprint, its roof and its look. For the roadway it stands here
+  // as if the passage were cut out of it (its corridor: the street's width, HOUSE_MARGIN either side, PASSAGE_END past
+  // its ends), so the cut below leaves the passage its street and the passage rule takes it for no street run into a
+  // house; it is whole again before it is written. A house too low for a storey over the passage (under PASSAGE_LOW:
+  // one storey, a shed) is cut open instead; a canopy needs neither.
+  const PASSAGE_LOW = 7, PASSAGE_END = 150; // m, cm
+  // (m: the room beside a car's half width the band its cars drive in keeps; cm: a passage's own wall's thickness along
+  // a wall of the house that stands)
+  const PASSAGE_LANE = 0.8, PASSAGE_WALL = 20;
+  if (PASSAGES && passageRoad.some(Boolean)) {
+    const passageBufs = [];
+    roads.forEach(([, w, f, , ids], i) => {
+      if (passageRoad[i] === 3) { roads[i][2] = f | 128; return; }
+      if (!passageRoad[i]) return;
+      roads[i][2] = f | 32;
+      const key = Math.round(Math.max(w / 10, 4.4) * 2) / 2;
+      const buf = offsetPaths([ids.map((id) => ({ X: gNodes[id * 2] * CM, Y: gNodes[id * 2 + 1] * CM }))], (key / 2) * 100, false);
+      roadwayPaths.push(...buf); passageBufs.push(buf);
+    });
+    // (a gap under 1.2 m left between a passage's street and the roadway beside it is closed: a kerb drawn along it
+    // stood in the carriageway. The Centrale's three lanes on Piazza Luigi di Savoia, two of them under its canopies,
+    // lay 0.3 to 0.45 m apart, a kerb down each gap)
+    {
+      const GAP = 60, M = 300; // cm: half the widest gap closed; the room round a passage it is looked for in
+      const boxes = roadwayPaths.map((p) => boxP([p])), fill = [];
+      const op = (a, b, type) => { const c = new Clipper.Clipper(); c.AddPaths(a, Clipper.PolyType.ptSubject, true); c.AddPaths(b, Clipper.PolyType.ptClip, true); const o = new Clipper.Paths(); c.Execute(type, o, Clipper.PolyFillType.pftNonZero, Clipper.PolyFillType.pftNonZero); return o; };
+      for (const buf of passageBufs) {
+        const [x0, y0, x1, y1] = boxP(buf), box = [x0 - M, y0 - M, x1 + M, y1 + M];
+        const near = op(roadwayPaths.filter((p, k) => meet(boxes[k], box)), [[{ X: box[0], Y: box[1] }, { X: box[2], Y: box[1] }, { X: box[2], Y: box[3] }, { X: box[0], Y: box[3] }]], Clipper.ClipType.ctIntersection);
+        const gap = op(offsetPaths(offsetPaths(near, GAP, true), -GAP, true), near, Clipper.ClipType.ctDifference);
+        // (a gap between two carriageways: roadway round three quarters of it or more; not the round of a corner where
+        // the passage's street meets a kerb, which the closing fills too)
+        for (const p of op(gap, offsetPaths(buf, 2 * GAP, true), Clipper.ClipType.ctIntersection)) {
+          if (Clipper.Clipper.Area(p) < 100) continue;
+          const ring = op(offsetPaths([p], 15, true), [p], Clipper.ClipType.ctDifference);
+          if (areaP(op(ring, near, Clipper.ClipType.ctIntersection)) >= 0.75 * areaP(ring)) fill.push(p);
+        }
+      }
+      if (fill.length) { roadwayPaths.push(...fill); console.log(`  gaps beside the passages closed: ${fill.length}, ${areaP(unionPaths(fill)).toFixed(1)} m2`); }
+    }
+    // each passage's corridor, by the houses its centre line runs through
+    const byHouse = new Map();
+    const hits = [];
+    for (const b of buildings) if (ground(b)) hits.push({ b, bb: bboxOf(b.outer) });
+    roads.forEach((r, i) => {
+      if (!passageRoad[i] || passageRoad[i] === 3) return;
+      const ids = r[4], hw = (Math.max(r[1] / 10, 4.4) / 2) * 100 + HOUSE_MARGIN;
+      const P = ids.map((id) => ({ X: gNodes[id * 2] * CM, Y: gNodes[id * 2 + 1] * CM }));
+      const out = (a, b) => { const l = Math.hypot(a.X - b.X, a.Y - b.Y) || 1; return { X: Math.round(a.X + ((a.X - b.X) / l) * (hw + PASSAGE_END)), Y: Math.round(a.Y + ((a.Y - b.Y) / l) * (hw + PASSAGE_END)) }; };
+      const line = [out(P[0], P[1]), ...P, out(P[P.length - 1], P[P.length - 2])];
+      const co = new Clipper.ClipperOffset(2, 20), corridor = new Clipper.Paths();
+      co.AddPath(line, Clipper.JoinType.jtRound, Clipper.EndType.etOpenButt);
+      co.Execute(corridor, hw);
+      const t = ways.get(roadWay[i])?.tags ?? {}, clear = num(t.maxheight) > 0 ? num(t.maxheight) : 0;
+      const bb = [Infinity, Infinity, -Infinity, -Infinity];
+      for (const q of P) { bb[0] = Math.min(bb[0], q.X / CM); bb[1] = Math.min(bb[1], q.Y / CM); bb[2] = Math.max(bb[2], q.X / CM); bb[3] = Math.max(bb[3], q.Y / CM); }
+      for (const { b, bb: hb } of hits) {
+        if (hb[0] > bb[2] || hb[2] < bb[0] || hb[1] > bb[3] || hb[3] < bb[1]) continue;
+        // (only a house the centre line itself runs through, half a metre or more)
+        let run = 0;
+        for (let k = 0; k + 1 < ids.length; k++) {
+          const ax = gNodes[ids[k] * 2], ay = gNodes[ids[k] * 2 + 1], bx = gNodes[ids[k + 1] * 2], by = gNodes[ids[k + 1] * 2 + 1];
+          const L = Math.hypot(bx - ax, by - ay), n = Math.max(1, Math.ceil(L / 2.5));
+          for (let q = 0; q < n; q++) { const s = (q + 0.5) / n, p = [ax + (bx - ax) * s, ay + (by - ay) * s]; if (inside(p, b.outer) && !b.holes.some((h) => inside(p, h))) run += L / n; }
+        }
+        if (run < 5) continue;
+        let e = byHouse.get(b);
+        if (!e) byHouse.set(b, (e = { corridors: [], clear: 0, ways: [], lines: [] }));
+        e.corridors.push(...corridor); e.clear = Math.max(e.clear, clear); e.ways.push(roadWay[i]);
+        // (the band its cars drive in: the lane's offset, the network's, src/sim/route.ts laneOffset, half a car and PASSAGE_LANE)
+        const lw = r[1] / 10, two = !(r[2] & 3), off = !two ? 0 : lw >= 5.5 ? Math.max(0, Math.min(lw / 4, lw / 2 - 1.6, 3.2)) : Math.max(0, Math.min(0.95, lw / 2 - 1.3));
+        // (and its street as laid with the roadway above)
+        const key = Math.round(Math.max(lw, 4.4) * 2) / 2;
+        e.lines.push({ P, band: (off + 0.9 + PASSAGE_LANE) * 100, half: (key / 2) * 100 });
+      }
+    });
+    const clip = (subject, clipBy, type) => {
+      const c = new Clipper.Clipper();
+      c.AddPaths(subject, Clipper.PolyType.ptSubject, true);
+      c.AddPaths(clipBy, Clipper.PolyType.ptClip, true);
+      const tree = new Clipper.PolyTree();
+      c.Execute(type, tree, Clipper.PolyFillType.pftNonZero, Clipper.PolyFillType.pftNonZero);
+      return polysOf(tree).filter((p) => Math.abs(area2(p.outer)) / 200 > 1);
+    };
+    const opened = { open: [], cut: [], stand: [] };
+    for (const [b, e] of byHouse) {
+      const rs = rings(b), corridor = unionPaths(e.corridors);
+      let mouth = clip(rs, corridor, Clipper.ClipType.ctIntersection), standing = [];
+      if (!mouth.length) continue;
+      // a wall of the house that runs along its passage, outside the band its cars drive in, stands to the ground: the
+      // passage keeps PASSAGE_WALL clear of it, its own wall there, and the house is carried on it (Via Anselmo Ronchetti,
+      // the house over its lane, which enters and leaves by the house's ends). Under one the lane runs under, it is opened
+      const along = [];
+      for (const ring of rs) for (let k = 0; k < ring.length; k++) {
+        const a = ring[k], c = ring[(k + 1) % ring.length], L = Math.hypot(c.X - a.X, c.Y - a.Y);
+        if (L < 100) continue;
+        let near = Infinity, par = 0;
+        for (const { P, band } of e.lines) for (let q = 0; q + 1 < P.length; q++) {
+          const u = P[q], v = P[q + 1], lv = Math.hypot(v.X - u.X, v.Y - u.Y) || 1;
+          const cos = Math.abs(((c.X - a.X) * (v.X - u.X) + (c.Y - a.Y) * (v.Y - u.Y)) / (L * lv));
+          // (the least distance between the wall and the centre line, less the band: the wall clear of the cars if > 0)
+          const d = Math.min(...[[a, u, v], [c, u, v], [u, a, c], [v, a, c]].map(([p, s, t]) => { const dx = t.X - s.X, dy = t.Y - s.Y, w = Math.max(0, Math.min(1, ((p.X - s.X) * dx + (p.Y - s.Y) * dy) / (dx * dx + dy * dy || 1))); return Math.hypot(s.X + dx * w - p.X, s.Y + dy * w - p.Y); })) - band;
+          if (d < near) { near = d; par = cos; }
+        }
+        if (par > 0.87 && near > 0) along.push([a, c]);
+      }
+      if (along.length && b.h >= PASSAGE_LOW) {
+        const co = new Clipper.ClipperOffset(2, 20), strip = new Clipper.Paths();
+        co.AddPaths(along, Clipper.JoinType.jtSquare, Clipper.EndType.etOpenSquare);
+        co.Execute(strip, PASSAGE_WALL);
+        const kept = clip(mouth.map((p) => [toP(p.outer)]).flat(), strip, Clipper.ClipType.ctDifference);
+        const areaOf = (ps) => ps.reduce((t, q) => t + Math.abs(area2(q.outer)) / 200, 0);
+        if (kept.length && areaOf(kept) < areaOf(mouth) - 0.5) {
+          opened.stand.push(`${b.id} ${b.h} m (${(areaOf(mouth) - areaOf(kept)).toFixed(1)} m2)`); mouth = kept;
+          // (and for the roadway, the house stands there too: its street stops at the wall. What of the passage's street
+          // lies past the wall, outside the house, is no carriageway either, but pavement: Via Anselmo Ronchetti is tagged
+          // 8.4 m wide, 2.2 m of it past the wall, and that strip of road ran beside the passage with a kerb between)
+          const past = [];
+          for (const [a, c] of along) {
+            const L = Math.hypot(c.X - a.X, c.Y - a.Y), mx = (a.X + c.X) / 2, my = (a.Y + c.Y) / 2;
+            let nx = -(c.Y - a.Y) / L, ny = (c.X - a.X) / L, best = Infinity, side = 0, R = 0;
+            for (const { P, half } of e.lines) {
+              R = Math.max(R, 2 * half + 200);
+              for (let q = 0; q + 1 < P.length; q++) {
+                const u = P[q], v = P[q + 1], dx = v.X - u.X, dy = v.Y - u.Y, w = Math.max(0, Math.min(1, ((mx - u.X) * dx + (my - u.Y) * dy) / (dx * dx + dy * dy || 1)));
+                const px = u.X + dx * w, py = u.Y + dy * w, d = Math.hypot(mx - px, my - py);
+                if (d < best) { best = d; side = nx * (mx - px) + ny * (my - py); }
+              }
+            }
+            if (side < 0) { nx = -nx; ny = -ny; }
+            past.push([a, c, { X: Math.round(c.X + nx * R), Y: Math.round(c.Y + ny * R) }, { X: Math.round(a.X + nx * R), Y: Math.round(a.Y + ny * R) }]);
+          }
+          const lanes = unionPaths(e.lines.flatMap(({ P, half }) => offsetPaths([P], half, false)));
+          const beyond = clip(clip(past, lanes, Clipper.ClipType.ctIntersection).map((p) => toP(p.outer)), rs, Clipper.ClipType.ctDifference);
+          standing = [...clip(rs, strip, Clipper.ClipType.ctIntersection), ...beyond];
+          opened.stand[opened.stand.length - 1] += beyond.length ? `, ${areaOf(beyond).toFixed(1)} m2 of its street past the wall paved` : '';
+        }
+      }
+      const rest = clip(rs, corridor, Clipper.ClipType.ctDifference).filter((p) => Math.abs(area2(p.outer)) / 200 > 2);
+      rest.sort((p, q) => Math.abs(area2(q.outer)) - Math.abs(area2(p.outer)));
+      const pieces = rest.map((p) => ({ outer: orient(p.outer, true), holes: p.holes.map((h) => orient(h, false)) }));
+      if (b.h < PASSAGE_LOW) {
+        // cut open: the largest piece keeps the house's place in the list, the others go at the end
+        opened.cut.push(`${b.id} ${b.h} m (ways ${e.ways.join(' ')}): ${pieces.length} pieces`);
+        // (one the corridor takes whole stands over the street as a roof on posts)
+        if (!pieces.length) { b.canopy = true; continue; }
+        Object.assign(b, pieces[0]);
+        buildings.push(...pieces.slice(1).map((p) => ({ ...b, ...p })));
+        continue;
+      }
+      opened.open.push(`${b.id} ${b.h} m (ways ${e.ways.join(' ')})${e.clear ? `, ${e.clear} m tagged` : ''}`);
+      passageOpen.push({ b, rings: mouth.map((p) => p.outer), clear: e.clear });
+      b.passageWhole = { outer: b.outer, holes: b.holes, mh: b.mh };
+      const temp = (p) => ({ ...b, outer: orient(p.outer, true), holes: p.holes.map((h) => orient(h, false)), passageWhole: undefined, passagePiece: true });
+      buildings.push(...standing.map(temp));
+      if (!pieces.length) { b.mh = GROUND_CLEAR; continue; }
+      Object.assign(b, pieces[0]);
+      buildings.push(...pieces.slice(1).map((p) => ({ ...b, ...p, passageWhole: undefined, passagePiece: true })));
+    }
+    houseLog.passagesOpened = opened.open.length; houseLog.passagesCut = opened.cut.length;
+    for (const l of opened.open) console.log('  opened over a passage:', l);
+    for (const l of opened.cut) console.log('  cut open by a passage:', l);
+    if (opened.stand.length) console.log('  walls along a passage kept standing:', opened.stand.join(', '));
+  }
   // 2) the houses standing on the ground cut the roadway, grown by the margin
   const own = [];
   for (const b of buildings) if (ground(b)) own.push(...rings(b));
@@ -1464,6 +1732,20 @@ if (sidePaths.length) {
 }
 console.log('deck surface:', { carriageway: deckAsphalt.length, side: deckSide.length, walk: deckWalk.length, cycle: deckCycle.length, bays: deckBays.length / 4, carsExpected: Math.round(deckBays.reduce((s, v, i) => s + (i % 4 === 3 ? v / 1000 : 0), 0)), zebras: deckZebras.length / 4 });
 
+// (the houses opened over the passages stand whole again, and their openings are written with them: per opening, the
+// house's index, the clearance tagged (dm, 0 none), and the passage's floor within the house, a ring of dm points)
+const passageOut = [];
+if (passageOpen.length) {
+  for (let k = buildings.length - 1; k >= 0; k--) if (buildings[k].passagePiece) buildings.splice(k, 1);
+  for (const { b } of passageOpen) if (b.passageWhole) { Object.assign(b, b.passageWhole); delete b.passageWhole; }
+  const at = new Map(buildings.map((b, i) => [b, i]));
+  for (const { b, rings, clear } of passageOpen) {
+    const i = at.get(b);
+    if (i === undefined) { console.log('  a passage\'s house was lost:', b.id); continue; }
+    for (const r of rings) passageOut.push(i, Math.round(clear * 10), r.length, ...r.flat());
+  }
+}
+
 // ---------- serialise ----------
 const flatRing = (r) => r.flat();
 const bOut = { c: [], o: [], h: [], m: [], w: [], r: [], k: [], n: [] };
@@ -1557,6 +1839,7 @@ const out = {
   trees,
   landmarks,
 };
+if (passageOut.length) out.buildings.openings = passageOut;
 mkdirSync('public/data', { recursive: true });
 const s = JSON.stringify(out);
 writeFileSync(OUT, s);

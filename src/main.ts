@@ -23,7 +23,6 @@ import { setCarNight } from './render/carLamps';
 import { loadTreeModels } from './render/props';
 import { RouteLine, Rays, Beacon, Halo } from './render/overlays';
 import { SkidMarks } from './render/skidMarks';
-import { Driver } from './sim/driveMoves';
 import type { CityBuild, CityMap, WorkerMsg } from './city/build.worker';
 import type { DetailMesh } from './city/buildingsNext';
 import { World, STEP, type Mode, type Destination, type WorldEvent } from './sim/world';
@@ -1953,6 +1952,7 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
    * the simulation's time and the part of a step drawn ahead of it.
    */
   let probeHeard: ((e: WorldEvent) => void) | null = null;
+  let DriverC: typeof import('./sim/driveMoves').Driver | null = null;
   world.on((e) => probeHeard?.(e));
   /** do two car outlines (CAR's length and width) at these poses overlap? (separating axes) */
   const boxesOverlap = (ax: number, ay: number, ah: number, bx: number, by: number, bh: number) => {
@@ -1967,7 +1967,9 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
     }
     return true;
   };
-  const drivePlay = (o: { at?: number[]; put?: number[]; move?: string; simKeys?: [number, string, boolean][]; simUntil?: number; clear?: boolean; seconds: number; mark?: number; dest?: string; bot?: { kmh: number; from?: number }; watch?: boolean; keys?: [number, string, boolean, number?][]; pad?: [number, number, number, number][] }) => new Promise<{ rows: number[][]; placed: string | null; markMs: number; events: (number | string | boolean)[][]; simAt?: number[] | null }>((done) => {
+  const drivePlay = (o: { at?: number[]; put?: number[]; move?: string; simKeys?: [number, string, boolean][]; simUntil?: number; clear?: boolean; seconds: number; mark?: number; dest?: string; bot?: { kmh: number; from?: number }; watch?: boolean; keys?: [number, string, boolean, number?][]; pad?: [number, number, number, number][] }) : Promise<{ rows: number[][]; placed: string | null; markMs: number; events: (number | string | boolean)[][]; simAt?: number[] | null }> =>
+    // (the review drivers load only when a manoeuvre asks for them)
+    o.move && !DriverC ? import('./sim/driveMoves').then((m) => { DriverC = m.Driver; return drivePlay(o); }) : new Promise<{ rows: number[][]; placed: string | null; markMs: number; events: (number | string | boolean)[][]; simAt?: number[] | null }>((done) => {
     let placed: string | null = null;
     if (o.dest) world.destination = landmarks.find((l) => l.label.includes(o.dest!)) ?? world.destination;
     if (o.at) placed = world.placeHero(o.at[0], o.at[1], o.at[2] ?? 1, o.at[3] ?? 0);
@@ -1984,7 +1986,7 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
       rig.snapDrive(world.hero.x, world.hero.y, world.hero.h);
     }
     // (`move`: a manoeuvre driven as a person on keys would, 0.2 s behind what the car does: src/sim/driveMoves.ts)
-    const mv = o.move ? new Driver(o.move) : null;
+    const mv = o.move && DriverC ? new DriverC(o.move) : null;
     probeDriver = mv ? (inp) => mv.drive((performance.now() - t0) / 1000, world.manual.car, inp, world.hero) : null;
     // (`simKeys`: keys pressed and let go by the car's own clock, step by step, whatever the frame rate; the car as
     // it is at `simUntil` seconds of it is kept: frame rates compared on the same simulated moment)

@@ -13,11 +13,11 @@ export interface Way {
 }
 type Seen = { t: number; h: number; r: number; b: number; u: number; x: number; y: number };
 
-const env = (k: string, d: number) => Number((globalThis as { process?: { env: Record<string, string> } }).process?.env?.[k] ?? d);
-/** the slalom's swing either side (m); the hairpin's turn-in (rad) and handbrake pull (s); the countersteer per slide */
-const AMP = env('AMP', 1.3), HP_IN = env('HP_IN', 2.4), HP_PULL = env('HP_PULL', 0.45), CS_GAIN = env('CS_GAIN', 1);
+/** the slalom's swing either side (m); the hairpin's turn-in (rad) and handbrake pull (s); the countersteer per slide
+ *  and how far ahead of the slide it reads (s of its growth) */
+const AMP = 1.3, HP_IN = 2.4, HP_PULL = 0.45, CS_GAIN = 1, CS_LEAD = 0.2;
 /** the catch's flick: right (s), left (s), the handbrake's tug at the turn (s) */
-const CT_R = env('CT_R', 0.45), CT_L = env('CT_L', 0.5), CT_HB = env('CT_HB', 0.15), CS_FREE = env('CS_FREE', 0) > 0, CS_LEAD = env('CS_LEAD', 0.2);
+const CT_R = 0.45, CT_L = 0.5, CT_HB = 0.15;
 const wrap = (a: number) => { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; return a; };
 const keysTo = (inp: CarInput, L: boolean, R: boolean, W: boolean, S: boolean, SP: boolean) => {
   inp.steer = (R ? 1 : 0) - (L ? 1 : 0); inp.held = L || R; inp.gas = W ? 1 : 0; inp.brake = S ? 1 : 0; inp.handbrake = SP;
@@ -25,6 +25,8 @@ const keysTo = (inp: CarInput, L: boolean, R: boolean, W: boolean, S: boolean, S
 
 export class Driver {
   private hist: Seen[] = [];
+  /** the sample the driver sees now (0.2 s old) */
+  private at = 0;
   private x0 = 0; private y0 = 0; private h0 = 0; private i = 0.3;
   private until = 0; private next = 0; private dir = 0; private lean = 0; private lastT = 0;
   private aim = { x: 0, y: 0 }; private q = { x: 0, y: 0 }; private a3 = { x: 0, y: 0 }; private b3 = { x: 0, y: 0 };
@@ -35,12 +37,16 @@ export class Driver {
     if (!this.hist.length) { this.x0 = k.px; this.y0 = k.py; this.h0 = k.heading; }
     const c = Math.cos(-this.h0), s = Math.sin(-this.h0), dx = k.px - this.x0, dy = k.py - this.y0;
     this.hist.push({ t, h: wrap(k.heading - this.h0), r: k.yawRate, b: k.beta, u: k.forward, x: dx * c - dy * s, y: dx * s + dy * c });
-    while (this.hist.length > 1 && this.hist[1].t <= t - 0.2) this.hist.shift();
-    return this.hist[0];
+    // (kept back to 0.35 s: what was seen 0.2 s ago, and how it was moving then)
+    while (this.hist.length > 1 && this.hist[1].t <= t - 0.35) this.hist.shift();
+    let i = this.hist.length - 1;
+    while (i > 0 && this.hist[i].t > t - 0.2) i--;
+    this.at = i;
+    return this.hist[i];
   }
-  /** how fast the slide the driver sees is growing (rad/s) */
+  /** how fast the slide the driver sees was growing (rad/s): over the tenth before what it sees, 0.2 s late too */
   private slideRate() {
-    const h = this.hist, n = h.length - 1;
+    const h = this.hist, n = this.at;
     if (n < 1) return 0;
     let j = n; while (j > 0 && h[n].t - h[j].t < 0.1) j--;
     const dt = h[n].t - h[j].t;
@@ -99,11 +105,9 @@ export class Driver {
         if (t < 0.5) return keysTo(inp, false, false, k.forward < 60 / 3.6, false, false);
         if (t < 0.5 + CT_R) return keysTo(inp, false, true, false, false, false);
         if (t < 0.5 + CT_R + CT_L) return keysTo(inp, true, false, false, false, t > 0.5 + CT_R && t < 0.5 + CT_R + CT_HB);
-        // (the wheel turned as far as the slide is, the way it slides: the car pointed where it is going; or, the
-        // hands off while it slides, the tyres turning the wheel themselves)
-        // (a driver reads where the slide is going as well as where it is: its rate over the last tenth)
-        const free = CS_FREE && Math.abs(v.b) > 0.06;
-        const d = free ? 0 : this.steerTo(t, k, Math.max(-k.spec.lock, Math.min(k.spec.lock, CS_GAIN * (v.b + CS_LEAD * this.slideRate()))));
+        // (the wheel turned as far as the slide is, the way it slides: the car pointed where it is going; a driver
+        // reads where the slide is going as well as where it is: how fast it grew over the tenth before)
+        const d = this.steerTo(t, k, Math.max(-k.spec.lock, Math.min(k.spec.lock, CS_GAIN * (v.b + CS_LEAD * this.slideRate()))));
         return keysTo(inp, d < 0, d > 0, t > 2.5 && Math.abs(v.b) < 0.05 && Math.abs(v.r) < 0.2 && k.forward < 55 / 3.6, false, false);
       }
       case 'street': {

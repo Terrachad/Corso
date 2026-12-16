@@ -18,8 +18,10 @@ export interface CarSpec {
   /** springs (N/m), dampers bump and rebound (N s/m), anti-roll bars (N/m of travel difference), travel (m) */
   springF: number; springR: number; bumpF: number; bumpR: number; reboundF: number; reboundR: number;
   arbF: number; arbR: number; travelUp: number; travelDown: number;
-  /** tyres: peak grip, how grip falls with load, slip at the peak (longitudinal ratio, lateral rad), relaxation (m) */
+  /** tyres: peak grip, how grip falls with load, slip at the peak (longitudinal ratio, lateral rad), relaxation (m);
+   *  kerbPush: the most a kerb's edge pushes the tyre back across it, per newton of load (its sidewall gives) */
   muF: number; muR: number; loadSens: number; slipPeak: number; anglePeak: number; anglePeakR: number; relaxX: number; relaxY: number;
+  kerbPush: number;
   /** engine: torque curve (Nm, every 1000 rpm from 0), idle, redline, rev limit (rpm), inertia (kg m2) */
   torque: number[]; idle: number; redline: number; limiter: number; engineI: number;
   /** the engine's drag off the gas at the redline (Nm): its braking through the gears */
@@ -53,31 +55,59 @@ const DRAWN = { wheelbase: 2.225, trackF: 1.698, trackR: 1.71, radiusF: 0.338, r
 
 /**
  * The car on screen: a wide-bodied Fiat 500 restomod ("Outlaw") with a rear-mounted 1.4 litre four of about 100 PS,
- * a five-speed box and sticky 195 street tyres, wider at the back (about 1 g on its own). 760 kg with its driver,
- * 62 % on the rear wheels, lowered (centre of mass 0.42 m); the roll stiffness split 5:3 front to rear; the brakes
- * biased to the front and the engine's braking mild, so a lift or a stab of the brake tightens the line, not the rear.
+ * a five-speed box and sticky 195 street tyres. 760 kg with its driver, 62 % on the rear wheels. Three setups to
+ * choose a direction by driving (T cycles them):
+ * - A, as the owner drove it: about 1 g, the roll stiffness split 5:3 front to rear, keys straight to the pedals.
  */
-const OUTLAW: CarSpec = {
-  name: 'Outlaw',
-  mass: 760, rearShare: 0.62, cgHeight: 0.42,
+const OUTLAW_A: CarSpec = {
+  name: 'Outlaw \u00b7 A',
+  mass: 760, rearShare: 0.62, cgHeight: 0.5,
   izz: 760, ixx: 260, iyy: 780,
   ...DRAWN, tyreW: 0.2, wheelI: 0.9,
   springF: 17000, springR: 26000, bumpF: 1500, bumpR: 1900, reboundF: 2300, reboundR: 2900,
   arbF: 5000, arbR: 3000, travelUp: 0.09, travelDown: 0.08,
-  muF: 1.15, muR: 1.3, loadSens: 0.12, slipPeak: 0.1, anglePeak: 0.13, anglePeakR: 0.13, relaxX: 0.25, relaxY: 0.35,
+  muF: 1.15, muR: 1.2, loadSens: 0.12, slipPeak: 0.1, anglePeak: 0.13, anglePeakR: 0.13, relaxX: 0.25, relaxY: 0.35,
+  kerbPush: 3,
   torque: [70, 98, 112, 122, 128, 130, 126, 116, 100],
-  idle: 900, redline: 6900, limiter: 7100, engineI: 0.12, engineBrake: 15,
+  idle: 900, redline: 6900, limiter: 7100, engineI: 0.12, engineBrake: 30,
   gears: [3.55, 2.24, 1.52, 1.16, 0.95], reverse: 3.4, final: 4.6, eff: 0.9, shiftTime: 0.18, upRpm: 6600, downRpm: 2300,
   lsd: 0,
-  brakeF: 650, brakeR: 300, handbrake: 1400,
-  lock: 0.6, rackSpeed: 1.8, casterTrail: 0.05, tyreTrail: 0.045, centring: 120, feel: 0.85, keyGas: 0.25, keyBrake: 0.15, keyCentre: true, feelWind: 0,
+  brakeF: 600, brakeR: 420, handbrake: 1400,
+  lock: 0.6, rackSpeed: 1.8, casterTrail: 0.05, tyreTrail: 0.045, centring: 120,
+  feel: 1, feelWind: 1, keyGas: 0, keyBrake: 0, keyCentre: false,
   cda: 0.55, rolling: 0.014,
   abs: false, tcs: false, esc: false, speedLock: false,
 };
 
+/**
+ * - B, planted: rear tyres stickier than the front (1.3 / 1.15), brakes biased forward, mild engine braking, lowered
+ *   (centre of mass 0.42 m), a kerb's edge no harder than a 45-degree face; a foot's travel on W and S and the hands
+ *   bringing the wheel back on keys; a held key turns to where the front grips best at any speed, no further cut.
+ */
+const OUTLAW_B: CarSpec = {
+  ...OUTLAW_A, name: 'Outlaw \u00b7 B',
+  cgHeight: 0.42, muR: 1.3, kerbPush: 1, engineBrake: 15, brakeF: 650, brakeR: 300,
+  keyGas: 0.25, keyBrake: 0.15, keyCentre: true,
+};
+
+/**
+ * - C, light and sharp: tyres that grip like a light car's sticky street rubber on warm asphalt (about 1.45 g, the
+ *   rear a little more) and build their side force within a few hundredths of a second (peak at 4.6 degrees, a 12 cm
+ *   relaxation length), a yaw inertia for 760 kg on a 2.2 m wheelbase, a quick rack, firmer springs and the engine's
+ *   full braking; a held key turns a fifth past the front's peak, so it turns hard and the front scrubs the speed
+ *   off; brakes for about 1 g without locking, and a handbrake strong enough to lock the stickier rear.
+ */
+const OUTLAW_C: CarSpec = {
+  ...OUTLAW_B, name: 'Outlaw \u00b7 C',
+  izz: 700,
+  springF: 22000, springR: 33000, bumpF: 1900, bumpR: 2400, reboundF: 2900, reboundR: 3700,
+  muF: 1.65, muR: 1.75, anglePeak: 0.08, anglePeakR: 0.07, relaxX: 0.15, relaxY: 0.12,
+  engineBrake: 30, brakeF: 840, brakeR: 560, handbrake: 2200, rackSpeed: 3, feel: 1.2,
+};
+
 /** The car as Abarth built it in 1965: the 695 SS's 38 PS twin, four speeds, period street tyres; the drawn body. */
 const ABARTH: CarSpec = {
-  ...OUTLAW, name: 'Abarth 695 (1965)',
+  ...OUTLAW_B, name: 'Abarth 695 (1965)',
   mass: 620, izz: 640, ixx: 220, iyy: 660,
   springF: 14000, springR: 21000, bumpF: 1300, bumpR: 1600, reboundF: 1900, reboundR: 2400,
   muF: 0.8, muR: 0.82, anglePeak: 0.12, anglePeakR: 0.11,
@@ -87,9 +117,11 @@ const ABARTH: CarSpec = {
 };
 
 /** The Outlaw with the street car's aids: ABS, traction control, a stability aid and a lock that narrows with speed. */
-const STREET: CarSpec = { ...OUTLAW, name: 'Outlaw, aids on', abs: true, tcs: true, esc: true, speedLock: true, brakeF: 680, brakeR: 380, rackSpeed: 1.6 };
+const STREET: CarSpec = { ...OUTLAW_B, name: 'Outlaw, aids on', abs: true, tcs: true, esc: true, speedLock: true, brakeF: 680, brakeR: 380, rackSpeed: 1.6 };
 
-export const PRESETS: CarSpec[] = [OUTLAW, ABARTH, STREET];
+/** the setups; T cycles the first DRIVE_SETUPS (A, B, C), the panel reaches all */
+export const PRESETS: CarSpec[] = [OUTLAW_A, OUTLAW_B, OUTLAW_C, ABARTH, STREET];
+export const DRIVE_SETUPS = 3;
 
 /** what the driver does: steer -1..1 (+ turns the way h grows), gas and brake 0..1, the handbrake, and whether the
  *  wheel is held (keys and sticks hold it; hands off, the tyres turn it back) */
@@ -296,7 +328,9 @@ export class Car {
       let fwx = R[0] * hx + R[1] * hy, fwy = R[3] * hx + R[4] * hy;
       const fl = Math.hypot(fwx, fwy) || 1; fwx /= fl; fwy /= fl;
       ground.wheel(ax, ay, fwx, fwy, wh.r, s.tyreW, this.g);
-      wh.kx = this.g.nx; wh.ky = this.g.ny;
+      // (a kerb's edge pushes the tyre back across it; the sidewall gives, so no more than kerbPush per newton)
+      const kp = Math.hypot(this.g.nx, this.g.ny), kk = kp > s.kerbPush ? s.kerbPush / kp : 1;
+      wh.kx = this.g.nx * kk; wh.ky = this.g.ny * kk;
       // down the strut (the body's -z) to the ground
       const reach = (az - this.g.h) / Math.max(0.3, R[8]);
       const maxLen = LEN0 + s.travelDown;

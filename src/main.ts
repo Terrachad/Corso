@@ -28,7 +28,7 @@ import type { DetailMesh } from './city/buildingsNext';
 import { World, STEP, type Mode, type Destination, type WorldEvent } from './sim/world';
 import { CAR } from './sim/vehicle';
 import { DRIVE_STEP, Sway, stickCurve } from './sim/handling';
-import { PRESETS } from './sim/carPhysics';
+import { DRIVE_SETUPS, PRESETS } from './sim/carPhysics';
 import { Brain, useInputs } from './sim/brain';
 import { RAY_ANGLES, RAY_LEN, Fate, SENSORS } from './sim/agent';
 import type { Route } from './sim/route';
@@ -727,13 +727,22 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
     if (!sound) { const { DriveAudio } = await import('./render/driveAudio'); sound ??= new DriveAudio(); sound.muted = soundMuted; }
     if (params.has('tune') && !tune) { const { TunePanel } = await import('./ui/tunePanel'); tune ??= new TunePanel(world.manual, rig, document.body); }
   }
-  /** the next of the car's presets (T in Drive) */
+  /** the next of the car's setups A, B, C (T in Drive; the panel reaches the rest) */
   function nextPreset() {
-    const i = (Math.max(0, world.manual.preset) + 1) % PRESETS.length;
+    const i = (Math.max(0, world.manual.preset) + 1) % DRIVE_SETUPS;
     world.manual.setSpec(PRESETS[i], i);
     tune?.sync();
+    showSetup();
     caption(PRESETS[i].name, 'T for the next setup');
   }
+  /** the setup the car you drive is in, small in the corner (Drive only) */
+  const setupTag = document.createElement('div');
+  setupTag.className = 'c-setup';
+  setupTag.style.cssText = 'position:fixed;right:14px;bottom:6px;z-index:30;font:500 11px/1 "Schibsted Grotesk",Arial,sans-serif;letter-spacing:.02em;color:rgba(251,244,230,.72);pointer-events:none;text-shadow:0 1px 2px rgba(0,0,0,.45)';
+  document.body.append(setupTag);
+  function showSetup() { setupTag.hidden = world.mode !== 'drive'; setupTag.textContent = setupText(); }
+  /** the label: the setup */
+  function setupText() { return world.manual.car.spec.name; }
   const notes: Record<Mode, string> = {
     autopilot: 'Seven rays measure free road ahead; two inputs aim at the route. Lines are weights: orange positive, blue negative.',
     evolve: 'Each ghost car carries its own mutated copy of this network. After every generation the best become the parents of the next.',
@@ -766,6 +775,7 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
     ui.driveHud.hidden = m === 'evolve';
     ui.driveHelp.hidden = m !== 'drive';
     if (ui.sound) ui.sound.hidden = m !== 'drive';
+    showSetup();
     ui.where.classList.toggle('muted', m === 'evolve');
     document.body.dataset.mode = m;
     ui.netLabel.textContent = m === 'drive' ? 'Neural network · riding along' : m === 'evolve' ? 'Neural network · leading car' : 'Neural network · live';
@@ -1127,6 +1137,8 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
   // --- HUD text, ~12 times a second
   const chart = ui.chart as HTMLCanvasElement;
   function updateHud() {
+    // (the setup's label follows a change made on the tuning panel too)
+    if (world.mode === 'drive' && setupTag.textContent !== setupText()) showSetup();
     const f = world.focus;
     // (the car you drive reverses and has a real car's top speed: the figure is the speed either way, an R says
     // reverse, and the street's limit stays a rule beside it)

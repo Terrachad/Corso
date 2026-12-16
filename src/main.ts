@@ -1048,7 +1048,10 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
       // turn's axis is mirrored and its sense reversed)
       hero.quaternion.set(-P[4], -P[6], -P[5], P[3]);
       poseDriveWheels(hero, world.manual.car);
-      poseBody(hero, 0, 0, 0);
+      // (the springs lean the whole car about 2.4 degrees a g; the body on its wheels leans as much again, so a turn
+      // and a stop read from behind: out of a turn, nose down braking, squatting as it pulls)
+      const kk = world.manual.car;
+      poseBody(hero, BODY_PITCH * (kk.ax / 9.81), -BODY_ROLL * (kk.ay / 9.81), 0);
       skids.update(world.manual.car);
       const k = world.manual.car;
       return finishCars(P[0], P[1], k.heading, P[2], alpha);
@@ -1062,6 +1065,8 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
     return finishCars(x, z, h, hy, alpha);
   }
   const drivePose = new Float64Array(7);
+  /** the body's own lean on its wheels a g, on top of the springs' (rad): src/render/vehicles.ts poseBody */
+  const BODY_ROLL = 2.5 * (Math.PI / 180), BODY_PITCH = 2 * (Math.PI / 180);
   function finishCars(x: number, z: number, h: number, hy: number, alpha: number) {
     const f = world.focus;
     // in a tunnel the car is out of sight: only a faint outline shows where it is under the street

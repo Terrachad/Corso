@@ -243,6 +243,9 @@ const MERGE_TRAM = ENV.MERGE_TRAM !== '0';
 /** A/B switch (on in the app): UNDO_WAIT=0: a car whose every step into a body is undone waits on nothing it sees, as
  *  before 2026-12-16 (see driveStep, "pressed against a body") */
 const UNDO_WAIT = ENV.UNDO_WAIT !== '0';
+/** A/B switch (on in the app): TURN_COURTESY=0: a car crawling up to where another, turning across its way, has stood
+ *  waiting on it never lets it go first, as before 2026-12-16 (see the prediction) */
+const TURN_COURTESY = ENV.TURN_COURTESY !== '0';
 /** A/B switch (on in the app): BOX_KEEP=0: a car keeps a junction's box clear only behind a queue moving under 2 m/s, and
  *  never where its lane runs on a tram track, as before 2026-12-16 (see driveStep, "keep junctions clear") */
 const BOX_KEEP = ENV.BOX_KEEP !== '0';
@@ -1193,6 +1196,11 @@ export class Traffic {
         } else if (b.pathAhead) theyFirst = true;
         else if (rule !== 0 && !theyWait) theyFirst = rule < 0 ? !(tMe < tThem - GAP_ACCEPT) : tThem < tMe - GAP_ACCEPT;
         else theyFirst = !theyWait && (tThem < tMe - 0.3 || (Math.abs(tThem - tMe) <= 0.3 && b.id < c.id));
+        // (a car standing at our crossing point for 12 s and more, waiting on me, as a car turning across a queue that
+        // crawls past it: the queue never left it a gap. Slow, with the crossing still 4 m and more ahead, I let it go
+        // and stop short; it then waits on me, I on it, and the ring breaker gives it the turn. A left turn off Corso
+        // Magenta stood 3 min so, a tram and a queue behind it, at Largo Paolo D'Ancona)
+        if (!theyFirst && TURN_COURTESY && other && other.blocker === c.id && other.stuck > 12 && other.car.v < 0.3 && car.v < 4 && dMe >= 4 && hitB <= 2) theyFirst = true;
         if (!theyFirst) return;
         // (giving way to the network's car: stop with the nose clear of its lane. At 3.5 m before the crossing point
         // a car coming in at an angle stood with its nose in that lane, and the network's car brushed it passing)

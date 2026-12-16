@@ -169,6 +169,8 @@ export interface Ground {
 const G = 9.81;
 /** hardpoint to wheel centre at rest (m) */
 const LEN0 = 0.12;
+/** the speed (m/s) a tyre's slip along it relaxes at as if rolling, standing still: its carcass's damping */
+const LOW_X = 2.5;
 const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
 
 export class Wheel {
@@ -497,10 +499,12 @@ export class Car {
         // standing still, and nothing divides by a speed near zero)
         // (solved over the step, not stepped: a short relaxation at speed relaxes many times within one step, and a
         // stepped tyre then flips its slip each step instead of settling)
-        const sv = wh.w * wh.r - vxw, rate = avx + 0.4;
-        const ex = Math.exp((-rate * dt) / s.relaxX), ey = Math.exp((-rate * dt) / s.relaxY);
+        // (along the tyre the carcass damps it too: at a crawl the slip relaxes as if the tyre rolled at LOW_X m/s, so
+        // rocking on one spot, forward and back, the wheel and the car settle instead of ringing on the tyre's spring)
+        const sv = wh.w * wh.r - vxw, rate = avx + LOW_X, rateY = avx + 0.4;
+        const ex = Math.exp((-rate * dt) / s.relaxX), ey = Math.exp((-rateY * dt) / s.relaxY);
         wh.kappa = sv / rate + (wh.kappa - sv / rate) * ex;
-        wh.tanA = vyw / rate + (wh.tanA - vyw / rate) * ey;
+        wh.tanA = vyw / rateY + (wh.tanA - vyw / rateY) * ey;
         wh.kappa = clamp(wh.kappa, -1.2, 4); wh.tanA = clamp(wh.tanA, -3, 3);
         const sx = wh.kappa / s.slipPeak, sy = wh.tanA / Math.tan(wh.front ? s.anglePeak : s.anglePeakR);
         const sl = Math.hypot(sx, sy);
@@ -514,12 +518,22 @@ export class Car {
         if (wh.kx || wh.ky) this.push(wh.kx * wh.load, wh.ky * wh.load, 0, wh.cx, wh.cy, wh.cz);
         // the wheel: drive, the tyre's reaction, rolling resistance (the driven pair, coupled, after the loop)
         this.wt[i] = -fx * wh.r - Math.sign(wh.w) * s.rolling * wh.load * wh.r * Math.min(1, Math.abs(wh.w));
+        // (and how stiffly that reaction answers the wheel's own spin within the step: the tyre's slope there, through
+        // its relaxation. A wheel is a small inertia on a stiff spring; stepped forward alone it rang from one step to
+        // the next at a crawl, where the relaxation barely damps it, and rocked the car. Taken into its own step it
+        // settles: kw is the reaction's torque per rad/s, solved with the spin below)
+        const e = 1e-3, slope = (tyreCurve(sl + e, s.tyreShape, this.curveB) - tyreCurve(Math.max(0, sl - e), s.tyreShape, this.curveB)) / (sl + e - Math.max(0, sl - e));
+        const kx = sl > 1e-6 ? mu * wh.load * (slope * (sx * sx) / (sl * sl) + (tyreCurve(sl, s.tyreShape, this.curveB) / sl) * (1 - (sx * sx) / (sl * sl))) : mu * wh.load * slope;
+        this.kw[i] = Math.max(0, kx / s.slipPeak) * wh.r * wh.r * ((1 - ex) / rate);
       }
+      if (!wh.contact || wh.load <= 0) this.kw[i] = 0;
       this.bt[i] = bt;
       if (!(coupled && !wh.front) && wh.contact && wh.load > 0) {
-        wh.w += ((tq[i] + this.wt[i]) / s.wheelI) * dt;
-        // the brake, which never turns a wheel backwards
-        const bd = (bt / s.wheelI) * dt;
+        const ie = s.wheelI + this.kw[i] * dt;
+        wh.w += ((tq[i] + this.wt[i]) * dt) / ie;
+        // the brake, which never turns a wheel backwards (against the same stiffened inertia as the tyre's reaction, so
+        // the two balance where the tyre holds the brake)
+        const bd = (bt / ie) * dt;
         wh.w = Math.abs(wh.w) <= bd ? 0 : wh.w - Math.sign(wh.w) * bd;
       }
     }
@@ -528,12 +542,13 @@ export class Car {
       const Ic = s.engineI * ratio * ratio + 2 * s.wheelI, Id = 2 * s.wheelI;
       const tl = RL.contact && RL.load > 0 ? this.wt[2] : 0, tr = RR.contact && RR.load > 0 ? this.wt[3] : 0;
       let wc = (RL.w + RR.w) / 2, wd = (RL.w - RR.w) / 2;
-      wc += ((engineT + tl + tr) / Ic) * dt;
-      wd += ((tl - tr - s.lsd * 800 * wd) / Id) * dt;
+      const kc = (RL.contact && RL.load > 0 ? this.kw[2] : 0) + (RR.contact && RR.load > 0 ? this.kw[3] : 0);
+      wc += ((engineT + tl + tr) * dt) / (Ic + kc * dt);
+      wd += ((tl - tr - s.lsd * 800 * wd) * dt) / (Id + (kc + s.lsd * 800) * dt);
       RL.w = wc + wd; RR.w = wc - wd;
       // the brakes, each wheel (they slow the engine with it: shared by the carrier's inertia)
       for (const i of [2, 3]) {
-        const wh = W[i], bd = (this.bt[i] / (s.wheelI + (s.engineI * ratio * ratio) / 2)) * dt;
+        const wh = W[i], bd = (this.bt[i] / (s.wheelI + (s.engineI * ratio * ratio) / 2 + this.kw[i] * dt)) * dt;
         wh.w = Math.abs(wh.w) <= bd ? 0 : wh.w - Math.sign(wh.w) * bd;
       }
     }
@@ -571,7 +586,7 @@ export class Car {
   }
   private lens = new Float64Array(4);
   /** per wheel this step: the ground's torque on it and its brake's */
-  private wt = new Float64Array(4); private bt = new Float64Array(4);
+  private wt = new Float64Array(4); private bt = new Float64Array(4); private kw = new Float64Array(4);
 
   /**
    * The wheel: held (a key or a stick), the rack runs toward where the driver puts it at its own speed; let go, the

@@ -1,0 +1,475 @@
+// The car you drive yourself (Drive), as a rigid body on four wheels: raycast suspension (springs, dampers, anti-roll
+// bars) over the ground's real heights, tyres with combined slip and relaxation, wheels that spin, lock and slip, a
+// rear engine through a gearbox and an open differential. A fixed step, whatever the screen's frame rate. No DOM: the
+// world steps it and the node tools can run it as the app does.
+//
+// Frames: the simulation's ground plane (x, y) with z up. The car's own axes: x forward, y to the side a positive
+// steer turns to (the heading h grows that way), z up. Its geometry is the drawn car's (public/models/hero.glb).
+
+export interface CarSpec {
+  name: string;
+  /** with a driver (kg); the centre of mass behind the front axle (share of the wheelbase) and above the ground (m) */
+  mass: number; rearShare: number; cgHeight: number;
+  /** yaw, roll and pitch inertia (kg m2) */
+  izz: number; ixx: number; iyy: number;
+  wheelbase: number; trackF: number; trackR: number;
+  /** wheel radius (m), tyre width (m), wheel and tyre inertia (kg m2) */
+  radiusF: number; radiusR: number; tyreW: number; wheelI: number;
+  /** springs (N/m), dampers bump and rebound (N s/m), anti-roll bars (N/m of travel difference), travel (m) */
+  springF: number; springR: number; bumpF: number; bumpR: number; reboundF: number; reboundR: number;
+  arbF: number; arbR: number; travelUp: number; travelDown: number;
+  /** tyres: peak grip, how grip falls with load, slip at the peak (longitudinal ratio, lateral rad), relaxation (m) */
+  muF: number; muR: number; loadSens: number; slipPeak: number; anglePeak: number; anglePeakR: number; relaxX: number; relaxY: number;
+  /** engine: torque curve (Nm, every 1000 rpm from 0), idle, redline, rev limit (rpm), inertia (kg m2) */
+  torque: number[]; idle: number; redline: number; limiter: number; engineI: number;
+  /** the engine's drag off the gas at the redline (Nm): its braking through the gears */
+  engineBrake: number;
+  /** gearbox: forward ratios, reverse, final drive, efficiency, shift time (s); upshift and downshift rpm */
+  gears: number[]; reverse: number; final: number; eff: number; shiftTime: number; upRpm: number; downRpm: number;
+  /** differential: 0 open, 1 locked */
+  lsd: number;
+  /** brakes: torque at a full pedal (Nm per wheel, front and rear), the handbrake's on each rear wheel */
+  brakeF: number; brakeR: number; handbrake: number;
+  /** steering: road-wheel lock (rad), how fast hands turn it (rad/s at the road wheels), caster trail (m), pneumatic
+   *  trail (m), the kingpins' centring (Nm per rad at 2 kN on the front axle) */
+  lock: number; rackSpeed: number; casterTrail: number; tyreTrail: number; centring: number;
+  /** air drag area (m2), rolling resistance */
+  cda: number; rolling: number;
+  /** aids (off unless named): ABS, traction control, a stability aid, the lock narrowing with speed */
+  abs: boolean; tcs: boolean; esc: boolean; speedLock: boolean;
+}
+
+/** the drawn car's geometry (hero.glb): wheels at x = +1.117 / -1.108, track 1.70 / 1.71, radius 0.338 / 0.348 */
+const DRAWN = { wheelbase: 2.225, trackF: 1.698, trackR: 1.71, radiusF: 0.338, radiusR: 0.348, frontX: 1.117 } as const;
+
+/**
+ * The car on screen: a wide-bodied Fiat 500 restomod ("Outlaw") with a rear-mounted 1.4 litre four of about 100 PS,
+ * a five-speed box and 195 street tyres. 760 kg with its driver, 62 % on the rear wheels.
+ */
+const OUTLAW: CarSpec = {
+  name: 'Outlaw',
+  mass: 760, rearShare: 0.62, cgHeight: 0.5,
+  izz: 760, ixx: 260, iyy: 780,
+  ...DRAWN, tyreW: 0.2, wheelI: 0.9,
+  springF: 17000, springR: 26000, bumpF: 1500, bumpR: 1900, reboundF: 2300, reboundR: 2900,
+  arbF: 9000, arbR: 0, travelUp: 0.09, travelDown: 0.08,
+  muF: 0.9, muR: 0.94, loadSens: 0.12, slipPeak: 0.1, anglePeak: 0.13, anglePeakR: 0.13, relaxX: 0.25, relaxY: 0.45,
+  torque: [70, 98, 112, 122, 128, 130, 126, 116, 100],
+  idle: 900, redline: 6900, limiter: 7100, engineI: 0.12, engineBrake: 20,
+  gears: [3.55, 2.24, 1.52, 1.16, 0.95], reverse: 3.4, final: 4.6, eff: 0.9, shiftTime: 0.18, upRpm: 6600, downRpm: 2300,
+  lsd: 0,
+  brakeF: 580, brakeR: 330, handbrake: 1400,
+  lock: 0.6, rackSpeed: 1.15, casterTrail: 0.03, tyreTrail: 0.045, centring: 420,
+  cda: 0.55, rolling: 0.014,
+  abs: false, tcs: false, esc: false, speedLock: false,
+};
+
+/** The car as Abarth built it in 1965: the 695 SS's 38 PS twin, four speeds, period street tyres; the drawn body. */
+const ABARTH: CarSpec = {
+  ...OUTLAW, name: 'Abarth 695 (1965)',
+  mass: 620, izz: 640, ixx: 220, iyy: 660,
+  springF: 14000, springR: 21000, bumpF: 1300, bumpR: 1600, reboundF: 1900, reboundR: 2400,
+  muF: 0.8, muR: 0.82, anglePeak: 0.12, anglePeakR: 0.11,
+  torque: [30, 40, 47, 51, 52, 50, 44, 36, 30], redline: 5600, limiter: 5800,
+  gears: [3.7, 2.07, 1.3, 0.87], reverse: 3.7, final: 6.8, upRpm: 5400, downRpm: 2100, rackSpeed: 0.95,
+  brakeF: 380, brakeR: 230, handbrake: 1100,
+};
+
+/** The Outlaw with the street car's aids: ABS, traction control, a stability aid and a lock that narrows with speed. */
+const STREET: CarSpec = { ...OUTLAW, name: 'Outlaw, aids on', abs: true, tcs: true, esc: true, speedLock: true, brakeF: 680, brakeR: 380, rackSpeed: 1.6 };
+
+export const PRESETS: CarSpec[] = [OUTLAW, ABARTH, STREET];
+
+/** what the driver does: steer -1..1 (+ turns the way h grows), gas and brake 0..1, the handbrake, and whether the
+ *  wheel is held (keys and sticks hold it; hands off, the tyres turn it back) */
+export interface CarInput { steer: number; gas: number; brake: number; handbrake: boolean; held: boolean }
+
+/** the ground under a wheel: the road's height, the kerb (how much higher and which way it rises) */
+export interface Ground {
+  /** the height of the ground under (x, y) for a wheel of radius r and width w heading (fx, fy): `out.h` the height
+   *  its tyre rests at, `out.nx, ny` the push of a kerb's edge on the tyre (horizontal, per newton of load) */
+  wheel(x: number, y: number, fx: number, fy: number, r: number, w: number, out: { h: number; nx: number; ny: number }): void;
+}
+
+const G = 9.81;
+/** hardpoint to wheel centre at rest (m) */
+const LEN0 = 0.12;
+const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
+
+export class Wheel {
+  /** hardpoint in the car's frame (relative to the centre of mass), radius, front or rear, left (+y) or right */
+  hx = 0; hy = 0; hz = 0; r = 0.3; front = true; left = true;
+  /** spin (rad/s), angle (rad), suspension length (m, hardpoint to wheel centre) and the last one */
+  w = 0; angle = 0; len = 0; lenPrev = 0;
+  /** tyre slip states: longitudinal ratio and lateral tan(angle) (relaxed) */
+  kappa = 0; tanA = 0;
+  /** last step: on the ground, load (N), forces (N, along and across the tyre), slip (0: rolling, 1: at the peak) */
+  contact = false; load = 0; fx = 0; fy = 0; slip = 0; slide = 0;
+  /** a kerb's push on the tyre (world, per newton of load) */
+  kx = 0; ky = 0;
+  /** the contact point (world) and the tyre's speed over the ground (m/s), for the marks and the sound */
+  cx = 0; cy = 0; cz = 0; vx = 0; vy = 0;
+}
+
+const curveB = Math.tan(Math.PI / 2 / 1.35);
+/** grip (share of the peak) at a normalised combined slip s (1 at the peak): Pacejka's shape, 85 % when sliding */
+const tyreCurve = (s: number) => Math.sin(1.35 * Math.atan(curveB * s));
+
+export class Car {
+  spec: CarSpec;
+  /** centre of mass (world), its velocity, orientation (quaternion w, x, y, z), angular velocity (world, rad/s) */
+  px = 0; py = 0; pz = 0; vx = 0; vy = 0; vz = 0;
+  qw = 1; qx = 0; qy = 0; qz = 0; wx = 0; wy = 0; wz = 0;
+  readonly wheels = [new Wheel(), new Wheel(), new Wheel(), new Wheel()]; // FL, FR, RL, RR
+  /** front road-wheel angle (rad) */
+  steer = 0;
+  gear = 1; rpm = 900; throttle = 0; private shifting = 0; private held = 0; private clutch = 1;
+  /** the engine's load (0..1, torque as a share of the curve), for the sound */
+  load = 0;
+  /** rev limiter cutting (for the sound) */
+  limiting = false;
+  /** rotation matrix, body to world (row-major), kept from the last step */
+  readonly R = new Float64Array(9);
+  /** the centre of mass above the drawn car's origin and behind it (m), in the car's frame */
+  cgx = 0; cgz = 0;
+  /** last step's acceleration in the car's frame (m/s2), for the camera and the readouts */
+  ax = 0; ay = 0; az = 0;
+  /** a hit this step (m/s into what was hit), for the sound and the camera */
+  hit = 0;
+  /** the aids that acted this step */
+  aid = 0;
+
+  constructor(spec: CarSpec) {
+    this.spec = spec;
+    this.setSpec(spec);
+  }
+
+  /** Takes a spec (a preset or the tune panel's), keeping the car where it is. */
+  setSpec(spec: CarSpec) {
+    this.spec = spec;
+    const a = spec.wheelbase * spec.rearShare;
+    // (the drawn car's origin sits on the ground between its axles' midpoint and its front: its front axle at frontX)
+    this.cgx = DRAWN.frontX - a; this.cgz = spec.cgHeight;
+    const rest = (k: number, share: number) => (spec.mass * G * share) / 2 / k;
+    const W = this.wheels;
+    const set = (wh: Wheel, front: boolean, left: boolean) => {
+      wh.front = front; wh.left = left; wh.r = front ? spec.radiusF : spec.radiusR;
+      wh.hx = front ? a : -(spec.wheelbase - a);
+      wh.hy = (left ? 1 : -1) * (front ? spec.trackF : spec.trackR) / 2;
+      // the hardpoint stands LEN0 over the wheel's centre at rest: the wheel centre then sits at its radius
+      wh.hz = wh.r + LEN0 - spec.cgHeight;
+      wh.len = wh.lenPrev = LEN0;
+    };
+    set(W[0], true, true); set(W[1], true, false); set(W[2], false, true); set(W[3], false, false);
+    this.restF = LEN0 + rest(spec.springF, 1 - spec.rearShare);
+    this.restR = LEN0 + rest(spec.springR, spec.rearShare);
+  }
+  /** spring free lengths (m), so the car sits at its drawn height loaded (LEN0 from hardpoint to wheel centre) */
+  private restF = 0.2; private restR = 0.2;
+
+  /** Puts the car down at (x, y), heading h, standing on ground of height z, moving forward at v. */
+  place(x: number, y: number, h: number, z = 0, v = 0) {
+    this.px = x; this.py = y; this.pz = z + this.cgz;
+    const c = Math.cos(h / 2), s = Math.sin(h / 2);
+    this.qw = c; this.qx = 0; this.qy = 0; this.qz = s;
+    this.vx = Math.cos(h) * v; this.vy = Math.sin(h) * v; this.vz = 0; this.wx = this.wy = this.wz = 0;
+    for (const w of this.wheels) { w.w = v / w.r; w.kappa = 0; w.tanA = 0; w.len = w.lenPrev = LEN0; }
+    this.steer = 0; this.gear = v < -0.1 ? -1 : 1; this.shifting = 0; this.held = 0;
+    this.matrix();
+  }
+
+  get heading() { const R = this.R; return Math.atan2(R[3], R[0]); }
+  /** speed along the car's own axis (m/s; negative reversing) */
+  get forward() { const R = this.R; return this.vx * R[0] + this.vy * R[3]; }
+  get lateral() { const R = this.R; return this.vx * R[1] + this.vy * R[4]; }
+  /** yaw rate (rad/s, about the car's own up axis) */
+  get yawRate() { const R = this.R; return this.wx * R[2] + this.wy * R[5] + this.wz * R[8]; }
+  /** the slip angle of the whole car (rad): the way it goes against the way it points */
+  get beta() { const u = this.forward; return Math.abs(u) < 1 ? 0 : Math.atan2(this.lateral, Math.abs(u)); }
+  get reversing() { return this.gear < 0; }
+
+  private matrix() {
+    const { qw: w, qx: x, qy: y, qz: z } = this, R = this.R;
+    R[0] = 1 - 2 * (y * y + z * z); R[1] = 2 * (x * y - w * z); R[2] = 2 * (x * z + w * y);
+    R[3] = 2 * (x * y + w * z); R[4] = 1 - 2 * (x * x + z * z); R[5] = 2 * (y * z - w * x);
+    R[6] = 2 * (x * z - w * y); R[7] = 2 * (y * z + w * x); R[8] = 1 - 2 * (x * x + y * y);
+  }
+
+  // scratch
+  private g = { h: 0, nx: 0, ny: 0 };
+  private fX = 0; private fY = 0; private fZ = 0; private tX = 0; private tY = 0; private tZ = 0;
+
+  /** a force (world, N) at a point (world) */
+  private push(fx: number, fy: number, fz: number, x: number, y: number, z: number) {
+    this.fX += fx; this.fY += fy; this.fZ += fz;
+    const rx = x - this.px, ry = y - this.py, rz = z - this.pz;
+    this.tX += ry * fz - rz * fy; this.tY += rz * fx - rx * fz; this.tZ += rx * fy - ry * fx;
+  }
+
+  /** world velocity of a point (world) */
+  pointVel(x: number, y: number, z: number, out: { x: number; y: number; z: number }) {
+    const rx = x - this.px, ry = y - this.py, rz = z - this.pz;
+    out.x = this.vx + this.wy * rz - this.wz * ry; out.y = this.vy + this.wz * rx - this.wx * rz; out.z = this.vz + this.wx * ry - this.wy * rx;
+    return out;
+  }
+
+  /** the inverse inertia (world) applied to a torque (world) */
+  invInertia(tx: number, ty: number, tz: number, out: { x: number; y: number; z: number }) {
+    const R = this.R, s = this.spec;
+    // to the body, divide, back to the world
+    const bx = R[0] * tx + R[3] * ty + R[6] * tz, by = R[1] * tx + R[4] * ty + R[7] * tz, bz = R[2] * tx + R[5] * ty + R[8] * tz;
+    const cx = bx / s.ixx, cy = by / s.iyy, cz = bz / s.izz;
+    out.x = R[0] * cx + R[1] * cy + R[2] * cz; out.y = R[3] * cx + R[4] * cy + R[5] * cz; out.z = R[6] * cx + R[7] * cy + R[8] * cz;
+    return out;
+  }
+
+  /** An impulse (N s, world) at a point (world). */
+  impulse(jx: number, jy: number, jz: number, x: number, y: number, z: number) {
+    const m = this.spec.mass;
+    this.vx += jx / m; this.vy += jy / m; this.vz += jz / m;
+    const rx = x - this.px, ry = y - this.py, rz = z - this.pz;
+    const d = this.invInertia(ry * jz - rz * jy, rz * jx - rx * jz, rx * jy - ry * jx, this.tmp);
+    this.wx += d.x; this.wy += d.y; this.wz += d.z;
+  }
+  private tmp = { x: 0, y: 0, z: 0 };
+  private pv = { x: 0, y: 0, z: 0 };
+
+  /** the engine's torque at full throttle (Nm) */
+  private torqueAt(rpm: number) {
+    const T = this.spec.torque, f = clamp(rpm / 1000, 0, T.length - 1), i = Math.min(T.length - 2, Math.floor(f));
+    return T[i] + (T[i + 1] - T[i]) * (f - i);
+  }
+
+  /** One fixed step of `dt` seconds. */
+  step(dt: number, inp: CarInput, ground: Ground) {
+    const s = this.spec, R = this.R, W = this.wheels;
+    this.matrix();
+    this.fX = 0; this.fY = 0; this.fZ = -s.mass * G; this.tX = 0; this.tY = 0; this.tZ = 0;
+    const u = this.forward, au = Math.abs(u);
+    // ---- the driver: the wheel, then the pedals (the brake held at a standstill selects reverse, and back)
+    this.steering(dt, inp, au);
+    const gasIn = clamp(inp.gas, 0, 1), brakeIn = clamp(inp.brake, 0, 1);
+    if (au < 0.5) {
+      const ask = this.gear > 0 ? brakeIn > 0.5 && gasIn < 0.1 : gasIn > 0.5 && brakeIn < 0.1;
+      this.held = ask ? this.held + dt : 0;
+      if (this.held > (this.gear > 0 ? 0.25 : 0.1)) { this.gear = this.gear > 0 ? -1 : 1; this.held = 0; this.shifting = 0; }
+    } else this.held = 0;
+    const rev = this.gear < 0;
+    let gas = rev ? brakeIn : gasIn;
+    const brake = rev ? gasIn : brakeIn;
+
+    // ---- suspension and tyres, wheel by wheel
+    const cosS = Math.cos(this.steer), sinS = Math.sin(this.steer);
+    const lens = this.lens;
+    for (let i = 0; i < 4; i++) {
+      const wh = W[i];
+      // hardpoint (world)
+      const ax = this.px + R[0] * wh.hx + R[1] * wh.hy + R[2] * wh.hz;
+      const ay = this.py + R[3] * wh.hx + R[4] * wh.hy + R[5] * wh.hz;
+      const az = this.pz + R[6] * wh.hx + R[7] * wh.hy + R[8] * wh.hz;
+      // the wheel's heading (body), then in the world
+      const hx = wh.front ? cosS : 1, hy = wh.front ? sinS : 0;
+      let fwx = R[0] * hx + R[1] * hy, fwy = R[3] * hx + R[4] * hy;
+      const fl = Math.hypot(fwx, fwy) || 1; fwx /= fl; fwy /= fl;
+      ground.wheel(ax, ay, fwx, fwy, wh.r, s.tyreW, this.g);
+      wh.kx = this.g.nx; wh.ky = this.g.ny;
+      // down the strut (the body's -z) to the ground
+      const reach = (az - this.g.h) / Math.max(0.3, R[8]);
+      const maxLen = LEN0 + s.travelDown;
+      wh.lenPrev = wh.len;
+      let len = reach - wh.r;
+      wh.contact = len < maxLen;
+      if (!wh.contact) len = maxLen;
+      wh.len = len; lens[i] = len;
+    }
+    for (let i = 0; i < 4; i++) {
+      const wh = W[i];
+      const k = wh.front ? s.springF : s.springR, rest = wh.front ? this.restF : this.restR;
+      let fz = 0;
+      if (wh.contact) {
+        const minLen = LEN0 - s.travelUp;
+        fz = k * (rest - wh.len);
+        // the bump stop: stiff once the travel is used up
+        if (wh.len < minLen) fz += 120000 * (minLen - wh.len);
+        // the damper (capped: a kerb's edge is a step the tyre rolls over, not a blow)
+        const vl = (wh.len - wh.lenPrev) / dt;
+        const c = vl < 0 ? (wh.front ? s.bumpF : s.bumpR) : (wh.front ? s.reboundF : s.reboundR);
+        fz += clamp(-c * vl, -6000, 9000);
+        // the anti-roll bar of its axle
+        const other = this.lens[i ^ 1], arb = wh.front ? s.arbF : s.arbR;
+        fz += arb * (other - wh.len);
+        fz = Math.max(0, fz);
+      }
+      wh.load = fz;
+    }
+
+    // ---- the drivetrain: engine speed from the driven wheels, its torque through the gearbox and an open (or locked) diff
+    const RL = W[2], RR = W[3];
+    const rw = (RL.w + RR.w) / 2;
+    if (!rev && this.shifting <= 0) {
+      // (shifts go by the road speed, as a box reading its output shaft would: spinning wheels never shift it up)
+      const roadRpm = (Math.max(0, u) / s.radiusR) * s.gears[this.gear - 1] * s.final * (60 / (2 * Math.PI));
+      const up = s.upRpm * (0.75 + 0.25 * gas), down = s.downRpm * (brake > 0.3 ? 1.35 : 1);
+      if (roadRpm > up && this.gear < s.gears.length) { this.gear++; this.shifting = s.shiftTime; }
+      else if (this.gear > 1) {
+        const lower = (Math.max(0, u) / s.radiusR) * s.gears[this.gear - 2] * s.final * (60 / (2 * Math.PI));
+        if (roadRpm < down && lower < s.upRpm * 0.9) { this.gear--; this.shifting = s.shiftTime * 0.7; }
+      }
+    }
+    if (this.shifting > 0) this.shifting -= dt;
+    const ratio = (rev ? -s.reverse : s.gears[this.gear - 1]) * s.final;
+    const wheelRpm = rw * ratio * (60 / (2 * Math.PI));
+    // (the clutch slips below 1,800 rpm with the gas on, as a driver launches; off the gas below idle it is open)
+    const launch = s.idle + (3000 - s.idle) * gas;
+    let engRpm: number, drive = 0;
+    this.limiting = false;
+    if (this.shifting > 0) { gas = 0; this.clutch = 0; } else this.clutch = 1;
+    if (wheelRpm < 1800 && gas > 0.05) {
+      engRpm = Math.max(wheelRpm, launch);
+      drive = this.torqueAt(engRpm) * gas;
+    } else if (wheelRpm < s.idle && gas <= 0.05) {
+      engRpm = s.idle; drive = 0;
+    } else {
+      engRpm = Math.max(s.idle, wheelRpm);
+      if (engRpm > s.limiter) { gas = 0; this.limiting = true; }
+      drive = gas > 0.05 ? this.torqueAt(engRpm) * gas : -s.engineBrake * (0.3 + engRpm / s.redline) * (this.clutch > 0 ? 1 : 0);
+    }
+    if (this.shifting > 0) drive = 0;
+    // traction control (an aid): the drive eased off while the driven wheels spin
+    if (s.tcs && drive > 0) {
+      const spin = Math.max(RL.kappa, RR.kappa);
+      if (spin > s.slipPeak * 1.2) { drive *= clamp(1 - (spin - s.slipPeak * 1.2) * 8, 0.1, 1); this.aid = 1; }
+    }
+    this.rpm += (engRpm - this.rpm) * Math.min(1, dt * 30);
+    this.load = gas > 0.05 ? clamp(drive / Math.max(1, this.torqueAt(this.rpm)), 0, 1) : 0;
+    this.throttle = gas;
+    const axleT = drive * ratio * s.eff;
+    // (an open diff splits the torque evenly; a locked one pulls the faster wheel back toward the slower)
+    const lock = s.lsd * 400 * (RL.w - RR.w);
+    const tq = [0, 0, axleT / 2 - lock, axleT / 2 + lock];
+
+    // ---- the stability aid (an aid): a yaw rate well past the steering's is braked out of one front wheel
+    let escL = 0, escR = 0;
+    if (s.esc && au > 5) {
+      const r = this.yawRate, want = (u * Math.tan(this.steer)) / (s.wheelbase + 0.002 * u * u);
+      const lim = (0.85 * G) / au, ref = clamp(want, -lim, lim);
+      const over = Math.abs(r) - Math.abs(ref) - 0.08;
+      if (over > 0 && Math.sign(r) === Math.sign(ref || r)) { const b = clamp(over * 2500, 0, 900); if (r > 0) escR = b; else escL = b; this.aid = 1; }
+    }
+
+    // ---- tyres
+    const tmp = this.pv;
+    for (let i = 0; i < 4; i++) {
+      const wh = W[i];
+      const ax = this.px + R[0] * wh.hx + R[1] * wh.hy + R[2] * wh.hz;
+      const ay = this.py + R[3] * wh.hx + R[4] * wh.hy + R[5] * wh.hz;
+      const az = this.pz + R[6] * wh.hx + R[7] * wh.hy + R[8] * wh.hz;
+      const reach = wh.len + wh.r;
+      wh.cx = ax - R[2] * reach; wh.cy = ay - R[5] * reach; wh.cz = az - R[8] * reach;
+      // the suspension's force up the strut, at the hardpoint
+      if (wh.load > 0) this.push(R[2] * wh.load, R[5] * wh.load, R[8] * wh.load, ax, ay, az);
+      const hx = wh.front ? cosS : 1, hy = wh.front ? sinS : 0;
+      let fwx = R[0] * hx + R[1] * hy, fwy = R[3] * hx + R[4] * hy;
+      const fl = Math.hypot(fwx, fwy) || 1; fwx /= fl; fwy /= fl;
+      const lwx = -fwy, lwy = fwx;
+      const v = this.pointVel(wh.cx, wh.cy, wh.cz, tmp);
+      const vxw = v.x * fwx + v.y * fwy, vyw = v.x * lwx + v.y * lwy;
+      wh.vx = vxw; wh.vy = vyw;
+      const avx = Math.abs(vxw);
+      // brakes (the handbrake on the rears), ABS keeping the slip under the peak
+      let bt = brake * (wh.front ? s.brakeF : s.brakeR) + (inp.handbrake && !wh.front ? s.handbrake : 0) + (i === 0 ? escL : i === 1 ? escR : 0);
+      if (s.abs && brake > 0 && !(inp.handbrake && !wh.front) && wh.kappa < -s.slipPeak * 1.1 && avx > 2) { bt *= 0.35; this.aid = 1; }
+      if (!wh.contact || wh.load <= 0) {
+        // in the air: the wheel spins down under its brake, its slip relaxes
+        wh.fx = wh.fy = 0; wh.slip = 0; wh.slide = 0;
+        wh.w += (tq[i] / s.wheelI) * dt;
+        wh.w = Math.sign(wh.w) * Math.max(0, Math.abs(wh.w) - (bt / s.wheelI) * dt);
+        wh.kappa *= 0.9; wh.tanA *= 0.9;
+      } else {
+        // the slips relax toward what the speeds say (a tyre is a spring of a few tenths of a metre: it holds the car
+        // standing still, and nothing divides by a speed near zero)
+        const sv = wh.w * wh.r - vxw;
+        wh.kappa += ((sv - (avx + 0.4) * wh.kappa) / s.relaxX) * dt;
+        wh.tanA += ((vyw - (avx + 0.4) * wh.tanA) / s.relaxY) * dt;
+        wh.kappa = clamp(wh.kappa, -1.2, 4); wh.tanA = clamp(wh.tanA, -3, 3);
+        const sx = wh.kappa / s.slipPeak, sy = wh.tanA / Math.tan(wh.front ? s.anglePeak : s.anglePeakR);
+        const sl = Math.hypot(sx, sy);
+        const fz0 = (s.mass * G) / 4;
+        const mu = (wh.front ? s.muF : s.muR) * clamp(1 - s.loadSens * (wh.load / fz0 - 1), 0.6, 1.15);
+        const F = mu * wh.load * tyreCurve(sl);
+        const fx = sl > 1e-6 ? (F * sx) / sl : 0, fy = sl > 1e-6 ? (-F * sy) / sl : 0;
+        wh.fx = fx; wh.fy = fy; wh.slip = sl; wh.slide = Math.max(0, sl - 1);
+        this.push(fwx * fx + lwx * fy, fwy * fx + lwy * fy, 0, wh.cx, wh.cy, wh.cz);
+        // a kerb's edge pushes the tyre back as it climbs it
+        if (wh.kx || wh.ky) this.push(wh.kx * wh.load, wh.ky * wh.load, 0, wh.cx, wh.cy, wh.cz);
+        // the wheel: drive, the tyre's reaction, rolling resistance; then the brake, which never turns it backwards
+        wh.w += ((tq[i] - fx * wh.r - Math.sign(wh.w) * s.rolling * wh.load * wh.r * Math.min(1, Math.abs(wh.w))) / s.wheelI) * dt;
+        const bd = (bt / s.wheelI) * dt;
+        wh.w = Math.abs(wh.w) <= bd ? 0 : wh.w - Math.sign(wh.w) * bd;
+      }
+      wh.angle += wh.w * dt;
+    }
+
+    // ---- the air
+    const sp = Math.hypot(this.vx, this.vy, this.vz), drag = 0.5 * 1.2 * s.cda * sp;
+    this.fX -= drag * this.vx; this.fY -= drag * this.vy; this.fZ -= drag * this.vz;
+
+    // ---- integrate (semi-implicit): velocity, then position; angular velocity with the gyroscopic term
+    const m = s.mass;
+    const axw = this.fX / m, ayw = this.fY / m, azw = this.fZ / m + G;
+    this.vx += (this.fX / m) * dt; this.vy += (this.fY / m) * dt; this.vz += (this.fZ / m) * dt;
+    // (to the car's frame for the readouts, gravity left out: what the springs and the driver feel)
+    this.ax += (R[0] * axw + R[3] * ayw + R[6] * azw - this.ax) * Math.min(1, dt * 20);
+    this.ay += (R[1] * axw + R[4] * ayw + R[7] * azw - this.ay) * Math.min(1, dt * 20);
+    this.az = R[2] * axw + R[5] * ayw + R[8] * azw;
+    // L = I w (world): gyroscopic torque -w x L
+    const bwx = R[0] * this.wx + R[3] * this.wy + R[6] * this.wz, bwy = R[1] * this.wx + R[4] * this.wy + R[7] * this.wz, bwz = R[2] * this.wx + R[5] * this.wy + R[8] * this.wz;
+    const Lb = [s.ixx * bwx, s.iyy * bwy, s.izz * bwz];
+    const Lx = R[0] * Lb[0] + R[1] * Lb[1] + R[2] * Lb[2], Ly = R[3] * Lb[0] + R[4] * Lb[1] + R[5] * Lb[2], Lz = R[6] * Lb[0] + R[7] * Lb[1] + R[8] * Lb[2];
+    const gx = this.tX - (this.wy * Lz - this.wz * Ly), gy = this.tY - (this.wz * Lx - this.wx * Lz), gz = this.tZ - (this.wx * Ly - this.wy * Lx);
+    const d = this.invInertia(gx, gy, gz, this.tmp);
+    this.wx += d.x * dt; this.wy += d.y * dt; this.wz += d.z * dt;
+    this.px += this.vx * dt; this.py += this.vy * dt; this.pz += this.vz * dt;
+    // q += 0.5 * (0, w) q dt
+    const { qw, qx, qy, qz } = this;
+    this.qw += 0.5 * (-this.wx * qx - this.wy * qy - this.wz * qz) * dt;
+    this.qx += 0.5 * (this.wx * qw + this.wy * qz - this.wz * qy) * dt;
+    this.qy += 0.5 * (this.wy * qw + this.wz * qx - this.wx * qz) * dt;
+    this.qz += 0.5 * (this.wz * qw + this.wx * qy - this.wy * qx) * dt;
+    const ql = Math.hypot(this.qw, this.qx, this.qy, this.qz);
+    this.qw /= ql; this.qx /= ql; this.qy /= ql; this.qz /= ql;
+    this.matrix();
+  }
+  private lens = new Float64Array(4);
+
+  /**
+   * The wheel: held (a key or a stick), the rack runs toward where the driver puts it at its own speed; let go, the
+   * front tyres' aligning torque (their pneumatic and caster trail times their side force) and the geometry's centring
+   * turn it, so a slide's rear stepping out turns the wheels into it as it does in a real car with the hands off.
+   */
+  private steering(dt: number, inp: CarInput, au: number) {
+    const s = this.spec, W = this.wheels;
+    let lock = s.lock;
+    // (an aid: the lock narrowing with speed to about where the front grip runs out)
+    if (s.speedLock) lock = Math.min(lock, (s.wheelbase * s.muF * G) / Math.max(au * au, 1) + 0.08);
+    const rack = s.rackSpeed * dt;
+    if (inp.held) {
+      const target = clamp(inp.steer, -1, 1) * lock;
+      this.steer += clamp(target - this.steer, -rack, rack);
+    } else {
+      // aligning torque about the kingpins: the side forces' trail (the pneumatic part fading past the peak), and the
+      // kingpins' centring, which lifts the front as the wheels turn (rolling: standing, the tyres' scrub holds them).
+      // The rack, damped, turns as that torque asks
+      const fz = W[0].load + W[1].load;
+      let t = -s.centring * (fz / 2000) * this.steer * Math.min(1, au / 3);
+      // (a side force acting behind the kingpin turns the wheel toward the way the tyre is going)
+      for (let i = 0; i < 2; i++) {
+        const wh = W[i], fade = clamp(1 - wh.slip, 0, 1);
+        t -= (s.casterTrail + s.tyreTrail * fade) * wh.fy;
+      }
+      const max = s.rackSpeed * 1.6;
+      this.steer += clamp(t / 60, -max, max) * dt;
+    }
+    this.steer = clamp(this.steer, -s.lock, s.lock);
+  }
+}

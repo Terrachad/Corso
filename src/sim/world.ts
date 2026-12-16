@@ -9,6 +9,7 @@ import { Rng } from './rng';
 import { Brain } from './brain';
 import { Agent, Fate, CRASH_OUTLINE } from './agent';
 import { CAR } from './vehicle';
+import { HandDrive } from './handling';
 import { Route, setRouteSurface } from './route';
 import { randomTrip, type Bounds } from './trips';
 import { Signals, StopKind, type Furniture } from './signals';
@@ -75,7 +76,8 @@ export class World {
   destination: Destination | null = null;
   cruise = true;
   stats = { trips: 0, metres: 0, crashes: 0 };
-  manual = { steer: 0, throttle: 0 };
+  /** the car you drive yourself (Drive): its model, its pedals and wheel, its rules (src/sim/handling.ts) */
+  readonly manual = new HandDrive();
   /** seconds left in a pause after arriving/crashing */
   private hold = 0;
   private holdAction: (() => void) | null = null;
@@ -441,8 +443,9 @@ export class World {
       this.hold -= dt;
       if (this.hold <= 0 && this.holdAction) { const f = this.holdAction; this.holdAction = null; f(); }
       // still integrate a coasting stop so the car doesn't freeze mid-roll
-      // coming to rest after arriving: keep to the lane and brake firmly (never roll straight off a bend)
-      if (h.fate === Fate.Arrived) {
+      // coming to rest after arriving: keep to the lane and brake firmly (never roll straight off a bend). The car you
+      // drive is never taken from you: it drives on with each frame
+      if (h.fate === Fate.Arrived && this.mode !== 'drive') {
         const r = h.route, p = { x: 0, y: 0 };
         r.at(Math.min(r.length, h.progress + 4), p, h.idx);
         let a = Math.atan2(p.y - h.y, p.x - h.x) - h.h;
@@ -456,25 +459,25 @@ export class World {
     }
     if (!h.route || h.fate !== Fate.Driving) return;
     if (this.mode === 'drive') {
+      // the car you drive moves with each frame (main.ts); here it is caught up for any time no frame drove it (a
+      // helper stepping the world), then its route, its sensors and its rules are read
+      const hand = this.manual;
+      hand.catchUp(this.clock, h, this.surface, this.obstacles);
+      // (the network riding along and the route see the speeds the network knows: no reverse, nothing past its top)
+      const v = h.car.v;
+      h.car.v = Math.max(0, Math.min(CAR.vmax, v));
       h.sense(this.surface, this.obstacles);
       h.brain.forward(); // co-pilot opinion, shown but not applied
-      h.car.step(dt, this.manual.steer, this.manual.throttle);
       h.time += dt;
       h.track(dt);
+      h.car.v = v;
       const f0 = h.fate as Fate;
       if (f0 === Fate.OffRoute || f0 === Fate.Stalled || f0 === Fate.RanSignal) h.fate = Fate.Driving; // humans may wander
-      if (h.fate === Fate.Driving && !h.onRoad(this.surface)) h.fate = Fate.Crashed;
-      if (h.fate === Fate.Driving) {
-        // driving into a car ahead is a collision for humans too
-        const other = this.obstacles.overlapping(h.x, h.y, h.h, h.id);
-        if (other) {
-          const fx = Math.cos(h.h), fy = Math.sin(h.h);
-          let ahead = false;
-          this.obstacles.near(h.x, h.y, 6, (b) => { if (b.id === other && (b.x - h.x) * fx + (b.y - h.y) * fy > 0.8) ahead = true; });
-          // (a car that touched it from the side or behind stays where it is: nothing vanishes, nobody reverses)
-          if (ahead) h.fate = Fate.Crashed;
-        }
-      }
+      // a kerb is a jolt, not a crash: the car's middle off the road is, and its leading end into another car (a car
+      // that touched it from the side or behind stays where it is: nothing vanishes, nobody reverses)
+      if (h.fate === Fate.Driving && hand.crashed) h.fate = Fate.Crashed;
+      // (the line after this branch adds h.v · dt: the driven car's metres are the ones it drove, reversing included)
+      this.stats.metres += hand.takeMetres() - h.v * dt;
     } else {
       h.step(dt, this.surface, this.obstacles);
       // a car that touched the network's car from the side or behind stays where it is (it used to be removed, in
@@ -486,8 +489,9 @@ export class World {
     if (fate === Fate.Arrived) {
       this.stats.trips++;
       this.emit({ type: 'arrived', label: this.destination?.label ?? '', seconds: this.clock - this.tripStart, metres: h.route.length });
-      if (this.cruise && this.mode === 'autopilot') {
-        // autopilot cruises on: the next stop is planned from the junction ahead while still rolling
+      if (this.cruise && (this.mode === 'autopilot' || this.mode === 'drive')) {
+        // autopilot cruises on, and so does the car you drive: the next stop is planned from the junction ahead while
+        // still rolling
         h.fate = Fate.Driving;
         if (!this.goTo(this.nextCruiseStop())) { h.fate = Fate.Arrived; this.hold = 2.6; this.holdAction = () => this.goTo(this.nextCruiseStop()); }
       } else {
@@ -497,7 +501,8 @@ export class World {
       }
     } else if (fate !== Fate.Driving) {
       this.stats.crashes++;
-      const collision = this.obstacles.overlaps(h.x, h.y, h.h, h.id) || (CRASH_OUTLINE && this.obstacles.outlineOverlapping(h.x, h.y, h.h, h.id) !== 0);
+      // (the car you drive is put back to touching what it hit: its rules say which it was)
+      const collision = this.mode === 'drive' ? this.manual.crashed === 'collision' : this.obstacles.overlaps(h.x, h.y, h.h, h.id) || (CRASH_OUTLINE && this.obstacles.outlineOverlapping(h.x, h.y, h.h, h.id) !== 0);
       this.emit({ type: 'crashed', reason: fate === Fate.RanSignal ? 'signal' : fate === Fate.Stalled ? 'stalled' : collision ? 'collision' : 'off-road' });
       this.hold = 1.4;
       this.holdAction = () => this.respawn();

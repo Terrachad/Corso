@@ -17,7 +17,7 @@ import { FarCity } from './world/farCity';
 import { LAMP_FIELD } from './world/lampField';
 import { hyp } from '../sim/fmath';
 
-/** the street lamps' light: a warm sodium white, and how many times the night's own light a lamp lays under itself */
+/** the street lamps' light: a warm sodium white, and how many times the night's own light a lamp lays under itself (the plain tier's; the redesign's is Stage.nightLevels) */
 const LAMP_LIGHT = new THREE.Color(1, 0.66, 0.34), LAMP_GAIN = 14;
 /** air too deep to see through at night: the city's own light on its haze */
 const NIGHT_AIR = new THREE.Color(0.05, 0.036, 0.025);
@@ -25,9 +25,9 @@ const NIGHT_AIR = new THREE.Color(0.05, 0.036, 0.025);
  * The night's own light on what no lamp reaches. It was the moon's blue (0x8fa4d8) and a navy sky (0x3b4a70): flat
  * roofs, squares and the ground before the stations read navy, streets beyond the lamps grey dusk. The night is
  * warm like the day: the moon through the city's haze a warm grey, the sky's light the city's own glow given back by
- * its haze, a dark amber; the ground's bounce and the far haze warm blacks. Only the sky itself stays blue-black. Both
- * lights a little lower than they were (moon 0.34 for 0.42, sky 0.38 for 0.5), so a street away from its lamps is
- * night and not a grey dusk, and the lamps' pools read.
+ * its haze, a dark amber; the ground's bounce and the far haze warm blacks. Only the sky itself stays blue-black. How
+ * strong each is: Stage.nightLevels (the street still read as dusk while the day's sky lit it through the
+ * environment, whatever these were).
  */
 const NIGHT_MOON = new THREE.Color(0xb59a82), NIGHT_SKY = new THREE.Color(0x4a3a2e), NIGHT_GROUND = new THREE.Color(0x1d1510), NIGHT_HAZE = new THREE.Color(0x110c09);
 
@@ -44,8 +44,8 @@ const RAYS = (new URLSearchParams(location.search).get('world') ?? '').split(','
  * followed car's headlamps, the city's glow in the sky (design/WORLD.md, sixth sitting). ?world=night1: as before it.
  */
 const NIGHT2 = !(new URLSearchParams(location.search).get('world') ?? '').split(',').includes('night1');
-/** the headlamps' warm white, and how many times the night's own light they lay close in front of the car */
-const HEAD_LIGHT = new THREE.Color(1, 0.88, 0.7), HEAD_GAIN = 16;
+/** the headlamps' warm white (how many times the night's own light they lay close in front of the car: Stage.nightLevels) */
+const HEAD_LIGHT = new THREE.Color(1, 0.88, 0.7);
 
 /**
  * Renderer + the "maquette" look: soft ambient occlusion, tilt-shift focus,
@@ -85,6 +85,22 @@ export class Stage {
   private get fill() { return this.pano ? 2.2 : 1; }
   /** the redesign's computed sky, one panorama per look (src/render/skyBake.ts) */
   private pano: SkyPanorama | null = null;
+  /**
+   * (the redesign) The night's own light; review sessions move it from the console (stage.nightLevels). The moon's
+   * strength, the city's glow given back by the sky (the hemisphere's), how many times that light the street lamps
+   * and the headlamps lay under themselves, the lamps' light on its own on the darkest ground, and the share of it
+   * the street's haze gives back a metre. With the day's sky gone from the night's environment (pickEnv) the sky's
+   * glow is the fill a street away from its lamps has: 0.6, warm. The moon is low, 0.08 for 0.34: at 0.34 it lit
+   * every front that faced it and the half of the roadway beside them evenly, a dusk in which no lamp's pool read.
+   */
+  readonly nightLevels = { moon: 0.08, sky: 0.6, lamp: 30, head: 24, pool: 0.016, haze: 0.000025 };
+  /**
+   * The street's captures, one lit by the day and one by the night, each kept until the next of its kind: the night
+   * uses its own and the day, and a change between them, the day's. (With one capture, the night's dark street lit
+   * the morning for the two seconds until the day's was taken, and the city went dim and came back.)
+   */
+  private dayEnv: THREE.WebGLRenderTarget | null = null;
+  private nightEnv: THREE.WebGLRenderTarget | null = null;
   private composer: EffectComposer;
   /** the post chain, for the load's program warming (src/render/perf/warm.ts): its passes and the buffer the scene is drawn into */
   get post() { return this.composer; }
@@ -304,7 +320,6 @@ export class Stage {
   private skyEnv: THREE.Texture | null = null;
   private probeCam: THREE.CubeCamera | null = null;
   private probeRT: THREE.WebGLCubeRenderTarget | null = null;
-  private probeEnv: THREE.WebGLRenderTarget | null = null;
   private pmrem: THREE.PMREMGenerator | null = null;
   /** street surfaces after rain (0 dry, 1 wet): an optional mood, ?wet */
   readonly wet = { value: 0 };
@@ -340,10 +355,13 @@ export class Stage {
     this.sky.position.copy(this.probeCam.position);
     const auto = this.renderer.shadowMap.autoUpdate;
     this.renderer.shadowMap.autoUpdate = false;
-    // (the street is captured lit by the sky's own environment, never by the last capture: light must not feed on itself)
+    // (the street is captured lit by the sky's own environment, never by the last capture: light must not feed on itself.
+    // That environment is the day's sky, so the night's street is captured without it: lit by the day's sky it lit
+    // the whole street again at night, a grey dusk with every front in view)
     const envNow = this.scene.environment, strengthNow = this.scene.environmentIntensity;
+    const night = this.uniforms.uNight.value as number;
     this.scene.environment = this.skyEnv;
-    this.scene.environmentIntensity = (this.look.reflect ?? 0) * 0.5 * this.fill;
+    this.scene.environmentIntensity = (this.look.reflect ?? 0) * 0.5 * this.fill * (1 - night);
     const target = this.renderer.getRenderTarget();
     this.stats?.mark('probe');
     if (first) { this.probeCam.update(this.renderer, this.scene); this.probeFace = 6; }
@@ -360,15 +378,31 @@ export class Stage {
     if (this.probeFace < 6) return;
     this.probeFace = -1;
     const env = this.pmrem!.fromCubemap(this.probeRT!.texture);
-    this.scene.environment = env.texture;
-    this.probeEnv?.dispose();
-    this.probeEnv = env;
-    this.scene.environmentIntensity = (this.look.reflect ?? 0) * this.fill * (1 - 0.85 * (this.uniforms.uNight.value as number));
+    if (night < 0.5) { this.dayEnv?.dispose(); this.dayEnv = env; } else { this.nightEnv?.dispose(); this.nightEnv = env; }
+    this.pickEnv(this.uniforms.uNight.value as number);
+  }
+
+  /**
+   * The scene's environment at night `t`, and how strongly it is taken. Full night: the night's capture (the street
+   * under the night's own light: its lit windows, dark fronts) at a share. Otherwise the day's capture, or the sky's
+   * own dome before there is one, fading out as the night comes: the day's sky gives no light at night (at 0.15 it
+   * was most of the night's light, and a cool daylight). The two meet at nothing, so the change from one to the
+   * other is never seen.
+   */
+  private pickEnv(t: number) {
+    if (!this.skyEnv) return;
+    const base = (this.look.reflect ?? 0) * this.fill;
+    if (!this.pano) { this.scene.environmentIntensity = base * (1 - 0.85 * t); return; }
+    // (the day's fades out by nine tenths of the way to night, the night's fades in over the last tenth)
+    const night = t >= 0.9 && this.nightEnv;
+    const tex = night ? this.nightEnv!.texture : (this.dayEnv?.texture ?? this.skyEnv);
+    if (this.scene.environment !== tex) this.scene.environment = tex;
+    this.scene.environmentIntensity = night ? base * 0.15 * THREE.MathUtils.smoothstep(t, 0.9, 1) : base * (1 - 0.85 * t) * (1 - t) * (1 - THREE.MathUtils.smoothstep(t, 0.8, 0.9));
   }
 
   private reflectSky(strength: number) {
     this.skyEnv?.dispose(); this.skyEnv = null;
-    this.probeEnv?.dispose(); this.probeEnv = null; this.probeFace = -1;
+    this.dayEnv?.dispose(); this.dayEnv = null; this.nightEnv?.dispose(); this.nightEnv = null; this.probeFace = -1;
     this.scene.environment = null;
     if (strength <= 0 || this.lite) return;
     const night = this.uniforms.uNight.value;
@@ -422,15 +456,16 @@ export class Stage {
     this.uniforms.uNight.value = t;
     const d = 1 - t;
     const atm0 = this.pano ? atmosphereOf(this.lookName, L) : null;
-    this.sun.intensity = L.sunIntensity * (atm0?.sunGain ?? 1) * d + (this.pano ? 0.34 : 0.25) * t;
+    const N = this.nightLevels;
+    this.sun.intensity = L.sunIntensity * (atm0?.sunGain ?? 1) * d + (this.pano ? N.moon : 0.25) * t;
     this.sun.color.setHex(L.sun).lerp(NIGHT_MOON, t);
-    this.hemi.intensity = L.hemiIntensity * (atm0?.fill ?? 1) * d + (this.pano ? 0.38 : 0.22) * t;
+    this.hemi.intensity = L.hemiIntensity * (atm0?.fill ?? 1) * d + (this.pano ? N.sky : 0.22) * t;
     this.hemi.color.setHex(L.sky).lerp(NIGHT_SKY, t);
     this.hemi.groundColor.setHex(L.ground).lerp(NIGHT_GROUND, t);
     const hazeNow = new THREE.Color(L.haze).lerp(NIGHT_HAZE, t);
     (this.scene.fog as THREE.Fog | null)?.color.copy(hazeNow);
     if (this.edge) this.edge.haze = hazeNow;
-    if (this.air) { this.air.uniforms.get('uPanoMix')!.value = this.pano ? d : 0; this.air.uniforms.get('uGlow')!.value = (L.sunGlow ?? 0) * d; (this.air.uniforms.get('uHaze')!.value as THREE.Color).setRGB(...L.horizon, THREE.LinearSRGBColorSpace).multiplyScalar(1.5).lerp(this.far?.mesh ? NIGHT_AIR : NIGHT_HAZE, t); this.air.setLamps(LAMP_FIELD.texture, LAMP_FIELD.box, this.lampNow.copy(LAMP_LIGHT).multiplyScalar(LAMP_GAIN * t)); }
+    if (this.air) { this.air.uniforms.get('uPanoMix')!.value = this.pano ? d : 0; this.air.uniforms.get('uGlow')!.value = (L.sunGlow ?? 0) * d; (this.air.uniforms.get('uHaze')!.value as THREE.Color).setRGB(...L.horizon, THREE.LinearSRGBColorSpace).multiplyScalar(1.5).lerp(this.far?.mesh ? NIGHT_AIR : NIGHT_HAZE, t); this.air.setLamps(LAMP_FIELD.texture, LAMP_FIELD.box, this.lampNow.copy(LAMP_LIGHT).multiplyScalar((this.pano ? N.lamp : LAMP_GAIN) * t)); }
     this.bloom.intensity = this.bloomAllowed ? Math.max(t, L.name === 'Ora blu' ? 0.6 : 0, L.glare ?? 0) * 1.4 : 0;
     this.ao.configuration.intensity = L.aoIntensity * d + 1.2 * t;
     this.grade.set(L.grade, t, this.next);
@@ -439,13 +474,13 @@ export class Stage {
       const atm = atm0!, c = new THREE.Color(L.sun);
       this.air.setSunAir(c.lerp(c.clone().multiply(c), 0.5), atm.sunAir * (SHAFTS ? 1 : 1.6) * d * L.sunIntensity / 7);
       this.air.setRays(RAYS ? atm.rays * d : 0);
-      this.air.setLampAir(NIGHT2 ? 0.006 : 0, NIGHT2 ? 0.00004 : 0);
+      this.air.setLampAir(NIGHT2 ? N.pool : 0, NIGHT2 ? N.haze : 0);
       CITY_GLOW.value = NIGHT2 ? 1 : 0;
-      this.air.setHeadlamps(this.headNow.copy(HEAD_LIGHT).multiplyScalar(NIGHT2 ? HEAD_GAIN * t : 0), NIGHT2 ? 0.0003 : 0);
+      this.air.setHeadlamps(this.headNow.copy(HEAD_LIGHT).multiplyScalar(NIGHT2 ? N.head * t : 0), NIGHT2 ? 0.0003 : 0);
       this.shafts = atm.shafts && t < 0.5;
       this.far?.setShade(this.sun, this.hemi, t);
     }
-    if (this.scene.environment) this.scene.environmentIntensity = (L.reflect ?? 0) * this.fill * (1 - 0.85 * t);
+    this.pickEnv(t);
   }
 
   /** Tilt-shift band strength: subtle when chasing, stronger in the miniature city view. */

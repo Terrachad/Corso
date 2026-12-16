@@ -18,13 +18,15 @@ import { createFacadeAtlas } from './render/facadeAtlas';
 import { CameraRig } from './render/cameraRig';
 import { CameraClear } from './render/cameraClear';
 import { kitBatches, loadStreetKit, streetKit } from './render/models/streetKit';
-import { Fleet, heroMesh, loadCarModels, loadHeroModel, poseWheels, WHEEL_R } from './render/vehicles';
+import { Fleet, heroMesh, loadCarModels, loadHeroModel, poseBody, poseWheels, WHEEL_R } from './render/vehicles';
 import { setCarNight } from './render/carLamps';
 import { loadTreeModels } from './render/props';
 import { RouteLine, Rays, Beacon, Halo } from './render/overlays';
 import type { CityBuild, CityMap, WorkerMsg } from './city/build.worker';
 import type { DetailMesh } from './city/buildingsNext';
 import { World, STEP, type Mode, type Destination, type WorldEvent } from './sim/world';
+import { CAR } from './sim/vehicle';
+import { Handling, KeyCurves, Sway, stickCurve } from './sim/handling';
 import { Brain, useInputs } from './sim/brain';
 import { RAY_ANGLES, RAY_LEN, Fate, SENSORS } from './sim/agent';
 import type { Route } from './sim/route';
@@ -81,7 +83,8 @@ const SAVED_KEY = 'milano-autopilot:brain:v4';
 /** where the redesign opens: Bastioni di Porta Volta, heading south (x, z, dx, dz) */
 const HERO_START = [-634, -1160, -0.23, 0.97];
 const CHASE = NEXT ? { d: 19, p: 1.33 } : { d: 140, p: 0.7 };
-const DRIVE_CAM = { d: 60, p: 0.95 };
+// (?v=next: Drive's chase camera, right behind the car: src/render/cameraRig.ts chase)
+const DRIVE_CAM = NEXT ? { d: 9.5, p: 1.3 } : { d: 60, p: 0.95 };
 const EVO_CAM = { d: 170, p: 0.68 };
 const CITY_CAM = { d: 2700, p: 0.6 };
 
@@ -702,6 +705,10 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
     ui.modesInk.style.width = `${active.offsetWidth}px`;
     ui.modesInk.style.transform = `translateX(${active.offsetLeft}px)`;
   }
+  /** the key curves for the car you drive, and when the keys and the pad were last used (the later one drives) */
+  const keyCurves = new KeyCurves();
+  let keyAt = 0, padAt = -1;
+  const DRIVE_KEYS = new Set(['w', 'a', 's', 'd', ' ', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright']);
   const notes: Record<Mode, string> = {
     autopilot: 'Seven rays measure free road ahead; two inputs aim at the route. Lines are weights: orange positive, blue negative.',
     evolve: 'Each ghost car carries its own mutated copy of this network. After every generation the best become the parents of the next.',
@@ -709,7 +716,17 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
   };
   function setMode(m: Mode) {
     const prev = world.mode;
+    // into Drive, your car takes the network's over as it is going; out of it, the network's car takes yours back
+    // where it is, at a speed it knows (no reverse, nothing past its top) and with its wheel within its own lock
+    if (m === 'drive' && prev !== 'drive') { world.manual.take(world.hero, world.time); keyCurves.reset(); }
+    if (prev === 'drive' && m !== 'drive') {
+      const c = world.hero.car;
+      c.v = Math.max(0, Math.min(CAR.vmax, c.v));
+      c.wheel = Math.max(-0.62, Math.min(0.62, c.wheel));
+      c.px = c.x; c.py = c.y; c.ph = c.h;
+    }
     world.setMode(m);
+    rig.chase = m === 'drive';
     ui.modes.querySelectorAll('button').forEach((b) => setPressed(b, b.dataset.mode === m));
     moveInk();
     ui.evoBox.hidden = m !== 'evolve';
@@ -828,6 +845,7 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
     if ((e.target as HTMLElement).closest('input, textarea, select, dialog[open]')) return;
     const k = e.key.toLowerCase();
     keys.add(k);
+    if (DRIVE_KEYS.has(k)) keyAt = performance.now();
     if (world.mode === 'drive' && ['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(k)) e.preventDefault();
     if (e.repeat) return;
     if (k === '1') setMode('autopilot');
@@ -840,26 +858,47 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
     else if (k === 'p') paused = !paused;
     else if (k === '`') ui.perf.hidden = !ui.perf.hidden;
   });
-  window.addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
+  window.addEventListener('keyup', (e) => { keys.delete(e.key.toLowerCase()); keyAt = performance.now(); });
   window.addEventListener('blur', () => keys.clear());
   ui.touchPad.querySelectorAll<HTMLButtonElement>('button').forEach((b) => {
     const k = b.dataset.k as keyof typeof touch;
-    const on = (v: boolean) => (e: Event) => { e.preventDefault(); touch[k] = v; };
+    const on = (v: boolean) => (e: Event) => { e.preventDefault(); touch[k] = v; keyAt = performance.now(); };
     b.addEventListener('pointerdown', on(true));
     b.addEventListener('pointerup', on(false));
     b.addEventListener('pointerleave', on(false));
     b.addEventListener('pointercancel', on(false));
   });
-  let steerSmooth = 0;
+  /**
+   * The wheel and pedals for the car you drive (src/sim/handling.ts), from whichever was used last: a gamepad
+   * (standard mapping: left stick steers, right trigger is the gas, left trigger the brake and then reverse once
+   * stopped), or the keys and the touch pad (W A S D or the arrows; S held at a standstill reverses; space brakes and
+   * holds), which go through the key curves.
+   */
   function readManual(dt: number) {
+    const inp = world.manual.input;
     const left = keys.has('a') || keys.has('arrowleft') || touch.left;
     const right = keys.has('d') || keys.has('arrowright') || touch.right;
     const gas = keys.has('w') || keys.has('arrowup') || touch.gas;
-    const brake = keys.has('s') || keys.has('arrowdown') || keys.has(' ') || touch.brake;
-    const target = (right ? 1 : 0) - (left ? 1 : 0);
-    steerSmooth += (target - steerSmooth) * Math.min(1, dt * 7);
-    world.manual.steer = steerSmooth;
-    world.manual.throttle = brake ? -1 : gas ? 0.85 : -0.05;
+    const brake = keys.has('s') || keys.has('arrowdown') || touch.brake, hold = keys.has(' ');
+    keyCurves.update(dt, left, right, gas, brake || hold, world.manual.model.u);
+    const pad = readPad();
+    if (pad && pad.active) padAt = performance.now();
+    if (pad && padAt > keyAt) {
+      inp.steer = pad.steer; inp.gas = pad.gas; inp.brake = pad.brake; inp.hold = 0;
+    } else {
+      inp.steer = keyCurves.steer; inp.gas = keyCurves.gas;
+      inp.brake = brake ? keyCurves.brake : 0; inp.hold = hold ? keyCurves.brake : 0;
+    }
+  }
+  /** the first standard-mapped pad's stick and triggers (null: none connected) */
+  function readPad() {
+    const pads = navigator.getGamepads?.() ?? [];
+    for (const p of pads) {
+      if (!p || !p.connected) continue;
+      const x = p.axes[0] ?? 0, g = p.buttons[7]?.value ?? 0, b = p.buttons[6]?.value ?? 0;
+      return { steer: stickCurve(x), gas: g < 0.04 ? 0 : g, brake: b < 0.04 ? 0 : b, active: Math.abs(x) > 0.12 || g > 0.05 || b > 0.05 };
+    }
+    return null;
   }
 
   // --- captions (film-subtitle style)
@@ -933,6 +972,7 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
   const heroBase = (heroMat.userData.base as THREE.Color | undefined) ?? new THREE.Color(ACCENT);
   const crashedTint = new THREE.Color(0x8b5a3a);
 
+  const sway = new Sway();
   function drawCars(alpha: number) {
     tramView.update(world.trams);
     parked.update(stage.uniforms.uTime.value as number, rig.target.x, rig.target.z, stage.camera.position);
@@ -946,6 +986,9 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
     // (pitched with the road on a ramp: about its own across axis, after its heading)
     hero.rotation.set(0, -h, rampPitch(f.route, f.progress));
     poseWheels(hero, c.odo, c.wheel);
+    // the body on its springs: the car you drive carries its own; the network's car sways with its speed and turn
+    if (world.mode === 'drive') { const m = world.manual.model; poseBody(hero, m.pitch, m.roll, m.heave); }
+    else { sway.feed(c); poseBody(hero, sway.pitch, sway.roll, 0); }
     // in a tunnel the car is out of sight: only a faint outline shows where it is under the street
     const underground = !!f.under;
     hero.visible = !underground;
@@ -1005,8 +1048,18 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
   const chart = ui.chart as HTMLCanvasElement;
   function updateHud() {
     const f = world.focus;
-    ui.speed.textContent = String(Math.round(f.v * 3.6));
+    // (the car you drive reverses and has a real car's top speed: the figure is the speed either way, an R says
+    // reverse, and the street's limit stays a rule beside it)
+    const driving = world.mode === 'drive';
+    ui.speed.textContent = String(Math.round(Math.abs(f.v) * 3.6));
+    ui.gear.textContent = driving && world.manual.model.reversing ? 'R' : '';
     const r = f.route;
+    if (driving && r) {
+      const lim = r.vlim[r.sampleAt(Math.min(r.length, f.progress + CAR.length / 2))];
+      ui.limit.textContent = `limit ${Math.round((lim * 3.6) / 5) * 5}`;
+      ui.limit.classList.toggle('over', Math.abs(f.v) > lim + 5 / 3.6);
+    }
+    ui.limit.hidden = !(driving && r);
     let street = '—';
     if (r) {
       const k = Math.min(r.nodes.length - 2, Math.max(0, r.nodeAhead(f.progress, 0) - 1));
@@ -1323,6 +1376,12 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
     if (!paused) {
       const turbo = world.mode === 'evolve' && speed >= 999;
       acc += dt * (world.mode === 'evolve' ? (turbo ? 0 : speed) : 1);
+      // the car you drive moves with the frame, not with the simulation's 30 Hz step: what you do shows in the frame
+      // it is read in (the world's steps below only read it: src/sim/handling.ts)
+      if (world.mode === 'drive') {
+        world.manual.drive(dt, world.hero, world.surface, world.obstacles);
+        world.manual.clock = world.time + acc;
+      }
       const t0 = performance.now();
       let steps = 0;
       if (turbo) {
@@ -1333,8 +1392,10 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
           world.step(STEP);
           acc -= STEP;
           steps++;
-          // never let the simulation starve a frame; drop backlog instead of spiralling
-          if (performance.now() - t0 > 6 || steps > 120) { acc = 0; break; }
+          // never let the simulation starve a frame; drop backlog instead of spiralling. (Only the whole steps left are
+          // dropped: the part of a step already run keeps the cars drawn where they were, never snapped back a step,
+          // which beside the car you drive, drawn where it is now, showed as the traffic jumping)
+          if (performance.now() - t0 > 6 || steps > 120) { acc = Math.min(acc, STEP * 0.999); break; }
         }
       }
       perf.simMs += (performance.now() - t0 - perf.simMs) * 0.05;
@@ -1350,7 +1411,7 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
       beacon.place(currentRoute.x[e], currentRoute.y[e]);
     }
 
-    rig.update(dt, pose.x, pose.z, pose.h);
+    rig.update(dt, pose.x, pose.z, pose.h, world.mode === 'drive' ? world.hero.v : 0);
     night += (nightGoal - night) * Math.min(1, dt * (reduceMotion ? 20 : 1.8));
     // (the street's reflections are taken again once the night, or the day, has fully come: a capture from before it lit the street with the other's light)
     if (night !== nightGoal && Math.abs(night - nightGoal) < 0.002) { night = nightGoal; probe.force = true; }
@@ -1793,5 +1854,112 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
       wires: overhead?.wires ?? null, parked: world.parked?.spots, parkedHouses: new Footprints(build.houses),
     });
   };
-  (window as any).__milano = { draws, flat, flatLayers, cull: CULL, view, world, stage, rig, city, build, perf, setMode, ui, advance, hold, capture, shot, place, bench, census, ab, abDrive, trial, worstFrames, spreadOf, audit, avenueRows: avenue, hero, THREE_: THREE, VIEWS, ROAD, roadLayer, LOOKS, overhead, life, parked, modelTraffic, tramView, groundMap, furniture, lampPosts, culler, avenue, avenueStats };
+  /**
+   * Review helper (Drive): plays a timeline of key presses (`keys`: [second, key, down]) or of a virtual pad
+   * (`pad`: [second, steer, gas, brake], held until the next row) and records, every frame, the car as drawn and as
+   * simulated: [ms, drawn x, drawn z, drawn heading, x, y, heading, speed, wheel, lateral m/s2, crashes]. `at`
+   * ([x, y, dx, dy]) starts it there, stopped (`dest`: on the way to the landmark of that name); `clear` takes the
+   * traffic off the streets first. A key row with a fourth value of 1 is timed from the moment the car first reaches
+   * `mark` km/h. `bot` drives the virtual pad along the route at up to `kmh`, slowing for the bends (from `from`
+   * seconds on). `watch` adds the nearest traffic car as drawn: [id, x, z, heading, outlines overlapping (0/1)], then
+   * the simulation's time and the part of a step drawn ahead of it.
+   */
+  let probeHeard: ((e: WorldEvent) => void) | null = null;
+  world.on((e) => probeHeard?.(e));
+  /** do two car outlines (CAR's length and width) at these poses overlap? (separating axes) */
+  const boxesOverlap = (ax: number, ay: number, ah: number, bx: number, by: number, bh: number) => {
+    const hl = CAR.length / 2, hw = CAR.width / 2;
+    const axes = [ah, ah + Math.PI / 2, bh, bh + Math.PI / 2];
+    const corners = (x: number, y: number, h: number) => [[1, 1], [1, -1], [-1, 1], [-1, -1]].map(([l, w]) => [x + Math.cos(h) * hl * l - Math.sin(h) * hw * w, y + Math.sin(h) * hl * l + Math.cos(h) * hw * w]);
+    const A = corners(ax, ay, ah), B = corners(bx, by, bh);
+    for (const a of axes) {
+      const ux = Math.cos(a), uy = Math.sin(a);
+      const pa = A.map(([x, y]) => x * ux + y * uy), pb = B.map(([x, y]) => x * ux + y * uy);
+      if (Math.max(...pa) < Math.min(...pb) || Math.max(...pb) < Math.min(...pa)) return false;
+    }
+    return true;
+  };
+  const drivePlay = (o: { at?: number[]; clear?: boolean; seconds: number; mark?: number; dest?: string; bot?: { kmh: number; from?: number }; watch?: boolean; keys?: [number, string, boolean, number?][]; pad?: [number, number, number, number][] }) => new Promise<{ rows: number[][]; placed: string | null; markMs: number; events: (number | string | boolean)[][] }>((done) => {
+    let placed: string | null = null;
+    if (o.dest) world.destination = landmarks.find((l) => l.label.includes(o.dest!)) ?? world.destination;
+    if (o.at) placed = world.placeHero(o.at[0], o.at[1], o.at[2] ?? 1, o.at[3] ?? 0);
+    if (o.clear) world.traffic.setCount(0);
+    setMode('drive');
+    const press = (key: string, down: boolean) => document.body.dispatchEvent(new KeyboardEvent(down ? 'keydown' : 'keyup', { key, bubbles: true }));
+    const keys = (o.keys ?? []).filter((e) => !e[3]), later = (o.keys ?? []).filter((e) => e[3]), pad = o.pad ?? [];
+    const events: (number | string | boolean)[][] = [];
+    // (what the world says meanwhile: crashes and their reason, arrivals)
+    probeHeard = (e) => events.push([Math.round(performance.now() - t0), rows.length, e.type, e.type === 'crashed' ? e.reason : e.type === 'arrived' ? e.label : '']);
+    let markT = Infinity, li = 0;
+    const getPads = navigator.getGamepads?.bind(navigator);
+    const fake = { id: 'probe', index: 0, connected: true, mapping: 'standard', timestamp: 0, axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false, touched: false, value: 0 })) };
+    if (pad.length || o.bot) (navigator as any).getGamepads = () => [fake];
+    const aim = { x: 0, y: 0 }, a3 = { x: 0, y: 0 }, b3 = { x: 0, y: 0 };
+    const bot = (t: number) => {
+      const h = world.hero, r = h.route, m = world.manual.model;
+      if (!r || !o.bot || t < (o.bot.from ?? 0)) return;
+      const u = Math.max(0, m.u);
+      // pure pursuit on the lane line, a look-ahead growing with the speed
+      const look = 3 + u * 0.3;
+      r.at(h.progress + look, aim, h.idx);
+      let a = Math.atan2(aim.y - h.y, aim.x - h.x) - h.h;
+      while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI;
+      const ld = Math.max(2, Math.hypot(aim.x - h.x, aim.y - h.y));
+      const steer = Math.max(-1, Math.min(1, Math.atan((2 * CAR.wheelbase * Math.sin(a)) / ld) / Handling.lockAt(u)));
+      // the speed every bend in the next 50 m allows (0.45 g across, braking at 0.5 g to it)
+      let vt = o.bot.kmh / 3.6;
+      for (let d = 2; d < 50; d += 2) {
+        r.at(h.progress + d - 3, a3, h.idx); r.at(h.progress + d, aim, h.idx); r.at(h.progress + d + 3, b3, h.idx);
+        const area = Math.abs((aim.x - a3.x) * (b3.y - a3.y) - (aim.y - a3.y) * (b3.x - a3.x));
+        if (area < 1e-4) continue;
+        const R = (Math.hypot(aim.x - a3.x, aim.y - a3.y) * Math.hypot(b3.x - aim.x, b3.y - aim.y) * Math.hypot(a3.x - b3.x, a3.y - b3.y)) / (2 * area);
+        vt = Math.min(vt, Math.sqrt(0.45 * 9.81 * R + 2 * 4.9 * Math.max(0, d - 4)));
+      }
+      // behind the car ahead on the way: 1.2 s and 3 m back, and able to stop behind it
+      if (h.leadGap < 60) { const room = Math.max(0, h.leadGap - 3), lv = Math.max(0, h.leadV); vt = Math.min(vt, room / 1.2, Math.sqrt(lv * lv + 2 * 4 * room)); }
+      fake.axes[0] = steer;
+      const g = Math.max(0, Math.min(1, (vt - u) * 0.6)), b = Math.max(0, Math.min(1, (u - vt) * 0.5));
+      fake.buttons[7].value = g; fake.buttons[7].pressed = g > 0.1; fake.buttons[6].value = b; fake.buttons[6].pressed = b > 0.1; fake.timestamp++;
+    };
+    const rows: number[][] = [];
+    const r3 = (v: number) => Math.round(v * 1000) / 1000;
+    let ki = 0, pi = 0;
+    const t0 = performance.now();
+    const tick = () => {
+      const t = (performance.now() - t0) / 1000;
+      if (markT === Infinity && o.mark !== undefined && Math.abs(world.hero.v) * 3.6 >= o.mark) markT = t;
+      while (ki < keys.length && keys[ki][0] <= t) { press(keys[ki][1], keys[ki][2]); events.push([Math.round((performance.now() - t0) * 10) / 10, rows.length, keys[ki][1], keys[ki][2]]); ki++; }
+      while (li < later.length && markT + later[li][0] <= t) { press(later[li][1], later[li][2]); events.push([Math.round((performance.now() - t0) * 10) / 10, rows.length, later[li][1], later[li][2]]); li++; }
+      while (pi < pad.length && pad[pi][0] <= t) {
+        const [, s, g, b] = pad[pi++];
+        events.push([Math.round((performance.now() - t0) * 10) / 10, rows.length, 'pad', s, g, b]);
+        fake.axes[0] = s; fake.buttons[7].value = g; fake.buttons[7].pressed = g > 0.1; fake.buttons[6].value = b; fake.buttons[6].pressed = b > 0.1; fake.timestamp++;
+      }
+      bot(t);
+      const c = world.hero.car;
+      const lat = world.mode === 'drive' ? world.manual.model.ay : (c.v * c.v * Math.tan(c.wheel)) / CAR.wheelbase;
+      const row = [Math.round(performance.now() - t0), r3(hero.position.x), r3(hero.position.z), r3(-hero.rotation.y), r3(c.x), r3(c.y), r3(c.h), r3(c.v), r3(c.wheel), r3(lat), world.stats.crashes];
+      if (o.watch) {
+        // the nearest traffic car as drawn this frame (the same interpolation drawCars uses), and whether the two
+        // outlines overlap as drawn
+        let best: (typeof world.traffic.cars)[number] | null = null, bd = 30;
+        for (const tc of world.traffic.cars) { if (!tc.active) continue; const d = Math.hypot(tc.car.x - c.x, tc.car.y - c.y); if (d < bd) { bd = d; best = tc; } }
+        if (best) {
+          const k = best.car, al = paused ? 1 : acc / STEP;
+          const tx = k.px + (k.x - k.px) * al, tz = k.py + (k.y - k.py) * al, th = lerpAngle(k.ph, k.h, al);
+          row.push(best.id, r3(tx), r3(tz), r3(th), boxesOverlap(hero.position.x, hero.position.z, -hero.rotation.y, tx, tz, th) ? 1 : 0);
+        } else row.push(0, 0, 0, 0, 0);
+        // (the simulation's clock and how far into its next step the frame is drawn)
+        row.push(r3(world.time), r3(acc));
+      }
+      rows.push(row);
+      if (t < o.seconds) { requestAnimationFrame(tick); return; }
+      for (const k of new Set([...keys, ...later].map((e) => e[1]))) press(k, false);
+      if (pad.length || o.bot) (navigator as any).getGamepads = getPads;
+      probeHeard = null;
+      done({ rows, placed, markMs: Math.round(markT * 1000), events });
+    };
+    requestAnimationFrame(tick);
+  });
+  (window as any).__milano = { draws, flat, flatLayers, cull: CULL, view, world, stage, rig, city, build, perf, setMode, ui, advance, hold, capture, shot, place, bench, census, ab, abDrive, trial, worstFrames, spreadOf, audit, avenueRows: avenue, hero, THREE_: THREE, VIEWS, ROAD, roadLayer, LOOKS, overhead, life, parked, modelTraffic, tramView, groundMap, furniture, lampPosts, culler, avenue, avenueStats, drivePlay };
 }

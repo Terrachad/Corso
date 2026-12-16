@@ -17,7 +17,7 @@ import { LOOK_GLSL } from './look/lookGlsl';
 export const ROAD = {
   /** albedo of the binder, how blue-grey it is, strength of the photographed relief, roughness of dry tarmac */
   uRoadA: { value: new THREE.Vector4(0.076, 0.7, 0.5, 0.9) },
-  /** contrast of the photographed grain, share of pale aggregate chips, tone step between laid sections, polish */
+  /** contrast of the photographed grain, share of pale aggregate chips, tone step between newer and older tarmac, polish */
   uRoadB: { value: new THREE.Vector4(0.7, 0.5, 0.16, 0.14) },
   /** the open sky over a street: how much more of the sky's light the ground takes than the walls beside it do.
    *  It is what keeps a street in a building's shadow a readable dark grey without lifting the whole picture */
@@ -33,27 +33,22 @@ const layerMean = (i: number) => `vec3(${(GROUND_LAYERS[i]?.mean ?? [0.2, 0.2, 0
 export const ASPHALT_GLSL = /* glsl */ `
   uniform vec4 uRoadA; uniform vec4 uRoadB; uniform vec3 uSkyFill;
   uniform sampler2D uFine; uniform sampler2D uFineN; uniform sampler2D uFineA;
-  // laid in sections: straight-edged fields tens of metres across, each a little older or newer than the next
-  vec3 roadSection(vec2 p) {
-    vec2 g = p / 34.0, gi = floor(g);
-    float f1 = 9.0, f2 = 9.0; vec2 id = vec2(0.0);
-    for (int x = -1; x <= 1; x++) for (int y = -1; y <= 1; y++) {
-      vec2 c = gi + vec2(float(x), float(y));
-      vec2 o = c + 0.15 + 0.7 * vec2(h21(c + 11.0), h21(c + 4.7));
-      float dd = dot(g - o, g - o);
-      if (dd < f1) { f2 = f1; f1 = dd; id = c; } else if (dd < f2) f2 = dd;
-    }
-    // (distance to the border between the two nearest sections, metres)
-    return vec3(h21(id + 2.3), h21(id + 8.1), (sqrt(f2) - sqrt(f1)) * 17.0);
+  // how old the tarmac is here (0 new .. 1 old): broad fields tens of metres across that run into one another over
+  // some metres. (It was laid in cells of 34 m with straight borders, each its own age: from above the borders cut
+  // the roadway into dark and pale wedges and slabs that followed nothing in the street.) Stretched to spread as the
+  // cells' ages did, so as much of the street is old
+  float roadAge(vec2 p) {
+    float n = 0.75 * vnoise(p / 34.0 + 3.7) + 0.25 * vnoise(p / 11.0 + 9.2);
+    return clamp(0.5 + 1.7 * (n - 0.5), 0.0, 1.0);
   }
   #ifdef LOOK_TARMAC
-  // (the look work) Tarmac from the packed ground array. Its grain is the fine set; each laid section has an
-  // age, and the old ones take the cracked, greyer set, laid on a hexagon lattice of offsets so no crack repeats,
-  // its border following the stones' relief; over both lies tone at the scale of a car and of a
+  // (the look work) Tarmac from the packed ground array. Its grain is the fine set; its age drifts over tens of
+  // metres, and where it is old it takes the cracked, greyer set, laid on a hexagon lattice of offsets so no crack
+  // repeats, its border following the stones' relief; over both lies tone at the scale of a car and of a
   // junction, read from the cracked set laid large. Colour is the binder's, from the palette: the pictures give
   // only the variation round their own means.
   vec3 asphalt(vec2 xz, float px, out float rough, out vec2 tilt) {
-    vec3 sec = roadSection(xz);
+    float age = roadAge(xz);
     float big = vnoise(xz * 0.035), mid = vnoise(xz * 0.21);
     vec2 uf = R1 * xz / 2.05, uk = R2 * xz / 3.0 + 0.31;
     // (the fine set is grain with its broad patches levelled, so it is laid plainly; the cracked set draws lines
@@ -64,12 +59,12 @@ export const ASPHALT_GLSL = /* glsl */ `
     vec3 binder = vec3(uRoadA.x) * mix(vec3(1.0), vec3(0.88, 1.0, 1.16), uRoadA.y);
     f.color = lookTint(f.color, vec3(0.0849, 0.0575, 0.0404), binder * 1.06, 0.0);
     k.color = lookTint(k.color, vec3(0.1121, 0.1102, 0.098), binder * 1.49 * vec3(1.03, 1.0, 0.95), 0.4);
-    float old = smoothstep(0.45, 0.8, sec.x + 0.25 * (mid - 0.5));
+    float old = smoothstep(0.45, 0.8, age + 0.25 * (mid - 0.5));
     LookSample t = lookBlend(f, k, old * 0.9, 0.25);
     vec3 c = t.color * mix(1.0, t.aux, 0.6);
     // weathering a stride to a car across: the cracked set laid eleven metres wide, as tone only
     float wide = lum3(texture(uGroundC, vec3(vec2(xz.y, xz.x) / 11.0, 2.0)).rgb) / 0.11;
-    c *= mix(1.0, clamp(wide, 0.6, 1.5), 0.55) * (1.0 + uRoadB.z * (sec.x - 0.5) * 2.0) * (0.9 + 0.2 * big);
+    c *= mix(1.0, clamp(wide, 0.6, 1.5), 0.55) * (1.0 + uRoadB.z * (age - 0.5) * 2.0) * (0.9 + 0.2 * big);
     float polish = smoothstep(0.45, 0.8, vnoise(xz * 0.4 + 9.0));
     rough = clamp(t.rough + 0.08 - uRoadB.w * polish, 0.3, 1.0);
     tilt = t.normal.xy / max(t.normal.z, 0.3) * uRoadA.z * 1.6;
@@ -87,11 +82,11 @@ export const ASPHALT_GLSL = /* glsl */ `
     vec3 arm = mix(texture2D(uFineA, u1).xyz, texture2D(uFineA, u2).xyz, w);
     vec3 n1 = texture2D(uFineN, u1).xyz * 2.0 - 1.0, n2 = texture2D(uFineN, u2).xyz * 2.0 - 1.0;
     tilt = mix(vec2(0.8, 0.6) * n1.x + vec2(0.6, -0.8) * n1.y, vec2(0.28, -0.96) * n2.x + vec2(-0.96, -0.28) * n2.y, w) * uRoadA.z;
-    vec3 sec = roadSection(xz);
+    float age = roadAge(xz);
     // the binder: dark blue-grey, never brown
     vec3 c = vec3(uRoadA.x) * mix(vec3(1.0), vec3(0.88, 1.0, 1.16), uRoadA.y);
     c *= pow(clamp(pl, 0.45, 1.7), uRoadB.x) * mix(1.0, arm.r, 0.5);
-    c *= (1.0 + uRoadB.z * (sec.x - 0.5) * 2.0) * (0.88 + 0.2 * big + 0.1 * (mid - 0.5) + 0.06 * (blot - 0.5));
+    c *= (1.0 + uRoadB.z * (age - 0.5) * 2.0) * (0.88 + 0.2 * big + 0.1 * (mid - 0.5) + 0.06 * (blot - 0.5));
     // weathering at the scale of a hand to a stride: the photographed worn tarmac, large, as tone only, and a mottle
     float pw = lum3(texture2D(uAsph, vec2(p2.y, p1.x) * 0.61).rgb) / (lum3(textureLod(uAsph, vec2(0.5), 10.0).rgb) + 1e-3);
     c *= mix(1.0, clamp(pw, 0.55, 1.6), uRoadB.x * 0.6) * (0.9 + 0.2 * fnoise(R2 * xz * 4.3));
@@ -100,9 +95,9 @@ export const ASPHALT_GLSL = /* glsl */ `
     float chips = fnoise(R1 * xz * 67.0) * fnoise(R2 * xz * 119.0 + 3.0);
     float chip = smoothstep(0.34, 0.6, chips) * close * uRoadB.y;
     c = mix(c, vec3(0.2, 0.2, 0.195) * (0.6 + 0.8 * fnoise(xz * 41.0)), chip);
-    // older sections are greyer and rougher; traffic polishes the binder in broad patches
+    // older tarmac is greyer and rougher; traffic polishes the binder in broad patches
     float polish = smoothstep(0.45, 0.8, vnoise(xz * 0.4 + 9.0));
-    rough = mix(uRoadA.w - 0.16, uRoadA.w + 0.08, arm.g) - uRoadB.w * polish + 0.05 * (sec.x - 0.5);
+    rough = mix(uRoadA.w - 0.16, uRoadA.w + 0.08, arm.g) - uRoadB.w * polish + 0.05 * (age - 0.5);
     return c;
   }
   #endif
@@ -110,28 +105,48 @@ export const ASPHALT_GLSL = /* glsl */ `
 
 /** Stone and concrete that only the redesign has: masselli, and the plain paved ground. Needs the same helpers as ASPHALT_GLSL. */
 const PAVING_GLSL = /* glsl */ `
+  // Ground laid a piece at a time: the nearest of a lattice of points jittered within cells 'size' across (cell
+  // hashes on the wrapped lattice, exact a kilometre out). xy: the piece's cell, z: metres to its edge with the next
+  vec3 pieceOf(vec2 xz, float size) {
+    vec2 g = floor(xz / size), id = g;
+    float d1 = 1e9, d2 = 1e9;
+    for (int i = -1; i <= 1; i++) for (int j = -1; j <= 1; j++) {
+      vec2 c = g + vec2(float(i), float(j));
+      float d = length(xz - (c + 0.15 + 0.7 * vec2(fh(c), fh(c + 37.0))) * size);
+      if (d < d1) { d2 = d1; d1 = d; id = c; } else if (d < d2) d2 = d;
+    }
+    return vec3(id, (d2 - d1) * 0.5);
+  }
+  // Concrete is poured a yard at a time, not as one grid over the city: pours about 30 m across, each cast in bays of
+  // its own size (2, 2.5, 3 or 4 m) laid from its own origin, nearly one in three in a single piece, each of its own
+  // age; the edge between two pours is a joint too. Returns the shade the bays and joints give the colour.
+  float pours(vec2 xz, float px) {
+    vec3 pc = pieceOf(xz, 30.0);
+    vec2 id = pc.xy;
+    float far = 1.0 - smoothstep(0.03, 0.12, px);
+    float edge = (1.0 - smoothstep(0.012, 0.02 + px, pc.z)) * far;
+    float k = floor(fh(id + 7.0) * 4.0), size = k < 0.5 ? 2.0 : k < 1.5 ? 2.5 : k < 2.5 ? 3.0 : 4.0;
+    float o = fh(id + 97.0);
+    vec2 q = xz / size + vec2(o, o * 0.37);
+    vec2 f = abs(fract(q) - 0.5);
+    float joint = (1.0 - smoothstep(0.008, 0.012 + px, (0.5 - max(f.x, f.y)) * size)) * far;
+    float whole = step(fh(id + 131.0), 0.3);
+    float age = 0.92 + 0.16 * fh(id + 11.0);
+    return age * mix((0.94 + 0.12 * fh(floor(q) + id * 17.0)) * (1.0 - 0.4 * joint), 1.0, whole) * (1.0 - 0.35 * edge);
+  }
   vec3 yard(vec2 xz, float px, float big, float mid, float bays) {
     #ifdef LOOK_PAVING
     // (the look work) poured concrete from the packed array on the hexagon lattice, cast in bays, stained
     LookSample y = lookHex(uGroundC, uGroundN, vec2(xz.y, xz.x) / 2.1, 5.0, 4.0);
     vec3 cy = lookTint(y.color, vec3(0.1036, 0.1036, 0.0876), vec3(0.15, 0.148, 0.14), 0.3) * mix(1.0, y.aux, 0.6) * (0.82 + 0.3 * big + 0.14 * (mid - 0.5));
-    vec2 bayL = xz / 3.0;
-    vec2 fL = abs(fract(bayL) - 0.5);
-    float jdL = (0.5 - max(fL.x, fL.y)) * 3.0;
-    float jointL = (1.0 - smoothstep(0.008, 0.012 + px, jdL)) * (1.0 - smoothstep(0.03, 0.12, px));
-    cy *= mix(1.0, (0.86 + 0.28 * h21(floor(bayL))) * (1.0 - 0.5 * jointL), bays);
+    cy *= mix(1.0, pours(xz, px), bays);
     cy *= 1.0 - 0.22 * smoothstep(0.55, 0.8, vnoise(xz * 0.31 + 17.0));
     return cy;
     #else
     vec2 u1 = vec2(xz.y, xz.x) / 2.3;
     float gl = lum3(texture2D(uFine, u1).rgb) / (lum3(textureLod(uFine, vec2(0.5), 10.0).rgb) + 1e-3);
     vec3 c = vec3(0.118, 0.118, 0.116) * clamp(gl, 0.5, 1.6) * (0.8 + 0.3 * big + 0.16 * (mid - 0.5));
-    // cast in bays three metres square, a dark joint between them, each bay its own age
-    vec2 bay = xz / 3.0;
-    vec2 f = abs(fract(bay) - 0.5);
-    float jd = (0.5 - max(f.x, f.y)) * 3.0;
-    float joint = (1.0 - smoothstep(0.008, 0.012 + px, jd)) * (1.0 - smoothstep(0.03, 0.12, px));
-    c *= mix(1.0, (0.86 + 0.28 * h21(floor(bay))) * (1.0 - 0.5 * joint), bays);
+    c *= mix(1.0, pours(xz, px), bays);
     // stains that have run and dried
     c *= 1.0 - 0.22 * smoothstep(0.55, 0.8, vnoise(xz * 0.31 + 17.0));
     return c;
@@ -222,7 +237,7 @@ export function streetMaterial(time: { value: number }, tile: { value: THREE.Vec
         float lum = dot(c, vec3(0.3, 0.59, 0.11));
         if (sid == 1.0) {
           #ifdef PHOTO
-          // the roadway: dark blue-grey tarmac with fine aggregate, laid in sections (what runs along the street,
+          // the roadway: dark blue-grey tarmac with fine aggregate, newer and older by turns (what runs along the street,
           // wheel tracks, trenches, sealed cracks and the paint, is the street-aligned layer's: roadLayer.ts)
           c = asphalt(vXZ, px, gRough, gTilt);
           #else
@@ -306,11 +321,21 @@ export function streetMaterial(time: { value: number }, tile: { value: THREE.Vec
             #ifdef LOOK_PAVING
             // (the look work) squares and flat paving: long granite slabs from the packed array, a worn mid-grey
             // (the picture's own slabs are near white and far apart in tone: both are held down), with the staining of the yard concrete laid wide over them
-            LookSample sl = lookOne(uGroundC, uGroundN, vec2(vXZ.x, -vXZ.y) / 2.4, 8.0);
+            // A square is paved in fields about 18 m across, each with the slabs laid from its own origin, a quarter
+            // turn in about half of them, and its own wear: the photograph's 2.4 m repeat never runs on over a piazza
+            vec3 fld = pieceOf(vXZ, 18.0);
+            float turnF = step(0.5, fh(fld.xy + 13.0));
+            vec2 fuv = vec2(vXZ.x, -vXZ.y) / 2.4;
+            fuv = mix(fuv, vec2(fuv.y, -fuv.x), turnF) + vec2(fh(fld.xy + 31.0), fh(fld.xy + 47.0)) * 7.0;
+            LookSample sl = lookOne(uGroundC, uGroundN, fuv, 8.0);
             float wideS = lum3(texture(uGroundC, vec3(vec2(vXZ.y, vXZ.x) / 13.0, 5.0)).rgb) / 0.1;
-            c = mix(vec3(0.21, 0.207, 0.198), lookTint(sl.color, vec3(0.3607, 0.3368, 0.2779), vec3(0.21, 0.207, 0.198), 0.2), 0.6) * mix(1.0, sl.aux, 0.7) * (0.84 + 0.3 * mid) * mix(1.0, clamp(wideS, 0.6, 1.4), 0.5);
+            float fieldEdge = (1.0 - smoothstep(0.015, 0.025 + px, fld.z)) * close;
+            c = mix(vec3(0.21, 0.207, 0.198), lookTint(sl.color, vec3(0.3607, 0.3368, 0.2779), vec3(0.21, 0.207, 0.198), 0.2), 0.6) * mix(1.0, sl.aux, 0.7) * (0.84 + 0.3 * mid) * mix(1.0, clamp(wideS, 0.6, 1.4), 0.5)
+              * (0.92 + 0.16 * fh(fld.xy + 61.0)) * (1.0 - 0.4 * fieldEdge);
             gRough = clamp(sl.rough + 0.2, 0.3, 1.0);
-            gTilt = vec2(sl.normal.x, -sl.normal.y) / max(sl.normal.z, 0.3);
+            // (the slabs' relief turned back with them)
+            vec2 sn = mix(vec2(sl.normal.x, -sl.normal.y), vec2(-sl.normal.y, -sl.normal.x), turnF);
+            gTilt = sn / max(sl.normal.z, 0.3);
             #else
             // squares and flat paving: grey granite slabs, weathered, each its own tone, dark joints
             vec2 u1 = vec2(vXZ.x, -vXZ.y) / 2.9;

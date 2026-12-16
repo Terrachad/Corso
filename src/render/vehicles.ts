@@ -559,8 +559,26 @@ function modelledHero(color: number) {
   root.userData.wheels = wheels;
   root.userData.wheelR = 0.345;
   root.userData.paint = paint ?? heroPaint;
+  // the body (not the wheels) on a pivot about its roll axis, a little above the ground: it pitches and rolls on
+  // its springs (poseBody)
+  const pivot = new THREE.Group(), inner = new THREE.Group();
+  pivot.name = 'hero_body_pivot'; pivot.position.y = BODY_AXIS; inner.position.y = -BODY_AXIS;
+  for (const o of [...root.children]) if (!wheels.includes(o)) inner.add(o);
+  pivot.add(inner);
+  root.add(pivot);
+  root.userData.body = pivot;
   void color;
   return root as unknown as THREE.Mesh;
+}
+/** the height of the hero's roll and pitch axis (m) */
+const BODY_AXIS = 0.42;
+
+/** Pitches (+ nose up), rolls (+ roof to the right) and lifts (m) the hero's body on its wheels. */
+export function poseBody(hero: THREE.Object3D, pitch: number, roll: number, heave: number) {
+  const b = hero.userData.body as THREE.Object3D | undefined;
+  if (!b) return;
+  b.rotation.set(roll, 0, pitch);
+  b.position.y = BODY_AXIS + heave;
 }
 
 export function heroMesh(color: number) {

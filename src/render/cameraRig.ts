@@ -45,6 +45,15 @@ export class CameraRig {
   private clearVel = new THREE.Vector3();
   private clearAsk = new THREE.Vector3();
   private clearCar = new THREE.Vector3();
+  /**
+   * Drive: the camera of a driving game. It rides right behind the car (no lag in where it is), turns after it with
+   * a little lag on the yaw, stands a little further back and widens its lens a little as the speed grows, and is
+   * never swimmy. A drag still swings it round the car; it comes back behind a moment after.
+   */
+  chase = false;
+  private chaseVel = 0;
+  private chaseSpeed = 0;
+  private lens = 0;
 
   constructor(readonly camera: THREE.PerspectiveCamera, readonly el: HTMLElement) {
     el.addEventListener('pointerdown', this.down);
@@ -141,12 +150,18 @@ export class CameraRig {
     this.goalDist = THREE.MathUtils.clamp(this.goalDist * k, 9, 4200);
   };
 
-  /** focus: the car being followed (x, z, heading). */
-  update(dt: number, fx: number, fz: number, heading: number) {
+  /** focus: the car being followed (x, z, heading, and its speed for the chase camera, m/s). */
+  update(dt: number, fx: number, fz: number, heading: number, speed = 0) {
     // (time does not run backwards: with a negative step every ease below overshoots without bound)
     if (!(dt > 0)) dt = 0;
     this.userIdle += dt;
-    if (this.following) {
+    const chase = this.chase && this.following && this.goalDist < 60;
+    this.lens ||= this.camera.fov;
+    this.chaseSpeed += ((chase ? Math.abs(speed) : 0) - this.chaseSpeed) * (1 - Math.exp(-dt * 2.5));
+    if (chase) {
+      this.goalTarget.set(fx, 0, fz);
+      if (this.userIdle > 1.2) this.goalAz = heading;
+    } else if (this.following) {
       this.goalTarget.set(fx, 0, fz);
       // drift behind the car when the user isn't steering the view and we're close in
       if (this.userIdle > 2.5 && this.goalDist < 320 && this.distance < 360) {
@@ -163,21 +178,33 @@ export class CameraRig {
 
     const ease = (rate: number) => 1 - Math.exp(-rate * dt);
     const k = this.ease / 6;
-    this.target.lerp(this.goalTarget, ease((this.following ? 9 : 10) * Math.max(k, 0.6)));
+    // (the chase: on the car once it has come in close, so it never trails behind it)
+    if (chase && this.target.distanceToSquared(this.goalTarget) < 4) this.target.copy(this.goalTarget);
+    else this.target.lerp(this.goalTarget, ease((chase ? 14 : this.following ? 9 : 10) * Math.max(k, 0.6)));
     let dAz = this.goalAz - this.azimuth;
     while (dAz > Math.PI) { dAz -= 2 * Math.PI; this.goalAz -= 2 * Math.PI; }
     while (dAz < -Math.PI) { dAz += 2 * Math.PI; this.goalAz += 2 * Math.PI; }
-    this.azimuth += dAz * ease(7 * k);
+    if (chase) {
+      // (critically damped, about a fifth of a second behind the car's heading)
+      const om = 6, x = om * dt, e = 1 / (1 + x + 0.48 * x * x + 0.235 * x * x * x);
+      const change = -dAz, temp = (this.chaseVel + om * change) * dt;
+      this.chaseVel = (this.chaseVel - om * temp) * e;
+      this.azimuth = this.goalAz + (change + temp) * e;
+    } else { this.chaseVel = 0; this.azimuth += dAz * ease(7 * k); }
     this.polar += (this.goalPolar - this.polar) * ease(6 * k);
     this.distance *= Math.pow(this.goalDist / this.distance, ease(6 * k));
+    // (a little further back and a little wider with speed: 50 km/h adds a tenth and two degrees)
+    const s = this.chaseSpeed, dist = this.distance * (1 + Math.min(0.4, s * 0.0075));
+    const fov = this.lens + Math.min(6, s * 0.14);
+    if (Math.abs(this.camera.fov - fov) > 0.02) { this.camera.fov = fov; this.camera.updateProjectionMatrix(); }
 
     // camera sits opposite the look direction
     const sp = Math.sin(this.polar);
-    const lookY = Math.min(1.2 + this.distance * 0.02, 6);
+    const lookY = Math.min(1.2 + dist * 0.02, 6);
     this.camera.position.set(
-      this.target.x - Math.cos(this.azimuth) * sp * this.distance,
-      Math.cos(this.polar) * this.distance + lookY + this.raise,
-      this.target.z - Math.sin(this.azimuth) * sp * this.distance,
+      this.target.x - Math.cos(this.azimuth) * sp * dist,
+      Math.cos(this.polar) * dist + lookY + this.raise,
+      this.target.z - Math.sin(this.azimuth) * sp * dist,
     );
     // (out of the houses: a critically damped spring toward what the walls ask, so the camera's own speed never
     // jumps; in within about half a second, back out over about one)

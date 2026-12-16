@@ -16,6 +16,8 @@ export const ON_STREET = 1, ON_DECK = 2, ON_BOTH = 3;
 
 const RES = 0.5;
 const EG = 4;
+/** SEAMS=0: the street's and the tunnels' surfaces rasterised as drawn, their seams left open (see closeSeams) */
+const SEAMS = (globalThis as any).process?.env?.SEAMS !== '0';
 
 export class Surface {
   private bits: Uint32Array;
@@ -55,6 +57,8 @@ export class Surface {
 
     this.rasterise(asphalt);
     if (asphalt.under && asphalt.under.rings.length) {
+      // (the street's own cells, for the seams below)
+      const street = SEAMS ? this.bits.slice() : null;
       this.rasterise(asphalt.under);
       // the same polygons alone, for isUnder
       const all = this.bits;
@@ -62,6 +66,7 @@ export class Surface {
       this.rasterise(asphalt.under);
       this.underBits = this.bits;
       this.bits = all;
+      if (street) this.closeSeams(street, this.underBits);
     }
     this.buildEdges(asphalt.under ? { coords: asphalt.coords.concat(asphalt.under.coords), rings: asphalt.rings.concat(shiftRings(asphalt.under.rings, asphalt.coords.length / 2)) } : asphalt);
     if (asphalt.deck && asphalt.deck.rings.length) {
@@ -119,6 +124,47 @@ export class Surface {
     const i = r * this.w + c;
     return (this.underBits[i >>> 5] & (1 << (i & 31))) !== 0;
   }
+
+  /**
+   * The seams between the street's asphalt and the tunnels' and passages' surface. The two are separate polygons,
+   * meant to meet along one edge (a passage is cut at the house's margin, the street's asphalt from it), but each is
+   * packed on its own and they come apart by up to a few tenths of a metre; a cell whose centre falls in that sliver
+   * read as off the road, and a car passing it was scored a crash (the mouth of the Porta Nuova tunnel under Passeggiata
+   * Luigi Veronelli, the passage of Corso Giuseppe Garibaldi). A cell on neither, with a street cell on one side and a
+   * tunnel or passage cell on the other (across it, straight or diagonally), is road, and the tunnel's or passage's.
+   * SEAMS=0: as before.
+   */
+  private closeSeams(street: Uint32Array, under: Uint32Array) {
+    const w = this.w, h = this.h, bit = (B: Uint32Array, i: number) => (B[i >>> 5] & (1 << (i & 31))) !== 0;
+    const fill: number[] = [];
+    const at = (B: Uint32Array, c: number, r: number) => r >= 0 && c >= 0 && r < h && c < w && bit(B, r * w + c);
+    // (the street on one side of the cell and the tunnel or passage on the other: a crack along their edge, not a
+    // corner where the two meet at an angle, which can lie in a house's corner)
+    const between = (c: number, r: number) => {
+      for (const [dc, dr] of [[1, 0], [0, 1], [1, 1], [1, -1]]) {
+        if ((at(street, c - dc, r - dr) && at(under, c + dc, r + dr)) || (at(under, c - dc, r - dr) && at(street, c + dc, r + dr))) return true;
+      }
+      return false;
+    };
+    for (let k = 0; k < under.length; k++) {
+      if (!under[k]) continue;
+      for (let b = 0; b < 32; b++) {
+        if (!(under[k] & (1 << b))) continue;
+        const i = k * 32 + b, c = i % w, r = (i - c) / w;
+        for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) {
+          const rr = r + dr, cc = c + dc;
+          if (rr < 0 || cc < 0 || rr >= h || cc >= w) continue;
+          const j = rr * w + cc;
+          if (!bit(this.bits, j) && between(cc, rr)) fill.push(j);
+        }
+      }
+    }
+    // (road, and the tunnel's or passage's own: the polygon that was meant to reach the street's edge)
+    for (const j of fill) { this.bits[j >>> 5] |= 1 << (j & 31); under[j >>> 5] |= 1 << (j & 31); }
+    this.seamCells = fill.length;
+  }
+  /** how many seam cells closeSeams filled (audits) */
+  seamCells = 0;
 
   private rasterise(asphalt: PolySet) {
     const C = asphalt.coords;

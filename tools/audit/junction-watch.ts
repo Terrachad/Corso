@@ -10,7 +10,8 @@
 //   - the cars standing 30 s or more, by what holds them (light, tram, ring, a car that waits on something else);
 //   - the longest a car stood at its stop line held by it without a break (a red light's wait, redMax).
 //   npx tsx tools/audit/junction-watch.ts <spot|x,y> [minutes] [seeds]    spots: biancamano, ancona
-//   env: R=60 (m), SHOW=1 prints each ring of 20 s or more once
+//   env: R=60 (m), SHOW=1 prints each ring of 20 s or more once; ROOTS=1 prints, per seed, what the cars standing 120 s
+//   or more stand for in the end (their waits followed to a ring, a light, a tram, a car held by no one), in car-seconds
 import { readFileSync } from 'node:fs';
 import { setPriority, constants } from 'node:os';
 import { World, STEP } from '../../src/sim/world';
@@ -55,7 +56,41 @@ for (const seed of SEEDS) {
   const rings = new Map(), inRing = new Map();
   let carT = 0, s30 = 0, s60 = 0, s120 = 0, ringMax = 0, tramT = 0, redMax = 0;
   const atLineFor = new Map();
-  const tramStand = {}, carStand = {};
+  const tramStand = {}, carStand = {}, roots = {}, shownRoots = new Set();
+  // (ROOTS=1) where the waits of a car end: a ring, or the last car or tram and why it stands (rounded place)
+  const rootOf = (c) => {
+    const seen = new Map();
+    let x = c.id;
+    for (let n = 0; n < 80 && x; n++) {
+      const key = tramOf(x);
+      if (seen.has(key)) {
+        const loop = [...seen.keys()].slice(seen.get(key));
+        const cars = loop.filter((m) => m >= 1_000_000 && m < PARKED_IDS).map((m) => byId.get(m));
+        const mx = cars.reduce((a, o) => a + o.x, 0) / Math.max(1, cars.length), my = cars.reduce((a, o) => a + o.y, 0) / Math.max(1, cars.length);
+        // (SHOW=1: each such ring once, as the rings near the junction are)
+        const id = [...loop].sort((a, b) => a - b).join(',');
+        if (process.env.SHOW === '1' && !shownRoots.has(id)) {
+          shownRoots.add(id);
+          console.log(JSON.stringify({ seed, t: r1(w.time), rootRing: loop.map((m) => m >= TRAM_IDS ? (() => { const t = tr.trams[Math.floor(m / 16) - 1_000_000]; return { tram: m, on: next(m), x: r1(t.bodies[0].x), y: r1(t.bodies[0].y), h: Math.round(t.bodies[0].h * 57.3), red: r1(Math.min(99, tr.lightAhead(t))) }; })() : (() => { const o = byId.get(m); return { car: m, x: r1(o.x), y: r1(o.y), h: Math.round(o.h * 57.3), stuck: r1(o.stuck), on: o.blocker, box: o.boxWait, soft: o.soft, line: o.atLine, room: r1(o.roomLeft), gap: r1(o.gap) }; })()) }));
+        }
+        return `ring${loop.some((m) => m >= TRAM_IDS) ? '+tram' : ''} @${Math.round(mx / 10) * 10},${Math.round(my / 10) * 10}`;
+      }
+      seen.set(key, n);
+      if (x >= TRAM_IDS) {
+        const t = tr.trams[Math.floor(x / 16) - 1_000_000];
+        const nx = next(x);
+        if (!nx) { const f = t.bodies[0]; return `tram ${t.dwell > 0 ? 'at a stop' : tr.lightAhead(t) < 3 ? 'at a red' : 'held'} @${Math.round(f.x / 10) * 10},${Math.round(f.y / 10) * 10}`; }
+        x = nx; continue;
+      }
+      if (x < 1_000_000) return 'network car';
+      if (x >= PARKED_IDS) return 'parked car';
+      const o = byId.get(x);
+      if (!o || !o.active) return 'gone';
+      if (!o.blocker) return `car ${o.atLine ? 'at its line' : o.car.v > 0.3 ? 'moving' : 'held (gap ' + Math.round(o.gap) + ')'} @${Math.round(o.x / 10) * 10},${Math.round(o.y / 10) * 10}`;
+      x = o.blocker;
+    }
+    return 'long chain';
+  };
   const steps = Math.round((MIN * 60) / STEP), every = Math.round(0.5 / STEP);
   for (let k = 0; k < steps; k++) {
     step();
@@ -97,7 +132,7 @@ for (const seed of SEEDS) {
       if (c.atLine && c.v < 0.3) { const a = (atLineFor.get(c.id) ?? 0) + dtS; atLineFor.set(c.id, a); if (a > redMax) redMax = a; } else atLineFor.delete(c.id);
       if (c.stuck >= 30) s30 += dtS;
       if (c.stuck >= 60) s60 += dtS;
-      if (c.stuck >= 120) s120 += dtS;
+      if (c.stuck >= 120) { s120 += dtS; if (process.env.ROOTS === '1') add(roots, rootOf(c), dtS); }
       if (c.stuck >= 30) {
         const b = c.blocker;
         const why = now.has(c.id) ? 'ring' : !b ? (c.atLine ? 'light' : 'nothing') : b >= TRAM_IDS ? 'tram' : b >= PARKED_IDS ? 'parked car' : b < 1_000_000 ? 'network car' : c.boxWait ? 'box' : 'a car';
@@ -131,6 +166,7 @@ for (const seed of SEEDS) {
   const R_ = [...rings.values()];
   const row = { seed, spot, min: MIN, carT: Math.round(carT), s30: r1((100 * s30) / carT), s60: r1((100 * s60) / carT), s120: r1((100 * s120) / carT), rings: R_.length, ringsTram: R_.filter((r) => r.tram).length, ringMax: r1(ringMax), ring30: R_.filter((r) => r.last - r.first >= 30).length, redMax: r1(redMax), tramT: Math.round(tramT), tramStand: Object.fromEntries(Object.entries(tramStand).map(([k, v]) => [k, Math.round(v)])), carStand: Object.fromEntries(Object.entries(carStand).map(([k, v]) => [k, Math.round(v)])) };
   console.log(JSON.stringify(row));
+  if (process.env.ROOTS === '1') console.log(JSON.stringify({ seed, roots: Object.fromEntries(Object.entries(roots).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([k, v]) => [k, Math.round(v)])) }));
   sum.redMax = Math.max(sum.redMax, redMax);
   sum.carT += carT; sum.s30 += s30; sum.s60 += s60; sum.s120 += s120; sum.rings += R_.length; sum.ringsTram += row.ringsTram; sum.ringMax = Math.max(sum.ringMax, ringMax); sum.ring30 += row.ring30; sum.tramT += tramT;
   for (const [k, v] of Object.entries(tramStand)) add(sum.tramStand, k, Math.round(v));

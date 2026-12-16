@@ -729,7 +729,7 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
   }
   /** ?rec=1 on the dev server: the car you drive logged frame by frame to review/drive-logs/ (never in a build) */
   const driveLog = import.meta.env.DEV && params.has('rec') ? new (await import('./dev/driveLog')).DriveLog() : null;
-  /** the next of the car's setups A, B, C (T in Drive; the panel reaches the rest) */
+  /** the next of the car's setups on T, D and C (the panel reaches the rest) */
   function nextPreset() {
     const i = (Math.max(0, world.manual.preset) + 1) % DRIVE_SETUPS;
     world.manual.setSpec(PRESETS[i], i);

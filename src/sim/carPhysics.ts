@@ -26,6 +26,8 @@ export interface CarSpec {
    *  kerbPush: the most a kerb's edge pushes the tyre back across it, per newton of load (its sidewall gives) */
   muF: number; muR: number; loadSens: number; slipPeak: number; anglePeak: number; anglePeakR: number; relaxX: number; relaxY: number;
   kerbPush: number;
+  /** the tyre curve's shape past its peak (Pacejka's C): 1.35 keeps 85 % sliding, 1.2 about 95 % */
+  tyreShape: number;
   /** engine: torque curve (Nm, every 1000 rpm from 0), idle, redline, rev limit (rpm), inertia (kg m2) */
   torque: number[]; idle: number; redline: number; limiter: number; engineI: number;
   /** the engine's drag off the gas at the redline (Nm): its braking through the gears */
@@ -48,6 +50,9 @@ export interface CarSpec {
   /** keys and the touch pad: turning in, a held key stops adding lock once the front tyres' slip reaches this share
    *  of their peak (1: where they grip best); 0: it turns on to the lock. An analogue stick is never held back */
   feel: number;
+  /** keys: the front's slip read toward the held key (its grip that way), with the hands never let run free; false:
+   *  either way, and free against the car's rotation */
+  feelSigned: boolean;
   /** air drag area (m2), rolling resistance */
   cda: number; rolling: number;
   /** aids (off unless named): ABS, traction control, a stability aid, the lock narrowing with speed */
@@ -71,14 +76,14 @@ const OUTLAW_A: CarSpec = {
   springF: 17000, springR: 26000, bumpF: 1500, bumpR: 1900, reboundF: 2300, reboundR: 2900,
   arbF: 5000, arbR: 3000, travelUp: 0.09, travelDown: 0.08,
   muF: 1.15, muR: 1.2, loadSens: 0.12, slipPeak: 0.1, anglePeak: 0.13, anglePeakR: 0.13, relaxX: 0.25, relaxY: 0.35,
-  kerbPush: 3,
+  kerbPush: 3, tyreShape: 1.35,
   torque: [70, 98, 112, 122, 128, 130, 126, 116, 100],
   idle: 900, redline: 6900, limiter: 7100, engineI: 0.12, engineBrake: 30,
   gears: [3.55, 2.24, 1.52, 1.16, 0.95], reverse: 3.4, final: 4.6, eff: 0.9, shiftTime: 0.18, upRpm: 6600, downRpm: 2300,
   lsd: 0,
   brakeF: 600, brakeR: 420, handbrake: 1400,
   lock: 0.6, rackSpeed: 1.8, casterTrail: 0.05, tyreTrail: 0.045, centring: 120,
-  feel: 1, feelWind: 1, keyGas: 0, keyBrake: 0, keyCentre: false, bodyLean: 2.5, bodyPitch: 2,
+  feel: 1, feelWind: 1, feelSigned: false, keyGas: 0, keyBrake: 0, keyCentre: false, bodyLean: 2.5, bodyPitch: 2,
   cda: 0.55, rolling: 0.014,
   abs: false, tcs: false, esc: false, speedLock: false,
 };
@@ -109,6 +114,28 @@ const OUTLAW_C: CarSpec = {
   engineBrake: 30, brakeF: 840, brakeR: 560, handbrake: 2200, rackSpeed: 3, feel: 1.2,
 };
 
+/**
+ * - D, C at a real Fiat 500's size: the drawn Outlaw scaled to 2.98 m long and 1.40 m across its flared arches
+ *   (0.8 along and up, 0.75 across), so a 1.78 m wheelbase, a 1.28 m track (the wheels stay in the flares) and
+ *   0.28 m wheels; the inertias, travel, trails and relaxation scaled with it, the final drive with the wheels (the
+ *   same speed for the revs), lowered (centre of mass 0.32 m), the anti-roll bars stiffened for the narrower track.
+ *   A short narrow car on a 1.78 m wheelbase turns twice as nervously: wider rear tyres (2.0, peaking at 3.2 deg)
+ *   against the front (1.6, 4.6 deg) keep the rear behind it, and tyres that keep about 95 % of their grip past the
+ *   peak let a slide build instead of snapping. A held key turns to the front's best grip toward it, from either
+ *   lock and in any slide. The body barely leans on its wheels (half a degree a g on top of the springs).
+ */
+const OUTLAW_D: CarSpec = {
+  ...OUTLAW_C, name: 'Outlaw \u00b7 D',
+  wheelbase: 1.78, trackF: 1.279, trackR: 1.288, radiusF: 0.27, radiusR: 0.278, frontX: 0.894,
+  size: [0.8, 0.8, 0.753], bodyL: 2.98, bodyW: 1.4, bodyX: -0.032, bodyLean: 0.5, bodyPitch: 1,
+  cgHeight: 0.32, izz: 440, ixx: 160, iyy: 500, tyreW: 0.16, wheelI: 0.5,
+  arbF: 9000, arbR: 5400, travelUp: 0.072, travelDown: 0.064,
+  muF: 1.6, muR: 2.0, anglePeak: 0.08, anglePeakR: 0.055, tyreShape: 1.2, relaxX: 0.12, relaxY: 0.1,
+  casterTrail: 0.04, tyreTrail: 0.036,
+  final: 3.68, brakeF: 800, brakeR: 520, handbrake: 1760,
+  feel: 1, feelSigned: true,
+};
+
 /** The car as Abarth built it in 1965: the 695 SS's 38 PS twin, four speeds, period street tyres; the drawn body. */
 const ABARTH: CarSpec = {
   ...OUTLAW_B, name: 'Abarth 695 (1965)',
@@ -123,9 +150,9 @@ const ABARTH: CarSpec = {
 /** The Outlaw with the street car's aids: ABS, traction control, a stability aid and a lock that narrows with speed. */
 const STREET: CarSpec = { ...OUTLAW_B, name: 'Outlaw, aids on', abs: true, tcs: true, esc: true, speedLock: true, brakeF: 680, brakeR: 380, rackSpeed: 1.6 };
 
-/** the setups; T cycles the first DRIVE_SETUPS (A, B, C), the panel reaches all */
-export const PRESETS: CarSpec[] = [OUTLAW_A, OUTLAW_B, OUTLAW_C, ABARTH, STREET];
-export const DRIVE_SETUPS = 3;
+/** the setups; T cycles the first DRIVE_SETUPS (D, C), the panel reaches all */
+export const PRESETS: CarSpec[] = [OUTLAW_D, OUTLAW_C, OUTLAW_A, OUTLAW_B, ABARTH, STREET];
+export const DRIVE_SETUPS = 2;
 
 /** what the driver does: steer -1..1 (+ turns the way h grows), gas and brake 0..1, the handbrake, and whether the
  *  wheel is held (keys and sticks hold it; hands off, the tyres turn it back) */
@@ -159,9 +186,9 @@ export class Wheel {
   cx = 0; cy = 0; cz = 0; vx = 0; vy = 0;
 }
 
-const curveB = Math.tan(Math.PI / 2 / 1.35);
-/** grip (share of the peak) at a normalised combined slip s (1 at the peak): Pacejka's shape, 85 % when sliding */
-const tyreCurve = (s: number) => Math.sin(1.35 * Math.atan(curveB * s));
+/** grip (share of the peak) at a normalised combined slip s (1 at the peak): Pacejka's shape c (1.35: 85 % when
+ *  sliding; nearer 1, a tyre that holds more of its grip past the peak) */
+const tyreCurve = (s: number, c: number, b: number) => Math.sin(c * Math.atan(b * s));
 
 export class Car {
   spec: CarSpec;
@@ -181,6 +208,8 @@ export class Car {
   readonly R = new Float64Array(9);
   /** the centre of mass above the drawn car's origin and behind it (m), in the car's frame */
   cgx = 0; cgz = 0;
+  /** the tyre curve's stiffness for its shape: the peak at a normalised slip of 1 */
+  private curveB = Math.tan(Math.PI / 2 / 1.35);
   /** last step's acceleration in the car's frame (m/s2), for the camera and the readouts */
   ax = 0; ay = 0; az = 0;
   /** a hit this step (m/s into what was hit), for the sound and the camera */
@@ -199,6 +228,7 @@ export class Car {
     const a = spec.wheelbase * spec.rearShare;
     // (the drawn car's origin sits on the ground between its axles' midpoint and its front: its front axle at frontX)
     this.cgx = spec.frontX - a; this.cgz = spec.cgHeight;
+    this.curveB = Math.tan(Math.PI / 2 / spec.tyreShape);
     const rest = (k: number, share: number) => (spec.mass * G * share) / 2 / k;
     const W = this.wheels;
     const set = (wh: Wheel, front: boolean, left: boolean) => {
@@ -476,7 +506,7 @@ export class Car {
         const sl = Math.hypot(sx, sy);
         const fz0 = (s.mass * G) / 4;
         const mu = (wh.front ? s.muF : s.muR) * clamp(1 - s.loadSens * (wh.load / fz0 - 1), 0.6, 1.15);
-        const F = mu * wh.load * tyreCurve(sl);
+        const F = mu * wh.load * tyreCurve(sl, s.tyreShape, this.curveB);
         const fx = sl > 1e-6 ? (F * sx) / sl : 0, fy = sl > 1e-6 ? (-F * sy) / sl : 0;
         wh.fx = fx; wh.fy = fy; wh.slip = sl; wh.slide = Math.max(0, sl - 1);
         this.push(fwx * fx + lwx * fy, fwy * fx + lwy * fy, 0, wh.cx, wh.cy, wh.cz);
@@ -576,7 +606,15 @@ export class Car {
       // ploughs. An analogue stick is the driver's own hands and stays raw. Only turning in, with the car's rotation
       // or from straight: against a slide the hands are free, as a driver's are catching one)
       if (dir !== this.feelDir) { this.feelDir = dir; this.feelSet = false; }
-      if (s.feel > 0 && inp.keys && Math.sign(step) === dir && Math.sign(this.steer) === dir && dir * this.yawRate > -0.05) {
+      if (s.feelSigned) {
+        // (the front's slip toward the key: the grip it gives that way. Coming back from the other lock, or catching a
+        // slide, the wheel runs until the front pulls its hardest that way, and no further: the hands of a driver
+        // who knows where the grip is, not a wheel wound to the lock at speed)
+        if (s.feel > 0 && inp.keys && Math.sign(step) === dir) {
+          const toward = Math.max(-dir * W[0].tanA, -dir * W[1].tanA) / Math.tan(s.anglePeak);
+          if (toward >= s.feel) { step = 0; this.feelSet = true; } else if (this.feelSet) step *= s.feelWind;
+        }
+      } else if (s.feel > 0 && inp.keys && Math.sign(step) === dir && Math.sign(this.steer) === dir && dir * this.yawRate > -0.05) {
         const front = Math.max(Math.abs(W[0].tanA), Math.abs(W[1].tanA)) / Math.tan(s.anglePeak);
         if (front >= s.feel) { step = 0; this.feelSet = true; }
         else if (this.feelSet) step *= s.feelWind;

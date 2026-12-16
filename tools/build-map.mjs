@@ -1081,6 +1081,7 @@ let roadwayPaths = offsetPaths(offsetPaths(unionPaths(buffered), KERB_RADIUS, tr
 // over the whole corridor, and stay on the street's ground, a track's width (TRAM_HALF each side of it), the two tracks
 // of a line as one.
 const TRAM_HALF = 140; // cm
+const narrowedGround = new Clipper.Paths(), giveBack = new Clipper.Paths();
 {
   const old = [];
   roads.forEach(([, , f, , ids], i) => { if (roadMeta[i].wasW && !(f & (32 | 2048))) old.push(...offsetPaths([ids.map((id) => ({ X: gNodes[id * 2] * CM, Y: gNodes[id * 2 + 1] * CM }))], (Math.max(roadMeta[i].wasW / 10, 4.4) / 2) * 100, false)); });
@@ -1092,6 +1093,13 @@ const TRAM_HALF = 140; // cm
     const tramGround = new Clipper.Paths();
     c.Execute(Clipper.ClipType.ctIntersection, tramGround, Clipper.PolyFillType.pftNonZero, Clipper.PolyFillType.pftNonZero);
     roadwayPaths = unionPaths([...roadwayPaths, ...tramGround]);
+  }
+  // (and the rest of a narrowed street's old ground, for the lanes' and the turns' band: see `giveBack`)
+  if (old.length) {
+    const c = new Clipper.Clipper();
+    c.AddPaths(unionPaths(old), Clipper.PolyType.ptSubject, true);
+    c.AddPaths(roadwayPaths, Clipper.PolyType.ptClip, true);
+    c.Execute(Clipper.ClipType.ctDifference, narrowedGround, Clipper.PolyFillType.pftNonZero, Clipper.PolyFillType.pftNonZero);
   }
 }
 const SIDEWALK = 260; // cm of pavement along every street
@@ -1167,7 +1175,9 @@ const layRoadway = (asphaltPaths, passagePaths, carved = []) => {
     const big = inter.filter((r) => Math.abs(Clipper.Clipper.Area(r)) > 260 * 1e4 || Clipper.Clipper.Area(r) < 0);
     for (const p of tiled(big)) surfaces.push({ kind, ...p });
   }
-  const sidewalk = tiled(carved.length ? unionPaths([...offsetPaths(asphaltPaths, SIDEWALK, true), ...carved]) : offsetPaths(asphaltPaths, SIDEWALK, true));
+  // (with the pavement carved into it, the band's outline is cleaned of points that lie on the line between their
+  // neighbours: drawn, such a point made a sliver of a triangle, its top a hair below level)
+  const sidewalk = tiled(carved.length ? Clipper.Clipper.CleanPolygons(unionPaths([...offsetPaths(asphaltPaths, SIDEWALK, true), ...carved]), 10) : offsetPaths(asphaltPaths, SIDEWALK, true));
   return { asphalt, under, surfaces, sidewalk };
 };
 // footways, pedestrian streets, park paths: one clean network the same way (no per-segment joins)
@@ -1432,20 +1442,62 @@ if (process.env.HOUSES !== '0') {
     const pts = (ids) => ids.map((id) => ({ X: gNodes[id * 2] * CM, Y: gNodes[id * 2 + 1] * CM }));
     const butt = (ids, d) => { const co = new Clipper.ClipperOffset(2, 20), o = new Clipper.Paths(); co.AddPath(pts(ids), Clipper.JoinType.jtRound, Clipper.EndType.etOpenButt); co.Execute(o, d); return o; };
     // (the carriageway a street's lanes need: its lane lines where the simulation draws them, both ways or kept right
-    // (src/sim/route.ts laneOffset), and a car's half width and LANE_ROOM beyond, the room a car driving its lane
-    // takes; every junction, as far as the widest street meeting there reaches and 3 m on, where the turns run; and
-    // the tram tracks, a tram's width and 0.5 m)
-    const LANE_ROOM = 1.0; // m
+    // (src/sim/route.ts laneOffset), and a car's half width and LANE_ROOM beyond; at a junction, the turns a car makes
+    // there, each the arcs its lane line may take round the corner, as the routes fit them (tangent to the two lanes,
+    // 6.5 m turning right and 10 m left at the widest), with TURN_ROOM either side, so the pavement runs to the corner
+    // and its kerb rounds it outside the turn; and the tram tracks, a tram's width and 0.5 m)
+    // (the room beside the body: how far the cars run off their lines, the reference driver's and the app's network
+    // on the sampled trips (simworld-drive.ts, |lateral|: 1 in 1,000 moving steps goes 1.1-1.2 m off on a straight and
+    // 1.55-1.6 m in a turn), and 0.1 m more)
+    const LANE_ROOM = Number(process.env.LANE_ROOM ?? 1.3), TURN_ROOM = Number(process.env.TURN_ROOM ?? 1.7); // m
     const laneOff = (w) => (w >= 5.5 ? Math.max(0, Math.min(w / 4, w / 2 - 1.6, 3.2)) : Math.max(0, Math.min(0.95, w / 2 - 1.3)));
-    const core = [], zones = new Map(), reach = new Map(), meets = new Map();
-    // (a junction: a node with three ways or more out of it)
-    const link = (a, b) => { if (!meets.has(a)) meets.set(a, new Set()); meets.get(a).add(b); };
-    for (const [, , , , ids] of roads) for (let k = 0; k + 1 < ids.length; k++) { link(ids[k], ids[k + 1]); link(ids[k + 1], ids[k]); }
+    const core = [], zones = new Map(), ways = new Map();
+    // (each node's ways out: toward which neighbour, and whether a car may leave or arrive by it, with the lane line's
+    // offsets: both ways, right of the line; one way, on the line or kept right, as the simulation keeps a divided
+    // road's carriageway or a street with tram tracks)
     roads.forEach(([, w, f, , ids]) => {
       if (f & (32 | 2048)) return;
-      for (const v of ids) if ((meets.get(v)?.size ?? 0) > 2) reach.set(v, Math.max(reach.get(v) ?? 0, Math.max(w / 10, 4.4) / 2 + 3));
+      const lo = laneOff(w / 10) * 10, offs = !(f & 3) ? [lo] : lo > 0 ? [0, lo] : [0]; // dm
+      for (let k = 0; k < ids.length; k++) for (const j of [k - 1, k + 1]) {
+        if (j < 0 || j >= ids.length) continue;
+        const ahead = j > k, leave = ahead ? !(f & 2) : !(f & 1), arrive = ahead ? !(f & 1) : !(f & 2);
+        if (!ways.has(ids[k])) ways.set(ids[k], []);
+        ways.get(ids[k]).push({ nb: ids[j], offs, leave, arrive });
+      }
     });
-    for (const [v, r] of reach) { const o = new Clipper.Paths(), co = new Clipper.ClipperOffset(2, 20); co.AddPath([{ X: gNodes[v * 2] * CM, Y: gNodes[v * 2 + 1] * CM }, { X: gNodes[v * 2] * CM + 1, Y: gNodes[v * 2 + 1] * CM }], Clipper.JoinType.jtRound, Clipper.EndType.etOpenRound); co.Execute(o, r * 100); core.push(...o); }
+    // (a turn's arc is fitted from the widest the corner allows down, so its widest, at the junction radius, and the
+    // fan between it and the corner of the two lane lines hold every arc a route may take there)
+    const turns = [], fans = [];
+    for (const [v, list] of ways) {
+      if (list.length < 3) continue;
+      const vx = gNodes[v * 2], vy = gNodes[v * 2 + 1];
+      for (const p of list) if (p.arrive) for (const q of list) {
+        if (q === p || !q.leave || q.nb === p.nb) continue;
+        let dix = vx - gNodes[p.nb * 2], diy = vy - gNodes[p.nb * 2 + 1], dox = gNodes[q.nb * 2] - vx, doy = gNodes[q.nb * 2 + 1] - vy;
+        const li = Math.hypot(dix, diy), lo = Math.hypot(dox, doy);
+        if (li < 1 || lo < 1) continue;
+        dix /= li; diy /= li; dox /= lo; doy /= lo;
+        const phi = Math.acos(Math.max(-1, Math.min(1, dix * dox + diy * doy)));
+        if (phi < 0.15 || phi > 2.7) continue;
+        const cr = dix * doy - diy * dox, side = cr > 0 ? 1 : -1;
+        const tan = Math.tan(phi / 2), R = side > 0 ? 65 : 100, T = R * tan;
+        for (const oi of p.offs) for (const oo of q.offs) {
+          // (the two lane lines, right of travel, and where they meet)
+          const ix = vx - diy * oi, iy = vy + dix * oi, ox = vx - doy * oo, oy = vy + dox * oo;
+          const t = ((ox - ix) * doy - (oy - iy) * dox) / cr, cx = ix + dix * t, cy = iy + diy * t;
+          const sx = cx - dix * T, sy = cy - diy * T, ex = cx + dox * T, ey = cy + doy * T;
+          const ccx = sx - diy * R * side, ccy = sy + dix * R * side, a0 = Math.atan2(sy - ccy, sx - ccx);
+          const arc = [];
+          for (let n = 0; n <= 8; n++) { const a = a0 + (phi * side * n) / 8; arc.push({ X: Math.round((ccx + Math.cos(a) * R) * CM), Y: Math.round((ccy + Math.sin(a) * R) * CM) }); }
+          turns.push([{ X: Math.round((sx - dix * 20) * CM), Y: Math.round((sy - diy * 20) * CM) }, ...arc, { X: Math.round((ex + dox * 20) * CM), Y: Math.round((ey + doy * 20) * CM) }]);
+          // (wound the way Clipper takes for an outer ring, or its offset would shrink it as a hole)
+          const fan = [...arc, { X: Math.round(cx * CM), Y: Math.round(cy * CM) }];
+          fans.push(Clipper.Clipper.Orientation(fan) ? fan : fan.reverse());
+        }
+      }
+    }
+    core.push(...offsetPaths(turns, (0.925 + TURN_ROOM) * 100, false), ...offsetPaths(fans, (0.925 + TURN_ROOM) * 100, true));
+    houseLog.turns = turns.length;
     roads.forEach(([, w, f, , ids], i) => {
       if (f & (32 | 2048)) return;
       const m = roadMeta[i];
@@ -1483,10 +1535,19 @@ if (process.env.HOUSES !== '0') {
     take.Execute(Clipper.ClipType.ctIntersection, carvedPaths, Clipper.PolyFillType.pftNonZero, Clipper.PolyFillType.pftNonZero);
     cut = unionPaths([...cut, ...opened]);
     houseLog.pavement = Math.round(areaP(carvedPaths));
+    // where the width rule narrowed a street (the lane cap, a divided road's carriageway), its old ground comes back
+    // within the band its lanes and turns need: the cars' misses, not the rule, set how much asphalt a corner keeps
+    if (narrowedGround.length) {
+      const g = new Clipper.Clipper();
+      g.AddPaths(narrowedGround, Clipper.PolyType.ptSubject, true);
+      g.AddPaths(unionPaths(core), Clipper.PolyType.ptClip, true);
+      g.Execute(Clipper.ClipType.ctIntersection, giveBack, Clipper.PolyFillType.pftNonZero, Clipper.PolyFillType.pftNonZero);
+      houseLog.givenBack = Math.round(areaP(giveBack));
+    }
   }
   {
     const c = new Clipper.Clipper();
-    c.AddPaths(roadwayPaths, Clipper.PolyType.ptSubject, true);
+    c.AddPaths(giveBack.length ? unionPaths([...roadwayPaths, ...giveBack]) : roadwayPaths, Clipper.PolyType.ptSubject, true);
     c.AddPaths(cut, Clipper.PolyType.ptClip, true);
     const out = new Clipper.Paths();
     c.Execute(Clipper.ClipType.ctDifference, out, Clipper.PolyFillType.pftNonZero, Clipper.PolyFillType.pftNonZero);

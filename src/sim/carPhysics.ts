@@ -53,6 +53,12 @@ export interface CarSpec {
   /** keys: the front's slip read toward the held key (its grip that way), with the hands never let run free; false:
    *  either way, and free against the car's rotation */
   feelSigned: boolean;
+  /** keys: seconds a held key takes to bring the hands to their full speed on the wheel, and the car's speed (m/s) at
+   *  which they turn it half as quickly as standing (0: off) */
+  keyRamp: number; keyRackV: number;
+  /** keys (signed): read the front's slip ahead from the wheel's angle as well as from the tyre (feelAhead); a key
+   *  just pressed stops at feelShort of the grip, moving out to feel over feelHold seconds held (0: feel at once) */
+  feelAhead: boolean; feelShort: number; feelHold: number;
   /** air drag area (m2), rolling resistance */
   cda: number; rolling: number;
   /** aids (off unless named): ABS, traction control, a stability aid, the lock narrowing with speed */
@@ -83,7 +89,7 @@ const OUTLAW_A: CarSpec = {
   lsd: 0,
   brakeF: 600, brakeR: 420, handbrake: 1400,
   lock: 0.6, rackSpeed: 1.8, casterTrail: 0.05, tyreTrail: 0.045, centring: 120,
-  feel: 1, feelWind: 1, feelSigned: false, keyGas: 0, keyBrake: 0, keyCentre: false, bodyLean: 2.5, bodyPitch: 2,
+  feel: 1, feelWind: 1, feelSigned: false, keyRamp: 0, keyRackV: 0, feelAhead: false, feelShort: 1, feelHold: 0, keyGas: 0, keyBrake: 0, keyCentre: false, bodyLean: 2.5, bodyPitch: 2,
   cda: 0.55, rolling: 0.014,
   abs: false, tcs: false, esc: false, speedLock: false,
 };
@@ -151,6 +157,20 @@ const OUTLAW_E: CarSpec = {
   feel: 1.2, feelSigned: true,
 };
 
+/**
+ * - F, E with a driver's hands on the keys and C's roll: at speed a tap is a small correction and a held key the full
+ *   turn. Over 40 km/h (fully by 70) the hands reach their full speed on the wheel only after 0.35 s held and turn it
+ *   half as quickly at 14 m/s; a key just pressed stops at 0.85 of the front's grip, read ahead from the wheel's angle
+ *   as well as from the tyre, the stop moving out to C's fifth past the grip over 0.8 s held. A 0.3 s tap at 80 to
+ *   160 km/h stays within the grip; a held key turns as C's does. Softer anti-roll bars and the drawn lean show a
+ *   lively little car's roll (about 4.8 deg at 1.43 g).
+ */
+const OUTLAW_F: CarSpec = {
+  ...OUTLAW_E, name: 'Outlaw \u00b7 F',
+  keyRamp: 0.35, keyRackV: 14, feelAhead: true, feelShort: 0.85, feelHold: 0.8,
+  arbF: 6000, arbR: 3600, bodyLean: 1.1, bodyPitch: 1,
+};
+
 /** The car as Abarth built it in 1965: the 695 SS's 38 PS twin, four speeds, period street tyres; the drawn body. */
 const ABARTH: CarSpec = {
   ...OUTLAW_B, name: 'Abarth 695 (1965)',
@@ -165,8 +185,8 @@ const ABARTH: CarSpec = {
 /** The Outlaw with the street car's aids: ABS, traction control, a stability aid and a lock that narrows with speed. */
 const STREET: CarSpec = { ...OUTLAW_B, name: 'Outlaw, aids on', abs: true, tcs: true, esc: true, speedLock: true, brakeF: 680, brakeR: 380, rackSpeed: 1.6 };
 
-/** the setups; T cycles the first DRIVE_SETUPS (E, C, D), the panel reaches all */
-export const PRESETS: CarSpec[] = [OUTLAW_E, OUTLAW_C, OUTLAW_D, OUTLAW_A, OUTLAW_B, ABARTH, STREET];
+/** the setups; T cycles the first DRIVE_SETUPS (F, C, E), the panel reaches all */
+export const PRESETS: CarSpec[] = [OUTLAW_F, OUTLAW_C, OUTLAW_E, OUTLAW_D, OUTLAW_A, OUTLAW_B, ABARTH, STREET];
 export const DRIVE_SETUPS = 3;
 
 /** what the driver does: steer -1..1 (+ turns the way h grows), gas and brake 0..1, the handbrake, and whether the
@@ -215,7 +235,7 @@ export class Car {
   readonly wheels = [new Wheel(), new Wheel(), new Wheel(), new Wheel()]; // FL, FR, RL, RR
   /** front road-wheel angle (rad) */
   steer = 0;
-  private gasK = 0; private brakeK = 0; private feelDir = 0; private feelSet = false;
+  private gasK = 0; private brakeK = 0; private feelDir = 0; private feelSet = false; private holdT = 0; private holdDir = 0;
   gear = 1; rpm = 900; throttle = 0; private shifting = 0; private held = 0; private clutch = 1;
   /** the engine's load (0..1, torque as a share of the curve), for the sound */
   load = 0;
@@ -615,7 +635,17 @@ export class Car {
     let lock = s.lock;
     // (an aid: the lock narrowing with speed to about where the front grip runs out)
     if (s.speedLock) lock = Math.min(lock, (s.wheelbase * s.muF * G) / Math.max(au * au, 1) + 0.08);
-    const rack = s.rackSpeed * dt;
+    // (keys, at speed: a key held, the hands move the wheel the more quickly the longer it is held (their full speed
+    // after keyRamp seconds), and less quickly the faster the car goes (half as quickly at keyRackV m/s): a tap is a
+    // small correction, a held key the full turn. In town, under 40 km/h, they turn at their full speed at once, and
+    // the change comes in by 70. Let go, they bring the wheel back at their full speed. An analogue stick is the
+    // driver's own hands and keeps the one speed)
+    if (inp.held && inp.keys && Math.sign(inp.steer) === this.holdDir) this.holdT += dt; else { this.holdT = 0; this.holdDir = Math.sign(inp.steer); }
+    const atSpeed = clamp((au - 11) / 8.5, 0, 1);
+    const shape = inp.held && inp.keys
+      ? 1 + ((s.keyRamp > 0 ? Math.min(1, (this.holdT + dt) / s.keyRamp) : 1) * (s.keyRackV > 0 ? s.keyRackV / (s.keyRackV + au) : 1) - 1) * atSpeed
+      : 1;
+    const rack = s.rackSpeed * dt * shape;
     // aligning torque about the kingpins: the side forces' trail (the pneumatic part fading past the peak), and the
     // kingpins' centring, which lifts the front as the wheels turn (rolling: standing, the tyres' scrub holds them).
     // The rack, damped, turns as that torque asks
@@ -641,8 +671,17 @@ export class Car {
         // slide, the wheel runs until the front pulls its hardest that way, and no further: the hands of a driver
         // who knows where the grip is, not a wheel wound to the lock at speed)
         if (s.feel > 0 && inp.keys && Math.sign(step) === dir) {
-          const toward = Math.max(-dir * W[0].tanA, -dir * W[1].tanA) / Math.tan(s.anglePeak);
-          if (toward >= s.feel) { step = 0; this.feelSet = true; } else if (this.feelSet) step *= s.feelWind;
+          let toward = Math.max(-dir * W[0].tanA, -dir * W[1].tanA) / Math.tan(s.anglePeak);
+          // (and, feelAhead, the slip the wheel's angle asks of the front as the car moves now: the tyre takes a moment
+          // to build its slip, so a quick wheel read by the tyre alone runs past the grip before the tyre says so)
+          if (s.feelAhead && au > 3) {
+            const a = s.wheelbase * s.rearShare, ask = this.steer - Math.atan2(this.lateral + a * this.yawRate, au);
+            toward = Math.max(toward, (dir * ask) / s.anglePeak);
+          }
+          // (a key just pressed stops at feelShort of the grip; held on, the stop moves out to feel over feelHold s:
+          // a tap corrects within the grip, a held key turns as hard as the setup asks)
+          const stop = s.feelHold > 0 ? s.feelShort + (s.feel - s.feelShort) * Math.min(1, this.holdT / s.feelHold) : s.feel;
+          if (toward >= stop) { step = 0; this.feelSet = true; } else if (this.feelSet) step *= s.feelWind;
         }
       } else if (s.feel > 0 && inp.keys && Math.sign(step) === dir && Math.sign(this.steer) === dir && dir * this.yawRate > -0.05) {
         const front = Math.max(Math.abs(W[0].tanA), Math.abs(W[1].tanA)) / Math.tan(s.anglePeak);

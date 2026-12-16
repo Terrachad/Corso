@@ -13,7 +13,7 @@
 //  3. Nothing stands where a car drives: the roadway raster is the drivable surface and everything that reads as
 //     roadway, and the lane lines the cars follow stay on it (checked lane by lane by the map checker).
 //  4. A house stands on ground, never on the carriageway: a kiosk the map's roadway was paved round (the asphalt keeps
-//     only a hole its own size there) is not drawn, and its hole is, as an island at a kerb's height (`pavedKiosks`).
+//     only a hole its own size there) stands on that hole drawn as an island at a kerb's height (`pavedKiosks`).
 import type { Raster } from './streetRules';
 import type { CityFile } from './data';
 import { signedArea, type Ring } from './geomUtil';
@@ -346,11 +346,11 @@ export const ISLAND_TOP = 0.16;
 const kioskCache = new WeakMap<object, Map<number, Ring>>();
 
 /**
- * Rule 4: the kiosks the roadway was paved round, by building, each with the hole the asphalt keeps for it (m). The
- * carriageways, buffered by widths measured facade to facade across a square and unioned, swallow the island a kiosk
- * stands on there: a greengrocer's on Piazzale Baiamonti stood on the junction's asphalt with the lanes 0.7 m from
- * its walls, no room for an island round it. A ground-standing house no taller than 4.5 m and under 70 m2, in a hole
- * of the asphalt at most 2.5 times its own area (eleven in the map: newsagents', a florist's, huts).
+ * Rule 4: the kiosks the roadway was paved round, by building, each with the hole the asphalt keeps for it (m), its
+ * island. The carriageways, buffered by widths measured facade to facade across a square and unioned, swallow the
+ * island a kiosk stands on there: a greengrocer's on Piazzale Baiamonti stood on the junction's asphalt with the lanes
+ * 0.7 m from its walls, no room for a wider island round it. A ground-standing house no taller than 4.5 m and under
+ * 70 m2, in a hole of the asphalt at most 2.5 times its own area (eleven in the map: newsagents', a florist's, huts).
  */
 export function pavedKiosks(f: CityFile): Map<number, Ring> {
   const hit = kioskCache.get(f);

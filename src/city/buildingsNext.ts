@@ -755,7 +755,7 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK): {
     const x0 = rings[0].x[0], z0 = rings[0].z[0];
     const hole = kiosks.get(bi);
     // (a station with a name carries its lettering in the relief, and nothing else)
-    if (!hole && !P.canopy && !P.spire && style !== 30 && (style !== 3 || (P.station === 1 && P.stationRow >= 0))) {
+    if (!P.canopy && !P.spire && style !== 30 && (style !== 3 || (P.station === 1 && P.stationRow >= 0))) {
       const ck = `${Math.floor(x0 / DETAIL_CELL)},${Math.floor(z0 / DETAIL_CELL)}`;
       let l = cellIndex.get(ck);
       if (!l) cellIndex.set(ck, (l = []));
@@ -791,8 +791,8 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK): {
     };
     const Z4 = [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]];
 
-    // a kiosk the roadway was paved round (src/city/placement.ts, rule 4) is not drawn; the hole the asphalt keeps for
-    // it is, as an island of the pavements' poured asphalt edged by the street's own kerb
+    // a kiosk the roadway was paved round (src/city/placement.ts, rule 4) stands on an island: the hole the asphalt
+    // keeps for it, drawn in the pavements' poured asphalt a centimetre over the street's own kerb round it
     if (hole) {
       const flat: number[] = [];
       for (let k = 0; k < hole.x.length; k++) flat.push(hole.x[k], hole.z[k]);
@@ -800,7 +800,6 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK): {
       for (let k = 0; k < hole.x.length; k++) v(hole.x[k], ISLAND_TOP, hole.z[k], 0, 1, 0, ISLAND_PAVE, hole.x[k], hole.z[k], 0, 22);
       pushUp(A.idx, tri, flat, base);
       tris += tri.length / 3;
-      continue;
     }
 
     const sem = P.sempione;

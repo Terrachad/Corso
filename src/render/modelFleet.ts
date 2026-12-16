@@ -301,7 +301,8 @@ export class ModelFleet {
     const box = this.boxes ? boxCar(car.far, car.glass) : null;
     if (box) { make(box, this.look(boxMaterial(), FLAT, false), model.flat, true, false, FLAT); this.boxed = true; }
     if (this.casters && this.shadows) {
-      model.caster = caster(car.far, this.room(CASTS));
+      // (where there is a box copy, the far copy's stand-in casts for the nearer levels' cars alone)
+      model.caster = caster(car.far, box ? this.room(NEAR) + this.room(MID) + this.room(FAR) : this.room(CASTS));
       if (box) model.flatCaster = caster(box, this.room(FLAT));
     }
     this.models.set(type, model);

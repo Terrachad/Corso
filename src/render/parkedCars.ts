@@ -26,7 +26,7 @@ const PLAIN_REACH = 170;
 const PLAIN_COS = Math.cos((55 * Math.PI) / 180);
 /** in a proof (CULL.proof) every car is drawn at full detail: then only this far, fading over the last 40 m */
 const PROOF_REACH = 150;
-/** the drive camera's shadow map covers the street ahead (stage.ts placeLights): a car further from the eye casts nothing.
+/** the street views' shadow map covers the street ahead (stage.ts placeLights): a car further from the eye casts nothing.
  *  A car out of sight casts only within SHADOW_ONLY of the eye: further off, a shadow from behind a house is a speck */
 const STREET_SHADOWS = 450, SHADOW_ONLY = 200;
 /** the side of a cell of the kerbside cars' grid, and of a block of 4 x 4 cells (m) */

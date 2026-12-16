@@ -47,7 +47,8 @@ const DRAWN = { wheelbase: 2.225, trackF: 1.698, trackR: 1.71, radiusF: 0.338, r
 
 /**
  * The car on screen: a wide-bodied Fiat 500 restomod ("Outlaw") with a rear-mounted 1.4 litre four of about 100 PS,
- * a five-speed box and 195 street tyres. 760 kg with its driver, 62 % on the rear wheels.
+ * a five-speed box and sticky 195 street tyres (about 1 g on its own). 760 kg with its driver, 62 % on the rear
+ * wheels; the roll stiffness split 5:3 front to rear, so it holds a line and still turns in on a lift.
  */
 const OUTLAW: CarSpec = {
   name: 'Outlaw',
@@ -55,14 +56,14 @@ const OUTLAW: CarSpec = {
   izz: 760, ixx: 260, iyy: 780,
   ...DRAWN, tyreW: 0.2, wheelI: 0.9,
   springF: 17000, springR: 26000, bumpF: 1500, bumpR: 1900, reboundF: 2300, reboundR: 2900,
-  arbF: 9000, arbR: 0, travelUp: 0.09, travelDown: 0.08,
-  muF: 0.9, muR: 0.94, loadSens: 0.12, slipPeak: 0.1, anglePeak: 0.13, anglePeakR: 0.13, relaxX: 0.25, relaxY: 0.45,
+  arbF: 5000, arbR: 3000, travelUp: 0.09, travelDown: 0.08,
+  muF: 1.15, muR: 1.2, loadSens: 0.12, slipPeak: 0.1, anglePeak: 0.13, anglePeakR: 0.13, relaxX: 0.25, relaxY: 0.35,
   torque: [70, 98, 112, 122, 128, 130, 126, 116, 100],
   idle: 900, redline: 6900, limiter: 7100, engineI: 0.12, engineBrake: 30,
   gears: [3.55, 2.24, 1.52, 1.16, 0.95], reverse: 3.4, final: 4.6, eff: 0.9, shiftTime: 0.18, upRpm: 6600, downRpm: 2300,
   lsd: 0,
-  brakeF: 500, brakeR: 350, handbrake: 1400,
-  lock: 0.6, rackSpeed: 1.15, casterTrail: 0.05, tyreTrail: 0.045, centring: 120, feel: 1,
+  brakeF: 600, brakeR: 420, handbrake: 1400,
+  lock: 0.6, rackSpeed: 1.8, casterTrail: 0.05, tyreTrail: 0.045, centring: 120, feel: 1,
   cda: 0.55, rolling: 0.014,
   abs: false, tcs: false, esc: false, speedLock: false,
 };

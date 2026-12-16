@@ -132,6 +132,8 @@ export class TrafficCar implements Body {
   stuck = 0;
   /** seconds in a row whose steps were undone: it would have driven into something (see Traffic.drive) */
   pressed = 0;
+  /** the body its last undone step would have driven into (0: none; see Traffic.drive and driveStep, UNDO_WAIT) */
+  undoBy = 0;
   /** the car we're waiting for (0 = none), and one we may ignore for a few seconds to break a mutual standoff */
   blocker = 0;
   /** why it is slow, for diagnostics: target speed and whether a stop line is what holds it */
@@ -238,6 +240,9 @@ const TRAM_BEHIND = ENV.TRAM_BEHIND !== '0';
 /** A/B switch (on in the app): MERGE_TRAM=0: a car entering a ring gives way to a tram standing at the merge that waits
  *  on it, as before 2026-12-16 (see driveStep, "rings") */
 const MERGE_TRAM = ENV.MERGE_TRAM !== '0';
+/** A/B switch (on in the app): UNDO_WAIT=0: a car whose every step into a body is undone waits on nothing it sees, as
+ *  before 2026-12-16 (see driveStep, "pressed against a body") */
+const UNDO_WAIT = ENV.UNDO_WAIT !== '0';
 /** how fast a car backs off to clear a tram's way (m/s), and how far at most (m) */
 const ROOM_PACE = 0.8, ROOM_MAX = 6;
 /** a car that backed out of a tram's way stands while any of the tram is this close (m). (At 9 m it drove back into
@@ -834,6 +839,7 @@ export class Traffic {
       if (after > 0 && after > carOverlap(x0, y0, h0, b) + 1e-4) undo = b.id;
     });
     c.pressed = undo ? c.pressed + dt : 0;
+    c.undoBy = undo;
     if (undo) {
       const kind = undo < 1_000_000 ? 'network car' : undo < PARKED_IDS ? 'car' : undo < TRAM_IDS ? 'parked' : 'tram';
       this.guarded[kind] = (this.guarded[kind] ?? 0) + 1;
@@ -982,6 +988,17 @@ export class Traffic {
         if (w.facing) { oncomingId = w.id; heroOncoming = leadIsHero; const dx = w.x - car.x, dy = w.y - car.y; oncomingSide = -dx * hy + dy * hx; }
         else { oncomingId = 0; heroOncoming = false; }
       }
+    }
+    // ---- pressed against a body: every step into it undone for 2 s (see drive), with nothing else in my way, it is what
+    //      I wait on, for as long as a step on would still run into it. Waiting on nothing I could see, a car facing a
+    //      tram at an angle in Largo Paolo D'Ancona, its nose in the tram's way, stood 6 min: the tram waited on it, the
+    //      ring of the two was never seen from the car's side, and nobody backed off
+    if (UNDO_WAIT && c.undoBy && c.pressed > 2 && !waitingOnCar) {
+      let still = false;
+      const ax = car.x + hx * 0.5, ay = car.y + hy * 0.5;
+      obstacles.near(car.x, car.y, 8, (b) => { if (!still && b.id === c.undoBy && carOverlap(ax, ay, car.h, b) > carOverlap(car.x, car.y, car.h, b) + 1e-4) still = true; });
+      if (still) { gap = 0.1; leadV = 0; waitingOnCar = true; blocker = c.undoBy; leadIsHero = blocker < 1_000_000; }
+      else { c.undoBy = 0; c.pressed = 0; }
     }
     // ---- keep junctions clear: following a queue that stands (or crawls) just past a junction where three or
     //      more streets meet, with no room for my whole length behind its last car, I wait before the junction

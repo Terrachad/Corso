@@ -727,6 +727,8 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
     if (!sound) { const { DriveAudio } = await import('./render/driveAudio'); sound ??= new DriveAudio(); sound.muted = soundMuted; }
     if (params.has('tune') && !tune) { const { TunePanel } = await import('./ui/tunePanel'); tune ??= new TunePanel(world.manual, rig, document.body); }
   }
+  /** ?rec=1 on the dev server: the car you drive logged frame by frame to review/drive-logs/ (never in a build) */
+  const driveLog = import.meta.env.DEV && params.has('rec') ? new (await import('./dev/driveLog')).DriveLog() : null;
   /** the next of the car's setups A, B, C (T in Drive; the panel reaches the rest) */
   function nextPreset() {
     const i = (Math.max(0, world.manual.preset) + 1) % DRIVE_SETUPS;
@@ -741,8 +743,8 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
   setupTag.style.cssText = 'position:fixed;right:14px;bottom:6px;z-index:30;font:500 11px/1 "Schibsted Grotesk",Arial,sans-serif;letter-spacing:.02em;color:rgba(251,244,230,.72);pointer-events:none;text-shadow:0 1px 2px rgba(0,0,0,.45)';
   document.body.append(setupTag);
   function showSetup() { setupTag.hidden = world.mode !== 'drive'; setupTag.textContent = setupText(); }
-  /** the label: the setup */
-  function setupText() { return world.manual.car.spec.name; }
+  /** the label: the setup, and with ?rec=1 whether the drive is being written */
+  function setupText() { return world.manual.car.spec.name + (driveLog ? (driveLog.ok ? ' \u00b7 rec' : ' \u00b7 rec failed') : ''); }
   const notes: Record<Mode, string> = {
     autopilot: 'Seven rays measure free road ahead; two inputs aim at the route. Lines are weights: orange positive, blue negative.',
     evolve: 'Each ghost car carries its own mutated copy of this network. After every generation the best become the parents of the next.',
@@ -1510,7 +1512,10 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
       const k = world.manual.car;
       rig.updateDrive(dt, pose.x, pose.z, pose.h, k.vx, k.vy, k.reversing, k.ax, world.manual.hit + world.manual.jolt);
     } else rig.update(dt, pose.x, pose.z, pose.h);
-    if (world.mode === 'drive') { sound?.update(world.manual.car, world.manual.hit, world.manual.jolt); tune?.update(); }
+    if (world.mode === 'drive') {
+      sound?.update(world.manual.car, world.manual.hit, world.manual.jolt); tune?.update();
+      driveLog?.push(world.manual.car, world.manual.car.spec.name, keys, world.manual.input);
+    }
     night += (nightGoal - night) * Math.min(1, dt * (reduceMotion ? 20 : 1.8));
     // (the street's reflections are taken again once the night, or the day, has fully come: a capture from before it lit the street with the other's light)
     if (night !== nightGoal && Math.abs(night - nightGoal) < 0.002) { night = nightGoal; probe.force = true; }

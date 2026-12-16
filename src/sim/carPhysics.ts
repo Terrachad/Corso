@@ -33,8 +33,8 @@ export interface CarSpec {
   /** steering: road-wheel lock (rad), how fast hands turn it (rad/s at the road wheels), caster trail (m), pneumatic
    *  trail (m), the kingpins' centring (Nm per rad at 2 kN on the front axle) */
   lock: number; rackSpeed: number; casterTrail: number; tyreTrail: number; centring: number;
-  /** turning in, held hands stop adding lock once the wheel goes light (the front past its grip), above this push-back
-   *  (Nm); 0: they turn it on to the lock, as a held key does */
+  /** keys and the touch pad: turning in, the hands stop adding lock once the wheel goes light (the front past its
+   *  grip), above this push-back (Nm); 0: a held key turns it on to the lock. An analogue stick is never held back */
   feel: number;
   /** air drag area (m2), rolling resistance */
   cda: number; rolling: number;
@@ -62,7 +62,7 @@ const OUTLAW: CarSpec = {
   gears: [3.55, 2.24, 1.52, 1.16, 0.95], reverse: 3.4, final: 4.6, eff: 0.9, shiftTime: 0.18, upRpm: 6600, downRpm: 2300,
   lsd: 0,
   brakeF: 500, brakeR: 350, handbrake: 1400,
-  lock: 0.6, rackSpeed: 1.15, casterTrail: 0.05, tyreTrail: 0.045, centring: 120, feel: 0,
+  lock: 0.6, rackSpeed: 1.15, casterTrail: 0.05, tyreTrail: 0.045, centring: 120, feel: 30,
   cda: 0.55, rolling: 0.014,
   abs: false, tcs: false, esc: false, speedLock: false,
 };
@@ -85,7 +85,8 @@ export const PRESETS: CarSpec[] = [OUTLAW, ABARTH, STREET];
 
 /** what the driver does: steer -1..1 (+ turns the way h grows), gas and brake 0..1, the handbrake, and whether the
  *  wheel is held (keys and sticks hold it; hands off, the tyres turn it back) */
-export interface CarInput { steer: number; gas: number; brake: number; handbrake: boolean; held: boolean }
+/** `keys`: the wheel is turned by keys or the touch pad (on or off, nothing between), not an analogue stick */
+export interface CarInput { steer: number; gas: number; brake: number; handbrake: boolean; held: boolean; keys?: boolean }
 
 /** the ground under a wheel: the road's height, the kerb (how much higher and which way it rises) */
 export interface Ground {
@@ -511,11 +512,15 @@ export class Car {
     if (inp.held) {
       const move = clamp(inp.steer, -1, 1) * lock - this.steer, dir = Math.sign(move);
       let step = Math.sign(free) === dir && Math.abs(free) > rack ? dir * Math.abs(free) : dir * rack;
-      // (a setting, off in the presets: hands with feel. Turning in, the wheel pushes back harder the more it is
-      // turned until the front tyres reach their grip; once more lock makes it go light, they stop adding it)
+      // (on keys, the hands a key cannot be: turning in, the wheel pushes back harder the more it is turned until the
+      // front tyres reach their grip; once more lock makes it go light, a person stops adding it. A key cannot
+      // modulate, so without this a held key winds the rack to the lock and the front ploughs. An analogue stick is
+      // the driver's own hands and stays raw)
       const resist = -dir * t;
       if (dir !== this.feelDir || Math.sign(this.steer) !== dir) { this.feelDir = dir; this.feelPeak = resist; }
-      if (s.feel > 0 && Math.sign(step) === dir && Math.sign(this.steer) === dir) {
+      // (only turning in, with the car's rotation or from straight: against a slide the hands are free, as a driver's
+      // are catching one)
+      if (s.feel > 0 && inp.keys && Math.sign(step) === dir && Math.sign(this.steer) === dir && dir * this.yawRate > -0.05) {
         if (resist > this.feelPeak) this.feelPeak = resist;
         else if (this.feelPeak > s.feel && resist < this.feelPeak * 0.97 && Math.max(W[0].slip, W[1].slip) > 0.8) step = 0;
       }

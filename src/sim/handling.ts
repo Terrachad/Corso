@@ -33,7 +33,7 @@ export class HandDrive {
   car = new Car(PRESETS[0]);
   /** the preset in use (PRESETS), or -1 once the tune panel has changed it */
   preset = 0;
-  readonly input: CarInput = { steer: 0, gas: 0, brake: 0, handbrake: false, held: false };
+  readonly input: CarInput = { steer: 0, gas: 0, brake: 0, handbrake: false, held: false, keys: true };
   /** the world time it has been driven up to */
   clock = 0;
   /** the ground: built from the map's asphalt on entering Drive (`useGround`) */

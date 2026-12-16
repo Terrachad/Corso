@@ -17,10 +17,10 @@ type Seen = { t: number; h: number; r: number; b: number; u: number; x: number; 
  *  and how far ahead of the slide it reads (s of its growth) */
 const AMP = 1.3, HP_IN = 2.4, HP_PULL = 0.45, CS_GAIN = 1, CS_LEAD = 0.2;
 /** the catch's flick: right (s), left (s), the handbrake's tug at the turn (s) */
-const CT_R = 0.45, CT_L = 0.5, CT_HB = 0.15;
+const CT_R = 0.45, CT_L = 0.3, CT_HB = 0.15;
 const wrap = (a: number) => { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; return a; };
 const keysTo = (inp: CarInput, L: boolean, R: boolean, W: boolean, S: boolean, SP: boolean) => {
-  inp.steer = (R ? 1 : 0) - (L ? 1 : 0); inp.held = L || R; inp.gas = W ? 1 : 0; inp.brake = S ? 1 : 0; inp.handbrake = SP;
+  inp.steer = (R ? 1 : 0) - (L ? 1 : 0); inp.held = L || R; inp.gas = W ? 1 : 0; inp.brake = S ? 1 : 0; inp.handbrake = SP; inp.keys = true;
 };
 
 export class Driver {
@@ -87,7 +87,7 @@ export class Driver {
       case 'lift':
         // a steady turn at 55 km/h on a pad (stick and gas held, as steady as a person holds them), the gas let go at 4 s
         if (t < 4) { const e = 55 / 3.6 - k.forward; this.i += e * (1 / 60) * 0.4; inp.gas = Math.max(0, Math.min(1, 0.5 * e + this.i)); } else inp.gas = 0;
-        inp.steer = 0.16; inp.held = true; inp.brake = 0; inp.handbrake = false;
+        inp.steer = 0.16; inp.held = true; inp.brake = 0; inp.handbrake = false; inp.keys = false;
         return;
       case 'hairpin': {
         // at 40 km/h: the key into the turn, the handbrake pulled as it bites; let go once it swings, the key held in
@@ -99,7 +99,8 @@ export class Driver {
         return keysTo(inp, d < 0, d > 0, true, false, false);
       }
       case 'catch': {
-        // at 60 km/h a flick: right, then left as the weight comes over, the gas let go and a tug of the handbrake: the
+        // at 60 km/h a flick: right, then left as the weight comes over (briefly: held on, a key swings the wheel far
+        // past straight), the gas let go and a tug of the handbrake: the
         // rear steps out; the driver turns the wheel against the slide it sees, as far as the slide is, and the gas
         // back on gently once it points straight
         if (t < 0.5) return keysTo(inp, false, false, k.forward < 60 / 3.6, false, false);

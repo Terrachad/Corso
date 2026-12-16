@@ -927,10 +927,10 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
     const pad = readPad();
     if (pad && pad.active) { padAt = performance.now(); sound?.start(); }
     if (pad && padAt > keyAt) {
-      inp.steer = pad.steer; inp.gas = pad.gas; inp.brake = pad.brake; inp.handbrake = pad.handbrake; inp.held = true;
+      inp.steer = pad.steer; inp.gas = pad.gas; inp.brake = pad.brake; inp.handbrake = pad.handbrake; inp.held = true; inp.keys = false;
     } else {
       inp.steer = (right ? 1 : 0) - (left ? 1 : 0); inp.gas = gas ? 1 : 0; inp.brake = brake ? 1 : 0;
-      inp.handbrake = keys.has(' '); inp.held = left || right;
+      inp.handbrake = keys.has(' '); inp.held = left || right; inp.keys = true;
     }
   }
   /** the first standard-mapped pad's stick, triggers and A button (null: none connected) */
@@ -1999,7 +1999,7 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
         const t = ts - s0, inp = world.manual.input;
         while (si < sk.length && sk[si][0] <= t + 1e-9) { if (sk[si][2]) held.add(sk[si][1]); else held.delete(sk[si][1]); si++; }
         inp.steer = (held.has('d') ? 1 : 0) - (held.has('a') ? 1 : 0); inp.held = held.has('a') || held.has('d');
-        inp.gas = held.has('w') ? 1 : 0; inp.brake = held.has('s') ? 1 : 0; inp.handbrake = held.has(' ');
+        inp.gas = held.has('w') ? 1 : 0; inp.brake = held.has('s') ? 1 : 0; inp.handbrake = held.has(' '); inp.keys = true;
         if (!simAt && o.simUntil !== undefined && t >= o.simUntil) { const k = world.manual.car; simAt = [t, k.px, k.py, k.heading, k.forward, k.yawRate, k.steer]; }
       };
     }

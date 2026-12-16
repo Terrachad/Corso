@@ -20,6 +20,9 @@ export interface CityFile {
     /** the railway's station buildings: index among the buildings, the name they bear (null: none found), and whether
      *  they are a grand station hall or one of its wings */
     stations?: { b: number; name: string | null; grand?: boolean }[];
+    /** the houses opened over a passage (src/city/passages.ts): per opening the house's index, the clearance OSM tags
+     *  (dm, 0 none), the count of points of the passage's floor within the house, and those points */
+    openings?: number[];
   };
   areas: { kind: number[]; coords: number[]; rings: number[] };
   /** the street surface the app draws; `under`: the tunnels' surface, driven but not drawn */

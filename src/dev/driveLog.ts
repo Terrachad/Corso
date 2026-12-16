@@ -14,6 +14,8 @@ export class DriveLog {
   /** frames written and whether the last write reached the server (shown beside the setup's label) */
   frames = 0;
   ok = true;
+  /** the writes, one after another: two in flight at once can land in the file out of order */
+  private sending: Promise<unknown> = Promise.resolve();
   readonly name: string;
 
   constructor() {
@@ -43,6 +45,6 @@ export class DriveLog {
     this.rows = []; this.lastFlush = performance.now();
     const url = `/__drivelog/${this.name}.jsonl`;
     if (leaving) navigator.sendBeacon(url, body);
-    else void fetch(url, { method: 'POST', body }).then((r) => { this.ok = r.ok; }, () => { this.ok = false; });
+    else this.sending = this.sending.then(() => fetch(url, { method: 'POST', body }).then((r) => { this.ok = r.ok; }, () => { this.ok = false; }));
   }
 }

@@ -11,7 +11,7 @@ import type { CityFile } from './data';
 import { replacedBuildings, sempioneSites, PAVILION_ROOF, type Sempione } from './landmarkSites';
 import { F32, U8, U32, rand, hex, offsetRing, signedArea, ringsTangle, pushUp, type Ring } from './geomUtil';
 import { BAY, planFacade, wallSalt, openingAt, AWNINGS, type FacadePlan } from './facadeRules';
-import { passageFloors, passageShape, passageHeight, wallRuns, pushDown, PASSAGE_SHADE } from './passages';
+import { passageFloors, passageShape, passageHeight, wallRuns, passagePieces, PASSAGE_SHADE } from './passages';
 import { pavedKiosks, ISLAND_TOP } from './placement';
 
 export interface NextChunk {
@@ -1163,25 +1163,25 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK): {
     }
     g0 = g1 = g2 = g3 = 0;
 
-    // ---- the passage through the house: its walls in dressed stone of the house's colour, facing in, and its ceiling
+    // ---- the passage through the house: its sides in the house's own render (a plain wall's: the stone of a fortress,
+    // the brick of a church), its ceiling, and the light the passage leaves them falling off toward its middle (a plain
+    // wall's second facade number, read by the wall's look); each mouth in a surround of the house's base stone,
+    // jambs and a lintel standing proud of the facade and its reveal inside (src/city/passages.ts)
     if (pass) {
-      // (in the house's shade, under its storeys: darker than its street front, the ceiling darker still)
-      const side: [number, number, number] = [wall[0] * PASSAGE_SHADE, wall[1] * PASSAGE_SHADE, wall[2] * PASSAGE_SHADE], ceil: [number, number, number] = [STONE_DARK[0] * PASSAGE_SHADE * 0.8, STONE_DARK[1] * PASSAGE_SHADE * 0.8, STONE_DARK[2] * PASSAGE_SHADE * 0.8];
-      g0 = plan.seedRow + 64 * 2;
-      for (const w of pass.walls) {
-        const l = Math.hypot(w.bx - w.ax, w.bz - w.az);
-        g3 = l;
-        quad([[w.ax, 0, w.az], [w.bx, 0, w.bz], [w.bx, passH, w.bz], [w.ax, passH, w.az]], [w.nx, 0, w.nz], side, [[0, 0, passH], [l, 0, passH], [l, passH, passH], [0, passH, passH]], 30);
+      const k = (c: readonly number[], f: number): [number, number, number] => [Math.min(255, c[0] * f), Math.min(255, c[1] * f), Math.min(255, c[2] * f)];
+      const frame = style !== 3;
+      const stone = style < 2 ? STONE : style === 2 ? k(wall, 1.06) : k(wall, 0.9), stoneBare = style < 2 ? 2 : style === 2 ? 3 : P.bare;
+      const side = k(wall, PASSAGE_SHADE), ceil = k(wall, PASSAGE_SHADE * 0.72), wallBare = style === 30 ? P.bare : 0;
+      for (const pc of passagePieces(pass, passH, wallTop, frame)) {
+        const col = pc.part === 'stone' ? stone : pc.part === 'ceiling' ? ceil : side;
+        g0 = plan.seedRow + 64 * (pc.part === 'stone' ? stoneBare : wallBare); g2 = 0; g3 = 1.5;
+        const ids = pc.p.map((q, i) => { g1 = pc.occ[i]; return v(q[0], q[1], q[2], pc.n[0], pc.n[1], pc.n[2], col, pc.fc[i][0], pc.fc[i][1], pc.fc[i][2], 30); });
+        const [p0, p1, p2] = pc.p, e1 = [p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]], e2 = [p2[0] - p0[0], p2[1] - p0[1], p2[2] - p0[2]];
+        const f = (e1[1] * e2[2] - e1[2] * e2[1]) * pc.n[0] + (e1[2] * e2[0] - e1[0] * e2[2]) * pc.n[1] + (e1[0] * e2[1] - e1[1] * e2[0]) * pc.n[2] >= 0;
+        if (ids.length === 4) { if (f) A.idx.quad(ids[0], ids[1], ids[2], ids[3]); else A.idx.quad(ids[0], ids[3], ids[2], ids[1]); tris += 2; }
+        else { if (f) A.idx.p3(ids[0], ids[1], ids[2]); else A.idx.p3(ids[0], ids[2], ids[1]); tris++; }
       }
-      g0 = g3 = 0;
-      for (const c of pass.ceilings) {
-        const flat: number[] = [];
-        for (let k = 0; k < c.x.length; k++) flat.push(c.x[k], c.z[k]);
-        const tri = earcut(flat, [], 2), base = A.p.n / 3;
-        for (let k = 0; k < c.x.length; k++) v(c.x[k], passH, c.z[k], 0, -1, 0, ceil, 0, 0, 0, 30);
-        pushDown(A.idx, tri, flat, base);
-        tris += tri.length / 3;
-      }
+      g0 = g1 = g2 = g3 = 0;
     }
 
     // ---- a grand hall's front ends in two pavilions: 7 m over its roof, 0.6 m proud of the wall, as wide as a fifth

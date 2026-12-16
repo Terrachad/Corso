@@ -10,7 +10,7 @@ import { tramLines as tramLinesOf } from '../sim/appSetup';
 import { kerbDistance, settle, offRoad, neighbours, type Mouth } from './streetRules';
 import { Footprints, withFootprints, fitTree, type BuildingLayer, FOREST_CROWNS, forestKind, forestTurn, forestStretch, TREE_FOOT } from './placement';
 import { replacedBuildings } from './landmarkSites';
-import { passageFloors, passageShape, passageHeight, wallRuns, pushDown, PASSAGE_SHADE } from './passages';
+import { passageFloors, passageShape, passageHeight, wallRuns, passagePieces } from './passages';
 import { buildBuildingsNext, buildDetail, stationNames, type DetailMesh } from './buildingsNext';
 import { buildPavement, pavementSwitches, type Pavement } from './pavement';
 import { F32 as NextF32 } from './geomUtil';
@@ -378,18 +378,17 @@ function buildBuildings(f: CityFile): { chunks: BuildingChunk[]; tris: number; p
         }
       }
     }
-    // the passage through the house: its walls, facing in, and its ceiling
+    // the passage through the house: its sides and ceiling in the house's colour, the light the passage leaves them
+    // falling off toward its middle, and a stone surround at each mouth (src/city/passages.ts)
     if (pass) {
-      // (in the house's shade, under its storeys: darker than its street front, the ceiling darker still)
-      const side: [number, number, number] = [wall[0] * PASSAGE_SHADE, wall[1] * PASSAGE_SHADE, wall[2] * PASSAGE_SHADE], ceil: [number, number, number] = [STONE_DARK[0] * PASSAGE_SHADE * 0.8, STONE_DARK[1] * PASSAGE_SHADE * 0.8, STONE_DARK[2] * PASSAGE_SHADE * 0.8];
-      for (const w of pass.walls) quad([[w.ax, 0, w.az], [w.bx, 0, w.bz], [w.bx, passH, w.bz], [w.ax, passH, w.az]], [w.nx, 0, w.nz], side, [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]], 30);
-      for (const c of pass.ceilings) {
-        const flat: number[] = [];
-        for (let k = 0; k < c.x.length; k++) flat.push(c.x[k], c.z[k]);
-        const tri = earcut(flat, [], 2), base = A.p.n / 3;
-        for (let k = 0; k < c.x.length; k++) v(c.x[k], passH, c.z[k], 0, -1, 0, ceil, 0, 0, 0, 30);
-        pushDown(A.idx, tri, flat, base);
-        tris += tri.length / 3;
+      const k = (c: readonly number[], f: number): [number, number, number] => [Math.min(255, c[0] * f), Math.min(255, c[1] * f), Math.min(255, c[2] * f)];
+      for (const pc of passagePieces(pass, passH, wallTop, style !== 3)) {
+        const base = pc.part === 'stone' ? STONE : pc.part === 'ceiling' ? k(wall, 0.62) : k(wall, 0.86);
+        const ids = pc.p.map((q, i) => v(q[0], q[1], q[2], pc.n[0], pc.n[1], pc.n[2], k(base, pc.occ[i]), 0, 0, 0, 30));
+        const [p0, p1, p2] = pc.p, e1 = [p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]], e2 = [p2[0] - p0[0], p2[1] - p0[1], p2[2] - p0[2]];
+        const f = (e1[1] * e2[2] - e1[2] * e2[1]) * pc.n[0] + (e1[2] * e2[0] - e1[0] * e2[2]) * pc.n[1] + (e1[0] * e2[1] - e1[1] * e2[0]) * pc.n[2] >= 0;
+        if (ids.length === 4) { if (f) A.idx.quad(ids[0], ids[1], ids[2], ids[3]); else A.idx.quad(ids[0], ids[3], ids[2], ids[1]); tris += 2; }
+        else { if (f) A.idx.p3(ids[0], ids[1], ids[2]); else A.idx.p3(ids[0], ids[2], ids[1]); tris++; }
       }
     }
 

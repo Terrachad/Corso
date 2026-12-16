@@ -2,6 +2,7 @@
 // through a house at street level, under its upper storeys, as Milan's voltoni and androni do. The map keeps the house
 // whole and gives, per opening, the passage's floor within it; the city draws the house's walls with the passage's
 // mouths cut out of them up to the passage's height, and the passage's own walls and its ceiling inside.
+import earcut from 'earcut';
 import type { Ring } from './geomUtil';
 import type { CityFile } from './data';
 
@@ -46,7 +47,10 @@ export interface PassageWall { ax: number; az: number; bx: number; bz: number; n
 
 /** What a house's opening is built of: per wall of the house (`ring,edge`), the stretches (m from the edge's first
  *  point) that are the passage's mouth; the passage's own walls; its ceiling's outlines. */
-export interface PassageShape { mouths: Map<string, [number, number][]>; walls: PassageWall[]; ceilings: Ring[] }
+export interface PassageShape { mouths: Map<string, [number, number][]>; walls: PassageWall[]; ceilings: Ring[]; portals: PassagePortal[] }
+
+/** a mouth in a wall of the house, from a to b along the wall, the wall facing (nx, nz) out of the house */
+export interface PassagePortal { ax: number; az: number; bx: number; bz: number; nx: number; nz: number }
 
 /** (a floor point this close to a wall of the house lies on it: the map's points are whole decimetres) */
 const ON_WALL = 0.15;
@@ -126,7 +130,17 @@ export function passageShape(floors: PassageFloor[], rings: Ring[]): PassageShap
     const kept = out.filter(([s0, s1]) => s1 - s0 >= 0.3);
     if (kept.length) mouths.set(e.key, kept);
   }
-  return { mouths, walls, ceilings };
+  // (each mouth along its wall, the wall's face outward as the house's walls are built: an outline's sign by its area,
+  // a courtyard's the other way)
+  const portals: PassagePortal[] = [];
+  const signs = rings.map((r, ri) => { let a = 0; for (let k = 0; k < r.x.length; k++) { const j = (k + 1) % r.x.length; a += r.x[k] * r.z[j] - r.x[j] * r.z[k]; } return (a > 0 ? 1 : -1) * (ri > 0 ? -1 : 1); });
+  for (const e of edges) {
+    const l = mouths.get(e.key);
+    if (!l) continue;
+    const sign = signs[Number(e.key.split(',')[0])], ux = (e.bx - e.ax) / e.len, uz = (e.bz - e.az) / e.len;
+    for (const [s0, s1] of l) portals.push({ ax: e.ax + ux * s0, az: e.az + uz * s0, bx: e.ax + ux * s1, bz: e.az + uz * s1, nx: sign * uz, nz: -sign * ux });
+  }
+  return { mouths, walls, ceilings, portals };
 }
 
 /** A wall of `len` m with mouths: its stretches in order, [from, to, open] (open: a mouth, walled only above it). */
@@ -149,8 +163,8 @@ export function wallRuns(len: number, mouths: [number, number][] | undefined): [
  * clearance or PASSAGE_H. Never within a metre of the wall's top.
  */
 export const PASSAGE_H = 4.2;
-/** how much of the house's own colour a passage's walls keep (they stand in its shade) */
-export const PASSAGE_SHADE = 0.6;
+/** how much of the house's own colour a passage's sides keep (the light it leaves them falls off further: passagePieces) */
+export const PASSAGE_SHADE = 0.85;
 export function passageHeight(plan: { groundH: number; floors: number; floorH: number }, wallTop: number, clear: number) {
   const need = Math.max(clear, 3);
   let H: number;
@@ -162,13 +176,95 @@ export function passageHeight(plan: { groundH: number; floors: number; floorH: n
   return Math.max(2.6, Math.min(H, wallTop - 1));
 }
 
-/** Triangles of an earcut fill, wound to face down (the passage's ceiling). */
-export function pushDown(idx: { p3(a: number, b: number, c: number): void }, tri: number[], flat: ArrayLike<number>, base: number) {
-  for (let k = 0; k < tri.length; k += 3) {
-    const t0 = tri[k], t1 = tri[k + 1], t2 = tri[k + 2];
-    const e1x = flat[t1 * 2] - flat[t0 * 2], e1z = flat[t1 * 2 + 1] - flat[t0 * 2 + 1];
-    const e2x = flat[t2 * 2] - flat[t0 * 2], e2z = flat[t2 * 2 + 1] - flat[t0 * 2 + 1];
-    if (e1z * e2x - e1x * e2z > 0) idx.p3(base + t0, base + t2, base + t1);
-    else idx.p3(base + t0, base + t1, base + t2);
+
+/** how far a point lies from the nearest of the passage's mouths (m) */
+const toMouth = (portals: PassagePortal[], x: number, z: number) => {
+  let d = Infinity;
+  for (const q of portals) {
+    const ex = q.bx - q.ax, ez = q.bz - q.az, t = Math.max(0, Math.min(1, ((x - q.ax) * ex + (z - q.az) * ez) / (ex * ex + ez * ez || 1)));
+    d = Math.min(d, Math.hypot(q.ax + ex * t - x, q.az + ez * t - z));
   }
+  return d;
+};
+const smooth = (a: number, b: number, x: number) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+
+/**
+ * A piece of a passage, for a city's builder to draw in its own materials: `wall` the passage's sides, in the house's
+ * own render; `ceiling`; `stone` the mouth's surround, its jambs and lintel on the facade and its reveal (the first
+ * stretch of the sides and of the ceiling inside the mouth). Three or four points (m), the face's normal, per point the
+ * light the passage leaves it (1 at a mouth, less toward its middle and its ceiling: `occ`), and per point the facade
+ * coordinates of a plain wall (metres along, up, the wall's top).
+ */
+export interface PassagePiece { part: 'wall' | 'ceiling' | 'stone'; p: [number, number, number][]; n: [number, number, number]; occ: number[]; fc: [number, number, number][] }
+
+/** the surround: a jamb's width beside the mouth, how far it and the lintel stand proud, the lintel's height, the reveal's depth (m) */
+export const SURROUND = { jamb: 0.32, proud: 0.07, lintel: 0.42, reveal: 0.35 };
+
+/**
+ * The pieces of a house's passage, its height `H`, the house's wall's top `top` (the lintel stays under it), and
+ * whether the mouths get a stone surround (`frame`).
+ */
+export function passagePieces(shape: PassageShape, H: number, top: number, frame: boolean): PassagePiece[] {
+  const out: PassagePiece[] = [], P = shape.portals;
+  // the light inside: down to half by 5 m from a mouth, a fifth less under the ceiling
+  const occ = (x: number, z: number, y: number) => Math.max(0.3, (1 - 0.5 * smooth(0, 5, toMouth(P, x, z))) * (1 - 0.2 * (y / H)));
+  const R = frame ? SURROUND.reveal : 0;
+  // ---- the sides: their first stretch at a mouth in the surround's stone, the rest in render, in pieces of 1.5 m and two rows
+  for (const w of shape.walls) {
+    const L = Math.hypot(w.bx - w.ax, w.bz - w.az);
+    if (L < 0.05) continue;
+    const ux = (w.bx - w.ax) / L, uz = (w.bz - w.az) / L;
+    const rA = toMouth(P, w.ax, w.az) < 0.25 ? Math.min(R, L / 3) : 0, rB = toMouth(P, w.bx, w.bz) < 0.25 ? Math.min(R, L / 3) : 0;
+    const at = (s: number, y: number): [number, number, number] => [w.ax + ux * s, y, w.az + uz * s];
+    const piece = (part: PassagePiece['part'], s0: number, s1: number, y0: number, y1: number) => {
+      const p = [at(s0, y0), at(s1, y0), at(s1, y1), at(s0, y1)];
+      out.push({ part, p, n: [w.nx, 0, w.nz], occ: part === 'stone' ? [1, 1, 1, 1] : p.map((q) => occ(q[0], q[2], q[1])), fc: [[s0, y0, H], [s1, y0, H], [s1, y1, H], [s0, y1, H]] });
+    };
+    if (rA > 0) piece('stone', 0, rA, 0, H);
+    if (rB > 0) piece('stone', L - rB, L, 0, H);
+    const s0 = rA, s1 = L - rB, n = Math.max(1, Math.ceil((s1 - s0) / 1.5)), ym = H * 0.55;
+    for (let k = 0; k < n; k++) { const a = s0 + ((s1 - s0) * k) / n, b = s0 + ((s1 - s0) * (k + 1)) / n; piece('wall', a, b, 0, ym); piece('wall', a, b, ym, H); }
+  }
+  // ---- the ceiling, each triangle cut in sixteen, so its light can fall off inward
+  for (const c of shape.ceilings) {
+    const flat: number[] = [];
+    for (let k = 0; k < c.x.length; k++) flat.push(c.x[k], c.z[k]);
+    const tri = earcut(flat, [], 2);
+    const split = (a: number[], b: number[], d: number[], depth: number) => {
+      if (depth === 0) {
+        const p = [a, b, d].map(([x, z]) => [x, H, z] as [number, number, number]);
+        out.push({ part: 'ceiling', p, n: [0, -1, 0], occ: p.map((q) => occ(q[0], q[2], H) * 0.9), fc: [[0, 0, 0], [0, 0, 0], [0, 0, 0]] });
+        return;
+      }
+      const ab = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], bd = [(b[0] + d[0]) / 2, (b[1] + d[1]) / 2], da = [(d[0] + a[0]) / 2, (d[1] + a[1]) / 2];
+      split(a, ab, da, depth - 1); split(ab, b, bd, depth - 1); split(da, bd, d, depth - 1); split(ab, bd, da, depth - 1);
+    };
+    for (let k = 0; k < tri.length; k += 3) split([flat[tri[k] * 2], flat[tri[k] * 2 + 1]], [flat[tri[k + 1] * 2], flat[tri[k + 1] * 2 + 1]], [flat[tri[k + 2] * 2], flat[tri[k + 2] * 2 + 1]], 2);
+  }
+  if (!frame) return out;
+  // ---- each mouth's surround: the lintel's underside into the reveal (a centimetre under the ceiling), the jambs and
+  // the lintel on the facade, standing proud of it
+  const { jamb: J, proud: D, lintel: Lh } = SURROUND, Ht = Math.min(H + Lh, top - 0.05);
+  for (const q of P) {
+    const len = Math.hypot(q.bx - q.ax, q.bz - q.az);
+    if (len < 0.5) continue;
+    const tx = (q.bx - q.ax) / len, tz = (q.bz - q.az) / len, nx = q.nx, nz = q.nz;
+    // (u along the wall from the mouth's first end, o out from the facade)
+    const at = (u: number, y: number, o: number): [number, number, number] => [q.ax + tx * u + nx * o, y, q.az + tz * u + nz * o];
+    const face = (p: [number, number, number][], n: [number, number, number], fc: [number, number, number][]) => out.push({ part: 'stone', p, n, occ: p.map(() => 1), fc });
+    const yl = H - 0.01;
+    face([at(0, yl, 0), at(len, yl, 0), at(len, yl, -R), at(0, yl, -R)], [0, -1, 0], [[0, 0, 0], [len, 0, 0], [len, R, 0], [0, R, 0]]);
+    for (const [u0, u1] of [[-J, 0], [len, len + J]]) {
+      face([at(u0, 0, D), at(u1, 0, D), at(u1, H, D), at(u0, H, D)], [nx, 0, nz], [[u0, 0, H], [u1, 0, H], [u1, H, H], [u0, H, H]]);
+      face([at(u0, 0, 0), at(u0, 0, D), at(u0, H, D), at(u0, H, 0)], [-tx, 0, -tz], [[0, 0, H], [D, 0, H], [D, H, H], [0, H, H]]);
+      face([at(u1, 0, D), at(u1, 0, 0), at(u1, H, 0), at(u1, H, D)], [tx, 0, tz], [[0, 0, H], [D, 0, H], [D, H, H], [0, H, H]]);
+    }
+    if (Ht - H < 0.1) continue;
+    face([at(-J, H, D), at(len + J, H, D), at(len + J, Ht, D), at(-J, Ht, D)], [nx, 0, nz], [[-J, H, Ht], [len + J, H, Ht], [len + J, Ht, Ht], [-J, Ht, Ht]]);
+    face([at(-J, H, 0), at(len + J, H, 0), at(len + J, H, D), at(-J, H, D)], [0, -1, 0], [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]]);
+    face([at(-J, Ht, 0), at(-J, Ht, D), at(len + J, Ht, D), at(len + J, Ht, 0)], [0, 1, 0], [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]]);
+    face([at(-J, H, 0), at(-J, H, D), at(-J, Ht, D), at(-J, Ht, 0)], [-tx, 0, -tz], [[0, H, Ht], [D, H, Ht], [D, Ht, Ht], [0, Ht, Ht]]);
+    face([at(len + J, H, D), at(len + J, H, 0), at(len + J, Ht, 0), at(len + J, Ht, D)], [tx, 0, tz], [[0, H, Ht], [D, H, Ht], [D, Ht, Ht], [0, Ht, Ht]]);
+  }
+  return out;
 }

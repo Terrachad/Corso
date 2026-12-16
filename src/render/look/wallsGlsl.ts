@@ -532,6 +532,8 @@ export const WALLS_COLOR = /* glsl */ `#include <color_fragment>
         wallCol = mix(wallCol, wallCol * 0.52 + dirt * 0.1, clamp(damp * (0.5 + 0.5 * age) + 0.2 * (1.0 - smoothstep(0.0, 1.1, foot)), 0.0, 1.0));
       }
     }
+    // (a plain wall's second number, where it has one: the light a passage through the house leaves it, src/city/passages.ts)
+    if (kind > 29.5 && vFac2.y > 0.0) wallCol *= vFac2.y;
     diffuseColor.rgb = mix(wallCol * wallAo, openCol, cov);
     gTn = normalize(mix(wallN, openN, cov));
     gRough = mix(wallRough, openRough, cov);

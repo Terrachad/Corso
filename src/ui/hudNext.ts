@@ -50,6 +50,7 @@ export function nextMarkup() {
     <button data-ref="night" data-icon="night" aria-pressed="false"><i></i>Night</button>
     <button data-ref="sensors" data-icon="perception" aria-pressed="false"><i></i>Perception</button>
     <button data-ref="place" data-icon="place" aria-pressed="false" title="Then click a street (P)"><i></i>Place</button>
+    <button data-ref="sound" data-icon="sound" aria-pressed="true" title="The car's sound (M)" hidden><i></i>Sound</button>
   </div>
 
   <section class="c-hud" data-ref="hud" aria-live="off">
@@ -102,7 +103,7 @@ export function nextMarkup() {
   </aside>
 
   <div class="c-help" data-ref="driveHelp" hidden>
-    <p><span class="c-keys">W, A, S, D or the arrow keys drive; hold S at a stop to reverse, space to hold the brake. A gamepad works too. </span>The network rides along; its bars show what it would do.</p>
+    <p><span class="c-keys">W, A, S, D or the arrows drive, S held at a stop reverses, space is the handbrake; R puts you back on the street, M is the sound, T the next setup. A gamepad works too. </span>The network rides along; its bars show what it would do.</p>
     <div class="c-pad" data-ref="touchPad">
       <button data-k="left">Left</button>
       <button data-k="brake">Brake</button>

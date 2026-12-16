@@ -18,7 +18,7 @@ import { createFacadeAtlas } from './render/facadeAtlas';
 import { CameraRig } from './render/cameraRig';
 import { CameraClear } from './render/cameraClear';
 import { kitBatches, loadStreetKit, streetKit } from './render/models/streetKit';
-import { Fleet, heroMesh, loadCarModels, loadHeroModel, poseBody, poseWheels, WHEEL_R } from './render/vehicles';
+import { Fleet, heroMesh, loadCarModels, loadHeroModel, poseBody, poseDriveWheels, poseWheels, WHEEL_R } from './render/vehicles';
 import { setCarNight } from './render/carLamps';
 import { loadTreeModels } from './render/props';
 import { RouteLine, Rays, Beacon, Halo } from './render/overlays';
@@ -26,7 +26,9 @@ import type { CityBuild, CityMap, WorkerMsg } from './city/build.worker';
 import type { DetailMesh } from './city/buildingsNext';
 import { World, STEP, type Mode, type Destination, type WorldEvent } from './sim/world';
 import { CAR } from './sim/vehicle';
-import { Handling, KeyCurves, Sway, stickCurve } from './sim/handling';
+import { Sway, stickCurve } from './sim/handling';
+import { PRESETS } from './sim/carPhysics';
+import { bodyOnRoad } from './sim/vehicle';
 import { Brain, useInputs } from './sim/brain';
 import { RAY_ANGLES, RAY_LEN, Fate, SENSORS } from './sim/agent';
 import type { Route } from './sim/route';
@@ -705,10 +707,30 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
     ui.modesInk.style.width = `${active.offsetWidth}px`;
     ui.modesInk.style.transform = `translateX(${active.offsetLeft}px)`;
   }
-  /** the key curves for the car you drive, and when the keys and the pad were last used (the later one drives) */
-  const keyCurves = new KeyCurves();
+  /** when the keys and the pad were last used (the later one drives) */
   let keyAt = 0, padAt = -1;
+  // the car you drive: its ground (the street's kerbs from the asphalt's outline) and the houses' walls, at a car's
+  // height (Footprints.wallDist: negative inside one)
+  const wallOut = { dx: 0, dz: 0, k: -1 };
+  const walls = (x: number, y: number, out: { d: number; nx: number; ny: number }) => {
+    out.d = houses.wallDist(x, y, 1.2, 0.1, 1.6, wallOut); out.nx = wallOut.dx; out.ny = wallOut.dz;
+  };
   const DRIVE_KEYS = new Set(['w', 'a', 's', 'd', ' ', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright']);
+  /** the sound of the car you drive and the tuning panel: loaded on entering Drive (?tune=1 for the panel) */
+  let sound: import('./render/driveAudio').DriveAudio | null = null;
+  let soundMuted = false;
+  let tune: import('./ui/tunePanel').TunePanel | null = null;
+  async function driveExtras() {
+    if (!sound) { const { DriveAudio } = await import('./render/driveAudio'); sound ??= new DriveAudio(); sound.muted = soundMuted; }
+    if (params.has('tune') && !tune) { const { TunePanel } = await import('./ui/tunePanel'); tune ??= new TunePanel(world.manual, rig, document.body); }
+  }
+  /** the next of the car's presets (T in Drive) */
+  function nextPreset() {
+    const i = (Math.max(0, world.manual.preset) + 1) % PRESETS.length;
+    world.manual.setSpec(PRESETS[i], i);
+    tune?.sync();
+    caption(PRESETS[i].name, 'T for the next setup');
+  }
   const notes: Record<Mode, string> = {
     autopilot: 'Seven rays measure free road ahead; two inputs aim at the route. Lines are weights: orange positive, blue negative.',
     evolve: 'Each ghost car carries its own mutated copy of this network. After every generation the best become the parents of the next.',
@@ -718,20 +740,28 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
     const prev = world.mode;
     // into Drive, your car takes the network's over as it is going; out of it, the network's car takes yours back
     // where it is, at a speed it knows (no reverse, nothing past its top) and with its wheel within its own lock
-    if (m === 'drive' && prev !== 'drive') { world.manual.take(world.hero, world.time); keyCurves.reset(); }
+    if (m === 'drive' && prev !== 'drive') {
+      world.manual.useGround(build.asphalt, world.surface, walls);
+      world.manual.take(world.hero, world.time);
+      void driveExtras();
+    }
     if (prev === 'drive' && m !== 'drive') {
       const c = world.hero.car;
       c.v = Math.max(0, Math.min(CAR.vmax, c.v));
       c.wheel = Math.max(-0.62, Math.min(0.62, c.wheel));
       c.px = c.x; c.py = c.y; c.ph = c.h;
+      // (left on a pavement or across a kerb, the network's car would crash in its first step: it is put on the street)
+      if (!bodyOnRoad(world.surface, c.x, c.y, Math.cos(c.h), Math.sin(c.h))) world.placeHero(c.x, c.y, Math.cos(c.h), Math.sin(c.h));
+      sound?.stop();
     }
     world.setMode(m);
-    rig.chase = m === 'drive';
+    rig.drive = m === 'drive';
     ui.modes.querySelectorAll('button').forEach((b) => setPressed(b, b.dataset.mode === m));
     moveInk();
     ui.evoBox.hidden = m !== 'evolve';
     ui.driveHud.hidden = m === 'evolve';
     ui.driveHelp.hidden = m !== 'drive';
+    if (ui.sound) ui.sound.hidden = m !== 'drive';
     ui.where.classList.toggle('muted', m === 'evolve');
     document.body.dataset.mode = m;
     ui.netLabel.textContent = m === 'drive' ? 'Neural network · riding along' : m === 'evolve' ? 'Neural network · leading car' : 'Neural network · live';
@@ -847,7 +877,14 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
     keys.add(k);
     if (DRIVE_KEYS.has(k)) keyAt = performance.now();
     if (world.mode === 'drive' && ['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(k)) e.preventDefault();
+    // (the car's sound starts with the first key in Drive: a page may only play once it has been touched)
+    if (world.mode === 'drive' && DRIVE_KEYS.has(k)) sound?.start();
     if (e.repeat) return;
+    if (world.mode === 'drive') {
+      if (k === 'r') { resetCar(); return; }
+      if (k === 'm') { toggleSound(); return; }
+      if (k === 't') { nextPreset(); return; }
+    }
     if (k === '1') setMode('autopilot');
     else if (k === '2') setMode('evolve');
     else if (k === '3') setMode('drive');
@@ -869,37 +906,48 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
     b.addEventListener('pointercancel', on(false));
   });
   /**
-   * The wheel and pedals for the car you drive (src/sim/handling.ts), from whichever was used last: a gamepad
-   * (standard mapping: left stick steers, right trigger is the gas, left trigger the brake and then reverse once
-   * stopped), or the keys and the touch pad (W A S D or the arrows; S held at a standstill reverses; space brakes and
-   * holds), which go through the key curves.
+   * The wheel and pedals for the car you drive (src/sim/handling.ts), from whichever was used last. Keys and the touch
+   * pad go in as they are: a steering key turns the wheel at the hands' own speed and holds it, let go the tyres turn
+   * it back; W or up is the gas, S or down the brake (held at a standstill, reverse), space the handbrake. A gamepad
+   * (standard mapping) stays analogue: the left stick steers, the right trigger is the gas, the left the brake, A the
+   * handbrake.
    */
-  function readManual(dt: number) {
+  function readManual() {
     const inp = world.manual.input;
     const left = keys.has('a') || keys.has('arrowleft') || touch.left;
     const right = keys.has('d') || keys.has('arrowright') || touch.right;
     const gas = keys.has('w') || keys.has('arrowup') || touch.gas;
-    const brake = keys.has('s') || keys.has('arrowdown') || touch.brake, hold = keys.has(' ');
-    keyCurves.update(dt, left, right, gas, brake || hold, world.manual.model.u);
+    const brake = keys.has('s') || keys.has('arrowdown') || touch.brake;
     const pad = readPad();
-    if (pad && pad.active) padAt = performance.now();
+    if (pad && pad.active) { padAt = performance.now(); sound?.start(); }
     if (pad && padAt > keyAt) {
-      inp.steer = pad.steer; inp.gas = pad.gas; inp.brake = pad.brake; inp.hold = 0;
+      inp.steer = pad.steer; inp.gas = pad.gas; inp.brake = pad.brake; inp.handbrake = pad.handbrake; inp.held = true;
     } else {
-      inp.steer = keyCurves.steer; inp.gas = keyCurves.gas;
-      inp.brake = brake ? keyCurves.brake : 0; inp.hold = hold ? keyCurves.brake : 0;
+      inp.steer = (right ? 1 : 0) - (left ? 1 : 0); inp.gas = gas ? 1 : 0; inp.brake = brake ? 1 : 0;
+      inp.handbrake = keys.has(' '); inp.held = left || right;
     }
   }
-  /** the first standard-mapped pad's stick and triggers (null: none connected) */
+  /** the first standard-mapped pad's stick, triggers and A button (null: none connected) */
   function readPad() {
     const pads = navigator.getGamepads?.() ?? [];
     for (const p of pads) {
       if (!p || !p.connected) continue;
-      const x = p.axes[0] ?? 0, g = p.buttons[7]?.value ?? 0, b = p.buttons[6]?.value ?? 0;
-      return { steer: stickCurve(x), gas: g < 0.04 ? 0 : g, brake: b < 0.04 ? 0 : b, active: Math.abs(x) > 0.12 || g > 0.05 || b > 0.05 };
+      const x = p.axes[0] ?? 0, g = p.buttons[7]?.value ?? 0, b = p.buttons[6]?.value ?? 0, hb = !!p.buttons[0]?.pressed;
+      return { steer: stickCurve(x), gas: g < 0.04 ? 0 : g, brake: b < 0.04 ? 0 : b, handbrake: hb, active: Math.abs(x) > 0.12 || g > 0.05 || b > 0.05 || hb };
     }
     return null;
   }
+  /** R in Drive: a stuck car back on the street nearest it, facing the way it pointed */
+  function resetCar() {
+    const c = world.hero.car;
+    if (world.placeHero(c.x, c.y, Math.cos(c.h), Math.sin(c.h))) { world.manual.take(world.hero, world.time); caption('Back on the street'); }
+  }
+  function toggleSound() {
+    soundMuted = !soundMuted;
+    if (sound) sound.muted = soundMuted;
+    if (ui.sound) setPressed(ui.sound, !soundMuted);
+  }
+  ui.sound?.addEventListener('click', () => { if (!sound) void driveExtras().then(() => sound?.start()); else sound.start(); toggleSound(); });
 
   // --- captions (film-subtitle style)
   let captionTimer = 0;
@@ -982,13 +1030,30 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
     // (on a deck: at its height, and the camera that follows the car stands that much higher)
     const hy = f.route ? f.route.zAt(f.progress) : 0;
     if (rig.following) rig.raise += (hy - rig.raise) * 0.2;
+    if (world.mode === 'drive' && f === world.hero) {
+      // the car you drive, as its own rigid body is between its last two steps: where it stands, how it is turned,
+      // pitched and rolled, its wheels each spun, steered and dropped on its spring
+      const P = world.manual.pose(drivePose);
+      hero.position.set(P[0], P[2], P[1]);
+      // (the simulation's ground is x, y with z up, the scene's x, z with y up: one is the other mirrored, so the
+      // turn's axis is mirrored and its sense reversed)
+      hero.quaternion.set(-P[4], -P[6], -P[5], P[3]);
+      poseDriveWheels(hero, world.manual.car);
+      poseBody(hero, 0, 0, 0);
+      const k = world.manual.car;
+      return finishCars(P[0], P[1], k.heading, P[2], alpha);
+    }
     hero.position.set(x, hy, z);
     // (pitched with the road on a ramp: about its own across axis, after its heading)
     hero.rotation.set(0, -h, rampPitch(f.route, f.progress));
     poseWheels(hero, c.odo, c.wheel);
-    // the body on its springs: the car you drive carries its own; the network's car sways with its speed and turn
-    if (world.mode === 'drive') { const m = world.manual.model; poseBody(hero, m.pitch, m.roll, m.heave); }
-    else { sway.feed(c); poseBody(hero, sway.pitch, sway.roll, 0); }
+    // the body on its springs: the network's car sways with its speed and turn
+    sway.feed(c); poseBody(hero, sway.pitch, sway.roll, 0);
+    return finishCars(x, z, h, hy, alpha);
+  }
+  const drivePose = new Float64Array(7);
+  function finishCars(x: number, z: number, h: number, hy: number, alpha: number) {
+    const f = world.focus;
     // in a tunnel the car is out of sight: only a faint outline shows where it is under the street
     const underground = !!f.under;
     hero.visible = !underground;
@@ -1052,7 +1117,10 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
     // reverse, and the street's limit stays a rule beside it)
     const driving = world.mode === 'drive';
     ui.speed.textContent = String(Math.round(Math.abs(f.v) * 3.6));
-    ui.gear.textContent = driving && world.manual.model.reversing ? 'R' : '';
+    // (the gear the car you drive is in: R in the accent colour, the forward gears as figures)
+    const k = world.manual.car;
+    ui.gear.textContent = driving ? (k.reversing ? 'R' : String(k.gear)) : '';
+    ui.gear.classList.toggle('fwd', driving && !k.reversing);
     const r = f.route;
     if (driving && r) {
       const lim = r.vlim[r.sampleAt(Math.min(r.length, f.progress + CAR.length / 2))];
@@ -1372,7 +1440,7 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
     fps += (1 / Math.max(dt, 1e-3) - fps) * 0.05;
     perf.frameMs += (dt * 1000 - perf.frameMs) * 0.05;
 
-    if (world.mode === 'drive') readManual(dt);
+    if (world.mode === 'drive') readManual();
     if (!paused) {
       const turbo = world.mode === 'evolve' && speed >= 999;
       acc += dt * (world.mode === 'evolve' ? (turbo ? 0 : speed) : 1);
@@ -1411,7 +1479,11 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
       beacon.place(currentRoute.x[e], currentRoute.y[e]);
     }
 
-    rig.update(dt, pose.x, pose.z, pose.h, world.mode === 'drive' ? world.hero.v : 0);
+    if (rig.drive && world.mode === 'drive') {
+      const k = world.manual.car;
+      rig.updateDrive(dt, pose.x, pose.z, pose.h, k.vx, k.vy, k.reversing, k.ax, world.manual.hit + world.manual.jolt);
+    } else rig.update(dt, pose.x, pose.z, pose.h);
+    if (world.mode === 'drive') { sound?.update(world.manual.car, world.manual.hit, world.manual.jolt); tune?.update(); }
     night += (nightGoal - night) * Math.min(1, dt * (reduceMotion ? 20 : 1.8));
     // (the street's reflections are taken again once the night, or the day, has fully come: a capture from before it lit the street with the other's light)
     if (night !== nightGoal && Math.abs(night - nightGoal) < 0.002) { night = nightGoal; probe.force = true; }
@@ -1896,16 +1968,20 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
     if (pad.length || o.bot) (navigator as any).getGamepads = () => [fake];
     const aim = { x: 0, y: 0 }, a3 = { x: 0, y: 0 }, b3 = { x: 0, y: 0 };
     const bot = (t: number) => {
-      const h = world.hero, r = h.route, m = world.manual.model;
+      const h = world.hero, r = h.route, m = world.manual.car;
       if (!r || !o.bot || t < (o.bot.from ?? 0)) return;
-      const u = Math.max(0, m.u);
+      const u = Math.max(0, m.forward);
       // pure pursuit on the lane line, a look-ahead growing with the speed
       const look = 3 + u * 0.3;
       r.at(h.progress + look, aim, h.idx);
       let a = Math.atan2(aim.y - h.y, aim.x - h.x) - h.h;
       while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI;
       const ld = Math.max(2, Math.hypot(aim.x - h.x, aim.y - h.y));
-      const steer = Math.max(-1, Math.min(1, Math.atan((2 * CAR.wheelbase * Math.sin(a)) / ld) / Handling.lockAt(u)));
+      // (the stick that asks for that road-wheel angle, through the stick's own curve: stickCurve)
+      const want = Math.max(-1, Math.min(1, Math.atan((2 * m.spec.wheelbase * Math.sin(a)) / ld) / m.spec.lock));
+      let st = want;
+      for (let i = 0; i < 6; i++) { const f = stickCurve(st) - want; st -= f / 0.9; st = Math.max(-1, Math.min(1, st)); }
+      const steer = st;
       // the speed every bend in the next 50 m allows (0.45 g across, braking at 0.5 g to it)
       let vt = o.bot.kmh / 3.6;
       for (let d = 2; d < 50; d += 2) {
@@ -1937,7 +2013,7 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
       }
       bot(t);
       const c = world.hero.car;
-      const lat = world.mode === 'drive' ? world.manual.model.ay : (c.v * c.v * Math.tan(c.wheel)) / CAR.wheelbase;
+      const lat = world.mode === 'drive' ? world.manual.car.ay : (c.v * c.v * Math.tan(c.wheel)) / CAR.wheelbase;
       const row = [Math.round(performance.now() - t0), r3(hero.position.x), r3(hero.position.z), r3(-hero.rotation.y), r3(c.x), r3(c.y), r3(c.h), r3(c.v), r3(c.wheel), r3(lat), world.stats.crashes];
       if (o.watch) {
         // the nearest traffic car as drawn this frame (the same interpolation drawCars uses), and whether the two

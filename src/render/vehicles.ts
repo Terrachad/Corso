@@ -607,5 +607,29 @@ export function poseWheels(hero: THREE.Mesh, odo: number, steer: number) {
   const ws = hero.userData.wheels as THREE.Mesh[] | undefined;
   if (!ws) return;
   const r = (hero.userData.wheelR as number | undefined) ?? WHEEL_R;
-  for (const w of ws) { w.rotation.y = w.userData.front ? -steer : 0; w.rotation.z = -odo / r; }
+  for (const w of ws) {
+    w.rotation.y = w.userData.front ? -steer : 0; w.rotation.z = -odo / r;
+    if (w.userData.y0 !== undefined) w.position.y = w.userData.y0;
+  }
+}
+
+/**
+ * The car you drive (src/sim/carPhysics.ts): each wheel spun by its own angle (a locked wheel stands, a spinning one
+ * races), the fronts steered, and each dropped or lifted on its spring against the body. The drawn car's two rear
+ * wheels are one part: they take the pair's mean.
+ */
+export function poseDriveWheels(hero: THREE.Object3D, car: { steer: number; wheels: { angle: number; len: number; left: boolean; front: boolean }[] }, rest = 0.12) {
+  const ws = hero.userData.wheels as THREE.Object3D[] | undefined;
+  if (!ws) return;
+  const W = car.wheels;
+  for (const w of ws) {
+    w.userData.y0 ??= w.position.y;
+    // (the drawn car's left is its +z: the simulation's +y side, its wheels 0 and 2)
+    const k = !w.userData.front ? -1 : w.position.z > 0 ? 0 : 1;
+    const spin = k < 0 ? (W[2].angle + W[3].angle) / 2 : W[k].angle;
+    const len = k < 0 ? (W[2].len + W[3].len) / 2 : W[k].len;
+    w.rotation.y = w.userData.front ? -car.steer : 0;
+    w.rotation.z = -spin;
+    w.position.y = w.userData.y0 - (len - rest);
+  }
 }

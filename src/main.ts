@@ -22,6 +22,7 @@ import { Fleet, heroMesh, loadCarModels, loadHeroModel, poseBody, poseDriveWheel
 import { setCarNight } from './render/carLamps';
 import { loadTreeModels } from './render/props';
 import { RouteLine, Rays, Beacon, Halo } from './render/overlays';
+import { SkidMarks } from './render/skidMarks';
 import type { CityBuild, CityMap, WorkerMsg } from './city/build.worker';
 import type { DetailMesh } from './city/buildingsNext';
 import { World, STEP, type Mode, type Destination, type WorldEvent } from './sim/world';
@@ -341,6 +342,9 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
   // --- scene objects
   const hero = heroMesh(ACCENT);
   stage.scene.add(hero);
+  // the rubber the car you drive leaves where its tyres slide (one draw)
+  const skids = new SkidMarks();
+  stage.scene.add(skids.mesh);
   // cars parked along the kerbs (render only), loaded after the first frame
   const crossingPts: number[] = [];
   for (let i = 0; i < build.furniture.crossings.length; i += 2) { const n = build.furniture.crossings[i]; crossingPts.push(world.streets.x[n], world.streets.y[n]); }
@@ -511,7 +515,7 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
   if (overhead) probeSkips.push(overhead.group);
   if (life) probeSkips.push(life.group);
   /** what the probe leaves out, gathered once (not an array a face) */
-  const probeHides: THREE.Object3D[] = [hero, halo.mesh, routeLine.mesh, rays.lines, beacon.group, ...(contact ? [contact] : []), ...(CULL.probe ? probeSkips : [])];
+  const probeHides: THREE.Object3D[] = [hero, skids.mesh, halo.mesh, routeLine.mesh, rays.lines, beacon.group, ...(contact ? [contact] : []), ...(CULL.probe ? probeSkips : [])];
   /** house blocks before the ground, the sky after everything solid (or as it was) */
   const applyOrder = (on: boolean) => {
     if (!city.stream) return;
@@ -1044,6 +1048,7 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
       hero.quaternion.set(-P[4], -P[6], -P[5], P[3]);
       poseDriveWheels(hero, world.manual.car);
       poseBody(hero, 0, 0, 0);
+      skids.update(world.manual.car);
       const k = world.manual.car;
       return finishCars(P[0], P[1], k.heading, P[2], alpha);
     }

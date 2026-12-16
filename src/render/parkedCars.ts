@@ -81,6 +81,11 @@ export class ParkedCars {
   private prevEye = new THREE.Vector3(1e9, 0, 0);
   /** how far the eye may travel from where the cars were last picked before the lists no longer hold (m) */
   private slack = 0;
+  /** the camera's own position (`update`'s eye: the same vector every frame), the focus last given, and the scene whose
+   *  drawing is watched (`watch`) */
+  private eyeRef: THREE.Vector3 | null = null;
+  private fx = 0; private fz = 0;
+  private watched: THREE.Object3D | null = null;
   /** the levels' switch distances and the edge when the cars were last picked: a change picks them again */
   private lastLod = [0, 0, 0, 0];
   private fresh = true;
@@ -185,6 +190,9 @@ export class ParkedCars {
     if (!NEXT) { this.nearestOnly(time, fx, fz, eye); return; }
     const F = this.fleet;
     if (!F.ready) return;
+    if (eye) this.eyeRef = eye;
+    this.fx = fx; this.fz = fz;
+    this.watch();
     const view = this.view;
     const E = this.eye.copy(eye ?? this.camera.set(fx, 0, fz));
     const step = E.distanceTo(this.prevEye);
@@ -201,6 +209,36 @@ export class ParkedCars {
     let go = this.fresh || changed || this.warm > 0 || CULL.proof || travel + 2.5 * this.speed > this.slack;
     if (!go) go = view ? view.version !== this.lastV && view.due(2, this.lastV) : travel > 1.5 || Math.hypot(fx - this.lastFx, fz - this.lastFz) > 1.5;
     if (!go) return;
+    this.pick(E, fx, fz);
+  }
+
+  /**
+   * This runs before the camera moves for the frame (src/main.ts, drawCars), so a camera that sets off at once (a
+   * zoom's or the Overview button's first frame takes it a quarter of its distance) would draw a frame from outside
+   * the slack the cars were picked with. The scene's own hook runs as each picture of it begins, before anything is
+   * sorted or drawn: from the camera this frame is drawn from, the cars are picked again there if it has gone that far.
+   * (A hook already on the scene is kept and runs first; the reflection probe's cameras are passed over.)
+   */
+  private watch() {
+    const scene = this.group.parent;
+    if (!scene || !(scene as THREE.Scene).isScene || this.watched === scene) return;
+    this.watched = scene;
+    const before = scene.onBeforeRender;
+    scene.onBeforeRender = (...a: Parameters<THREE.Object3D['onBeforeRender']>) => {
+      before.apply(scene, a);
+      const at = a[2].position;
+      if (at !== this.eyeRef || !this.fleet.ready || at.distanceTo(this.lastEye) <= this.slack) return;
+      const step = at.distanceTo(this.prevEye);
+      this.speed = step < 1e5 ? step : 0;
+      this.reach();
+      this.pick(this.eye.copy(at), this.fx, this.fz);
+    };
+  }
+
+  /** picks the kerbside cars from the eye at E (see `update`), and the car park's */
+  private pick(E: THREE.Vector3, fx: number, fz: number) {
+    const F = this.fleet, view = this.view, eye = this.eyeRef;
+    const lod = this.lastLod;
     this.fresh = false;
     this.lastV = view ? view.version : -1;
     this.lastEye.copy(E); this.lastFx = fx; this.lastFz = fz;

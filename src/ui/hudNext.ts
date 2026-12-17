@@ -2,6 +2,7 @@
 // what the new interface does by itself (the title, the hand-over, the network's view, the menu) is
 // src/ui/shell.ts.
 import './next.css';
+import './phone.css';
 import { BRAND, markSvg } from '../brand';
 
 const REPO = 'https://github.com/Terrachad/Corso';
@@ -165,16 +166,17 @@ export function nextMarkup() {
         <button data-menu-sound aria-pressed="true">Sound</button>
       </div>
     </section>
-    <section>
+    <section class="c-menu-place">
       <h3>Put the car on a street</h3>
       <div class="c-menu-put">
         <label for="c-put">Place</label>
         <select id="c-put" data-ref="putSelect"></select>
         <button class="c-menu-act" data-ref="putBtn">Put it there</button>
       </div>
-      <p class="c-menu-hint">Or press P and click any street; the car faces the way you are looking.</p>
+      <button class="c-menu-act c-menu-pick" data-menu-place>Or pick a street on the picture</button>
+      <p class="c-menu-hint">The car faces the way you are looking. P does the same from the keyboard.</p>
     </section>
-    <section>
+    <section class="c-menu-keys">
       <h3>Keys</h3>
       <dl class="c-keylist">
         <div><dt>Enter</dt><dd>Take the wheel, or hand it back</dd></div>

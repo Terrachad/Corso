@@ -20,7 +20,7 @@ const TITLE_CAM = { d: 12.5, p: 1.32, turn: (152 * Math.PI) / 180 };
  * The title's lens shift, as a share of the window: the car stands right of the word on a wide window and above it
  * on a tall one. Within what the view's culling allows (src/render/cull.ts opens its frustum 7 degrees a side).
  */
-const TITLE_SHIFT = { wide: [0.18, 0], tall: [0, 0.16] } as const;
+const TITLE_SHIFT = { wide: [0.15, 0], tall: [0, 0.16] } as const;
 /** how fast the lens comes back to the middle once the title is left (1/s) */
 const SHIFT_BACK = 2.4;
 /**
@@ -29,6 +29,8 @@ const SHIFT_BACK = 2.4;
  */
 const PHONE_UPRIGHT_LIFT = 0.11;
 const upright = matchMedia('(max-width: 760px) and (orientation: portrait)');
+/** frames for review (?still, ?cam) keep the camera's own lens */
+const REVIEW = params.has('still') || params.has('cam');
 /** how long the camera takes to come round to the title's angle, and how far it then sways (rad) and how slowly (s) */
 const TITLE_SWING_S = 4.5;
 const TITLE_SWAY = 0.32;
@@ -139,6 +141,13 @@ class Shell {
       shown = now;
     }).observe(document.body, { subtree: true, attributes: true, attributeFilter: ['open'] });
     window.addEventListener('popstate', () => { if (!history.state?.corsoSheet) open()?.close(); });
+    // a tap on the picture round a sheet closes it, as Esc and Back do (a click that lands on the dialog itself
+    // came from its backdrop or its padding: only one outside its box counts)
+    document.querySelectorAll<HTMLDialogElement>('dialog.c-sheet').forEach((d) => d.addEventListener('click', (e) => {
+      if (e.target !== d) return;
+      const b = d.getBoundingClientRect();
+      if (e.clientX < b.left || e.clientX > b.right || e.clientY < b.top || e.clientY > b.bottom) d.close();
+    }));
   }
 
   /** The map has been read: the plan is drawn on the loader, out from where the car starts. */
@@ -179,6 +188,11 @@ class Shell {
 
   /** The picture is handed over: the title over the live city, or straight to the drive. */
   reveal() {
+    // (the app marks itself ready right after this: nothing here may stop that)
+    try { this.showTitle(); } catch (e) { console.error(e); this.titling = false; document.body.classList.remove('titling'); this.live(); }
+  }
+
+  private showTitle() {
     if (NO_TITLE || !this.api || this.api.world.mode !== 'autopilot') { this.live(); return; }
     this.titling = true;
     this.titleT = 0;
@@ -240,7 +254,7 @@ class Shell {
       const turn = this.titleFrom + (TITLE_CAM.turn - this.titleFrom) * swing + Math.sin((t / TITLE_SWAY_S) * Math.PI * 2) * TITLE_SWAY * swing;
       api.rig.setAzimuth(pose.h + turn);
     }
-    if (this.shift || this.shiftGoal || this.lensAt || upright.matches) this.lens(dt);
+    if (this.shift || this.shiftGoal || this.lensAt || (upright.matches && !REVIEW)) this.lens(dt);
   }
 
   /** the camera's lens moved off centre (a view offset), so the car is not under the title's word */
@@ -251,7 +265,7 @@ class Shell {
     if (Math.abs(this.shift - this.shiftGoal) < 0.002) this.shift = this.shiftGoal;
     // (the title's shift, and out of it the phone's resting lift)
     const s = this.shift, [tx, ty] = w > h ? TITLE_SHIFT.wide : TITLE_SHIFT.tall;
-    const lift = upright.matches ? PHONE_UPRIGHT_LIFT : 0;
+    const lift = upright.matches && !REVIEW ? PHONE_UPRIGHT_LIFT : 0;
     const x = Math.round(-tx * s * w), y = Math.round((ty * s + lift * (1 - s)) * h);
     const at = x || y ? `${x},${y},${w},${h}` : '';
     if (at === this.lensAt) return;
@@ -356,6 +370,11 @@ class Shell {
       api.toggleSound();
       this.cues.muted = !api.soundOn();
       this.syncMenu();
+    });
+    // (placing by a tap on the street: the view's own Place, with the menu out of the way)
+    d.querySelector('[data-menu-place]')?.addEventListener('click', () => {
+      d.close();
+      if (r.place.getAttribute('aria-pressed') !== 'true') r.place.click();
     });
     d.querySelectorAll<HTMLElement>('[data-menu-open]').forEach((b) => b.addEventListener('click', () => {
       d.close();

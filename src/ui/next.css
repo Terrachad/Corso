@@ -388,6 +388,7 @@
   min-height: var(--c-hit); min-width: 240px; padding: 0 12px; border: var(--c-kerb) solid var(--c-rule); border-radius: 0;
   background: var(--c-paper); color: var(--c-ink); font: 400 var(--s-text)/1 var(--f-sans);
 }
+.v-next .c-menu-pick { margin-top: 12px; }
 .v-next .c-menu-hint { margin-top: 10px !important; font-size: var(--s-text); color: var(--c-ink-3) !important; }
 .v-next .c-keylist { display: grid; gap: 0; margin: 0; font-size: var(--s-text); }
 .v-next .c-keylist div { display: grid; grid-template-columns: 22ch 1fr; gap: 16px; padding: 7px 0; border-bottom: 1px solid var(--c-rule); }

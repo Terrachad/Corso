@@ -257,6 +257,38 @@ for (const b of buildingPolys) {
     break;
   }
 }
+// ---------- small buildings' heights from the city's survey ----------
+// A building OSM gives no height or storeys took 17 to 24 m (heightOf): a kiosk of 8 m2 on Piazza Filippo Meda stood
+// alone at the corner of the junction as a six-storey tower, two windows wide. One under 150 m2 takes its height from
+// the Comune di Milano's topographic database (DBT 2020, its building volumes: tools/fetch-dbt-heights.mjs,
+// data-raw/dbt/heights.json), and its underside where it stands over a portico; its height stays marked a guess for
+// the rules that weigh guesses (one under a deck is lowered), and it is given only once the duplicates and the houses
+// hidden in others have gone, by the heights as they were: a lower height hid more of them, and every house after one
+// that went took another's place in the list and the look seeded by it. One standing on
+// its own that the survey has no volume for, under TINY m2, is a kiosk, a shaft or a stair house: TINY_H high and
+// flat-roofed (not a part of a building, nor a church's, a tower's or a historic one's); and so is one under LONE m2
+// that the survey has nothing over or near (none of a like size within 8 m): no such house stood in 2020.
+// DBT_HEIGHTS=0: as before.
+const DBT_HEIGHTS = process.env.DBT_HEIGHTS !== '0' && existsSync('data-raw/dbt/heights.json') ? JSON.parse(readFileSync('data-raw/dbt/heights.json', 'utf8')).buildings : null;
+const TINY = 20, LONE = 50, TINY_H = 3; // m2, m2, m
+const surveyLog = { surveyed: 0, lower: 0, higher: 0, portico: 0, low: 0 };
+/** the heights to give, by OSM id (below, "small buildings' heights, given") */
+const surveyed = new Map();
+/** the low flat-roofed houses, by OSM id */
+const lowFlat = new Set();
+const surveyHeight = (b, outer, hm) => {
+  if (!DBT_HEIGHTS || !hm.est) return hm;
+  const s = DBT_HEIGHTS[b.id], a = Math.abs(area2(outer)) / 200;
+  const own = !b.part && !b.tags['building:part'] && !b.insideHost && !b.sacredPart && !b.historicPart && !b.tags.historic
+    && !/^(tower|bell_tower|church|chapel|cathedral|castle)$/.test(b.tags.building || '');
+  if (s && s[0] > 0) {
+    const h = Math.min(Math.max(s[0] / 10, 2.5), 240), mh = s[1] > 0 && s[1] / 10 < h - 2.5 ? s[1] / 10 : 0;
+    surveyed.set(b.id, { h, mh });
+    return hm;
+  }
+  if (own && (a < TINY || (s && a < LONE))) { lowFlat.add(b.id); surveyed.set(b.id, { h: Math.min(hm.h, TINY_H), mh: hm.mh }); }
+  return hm;
+};
 const buildings = [];
 for (const b of buildingPolys) {
   if (!b.part && !b.tags['building:part']) {
@@ -276,7 +308,7 @@ for (const b of buildingPolys) {
   const outer = clean(b.outer);
   if (!outer) continue;
   const holes = b.holes.map(clean).filter(Boolean);
-  let { h, mh, est } = heightOf(b.tags, b.id);
+  let { h, mh, est } = surveyHeight(b, outer, heightOf(b.tags, b.id));
   // (a grand station hall, 10,000 m2 and more, its levels given and no height: its storeys are halls of 7.5 m, not a
   // house's 3.3; the Centrale's four drew a 14 m block where its front stands some 30 m)
   if ((b.tags.building || b.tags['building:part']) === 'train_station' && !(num(b.tags.height) > 0) && num(b.tags['building:levels']) > 0
@@ -288,9 +320,9 @@ for (const b of buildingPolys) {
   const roofShape = b.tags['roof:shape'], use = b.tags.building || b.tags['building:part'] || '';
   // (not a historic building: a palazzo used as offices keeps its tiles; nor works or stores, whose old sheds in town,
   // the Fabbrica del Vapore's, are pitched)
-  const flatRoof = roofShape ? roofShape === 'flat'
+  const flatRoof = lowFlat.has(b.id) || (roofShape ? roofShape === 'flat'
     : !b.tags.historic && !b.tags.heritage && !b.historicPart && !b.sacredPart
-      && ((/^(office|commercial|retail|train_station|transportation)$/.test(use) && Math.abs(area2(outer)) / 200 >= 1500) || (use === 'train_station' && (est || stationName(outer))));
+      && ((/^(office|commercial|retail|train_station|transportation)$/.test(use) && Math.abs(area2(outer)) / 200 >= 1500) || (use === 'train_station' && (est || stationName(outer)))));
   buildings.push({
     outer: orient(outer, true),
     holes: holes.map((r) => orient(r, false)),
@@ -1277,6 +1309,19 @@ const furniture = { signals: [], stops: [], giveWays: [], crossings: [], busStop
   }
   for (let k = buildings.length - 1; k >= 0; k--) if (drop.has(items[k])) buildings.splice(k, 1);
   console.log('coincident buildings removed', drop.size, 'partial overlaps trimmed', trimmed);
+}
+
+// ---------- small buildings' heights, given ----------
+// (see "small buildings' heights from the city's survey")
+if (surveyed.size) {
+  for (const b of buildings) {
+    const s = surveyed.get(b.id);
+    if (!s) continue;
+    if (lowFlat.has(b.id)) surveyLog.low++;
+    else { surveyLog.surveyed++; if (s.h < b.h) surveyLog.lower++; else if (s.h > b.h) surveyLog.higher++; if (s.mh > 0) surveyLog.portico++; }
+    b.h = s.h; b.mh = s.mh;
+  }
+  console.log('small buildings, heights from the survey:', surveyLog);
 }
 
 // ---------- the roadway yields to the houses, the houses to the bridges ----------

@@ -27,3 +27,4 @@ data-raw/*
 !data-raw/restrictions/
 !data-raw/drives/
 !data-raw/champions/
+!data-raw/dbt/

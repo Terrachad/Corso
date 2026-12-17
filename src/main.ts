@@ -496,7 +496,7 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
   let kitTall: THREE.InstancedMesh | null = null, kitKerb: THREE.InstancedMesh | null = null;
   if (kit) { const tall = (kitTall = kit.tall.build('kit-tall')), kerb = (kitKerb = kit.kerb.build('kit-kerb')); furniture.group.add(tall, kerb); culler.add(tall); culler.add(kerb, 0.55); }
   // the posts the car you drive meets as solids: the kit's posts, bollards and bins, and the trees' trunks
-  const drivePosts = drivePostsFrom({ tall: kitTall, kerb: kitKerb, poles: furniture.poles, lampPosts, trees: build.trees, avenue: avenueTreesAt });
+  const drivePosts = drivePostsFrom({ tall: kitTall, kerb: kitKerb, poles: furniture.poles, lampPosts, trees: build.trees, avenue: avenueTreesAt, built: (m) => culler.all(m) });
   mark('boot: posts for the car you drive', `${drivePosts.count}`);
   // (?v=next) the hero's contact shadow: a soft dark pool under the car, so it sits on the street in sun and in shade
   let contact: THREE.Mesh | null = null;

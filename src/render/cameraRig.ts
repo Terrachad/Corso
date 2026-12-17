@@ -234,4 +234,110 @@ export class CameraRig {
       this.camera.far = far; this.camera.near = near; this.camera.updateProjectionMatrix();
     }
   }
+
+  // ------------------------------------------------------------------ Drive
+
+  /**
+   * Drive: the chase camera of a driving game, a path of its own. It rides on the car and looks along the way the car
+   * is going blended with the way it points, so a slide shows as the car turned across the view; a little behind the
+   * car's turns; further back and a little wider with speed, a kick wider as it pulls; a shake from kerbs and hits.
+   * Reversing or at walking pace it looks the way the car points (a three-point turn never whips it round). A drag
+   * swings it round the car; it comes back behind a moment after.
+   */
+  drive = false;
+  /** how much of the slide the view shows (0: along the car, 1: along its path), its lag (s) and the speed's lens */
+  driveTune = { slip: 0.55, lag: 0.17, fovPerMs: 0.13, fovMax: 7, kick: 0.35, shake: 1 };
+  /** Drive: the car's drawn size against the full-size Outlaw: the camera's distance and height go with it */
+  driveScale = 1;
+  private dAzV = 0;
+  private dKick = 0;
+  private dShake = new THREE.Vector3();
+  private dShakeV = new THREE.Vector3();
+  private dRand = 1;
+
+  /** Drive: straight to behind the car where it now stands (it was set down somewhere else) */
+  snapDrive(x: number, z: number, heading: number) {
+    this.jumpTo(x, z); this.goalAz = this.azimuth = heading; this.dAzV = 0; this.userIdle = 9;
+    this.dShake.set(0, 0, 0); this.dShakeV.set(0, 0, 0);
+  }
+
+  /** `vx, vz`: the car's velocity (m/s); `ahead`: its acceleration along itself (m/s2); `bump`: a jolt (m/s) */
+  updateDrive(dt: number, x: number, z: number, heading: number, vx: number, vz: number, reversing: boolean, ahead: number, bump: number) {
+    if (!(dt > 0)) dt = 0;
+    this.userIdle += dt;
+    const T = this.driveTune, speed = Math.hypot(vx, vz);
+    this.lens ||= this.camera.fov;
+    this.goalTarget.set(x, 0, z);
+    if (this.target.distanceToSquared(this.goalTarget) < 9) this.target.copy(this.goalTarget);
+    else this.target.lerp(this.goalTarget, 1 - Math.exp(-14 * dt));
+    // the way it goes against the way it points
+    let slip = Math.atan2(vz, vx) - heading;
+    while (slip > Math.PI) slip -= 2 * Math.PI;
+    while (slip < -Math.PI) slip += 2 * Math.PI;
+    const blend = reversing ? 0 : T.slip * Math.min(1, Math.max(0, (speed - 3) / 7));
+    if (this.userIdle > 1.2) this.goalAz = heading + Math.max(-1.2, Math.min(1.2, slip)) * blend;
+    let dAz = this.goalAz - this.azimuth;
+    while (dAz > Math.PI) { dAz -= 2 * Math.PI; this.goalAz -= 2 * Math.PI; }
+    while (dAz < -Math.PI) { dAz += 2 * Math.PI; this.goalAz += 2 * Math.PI; }
+    {
+      // (critically damped: `lag` seconds behind)
+      const om = 2 / Math.max(0.03, T.lag), xx = om * dt, e = 1 / (1 + xx + 0.48 * xx * xx + 0.235 * xx * xx * xx);
+      const change = -dAz, temp = (this.dAzV + om * change) * dt;
+      this.dAzV = (this.dAzV - om * temp) * e;
+      this.azimuth = this.goalAz + (change + temp) * e;
+    }
+    const ease = (rate: number) => 1 - Math.exp(-rate * dt);
+    this.polar += (this.goalPolar - this.polar) * ease(6);
+    this.distance *= Math.pow(this.goalDist / this.distance, ease(6));
+    // the speed's distance and lens, and a kick wider as the car pulls (narrower as it brakes)
+    this.chaseSpeed += (speed - this.chaseSpeed) * (1 - Math.exp(-dt * 2.5));
+    this.dKick += (Math.max(-4, Math.min(6, ahead)) * T.kick - this.dKick) * (1 - Math.exp(-dt * 4));
+    const s = this.chaseSpeed, dist = this.distance * this.driveScale * (1 + Math.min(0.35, s * 0.006));
+    const fov = this.lens + Math.min(T.fovMax, s * T.fovPerMs) + this.dKick;
+    if (Math.abs(this.camera.fov - fov) > 0.02) { this.camera.fov = fov; this.camera.updateProjectionMatrix(); }
+    // a shake: each jolt kicks a damped spring in a new direction
+    if (bump > 0.3) {
+      this.dRand = (this.dRand * 16807) % 2147483647;
+      const a = (this.dRand / 2147483647) * Math.PI * 2, k = Math.min(0.6, bump * 0.05) * T.shake;
+      this.dShakeV.x += Math.cos(a) * k; this.dShakeV.y += k * 1.2; this.dShakeV.z += Math.sin(a) * k;
+    }
+    // (stepped at 240 Hz whatever the frame rate: a spring this stiff stepped by a slow or stalled frame at once
+    // flings the camera off; and it is let go after a quarter of a second without frames)
+    if (dt > 0.25) { this.dShake.set(0, 0, 0); this.dShakeV.set(0, 0, 0); }
+    else for (let left = dt; left > 1e-6; left -= 1 / 240) {
+      const h = Math.min(1 / 240, left);
+      for (const c of ['x', 'y', 'z'] as const) {
+        this.dShakeV[c] += (-400 * this.dShake[c] - 18 * this.dShakeV[c]) * h;
+        this.dShake[c] += this.dShakeV[c] * h;
+      }
+    }
+    const sp = Math.sin(this.polar);
+    const lookY = Math.min(1.2 * this.driveScale + dist * 0.02, 6);
+    this.camera.position.set(
+      this.target.x - Math.cos(this.azimuth) * sp * dist,
+      Math.cos(this.polar) * dist + lookY + this.raise,
+      this.target.z - Math.sin(this.azimuth) * sp * dist,
+    );
+    // out of the houses, as the follow camera keeps (the walls' own spring)
+    this.clearAsk.set(0, 0, 0);
+    if (this.clear && this.distance < 45) {
+      this.clearCar.set(this.target.x, 1.2 * this.driveScale + this.raise, this.target.z);
+      this.clear.solve(this.camera.position, this.clearCar, this.clearAsk);
+      this.clearAsk.sub(this.camera.position);
+    }
+    const inward = this.clearAsk.lengthSq() > this.clearOff.lengthSq();
+    const om = 2 / (inward ? 0.28 : 0.6), xx = om * dt, e = 1 / (1 + xx + 0.48 * xx * xx + 0.235 * xx * xx * xx);
+    for (const c of ['x', 'y', 'z'] as const) {
+      const change = this.clearOff[c] - this.clearAsk[c], temp = (this.clearVel[c] + om * change) * dt;
+      this.clearVel[c] = (this.clearVel[c] - om * temp) * e;
+      this.clearOff[c] = this.clearAsk[c] + (change + temp) * e;
+    }
+    this.camera.position.add(this.clearOff).add(this.dShake);
+    this.camera.lookAt(this.target.x + this.dShake.x * 0.5, lookY * 0.6 + this.lift * this.driveScale + this.raise + this.dShake.y * 0.5, this.target.z + this.dShake.z * 0.5);
+    const far = Math.max(2500, this.distance * 3 + 2000), near = Math.max(0.5, this.distance * 0.02);
+    this.farPlane = far;
+    if (Math.abs(this.camera.far - far) > 50 || Math.abs(this.camera.near - near) > 0.2) {
+      this.camera.far = far; this.camera.near = near; this.camera.updateProjectionMatrix();
+    }
+  }
 }

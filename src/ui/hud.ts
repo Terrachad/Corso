@@ -45,11 +45,12 @@ function classicMarkup() {
     <button data-ref="night" aria-pressed="false"><i></i>Night</button>
     <button data-ref="sensors" aria-pressed="true"><i></i>Sensors</button>
     <button data-ref="place" aria-pressed="false" title="Then click a street (P)"><i></i>Place car</button>
+    <button data-ref="sound" aria-pressed="true" title="The car's sound (M)" hidden><i></i>Sound</button>
   </div>
 
   <section class="hud" data-ref="hud" aria-live="off">
     <div class="hud-drive" data-ref="driveHud">
-      <div class="speed"><span data-ref="speed">0</span><small><b class="gear" data-ref="gear"></b>km/h</small><small class="limit" data-ref="limit" hidden></small></div>
+      <div class="speed"><span data-ref="speed">0</span><small>km/h</small><small class="gear" data-ref="gear"></small><small class="limit" data-ref="limit" hidden></small></div>
       <div class="street" data-ref="street">—</div>
       <div class="trip-line"><span class="arrow">→</span> <span data-ref="dest">—</span><span class="sep">·</span><span data-ref="remain">—</span><span class="sep" data-ref="etaSep">·</span><span data-ref="eta"></span></div>
       <div class="hair"><i data-ref="tripBar"></i></div>
@@ -100,7 +101,7 @@ function classicMarkup() {
 
   <div class="drive-help" data-ref="driveHelp" hidden>
     <span class="keys"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span>
-    <span>Drive with the keys or a gamepad; hold S at a stop to reverse. The network rides along; its bars show what it would do.</span>
+    <span>Drive with the keys or a gamepad: S held at a stop reverses, space is the handbrake, R puts you back on the street, M is the sound. The network rides along; its bars show what it would do.</span>
     <div class="touch-pad" data-ref="touchPad">
       <button data-k="left" aria-label="Steer left">←</button>
       <button data-k="brake" aria-label="Brake">Brake</button>

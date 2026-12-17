@@ -364,6 +364,32 @@ export class Car {
   private tmp = { x: 0, y: 0, z: 0 };
   private pv = { x: 0, y: 0, z: 0 };
 
+  /** Moves the body by (dx, dy, dz) and turns it by the small rotation (ax, ay, az) (world, rad): a contact's push out
+   *  of what it is in (src/sim/handling.ts), which changes no speed. */
+  nudge(dx: number, dy: number, dz: number, ax: number, ay: number, az: number) {
+    this.px += dx; this.py += dy; this.pz += dz;
+    if (!ax && !ay && !az) return;
+    const { qw, qx, qy, qz } = this;
+    this.qw += 0.5 * (-ax * qx - ay * qy - az * qz);
+    this.qx += 0.5 * (ax * qw + ay * qz - az * qy);
+    this.qy += 0.5 * (ay * qw + az * qx - ax * qz);
+    this.qz += 0.5 * (az * qw + ax * qy - ay * qx);
+    const ql = Math.hypot(this.qw, this.qx, this.qy, this.qz);
+    this.qw /= ql; this.qx /= ql; this.qy /= ql; this.qz /= ql;
+    this.matrix();
+  }
+
+  /** Stands the car back on its wheels where it is, pointing the way it pointed, at rest (after a roll). */
+  upright(groundZ: number) {
+    const R = this.R, h = Math.atan2(R[3], R[0]);
+    const c = Math.cos(h / 2), s = Math.sin(h / 2);
+    this.qw = c; this.qx = 0; this.qy = 0; this.qz = s;
+    this.pz = groundZ + this.cgz + 0.05;
+    this.vx = this.vy = this.vz = 0; this.wx = this.wy = this.wz = 0;
+    for (const w of this.wheels) { w.w = 0; w.kappa = 0; w.tanA = 0; w.len = w.lenPrev = LEN0; }
+    this.matrix();
+  }
+
   /** the engine's torque at full throttle (Nm) */
   private torqueAt(rpm: number) {
     const T = this.spec.torque, f = clamp(rpm / 1000, 0, T.length - 1), i = Math.min(T.length - 2, Math.floor(f));
@@ -419,7 +445,8 @@ export class Car {
       const maxLen = LEN0 + s.travelDown;
       wh.lenPrev = wh.len;
       let len = reach - wh.r;
-      wh.contact = len < maxLen;
+      // (a car on its side or roof stands on its body, not on wheels reaching sideways: src/sim/handling.ts)
+      wh.contact = len < maxLen && R[8] > 0.35;
       if (!wh.contact) len = maxLen;
       wh.len = len; lens[i] = len;
     }

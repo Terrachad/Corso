@@ -31,6 +31,8 @@ export interface Look {
   airDensity?: number;
   /** the computed sky (src/render/skyBake.ts): share of it under cumulus, brightness, and which clouds */
   cloud?: number; skyGain?: number; cloudSeed?: [number, number];
+  /** this look's own sky and air, over the defaults (src/render/world/atmosphere.ts) */
+  atm?: Partial<import('./world/atmosphere').Atmosphere>;
 }
 
 export const LOOKS: Record<string, Look> = {
@@ -113,7 +115,6 @@ if (LOOK.hot) {
     grade: { warmth: 0.035, saturation: 1.22, contrast: 1.7, lift: 0, gain: 0.95, pivot: 0.5, chan: 0.8, light: [1.03, 1, 0.96] },
   });
 }
-
 const ONE = new THREE.Vector3(1, 1, 1);
 /** Light grade on the tone-mapped image: warmth (+ amber / − blue), saturation, contrast, lift and gain. */
 export class GradeEffect extends Effect {

@@ -1,6 +1,6 @@
 import { LOOK_GLSL } from './lookGlsl';
 import { LOOK } from './lookKit';
-import { BARE_PARS, BARE_WALL, TOWER_WALL, STATION_WALL, GRAND_HALL_WALL } from './bareGlsl';
+import { BARE_PARS, BARE_WALL, TOWER_WALL, STATION_WALL, GRAND_HALL_WALL, BRICK_HALL_WALL } from './bareGlsl';
 
 /**
  * The house fronts of the look work (?lw=walls): the wall shader of src/render/facadeMaterial.ts written again on
@@ -512,6 +512,8 @@ export const WALLS_COLOR = /* glsl */ `#include <color_fragment>
         float bareLen = kind < 2.5 ? mod(pk, 2048.0) / 8.0 : vFac2.w;
         float bareFrom = kind < 2.5 ? floor(pk / 2048.0) / 4.0 : 0.0;
         ${BARE_WALL}
+      } else if (kind > 2.5 && kind < 3.5 && abs(Nw.y) < 0.5 && vFac2.y < -2.5) {
+        ${BRICK_HALL_WALL}
       } else if (kind > 2.5 && kind < 3.5 && abs(Nw.y) < 0.5 && vFac2.y < -1.5) {
         ${GRAND_HALL_WALL}
       } else if (kind > 2.5 && kind < 3.5 && abs(Nw.y) < 0.5 && vFac2.y < -0.5) {
@@ -601,6 +603,30 @@ export const WALLS_COLOR = /* glsl */ `#include <color_fragment>
       float fw2 = fwidth(vWorld.x / 0.6);
       diffuseColor.rgb *= weather * (1.0 - 0.12 * (1.0 - smoothstep(0.0, 0.08 + fw2, seam)) * (1.0 - smoothstep(0.2, 0.5, fw2)));
       gRough = 0.5; gMetal = 0.5;
+    } else if (kind > 25.5) {
+      // a glazed roof on posts (src/city/canopies.ts, Cadorna's canopy over its square): c.x metres along its frame,
+      // c.y across it. Panes 1.25 m along and 1.6 m up the slope between steel bars in the frame's colour; from above
+      // the glass gives back the sky, from below the sky shows through it, and at night the lamps under it light it
+      float fwG = max(fwidth(c.x), fwidth(c.y));
+      float keepG2 = 1.0 - smoothstep(0.12, 0.5, fwG);
+      float barG = max(1.0 - smoothstep(0.04, 0.04 + fwG, abs(fract(c.x / 1.25 + 0.5) - 0.5) * 1.25), 1.0 - smoothstep(0.04, 0.04 + fwG, abs(fract(c.y / 1.6 + 0.5) - 0.5) * 1.6)) * keepG2;
+      bool belowG = Nw.y < 0.0;
+      vec3 glassG = belowG ? vec3(0.6, 0.67, 0.69) : vec3(0.13, 0.17, 0.18) * weather;
+      diffuseColor.rgb = mix(glassG, diffuseColor.rgb * 0.55, mix(0.35, barG, keepG2));
+      gRough = mix(0.08, 0.5, barG); gMetal = mix(belowG ? 0.0 : 0.35, 0.5, barG);
+      gEmit += (belowG ? vec3(0.5, 0.56, 0.6) * 0.35 * (1.0 - uNight) + vec3(1.0, 0.85, 0.62) * 0.12 * uNight : vec3(1.0, 0.82, 0.58) * 0.05 * uNight) * (1.0 - barG);
+    } else if (kind > 24.5) {
+      // the underside of a roof on posts (src/city/canopies.ts): c.x metres along its frame, c.y across it, vFacade.z
+      // its width. A painted soffit; rows of lamps along it 1.6 m in from its long edges (one down the middle of a
+      // narrow one), each 1.2 m long every 2.4 m, lit at night and throwing their light over the soffit round them
+      float wS = max(vFacade.z, 1.0);
+      float fwS = max(fwidth(c.x), fwidth(c.y));
+      float dS = wS < 4.5 ? abs(c.y - wS * 0.5) : min(abs(c.y - 1.6), abs(c.y - (wS - 1.6)));
+      float lampS = (1.0 - smoothstep(0.1, 0.1 + fwS, dS)) * (1.0 - smoothstep(0.6, 0.6 + fwS, abs(fract(c.x / 2.4) - 0.5) * 2.4));
+      float poolS = exp(-dS * dS * 0.35);
+      diffuseColor.rgb = mix(diffuseColor.rgb * (0.9 + 0.1 * weather), vec3(0.84, 0.83, 0.8), lampS);
+      gRough = mix(0.85, 0.3, lampS);
+      gEmit += vec3(1.0, 0.88, 0.7) * (1.6 * lampS + 0.1 * poolS) * uNight + diffuseColor.rgb * vec3(1.0, 0.84, 0.62) * 0.1 * poolS * uNight;
     } else {
       // a train shed's vault (src/city/buildingsNext.ts): c.x metres along it, c.y along its arc from the springing,
       // vFacade.z the whole arc. Iron ribs every 14.4 m, purlins every 2.6 m of arc, glass over the middle half of the

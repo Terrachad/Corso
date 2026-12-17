@@ -36,6 +36,11 @@ export interface CityFile {
   surfaces?: { kind: number[]; coords: number[]; rings: number[] };
   trees: number[];
   landmarks: [string, number, number][];
+  /** the railway's stations as the survey gives them (src/city/stationSites.ts): their platforms (per platform its top
+   *  over the track bed and the bed under the station's floor, cm, and the polygons of its top's bands, cm); the
+   *  buildings drawn in exposed brick and in white stone (their indices); the roofs on posts given a shape (index,
+   *  shape: src/city/canopies.ts Profile) */
+  stationSites?: { platforms: number[]; brick?: number[]; stone?: number[]; profiles?: number[] };
 }
 
 export const enum AreaKind { Plaza, Park, Water, Parking, Pitch, Garden }

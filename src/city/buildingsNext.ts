@@ -13,6 +13,8 @@ import { F32, U8, U32, rand, hex, offsetRing, signedArea, ringsTangle, pushUp, t
 import { BAY, planFacade, wallSalt, openingAt, AWNINGS, type FacadePlan } from './facadeRules';
 import { passageFloors, passageShape, passageHeight, wallRuns, passagePieces, PASSAGE_SHADE, SURROUND } from './passages';
 import { pavedKiosks, ISLAND_TOP } from './placement';
+import { slabStructures, emitSlab, SLAB, RAISED, COL_R, type SlabLook, type Structure, type Profile } from './canopies';
+import { platformsOf, brickHalls, stoneHalls, canopyProfiles, yardGround, Band } from './stationSites';
 
 export interface NextChunk {
   position: Float32Array; normal: Float32Array; color: Uint8Array;
@@ -94,6 +96,8 @@ interface Prep {
   sempione: Sempione | null;
   /** its name's row in the lettering atlas (-1: none) */
   stationRow: number;
+  /** a hall of exposed brick with tall windows under a flat roof (src/city/stationSites.ts, the Triennale's pieces) */
+  brick: boolean;
 }
 
 interface Site { start: number; outerLen: number; holeLens: number[]; bi: number }
@@ -119,8 +123,13 @@ class Sites {
   /** every footprint, platform roofs and parts included, by 32 m cell: what stands before a station's front */
   private any = new Map<number, Ring[]>();
   private fronts = new Map<number, [number, number, number, number, number, number, number, number] | null>();
+  /** the buildings of exposed brick and of white stone (src/city/stationSites.ts) */
+  readonly brick: Set<number>;
+  readonly stone: Set<number>;
   constructor(readonly f: CityFile) {
     const B = f.buildings;
+    this.brick = brickHalls(f);
+    this.stone = stoneHalls(f);
     const named = stationNames(f);
     // (a name is lettered once, on the largest of the buildings that bear it)
     const largest = new Map<number, [number, number]>();
@@ -575,21 +584,44 @@ class Sites {
     if (sem) wall = sem.kind === 'pavilion' ? PAVILION_STONE : ARCH_STONE;
     // (a historic palazzo never takes the plain modern front, style 2, and its flat roof of gravel: one by Cordusio
     // went from tiles to gravel when it stopped being taken for a fortress)
-    const style = station || sem?.kind === 'pavilion' ? 3 : sem || monument || sacred || fortress || low ? 30 : tall ? 3 : !historic && rand(bi + 77) < 0.16 ? 2 : rand(bi + 5) < 0.5 ? 0 : 1;
+    const brick = this.brick.has(bi), stone = this.stone.has(bi);
+    const style = station || brick || sem?.kind === 'pavilion' ? 3 : sem || monument || stone || sacred || fortress || low ? 30 : tall ? 3 : !historic && rand(bi + 77) < 0.16 ? 2 : rand(bi + 5) < 0.5 ? 0 : 1;
     // (the Castello's own walls end in a corbel table and merlons: its brick curtain walls and its two round towers of
     // grey stone, which stood as pale silos under a cone)
     const castello = fortress && !low && this.castle.some((q) => this.within(q, rings[0].x[0], rings[0].z[0], 45));
-    const corniceH = station === 1 || tall || h < 6 ? 0 : castello ? CORBEL_H : CORNICE_H;
+    const corniceH = station === 1 || brick || tall || h < 6 ? 0 : castello ? CORBEL_H : CORNICE_H;
     const wallTop = h - corniceH;
     return {
       bi, h, mh, kind, flags, wall, style, rings, signs, corniceH, wallTop,
       plan: planFacade(bi, style, wallTop - mh, isPart), tall, sacred, isPart, spire, canopy: kind === 5,
       // (a church given a red wall by the map is brick like a fortress)
       crenel: castello,
-      station, stationRow: stn ? stn.row : -1, cathedral, monument, sempione: sem,
-      bare: greyFort ? (castello ? 4 : 2) : fortress || (sacred && wall[0] > wall[2] * 1.5 && wall[1] < wall[0] * 0.72) ? 1 : sacred || monument || sem ? 2 : 3,
+      station, stationRow: stn ? stn.row : -1, cathedral, monument, sempione: sem, brick,
+      bare: greyFort ? (castello ? 4 : 2) : fortress || (sacred && wall[0] > wall[2] * 1.5 && wall[1] < wall[0] * 0.72) ? 1 : sacred || monument || sem || stone ? 2 : 3,
     };
   }
+}
+
+/** a train shed's ribs along its length: its columns stand at each */
+const shedRibs = (sh: Shed) => Math.max(1, Math.round((sh.a1 - sh.a0) / 14.4));
+/**
+ * A train shed's structure for the count of what holds the city's slabs up (tools/world/slab-report.ts): its columns
+ * under each vault's springing, at each rib, and the girders along the springings between them; null where `bi` is
+ * no shed's.
+ */
+export function shedStructure(f: CityFile, bi: number): Structure | null {
+  if ((f.buildings.kind[bi] & 7) !== 5) return null;
+  const sh = sitesOf(f).shed(bi);
+  if (!sh) return null;
+  const { ux, uz, a0, a1, cuts } = sh, vx = -uz, vz = ux, ribs = shedRibs(sh);
+  const cols: number[] = [], beams: number[] = [];
+  const at = (a: number, b: number) => [ux * a + vx * b, uz * a + vz * b];
+  for (const b of cuts) for (let q = 0; q <= ribs; q++) {
+    const [x, z] = at(a0 + 0.4 + ((a1 - a0 - 0.8) * q) / ribs, b);
+    cols.push(x, z, 0);
+    if (q > 0) beams.push(cols[cols.length - 6], cols[cols.length - 5], x, z);
+  }
+  return { ux, uz, a0, a1, b0: cuts[0], b1: cuts[cuts.length - 1], cols, beams, by: 'columns' };
 }
 
 let sites: Sites | null = null;
@@ -736,6 +768,24 @@ function runOffsets(r: Ring, sign: number): Float64Array {
   }
   return out;
 }
+
+/** a platform's paving, its white edge, its yellow line and its sides */
+const PLATFORM_PAVING: [number, number, number] = [150, 147, 140], PLATFORM_EDGE: [number, number, number] = [214, 210, 198], PLATFORM_LINE: [number, number, number] = [222, 176, 38], PLATFORM_SIDE: [number, number, number] = [138, 133, 124];
+/** the stations' roofs on posts by their shape (src/city/canopies.ts Profile): Porta Garibaldi's platform roofs in
+ *  grey concrete with white edges; Cadorna's, a pale membrane over a rust-brown fascia; Cadorna's canopy over its
+ *  square, glass (style 26) in a teal frame on red columns */
+const PROFILE_LOOKS: Record<number, SlabLook> = {
+  1: { top: [146, 146, 142], soffit: [210, 206, 198], frame: [206, 202, 194], fwTop: 22, fwSoffit: 25, fwFrame: 30 },
+  2: { top: [204, 200, 192], soffit: [206, 202, 194], frame: [122, 82, 62], fwTop: 22, fwSoffit: 25, fwFrame: 30 },
+  3: { top: [70, 112, 116], soffit: [150, 176, 178], frame: [67, 139, 148], fwTop: 26, fwSoffit: 26, fwFrame: 30, cols: [170, 44, 38] },
+};
+/** a roof on posts in concrete (its top a weathered grey, its underside a paler one), or in the colour the map gives
+ *  its roof (Cadorna's canopy over its square, painted steel) */
+const CANOPY_TOP: [number, number, number] = [150, 152, 150], CANOPY_FRAME: [number, number, number] = [190, 186, 178], CANOPY_SOFFIT: [number, number, number] = [208, 204, 196];
+const canopyLook = (col: number): SlabLook => {
+  const c = col >= 0 ? hex(col) : null;
+  return { top: c ? [c[0] * 0.9, c[1] * 0.9, c[2] * 0.9] : CANOPY_TOP, soffit: c ? [Math.min(255, c[0] * 0.6 + 90), Math.min(255, c[1] * 0.6 + 90), Math.min(255, c[2] * 0.6 + 90)] : CANOPY_SOFFIT, frame: c ?? CANOPY_FRAME, fwTop: 22, fwSoffit: 25, fwFrame: 30 };
+};
 
 /** The city's building mesh for the redesign. Roofs follow the classic builder's rules. */
 /** `chunk`: the side of a cell of house blocks (m). `occluders`: every wall that stands on the ground, as drawn (ax, az, bx, bz, top). */
@@ -979,32 +1029,52 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK): {
           }
         }
       }
+      // its iron columns: under each vault's springing, every rib (14.4 m), from the ground to a girder 0.8 m deep
+      // along the springing (the vaults stood on nothing)
+      const colAt = (a: number, b: number, w: number, y0: number, y1: number, along: boolean) => {
+        const [cx, , cz] = at(a, b, 0), hu = along ? 7.2 : w / 2, hv = along ? w / 2 : w / 2;
+        const P4 = [[-hu, -hv], [hu, -hv], [hu, hv], [-hu, hv]].map(([du, dv]) => [cx + ux * du + vx * dv, cz + uz * du + vz * dv]);
+        for (let s4 = 0; s4 < 4; s4++) {
+          const p0 = P4[s4], p1 = P4[(s4 + 1) % 4], ex = p1[0] - p0[0], ez = p1[1] - p0[1], l = Math.hypot(ex, ez) || 1;
+          quad([[p0[0], y0, p0[1]], [p1[0], y0, p1[1]], [p1[0], y1, p1[1]], [p0[0], y1, p0[1]]], [ez / l, 0, -ex / l], IRON, Z4, 30);
+        }
+        if (along) quad([[P4[0][0], y0, P4[0][1]], [P4[1][0], y0, P4[1][1]], [P4[2][0], y0, P4[2][1]], [P4[3][0], y0, P4[3][1]]], [0, -1, 0], IRON, Z4, 30);
+      };
+      for (const b of cuts) {
+        const ribs = shedRibs(shed);
+        for (let q = 0; q <= ribs; q++) colAt(a0 + 0.4 + ((a1 - a0 - 0.8) * q) / ribs, b, 2 * COL_R + 0.1, 0, Y0 - 0.8, false);
+        for (let q = 0; q < ribs; q++) colAt(a0 + 0.4 + ((a1 - a0 - 0.8) * (q + 0.5)) / ribs, b, 0.45, Y0 - 0.8, Y0, true);
+      }
       continue;
     }
 
-    if (P.canopy) {
-      const top = h, bottom = Math.max(mh, h - 0.3);
+    // ---- a roof on posts (src/city/canopies.ts): a slab SLAB deep with a fascia round it, its underside lit at night,
+    // on columns and beams where nothing else carries it; and the columns under a raised building that has none
+    const cap = (rs: Ring[], y: (x: number, z: number) => number, up: boolean, c: [number, number, number], fw: number, fc: (x: number, z: number) => [number, number, number]) => {
       const flat: number[] = [], holesIdx: number[] = [];
-      for (let ri = 0; ri < rings.length; ri++) {
+      for (let ri = 0; ri < rs.length; ri++) {
         if (ri > 0) holesIdx.push(flat.length / 2);
-        for (let k = 0; k < rings[ri].x.length; k++) flat.push(rings[ri].x[k], rings[ri].z[k]);
+        for (let k = 0; k < rs[ri].x.length; k++) flat.push(rs[ri].x[k], rs[ri].z[k]);
       }
-      const tri = earcut(flat, holesIdx, 2);
-      const canopy: [number, number, number] = [150, 152, 150];
-      const base = A.p.n / 3;
-      for (let k = 0; k < flat.length / 2; k++) v(flat[k * 2], top, flat[k * 2 + 1], 0, 1, 0, canopy, flat[k * 2], flat[k * 2 + 1], 0, 23);
-      pushUp(A.idx, tri, flat, base);
-      for (let ri = 0; ri < rings.length; ri++) {
-        const rr = rings[ri], n = rr.x.length;
-        for (let k = 0; k < n; k++) {
-          const j = (k + 1) % n, dx = rr.x[j] - rr.x[k], dz = rr.z[j] - rr.z[k], l = Math.hypot(dx, dz);
-          if (l < 0.05) continue;
-          const nx = (signs[ri] * dz) / l, nz = (-signs[ri] * dx) / l;
-          quad([[rr.x[k], bottom, rr.z[k]], [rr.x[j], bottom, rr.z[j]], [rr.x[j], top, rr.z[j]], [rr.x[k], top, rr.z[k]]], [nx, 0, nz], STONE_DARK, Z4, 30);
-        }
+      const t = earcut(flat, holesIdx, 2), base = A.p.n / 3;
+      for (let k = 0; k < flat.length / 2; k++) { const q = fc(flat[k * 2], flat[k * 2 + 1]); v(flat[k * 2], y(flat[k * 2], flat[k * 2 + 1]), flat[k * 2 + 1], 0, up ? 1 : -1, 0, c, q[0], q[1], q[2], fw); }
+      if (up) pushUp(A.idx, t, flat, base);
+      else for (let k = 0; k < t.length; k += 3) {
+        const t0 = t[k], t1 = t[k + 1], t2 = t[k + 2];
+        const e = (flat[t1 * 2 + 1] - flat[t0 * 2 + 1]) * (flat[t2 * 2] - flat[t0 * 2]) - (flat[t1 * 2] - flat[t0 * 2]) * (flat[t2 * 2 + 1] - flat[t0 * 2 + 1]);
+        if (e > 0) A.idx.p3(base + t0, base + t2, base + t1); else A.idx.p3(base + t0, base + t1, base + t2);
       }
-      tris += tri.length / 3;
+      return t.length / 3;
+    };
+    const slabTri = (p0: number, p1: number, p2: number) => A.idx.p3(p0, p1, p2);
+    if (P.canopy) {
+      const st = slabStructures(f).map.get(bi) ?? null, profile = (canopyProfiles(f).get(bi) ?? 0) as Profile;
+      tris += emitSlab(v, slabTri, cap, offsetRing, rings, signs, h, h - SLAB, st, profile ? PROFILE_LOOKS[profile] : canopyLook(f.buildings.roof[bi]), true, mh >= RAISED && h - mh <= 8 ? mh : undefined, profile);
       continue;
+    }
+    if (mh >= RAISED) {
+      const st = slabStructures(f).map.get(bi);
+      if (st?.cols.length) tris += emitSlab(v, slabTri, cap, offsetRing, rings, signs, h, mh, st, canopyLook(f.buildings.wall[bi]), false);
     }
 
     // Ghibelline merlons along the wall's head: 1.5 m wide and half a metre thick, a metre apart, each ending in a
@@ -1074,7 +1144,7 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK): {
           else {
             const bays = Math.max(1, Math.round(len / BAY));
             const against = P.isPart ? 0 : S.against(P, ax, az, bx, bz, nx, nz), blind = against > 0;
-            g0 = plan.seedRow + 64 * wallSalt(bi, ri, k); g1 = P.station ? -P.station : P.sempione?.kind === 'pavilion' ? -2 : plan.floors; g2 = runs ? runs[k] : plan.groundH;
+            g0 = plan.seedRow + 64 * wallSalt(bi, ri, k); g1 = P.brick ? -3 : P.station ? -P.station : P.sempione?.kind === 'pavilion' ? -2 : plan.floors; g2 = runs ? runs[k] : plan.groundH;
             g3 = blind ? -(Math.min(2047, Math.max(1, Math.round(len * 8))) + 2048 * Math.min(1023, Math.round(against * 4))) : len / bays;
             const far = blind ? len : bays;
             openWall(ax, az, dx, dz, len, nx, nz, mouths, forward ? 0 : far, forward ? far : 0, plan.top, style);
@@ -1106,7 +1176,7 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK): {
           // hall's wall carries, in place of the ground floor's height, what the shader takes from its own measure
           // along the wall to measure along the straight run it is part of, from the run's middle; on the front, past
           // 100,000, along the front from the portico's middle)
-          g0 = plan.seedRow + 64 * wallSalt(bi, ri, k); g1 = P.station ? -P.station : P.sempione?.kind === 'pavilion' ? -2 : plan.floors; g2 = runs ? runs[k] : plan.groundH;
+          g0 = plan.seedRow + 64 * wallSalt(bi, ri, k); g1 = P.brick ? -3 : P.station ? -P.station : P.sempione?.kind === 'pavilion' ? -2 : plan.floors; g2 = runs ? runs[k] : plan.groundH;
           // (an edge of the front: its normal the front's, on a line within 12 m of it: its middle block stands proud)
           if (gf && gf.bi === bi && ri === 0 && nx * gf.n[0] + nz * gf.n[1] > 0.98 && Math.abs((ax - gf.a[0]) * gf.n[0] + (az - gf.a[1]) * gf.n[1]) < 12) {
             g2 = 100000 + (ax * nz - az * nx) - (ax * gf.n[1] - az * gf.n[0] - gf.pm);
@@ -1568,6 +1638,47 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK): {
           stand(1.6 + r1, 2.0 + r1 * 0.8, 2.7, wall, top, 30);
         }
         for (let m = 0, n = Math.min(5, Math.floor(area / 700)); m < n; m++) stand(0.8, 0.5, 1.2, [118, 116, 112], [96, 94, 92], 23);
+      }
+    }
+  }
+  // ---- the stations' platforms (src/city/stationSites.ts): raised over the yard to their top, their sides in concrete,
+  // on top the paving, a white edge 0.4 m wide and the yellow line 0.9 m in from it
+  for (const pl of platformsOf(f)) {
+    const key = `${Math.floor(pl.ring.x[0] / chunk)},${Math.floor(pl.ring.z[0] / chunk)}`;
+    let A = acc.get(key);
+    if (!A) acc.set(key, (A = { p: new F32(), nrm: new F32(), col: new U8(), fac: new F32(), f2: new F32(), idx: new U32(), minX: 1e9, maxX: -1e9, minZ: 1e9, maxZ: -1e9 }));
+    const Ac = A;
+    const v = (x: number, y: number, z: number, nx: number, ny: number, nz: number, c: [number, number, number], fx: number, fy: number, fz: number, fw: number) => {
+      Ac.p.p3(x, y, z); Ac.nrm.p3(nx, ny, nz); Ac.col.push3(c); Ac.fac.p4(fx, fy, fz, fw); Ac.f2.p4(0, 0, 0, 0);
+      if (x < Ac.minX) Ac.minX = x; if (x > Ac.maxX) Ac.maxX = x;
+      if (z < Ac.minZ) Ac.minZ = z; if (z > Ac.maxZ) Ac.maxZ = z;
+      return Ac.p.n / 3 - 1;
+    };
+    const y0 = yardGround(f, pl.ring.x[0], pl.ring.z[0]), y1 = y0 + pl.top;
+    for (const [band, c] of [[Band.Paving, PLATFORM_PAVING], [Band.Edge, PLATFORM_EDGE], [Band.Line, PLATFORM_LINE]] as const) {
+      for (const poly of pl.bands[band]) {
+        const flat: number[] = [], holesIdx: number[] = [];
+        for (let ri = 0; ri < poly.length; ri++) {
+          if (ri > 0) holesIdx.push(flat.length / 2);
+          for (let k = 0; k < poly[ri].x.length; k++) flat.push(poly[ri].x[k], poly[ri].z[k]);
+        }
+        const t = earcut(flat, holesIdx, 2), base = Ac.p.n / 3;
+        for (let k = 0; k < flat.length / 2; k++) v(flat[k * 2], y1, flat[k * 2 + 1], 0, 1, 0, c, flat[k * 2], flat[k * 2 + 1], 0, 22);
+        pushUp(Ac.idx, t, flat, base);
+        tris += t.length / 3;
+      }
+    }
+    for (const poly of pl.bands[Band.Outline]) for (const r of poly) {
+      const sign = signedArea(r) > 0 ? 1 : -1, n = r.x.length;
+      for (let k = 0; k < n; k++) {
+        const j = (k + 1) % n, dx = r.x[j] - r.x[k], dz = r.z[j] - r.z[k], l = Math.hypot(dx, dz);
+        if (l < 0.02) continue;
+        const nx = (sign * dz) / l, nz = (-sign * dx) / l;
+        const ids = [v(r.x[k], y0 - 0.2, r.z[k], nx, 0, nz, PLATFORM_SIDE, 0, 0, 0, 30), v(r.x[j], y0 - 0.2, r.z[j], nx, 0, nz, PLATFORM_SIDE, 0, 0, 0, 30),
+          v(r.x[j], y1, r.z[j], nx, 0, nz, PLATFORM_SIDE, 0, 0, 0, 30), v(r.x[k], y1, r.z[k], nx, 0, nz, PLATFORM_SIDE, 0, 0, 0, 30)];
+        // (wound to face outward, as the walls' quads are: the quad's own normal, (b - a) x up, against the outward one)
+        if (sign < 0) Ac.idx.quad(ids[0], ids[1], ids[2], ids[3]); else Ac.idx.quad(ids[0], ids[3], ids[2], ids[1]);
+        tris += 2;
       }
     }
   }

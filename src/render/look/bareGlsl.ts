@@ -544,3 +544,52 @@ export const GRAND_HALL_WALL = /* glsl */ `
       float glassG = max(openA, openW);
       cov = mix(0.3, glassG, farG);
 `;
+
+/**
+ * A hall of exposed brick (its storeys' count -3, src/city/stationSites.ts): the Triennale's Palazzo dell'Arte, 1933.
+ * Red brick in courses of 8.5 cm, each brick its own shade, the joints a paler mortar that gives way to its mean from
+ * afar; a stone plinth to 0.9 m and a stone coping 0.5 m deep at the top. Tall windows in bays of 5 m: the ground
+ * storey's 2 by 4.4 m, 1.2 m up, and over it a storey every 5.4 m from 7 m, its window 1.6 by 3 m; each in a stone
+ * frame with a sill, steel glazing bars in three rows. Lit warm through at night.
+ */
+export const BRICK_HALL_WALL = /* glsl */ `
+      float yB = vFacade.y, topB = vFacade.z;
+      float aaB = max(aaW, 1e-4), farB = 1.0 - smoothstep(0.7, 2.0, aaW), keepB = 1.0 - smoothstep(0.05, 0.25, aaW);
+      float crsB = floor(yB / 0.085), cyB = fract(yB / 0.085) * 0.085;
+      float bxB = (um + crsB * 0.14) / 0.28, jxB = fract(bxB) * 0.28;
+      float fineB = 1.0 - smoothstep(0.008, 0.03, aaW);
+      float jointB = max(1.0 - clamp((min(cyB, 0.085 - cyB) - 0.007) / aaB + 0.5, 0.0, 1.0), 1.0 - clamp((min(jxB, 0.28 - jxB) - 0.007) / aaB + 0.5, 0.0, 1.0)) * fineB;
+      float shadeB = hash12(vec2(floor(bxB), crsB) + seedRow);
+      wallCol = tint * mix(1.0, 0.82 + 0.3 * shadeB, fineB) * (0.94 + 0.08 * grain);
+      wallCol = mix(wallCol, vec3(0.66, 0.61, 0.54) * (0.9 + 0.1 * grain), jointB * 0.6 + 0.12 * (1.0 - fineB));
+      wallCol = mix(wallCol, wallCol * 0.74 + dirt * 0.05, (0.15 + 0.3 * age) * blot * 0.6);
+      wallRough = 0.85;
+      vec3 stoneB = vec3(0.8, 0.76, 0.68) * (0.92 + 0.08 * grain);
+      float plinthB = 1.0 - smoothstep(0.9 - aaB, 0.9 + aaB, yB);
+      float copeB = smoothstep(topB - 0.5 - aaB, topB - 0.5 + aaB, yB);
+      wallCol = mix(wallCol, stoneB, max(plinthB, copeB));
+      // the windows: which storey, and the window's box in it
+      float uB = (fract(um / 5.0) - 0.5) * 5.0;
+      bool groundB = yB < 7.0;
+      float rowB = groundB ? 0.0 : floor((yB - 7.0) / 5.4) + 1.0;
+      float baseB = groundB ? 0.0 : 7.0 + (rowB - 1.0) * 5.4;
+      vec2 PB = vec2(uB, yB - baseB);
+      vec2 ocB = groundB ? vec2(0.0, 3.4) : vec2(0.0, 2.5), ohB = groundB ? vec2(1.0, 2.2) : vec2(0.8, 1.5);
+      float fitsB = step(baseB + ocB.y + ohB.y + 0.4, topB - 0.5) * step(4.0, topB);
+      float openB = inRect(PB, ocB, ohB, aaB) * fitsB;
+      float frameB = (inRect(PB, ocB, ohB + 0.18, aaB) - openB) * fitsB;
+      float sillB = inRect(PB, vec2(0.0, ocB.y - ohB.y - 0.24), vec2(ohB.x + 0.3, 0.07), aaB) * fitsB;
+      wallCol = mix(wallCol, stoneB, max(frameB, sillB));
+      wallCol *= 1.0 - 0.3 * inRect(PB, vec2(0.0, ocB.y - ohB.y - 0.34), vec2(ohB.x + 0.3, 0.04), aaB) * fitsB;
+      // in the window: dark glass behind steel bars, two across and three up
+      vec2 gB = PB - ocB;
+      float mxB = (0.5 - abs(fract(gB.x / (ohB.x * 2.0 / 3.0) + 0.5) - 0.5)) * (ohB.x * 2.0 / 3.0);
+      float myB = (0.5 - abs(fract(gB.y / (ohB.y * 2.0 / 3.0) + 0.5) - 0.5)) * (ohB.y * 2.0 / 3.0);
+      float barB = max(1.0 - clamp((mxB - 0.035) / aaB + 0.5, 0.0, 1.0), 1.0 - clamp((myB - 0.035) / aaB + 0.5, 0.0, 1.0)) * keepB;
+      vec2 pidB = vec2(floor(um / 5.0), rowB) + seedRow;
+      openCol = mix(vec3(0.13, 0.13, 0.135) * (0.9 + 0.2 * hash12(pidB)), vec3(0.06, 0.06, 0.06), barB);
+      openRough = mix(0.12, 0.5, barB);
+      openMetal = 0.4;
+      openEmit = vec3(1.0, 0.8, 0.55) * (0.1 + 0.14 * step(0.5, hash12(pidB + 3.0))) * (1.0 - barB) * uNight;
+      cov = mix(0.22 * fitsB, openB, farB);
+`;

@@ -23,6 +23,7 @@ import { setCarNight } from './render/carLamps';
 import { loadTreeModels } from './render/props';
 import { RouteLine, Rays, Beacon, Halo } from './render/overlays';
 import { SkidMarks } from './render/skidMarks';
+import { drivePostsFrom } from './render/drivePostsFrom';
 import type { CityBuild, CityMap, WorkerMsg } from './city/build.worker';
 import type { DetailMesh } from './city/buildingsNext';
 import { World, STEP, type Mode, type Destination, type WorldEvent } from './sim/world';
@@ -446,6 +447,8 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
   let planeTrees: PlaneTrees | null = null;
   let avenue: AvenueRows | null = null, avenueStats: ReturnType<typeof avenueTrees>['stats'] | null = null, avenueCrowns: Crown[][] | undefined;
   const trunks: number[] = [];
+  /** the avenue rows' trees, for the posts the car you drive meets */
+  let avenueTreesAt: readonly { x: number; z: number; scale: number }[] = [];
   if (nextCity && city.cards && build.walls) {
     const xz = (mesh: THREE.InstancedMesh, out: number[]) => { const a = mesh.instanceMatrix.array; for (let i = 0; i < mesh.count; i++) out.push(a[i * 16 + 12], a[i * 16 + 14]); };
     const poles: number[] = furniture.poles.flat(), tall: number[] = [];
@@ -477,6 +480,7 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
     }
     culler.add(avenue.pits, 0.6);
     for (const t of rows.trees) trunks.push(t.x, t.z);
+    avenueTreesAt = rows.trees;
   }
   // (?v=next) bollards and bins on the pavements
   await breathe();
@@ -485,7 +489,11 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
   const life = nextCity ? streetLife(world.streets, placeOn, trunks, kit, build.walls, (x, z) => groundMap.surfAt(x, z), build.furniture.busStops, mappedEdicole(build.houses, (x, z) => placeOn.isRoad(x, z))) : null;
   if (life) { stage.scene.add(life.group); for (const mesh of life.meshes) culler.add(mesh, 0.55); }
   // (the kit's two draws: what stands tall, what stands at the kerb)
-  if (kit) { const tall = kit.tall.build('kit-tall'), kerb = kit.kerb.build('kit-kerb'); furniture.group.add(tall, kerb); culler.add(tall); culler.add(kerb, 0.55); }
+  let kitTall: THREE.InstancedMesh | null = null, kitKerb: THREE.InstancedMesh | null = null;
+  if (kit) { const tall = (kitTall = kit.tall.build('kit-tall')), kerb = (kitKerb = kit.kerb.build('kit-kerb')); furniture.group.add(tall, kerb); culler.add(tall); culler.add(kerb, 0.55); }
+  // the posts the car you drive meets as solids: the kit's posts, bollards and bins, and the trees' trunks
+  const drivePosts = drivePostsFrom({ tall: kitTall, kerb: kitKerb, poles: furniture.poles, lampPosts, trees: build.trees, avenue: avenueTreesAt });
+  mark('boot: posts for the car you drive', `${drivePosts.count}`);
   // (?v=next) the hero's contact shadow: a soft dark pool under the car, so it sits on the street in sun and in shade
   let contact: THREE.Mesh | null = null;
   if (nextCity) {
@@ -765,7 +773,7 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
     // into Drive, your car takes the network's over as it is going; out of it, the network's car takes yours back
     // where it is, at a speed it knows (no reverse, nothing past its top) and with its wheel within its own lock
     if (m === 'drive' && prev !== 'drive') {
-      world.manual.useGround(build.asphalt, world.surface, walls, wallSegs);
+      world.manual.useGround(build.asphalt, world.surface, walls, wallSegs, drivePosts.near);
       // (past the map's edge the car you drive goes on over the plain ground under the fog)
       if (world.manual.ground) world.manual.ground.beyond = build.meta.bounds.map((v) => v / 10) as [number, number, number, number];
       world.manual.take(world.hero, world.time);
@@ -2120,5 +2128,5 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
     };
     requestAnimationFrame(tick);
   });
-  (window as any).__milano = { draws, flat, flatLayers, cull: CULL, view, world, stage, rig, city, build, perf, setMode, ui, advance, hold, capture, shot, place, bench, census, ab, abDrive, trial, worstFrames, spreadOf, audit, avenueRows: avenue, hero, THREE_: THREE, VIEWS, ROAD, roadLayer, LOOKS, overhead, life, parked, modelTraffic, tramView, groundMap, furniture, lampPosts, culler, avenue, avenueStats, drivePlay, driveSound: () => sound, driveExtras, houses };
+  (window as any).__milano = { draws, flat, flatLayers, cull: CULL, view, world, stage, rig, city, build, perf, setMode, ui, advance, hold, capture, shot, place, bench, census, ab, abDrive, trial, worstFrames, spreadOf, audit, avenueRows: avenue, hero, THREE_: THREE, VIEWS, ROAD, roadLayer, LOOKS, overhead, life, parked, modelTraffic, tramView, groundMap, furniture, lampPosts, culler, avenue, avenueStats, drivePlay, driveSound: () => sound, driveExtras, houses, drivePosts };
 }

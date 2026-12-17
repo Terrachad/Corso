@@ -248,7 +248,7 @@ export class CameraRig {
   /** how much of the slide the view shows (0: along the car, 1: along its path), its lag (s) and the speed's lens;
    *  `wide`: degrees more lens toward top speed (none under 60 km/h, all by 180), `ahead`: how far the gaze leads into
    *  a turn (s of the car's turning), `weight`: how far the camera carries on past a hit (m at most) */
-  driveTune = { slip: 0.55, lag: 0.17, fovPerMs: 0.13, fovMax: 7, kick: 0.35, shake: 1, wide: 6, ahead: 0.35, weight: 0.7 };
+  driveTune = { slip: 0.55, lag: 0.17, fovPerMs: 0.13, fovMax: 7, kick: 0.35, shake: 1, wide: 4, ahead: 0.35, weight: 0.7 };
   /** Drive: the car's drawn size against the full-size Outlaw: the camera's distance and height go with it */
   driveScale = 1;
   private dAzV = 0;

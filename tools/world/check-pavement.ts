@@ -10,8 +10,22 @@ const fnv = (b: ArrayBufferView) => {
   for (let i = 0; i < u.length; i++) { h ^= u[i]; h = Math.imul(h, 0x01000193); }
   return (h >>> 0).toString(16).padStart(8, '0');
 };
-// (since 2026-12-10 the houses cut the roadway, tools/build-map.mjs: before, d74760a1 eaa162e0 a3712e06 2bc6fcb5 9b68628c)
-const WANT = { position: 'a83d44f4', index: '9e048fd0', surf: '4480368f', color: '8be151a5', outline: 'f432fddf' };
+// (since 2026-12-16 a band narrows to the next way's where one runs on into it, tools/build-map.mjs: before, 03d36178
+// 3f08770e 96c91035 3f4f65e3 8c91b3a6; passages keep their streets through the pavement rules: before, 318221f7
+// 262eaa38 b87f2a1a 3956dc7b ec82a2d4; main's streets through houses are merged in: before, b2625f7f c13840dc c8491d67
+// 78ba9ce3 7763e1bc; facades keep 1.5 m of pavement and islands are convex: before, 0d087ad9 8d50a3c5 6f6d5d12 d17a76bd
+// af6c6ee7; kerbs are lines along the lanes: before, a860a27d 90ea636a d5ce68c9 72b73787 3429fd17; the turns' room
+// comes from the network's furthest misses: before, 0aff782c bc79cced 56d32db4 d664d1e7 2e78fe2d; the kerb is rounded
+// where the pavement meets the asphalt: before, e98dde0c 9b003fab 70da892f 84158069 88bca922; the pavement keeps to the
+// lanes the simulation draws: before, 9368f849 b6c3aa98 8a6ca4d4 d1eb619b 16293607; ways drawn off their street's
+// middle are moved to it: before, d398b9b8 93511c92 54c7429d a971a463 949e95a8; the pavement runs round the corners:
+// before, 860b32d7 f486dd1f 98d44651 db1f2f59 2a766780; the lane cap leaves carriageways with trees on them: before,
+// b52e90a8 c12d7534 a7d103a3 008819e3 7dd073b2; OSM's missing pavements are given back outside the old city: before,
+// e9a36778 9df8a50d 62f86747 5aa9ed01 0a3dc95a; a street's carriageway is what its lanes need: before, e182937e
+// 47a828da 4b03a06e f28d3745 0bcca28b; every street keeps its pavement: before, 95ae07f6 4371efd2 8fb7e826 2ce3cce9
+// ac6d668e; and the old city's lanes run to their walls: before, a83d44f4 9e048fd0 4480368f 8be151a5 f432fddf; since
+// 2026-12-10 the houses cut the roadway: before, d74760a1 eaa162e0 a3712e06 2bc6fcb5 9b68628c)
+const WANT = { position: 'edc6e2df', index: '8b217223', surf: '7ac32a9c', color: '5f0cb38d', outline: 'c708c2b6' };
 
 const g = globalThis as any;
 const t0 = performance.now();

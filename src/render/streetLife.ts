@@ -116,6 +116,9 @@ function kitLife(st: Streets, raster: Raster, kit: StreetKitBatches, atStem: (x:
     kit.kerb.add(part, m4.compose(p.set(x, KIT_Y, y), q.setFromAxisAngle(up, turn), one));
     if (raster.isRoad(x, y)) stats.onRoad++;
   };
+  // (clear of the houses by `r`: where the pavement is narrower than the spot behind the kerb, a part set at it would
+  // stand in a house front)
+  const clear = (x: number, y: number, r: number) => !walls || (!walls.inside(x, y) && walls.dist(x, y, r + 0.5) >= r);
   for (let i = 0; i < st.segA.length; i++) {
     const road = st.segRoad[i], cls = st.roadClass[road];
     if (cls > 4 || st.roadTunnel[road] || st.roadDeck?.[road]) continue;
@@ -141,11 +144,11 @@ function kitLife(st: Streets, raster: Raster, kit: StreetKitBatches, atStem: (x:
       for (const [junction, from, dir] of ends) {
         if (!junction) continue;
         const dome = at(from + dir * 6.5, 0.5);
-        if (dome && len > 24 && !atStem(dome[0], dome[1], 1.2) && offRoad(raster, dome[0], dome[1], 0.42)) { put('panettone', dome[0], dome[1], (i * 2.4) % 6.28); stats.panettoni++; }
+        if (dome && len > 24 && !atStem(dome[0], dome[1], 1.2) && offRoad(raster, dome[0], dome[1], 0.42) && clear(dome[0], dome[1], 0.42)) { put('panettone', dome[0], dome[1], (i * 2.4) % 6.28); stats.panettoni++; }
         for (let k = 0, n = cls <= 3 ? 4 : 2; k < n && 9.5 + k * 3 < len / 2; k++) {
           const t = from + dir * (9.5 + k * 3);
           const s = at(t, 0.45), w = at(t, 1.5);
-          if (s && w && !atStem(s[0], s[1], 1.1) && offRoad(raster, s[0], s[1], 0.3) && offRoad(raster, w[0], w[1], 0.2)) { put('bollard', s[0], s[1], 0); stats.bollards++; }
+          if (s && w && !atStem(s[0], s[1], 1.1) && offRoad(raster, s[0], s[1], 0.3) && offRoad(raster, w[0], w[1], 0.2) && clear(s[0], s[1], 0.15)) { put('bollard', s[0], s[1], 0); stats.bollards++; }
         }
       }
       // signs face the traffic that passes them: on this side it runs along +u (side 1) or -u
@@ -155,12 +158,12 @@ function kitLife(st: Streets, raster: Raster, kit: StreetKitBatches, atStem: (x:
         const limit = st.roadLimit[road];
         const part = limit > 0 && limit <= 30.5 / 3.6 ? 'sign_trenta' : cls <= 3 && (i + (side > 0 ? 0 : 1)) % 3 === 0 ? 'sign_sosta' : '';
         const s = part ? at(starts[1] + starts[2] * 17, 0.5) : null;
-        if (s && !atStem(s[0], s[1], 1.2) && offRoad(raster, s[0], s[1], 0.3)) { put(part, s[0], s[1], face); stats.signs++; }
+        if (s && !atStem(s[0], s[1], 1.2) && offRoad(raster, s[0], s[1], 0.3) && clear(s[0], s[1], 0.15)) { put(part, s[0], s[1], face); stats.signs++; }
       }
       for (let t = 7; t < len - 7; t += 6) {
         if ((Math.floor(t / 6) + i) % 8 !== (side > 0 ? 2 : 6)) continue;
         const s = at(t + 3, 0.95);
-        if (s && !atStem(s[0], s[1], 1.5) && offRoad(raster, s[0], s[1], 0.45)) { put('bin', s[0], s[1], -Math.atan2(ny, nx)); stats.bins++; }
+        if (s && !atStem(s[0], s[1], 1.5) && offRoad(raster, s[0], s[1], 0.45) && clear(s[0], s[1], 0.3)) { put('bin', s[0], s[1], -Math.atan2(ny, nx)); stats.bins++; }
       }
       // bike hoops along the kerb, mid-street
       if (walls && len > 44 && (i * 7 + (side > 0 ? 0 : 3)) % 8 === 0) {

@@ -51,6 +51,7 @@ export class DriveFx {
   private kAge = new Float32Array(SPARKS).fill(1e9); private kLife = new Float32Array(SPARKS); private kFloor = new Float32Array(SPARKS);
   private kNext = 0;
   private sparkGeo = new THREE.BufferGeometry();
+  private headGeo = new THREE.BufferGeometry();
   // chips: position, velocity, spin axis and rate, age, size, floor
   private cp = new Float32Array(CHIPS * 3); private cv = new Float32Array(CHIPS * 3); private cq: THREE.Quaternion[] = [];
   private cw = new Float32Array(CHIPS * 3); private cAge = new Float32Array(CHIPS).fill(1e9); private cSize = new Float32Array(CHIPS); private cFloor = new Float32Array(CHIPS);
@@ -98,6 +99,15 @@ export class DriveFx {
     this.sparkGeo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(SPARKS * 6), 3).setUsage(THREE.DynamicDrawUsage));
     const sparks = new THREE.LineSegments(this.sparkGeo, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
     sparks.frustumCulled = false; sparks.renderOrder = 5; sparks.name = 'sparks';
+    // (each spark's hot head, a soft glow a few centimetres across: a line alone is a pixel wide)
+    this.headGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(SPARKS * 3), 3).setUsage(THREE.DynamicDrawUsage));
+    this.headGeo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(SPARKS * 3), 3).setUsage(THREE.DynamicDrawUsage));
+    const glow = document.createElement('canvas'); glow.width = glow.height = 32;
+    const gg = glow.getContext('2d')!, gr = gg.createRadialGradient(16, 16, 0, 16, 16, 16);
+    gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.25, 'rgba(255,255,255,0.65)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+    gg.fillStyle = gr; gg.fillRect(0, 0, 32, 32);
+    const heads = new THREE.Points(this.headGeo, new THREE.PointsMaterial({ size: 0.07, sizeAttenuation: true, map: new THREE.CanvasTexture(glow), vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
+    heads.frustumCulled = false; heads.renderOrder = 5; heads.name = 'spark heads';
     // ---- chips
     const chipGeo = new THREE.BoxGeometry(1, 0.35, 0.7);
     this.chips = new THREE.InstancedMesh(chipGeo, new THREE.MeshStandardMaterial({ roughness: 0.45, metalness: 0.2 }), CHIPS);
@@ -105,7 +115,7 @@ export class DriveFx {
     this.chips.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(CHIPS * 3), 3);
     this.chips.count = 0; this.chips.frustumCulled = false; this.chips.castShadow = false; this.chips.name = 'chips';
     for (let i = 0; i < CHIPS; i++) this.cq.push(new THREE.Quaternion());
-    this.group.add(smoke, sparks, this.chips);
+    this.group.add(smoke, sparks, heads, this.chips);
   }
 
   /** the car's paint, for the chips a hit knocks off it */
@@ -217,19 +227,23 @@ export class DriveFx {
     // sparks: fly, fall, skip off the road, cool from white-yellow to red
     const P = this.sparkGeo.getAttribute('position') as THREE.BufferAttribute, C = this.sparkGeo.getAttribute('color') as THREE.BufferAttribute;
     const pa = P.array as Float32Array, ca = C.array as Float32Array;
+    const HP = this.headGeo.getAttribute('position') as THREE.BufferAttribute, HC = this.headGeo.getAttribute('color') as THREE.BufferAttribute;
+    const hp = HP.array as Float32Array, hc = HC.array as Float32Array;
     for (let k = 0; k < SPARKS; k++) {
       const age = (this.kAge[k] += dt), life = this.kLife[k], o = k * 6;
-      if (age >= life) { for (let j = 0; j < 6; j++) ca[o + j] = 0; pa[o] = pa[o + 3]; pa[o + 1] = pa[o + 4]; pa[o + 2] = pa[o + 5]; continue; }
+      if (age >= life) { for (let j = 0; j < 6; j++) ca[o + j] = 0; pa[o] = pa[o + 3]; pa[o + 1] = pa[o + 4]; pa[o + 2] = pa[o + 5]; hc[k * 3] = hc[k * 3 + 1] = hc[k * 3 + 2] = 0; continue; }
       this.kv[k * 3 + 1] -= 9.81 * dt;
       this.kp[k * 3] += this.kv[k * 3] * dt; this.kp[k * 3 + 1] += this.kv[k * 3 + 1] * dt; this.kp[k * 3 + 2] += this.kv[k * 3 + 2] * dt;
       if (this.kp[k * 3 + 1] < this.kFloor[k] + 0.01 && this.kv[k * 3 + 1] < 0) { this.kp[k * 3 + 1] = this.kFloor[k] + 0.01; this.kv[k * 3 + 1] *= -0.35; this.kv[k * 3] *= 0.7; this.kv[k * 3 + 2] *= 0.7; }
-      const t = age / life, len = 0.022;
+      const t = age / life, len = 0.035;
       pa[o] = this.kp[k * 3]; pa[o + 1] = this.kp[k * 3 + 1]; pa[o + 2] = this.kp[k * 3 + 2];
       pa[o + 3] = this.kp[k * 3] - this.kv[k * 3] * len; pa[o + 4] = this.kp[k * 3 + 1] - this.kv[k * 3 + 1] * len; pa[o + 5] = this.kp[k * 3 + 2] - this.kv[k * 3 + 2] * len;
       const hot = 1 - t, r = 2.2 * hot + 0.4, g = 1.5 * hot * hot + 0.05, b = 0.6 * hot * hot * hot;
       ca[o] = r; ca[o + 1] = g; ca[o + 2] = b; ca[o + 3] = r * 0.35; ca[o + 4] = g * 0.2; ca[o + 5] = b * 0.1;
+      hp[k * 3] = pa[o]; hp[k * 3 + 1] = pa[o + 1]; hp[k * 3 + 2] = pa[o + 2];
+      hc[k * 3] = r * 0.8; hc[k * 3 + 1] = g * 0.7; hc[k * 3 + 2] = b * 0.5;
     }
-    P.needsUpdate = true; C.needsUpdate = true;
+    P.needsUpdate = true; C.needsUpdate = true; HP.needsUpdate = true; HC.needsUpdate = true;
     // chips: tumble, fall, bounce and settle, then sink away after a few seconds
     let live = 0;
     for (let k = 0; k < CHIPS; k++) {

@@ -89,6 +89,8 @@ const CHASE = NEXT ? { d: 19, p: 1.33 } : { d: 140, p: 0.7 };
 const DRIVE_CAM = NEXT ? { d: 9.5, p: 1.3 } : { d: 60, p: 0.95 };
 const EVO_CAM = { d: 170, p: 0.68 };
 const CITY_CAM = { d: 2700, p: 0.6 };
+/** how far past the map's edge the camera may be moved into the fog (m) */
+const EDGE_ROAM = 400;
 
 mark('script');
 const canvas = document.getElementById('scene') as HTMLCanvasElement;
@@ -541,7 +543,8 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
   }
   const [bx0, by0, bx1, by1] = build.meta.bounds.map((v) => v / 10);
   stage.setMapBounds([bx0, by0, bx1, by1]);
-  rig.bounds = { minX: bx0, maxX: bx1, minZ: by0, maxZ: by1 };
+  // (the camera may be moved on into the fog bank past the map's edge, ./render/edgeFog.ts, a few hundred metres)
+  rig.bounds = { minX: bx0 - EDGE_ROAM, maxX: bx1 + EDGE_ROAM, minZ: by0 - EDGE_ROAM, maxZ: by1 + EDGE_ROAM };
 
   const net = new NetworkView();
   ui.netHost.append(net.canvas);
@@ -756,6 +759,8 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
     // where it is, at a speed it knows (no reverse, nothing past its top) and with its wheel within its own lock
     if (m === 'drive' && prev !== 'drive') {
       world.manual.useGround(build.asphalt, world.surface, walls);
+      // (past the map's edge the car you drive goes on over the plain ground under the fog)
+      if (world.manual.ground) world.manual.ground.beyond = build.meta.bounds.map((v) => v / 10) as [number, number, number, number];
       world.manual.take(world.hero, world.time);
       void driveExtras();
     }

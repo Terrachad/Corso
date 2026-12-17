@@ -3,7 +3,8 @@ import type { FarCity as FarBuffers } from './farCityBuild';
 import { FAR } from './farCityBuild';
 
 const ONE = new THREE.Vector3(1, 1, 1);
-/** how far past the map's edge the ground is plain, under the fog bank (m) */
+/** how far past the map's edge the ground is plain, under the fog bank (m): a car driven out finds open ground for well
+ *  over a kilometre and never runs into a stand-in; past it the far city's stand-ins go on under the bank */
 const FAR_PLAIN = 1200;
 
 /**

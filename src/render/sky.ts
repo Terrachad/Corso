@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { Effect, EffectAttribute } from 'postprocessing';
 import { LAMP_FIELD } from './world/lampField';
-import { EDGE_FOG, edgeFogUniforms } from './edgeFog';
+import { EDGE_FOG, edgeFogUniforms, setEdgeFogBounds } from './edgeFog';
 
 // The sky and the air of the redesign (?v=next).
 //  - skyMaterial: a clear late-afternoon sky. Deep zenith, a pale horizon that warms toward the sun, the sun's
@@ -324,7 +324,7 @@ export class AirEffect extends Effect {
         ['uLamps', new THREE.Uniform(null)], ['uLampBox', new THREE.Uniform(new THREE.Vector4(0, 0, 1, 1))], ['uLampCol', new THREE.Uniform(new THREE.Color(0, 0, 0))],
         ['uLampK', new THREE.Uniform(new THREE.Vector2(0, 0))], ['uHero', new THREE.Uniform(new THREE.Vector4(0, 0, 1, 0))], ['uHeroCol', new THREE.Uniform(new THREE.Vector4(0, 0, 0, 0))], ['uSunUv', new THREE.Uniform(new THREE.Vector3())], ['uRays', new THREE.Uniform(new THREE.Vector3(0, 0.45, 1))],
         // (no bank until the map's edges are given: setEdgeFog)
-        ...edgeFogUniforms([-1e7, -1e7, 1e7, 1e7]),
+        ...edgeFogUniforms(null),
         ['uShafts', new THREE.Uniform(0)], ['uBeam', new THREE.Uniform(0.8)], ['uReach', new THREE.Uniform(130)], ['uVeil', new THREE.Uniform(new THREE.Vector2(0, 1))], ['uShadow', new THREE.Uniform(null)], ['uShadowM', new THREE.Uniform(new THREE.Matrix4())],
       ]),
     });
@@ -378,7 +378,7 @@ export class AirEffect extends Effect {
   /** the lamps' light on its own on the darkest ground, and the share of it the street's haze gives back a metre */
   setLampAir(floor: number, haze: number) { (this.uniforms.get('uLampK')!.value as THREE.Vector2).set(floor, haze); }
   /** where the map ends (min x, min z, max x, max z, m): the warm fog bank there (./edgeFog.ts) */
-  setEdgeFog(bounds: [number, number, number, number]) { (this.uniforms.get('uFogBox')!.value as THREE.Vector4).set(...bounds); }
+  setEdgeFog(bounds: [number, number, number, number]) { setEdgeFogBounds(this.uniforms, bounds); }
   /** the bank's colour now (linear) and the way to the sun */
   edgeFogLight(c: THREE.Color, sun: THREE.Vector3) { (this.uniforms.get('uFogCol')!.value as THREE.Color).copy(c); (this.uniforms.get('uFogSun')!.value as THREE.Vector3).copy(sun); }
   /** the far city is drawn: the air above the haze counts (extinction per metre), and deep air is the horizon's colour */

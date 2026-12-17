@@ -1,0 +1,41 @@
+[
+ {
+  "name": "phone title",
+  "shotAtS": 2.5,
+  "file": "review/brand2/p-01-title.jpg"
+ },
+ {
+  "name": "drive by the title's button",
+  "expr": "(document.querySelector('[data-go=drive]').click(), new Promise(r => setTimeout(() => r({ mode: __milano.world.mode, titling: document.body.classList.contains('titling') }), 2200)))",
+  "file": "review/brand2/p-02-drive.jpg"
+ },
+ {
+  "name": "hand it back by the wheel button",
+  "expr": "(document.querySelector('[data-ref=wheelBtn]').click(), new Promise(r => setTimeout(() => r({ mode: __milano.world.mode }), 2500)))",
+  "file": "review/brand2/p-03-autopilot.jpg"
+ },
+ {
+  "name": "network on phones",
+  "expr": "([...document.querySelectorAll('.c-views button')].find(b => /Network/.test(b.textContent)).click(), new Promise(r => setTimeout(() => r(document.body.classList.contains('show-brain')), 900)))",
+  "file": "review/brand2/p-04-network.jpg"
+ },
+ {
+  "name": "the whole network on phones",
+  "expr": "(document.querySelector('[data-ref=netToggle]').click(), new Promise(r => setTimeout(() => r(document.querySelector('[data-ref=brain]').className), 900)))",
+  "file": "review/brand2/p-04b-network-open.jpg"
+ },
+ {
+  "name": "menu on phones",
+  "expr": "(document.querySelector('[data-ref=netToggle]').click(), [...document.querySelectorAll('.c-views button')].find(b => /Network/.test(b.textContent)).click(), document.querySelector('[data-ref=menuBtn]').click(), new Promise(r => setTimeout(() => r(document.querySelector('[data-ref=menu]').open), 900)))",
+  "file": "review/brand2/p-05-menu.jpg"
+ },
+ {
+  "name": "about on phones",
+  "expr": "(document.querySelector('[data-menu-open=about]').click(), new Promise(r => setTimeout(() => r(document.querySelector('[data-ref=about]').open), 900)))",
+  "file": "review/brand2/p-06-about.jpg"
+ },
+ {
+  "name": "overflow check",
+  "expr": "(document.querySelector('[data-ref=about]').close(), new Promise(r => setTimeout(() => { const out = []; for (const e of document.querySelectorAll('.c-top *, .c-hud *, .c-instruments *, .c-views *')) { if (e.closest('.c-where-list')) continue; const b = e.getBoundingClientRect(); if (b.width && (b.right > innerWidth + 1 || b.left < -1)) out.push(e.className || e.tagName); } r(out.slice(0, 20)); }, 600)))"
+ }
+]

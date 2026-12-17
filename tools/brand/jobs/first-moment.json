@@ -1,0 +1,18 @@
+[
+  { "name": "dive", "shotAtS": 0.4, "file": "review/brand2/d-01-dive.jpg" },
+  { "name": "title early", "shotAtS": 1.6, "file": "review/brand2/d-02-title.jpg" },
+  { "name": "title settled", "shotAtS": 5.5, "file": "review/brand2/d-03-title-5s.jpg" },
+  { "name": "state at title", "expr": "({ titling: document.body.classList.contains('titling'), mode: __milano.world.mode, errors: (window.__loadMarks||[]).filter(m=>/error|rejection/.test(m.stage)).map(m=>m.note) })" },
+  { "name": "enter rides along", "keys": ["Enter"], "waitS": 1.6, "expr": "({ titling: document.body.classList.contains('titling'), live: document.body.classList.contains('live'), mode: __milano.world.mode })", "file": "review/brand2/d-04-autopilot.jpg" },
+  { "name": "autopilot 4 s on", "waitS": 3, "expr": "({ map: !!document.querySelector('.c-plan, .c-plan-map'), scope: document.querySelector('[data-ref=scSteer]').textContent })", "file": "review/brand2/d-05-autopilot-later.jpg" },
+  { "name": "w takes the wheel", "keys": ["hold:w:1500"], "waitS": 0.6, "expr": "({ mode: __milano.world.mode, who: document.querySelector('[data-ref=wheelWho]').textContent })", "file": "review/brand2/d-06-drive.jpg" },
+  { "name": "enter hands it back", "keys": ["Enter"], "waitS": 1.2, "expr": "({ mode: __milano.world.mode, who: document.querySelector('[data-ref=wheelWho]').textContent })", "file": "review/brand2/d-07-handed-back.jpg" },
+  { "name": "esc opens the menu", "keys": ["Escape"], "waitS": 0.9, "expr": "({ menu: document.querySelector('[data-ref=menu]').open, state: history.state })", "file": "review/brand2/d-08-menu.jpg" },
+  { "name": "esc closes it", "keys": ["Escape"], "waitS": 0.5, "expr": "({ menu: document.querySelector('[data-ref=menu]').open })" },
+  { "name": "where to", "expr": "(document.querySelector('[data-ref=whereToggle]').click(), new Promise(r => setTimeout(() => r(document.querySelector('[data-ref=where]').className), 700)))", "file": "review/brand2/d-09-where.jpg" },
+  { "name": "the whole network", "expr": "(document.querySelector('[data-ref=netToggle]').click(), new Promise(r => setTimeout(() => r(document.querySelector('[data-ref=brain]').className), 900)))", "file": "review/brand2/d-10-network.jpg" },
+  { "name": "network closed", "keys": ["Escape"], "waitS": 0.5, "expr": "document.querySelector('[data-ref=brain]').className" },
+  { "name": "about", "expr": "(document.querySelector('[data-ref=aboutBtn]').click(), new Promise(r => setTimeout(() => r(document.querySelector('[data-ref=about]').open), 900)))", "file": "review/brand2/d-11-about.jpg" },
+  { "name": "back closes about", "expr": "(history.back(), new Promise(r => setTimeout(() => r(document.querySelector('[data-ref=about]').open), 600)))" },
+  { "name": "console errors", "expr": "(window.__loadMarks||[]).filter(m=>/error|rejection/.test(m.stage)).map(m=>m.stage+': '+m.note)" }
+]

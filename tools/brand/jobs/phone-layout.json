@@ -1,0 +1,23 @@
+[
+  { "name": "title, turned", "waitS": 2.5, "file": "review/brand2/phone2/844x390-01-title.jpg" },
+  { "name": "title, upright", "size": "390x844", "waitS": 1, "file": "review/brand2/phone2/390x844-01-title.jpg" },
+  { "name": "title, small", "size": "360x780", "waitS": 1, "file": "review/brand2/phone2/360x780-01-title.jpg" },
+
+  { "name": "ride along (small)", "expr": "(document.querySelector('[data-go=autopilot]').click(), new Promise(r => setTimeout(() => r({ mode: __milano.world.mode, titling: document.body.classList.contains('titling') }), 3000)))", "file": "review/brand2/phone2/360x780-02-autopilot.jpg" },
+  { "name": "where to (small)", "expr": "(document.querySelector('[data-ref=whereToggle]').click(), new Promise(r => setTimeout(() => r(document.querySelector('[data-ref=where]').className), 700)))", "file": "review/brand2/phone2/360x780-03-where.jpg" },
+  { "name": "take the wheel (small)", "expr": "(document.querySelector('[data-ref=whereToggle]').click(), document.querySelector('[data-ref=wheelBtn]').click(), new Promise(r => setTimeout(() => r(__milano.world.mode), 2200)))", "file": "review/brand2/phone2/360x780-04-drive.jpg" },
+
+  { "name": "drive, upright", "size": "390x844", "waitS": 1.2, "expr": "__milano.world.mode", "file": "review/brand2/phone2/390x844-04-drive.jpg" },
+  { "name": "hand it back, upright", "expr": "(document.querySelector('[data-ref=wheelBtn]').click(), new Promise(r => setTimeout(() => r(__milano.world.mode), 2600)))", "file": "review/brand2/phone2/390x844-02-autopilot.jpg" },
+  { "name": "where to, upright", "expr": "(document.querySelector('[data-ref=whereToggle]').click(), new Promise(r => setTimeout(() => r(document.querySelector('[data-ref=where]').className), 700)))", "file": "review/brand2/phone2/390x844-03-where.jpg" },
+  { "name": "the whole network, upright", "expr": "(document.querySelector('[data-ref=whereToggle]').click(), document.querySelector('[data-ref=netToggle]').click(), new Promise(r => setTimeout(() => r(document.querySelector('[data-ref=brain]').className), 900)))", "file": "review/brand2/phone2/390x844-05-network.jpg" },
+  { "name": "menu, upright", "expr": "(document.querySelector('[data-ref=netToggle]').click(), document.querySelector('[data-ref=menuBtn]').click(), new Promise(r => setTimeout(() => r(document.querySelector('[data-ref=menu]').open), 900)))", "file": "review/brand2/phone2/390x844-06-menu.jpg" },
+
+  { "name": "autopilot, turned", "size": "844x390", "expr": "(document.querySelector('[data-ref=menu]').close(), new Promise(r => setTimeout(() => r(__milano.world.mode), 1500)))", "file": "review/brand2/phone2/844x390-02-autopilot.jpg" },
+  { "name": "where to, turned", "expr": "(document.querySelector('[data-ref=whereToggle]').click(), new Promise(r => setTimeout(() => r(document.querySelector('[data-ref=where]').className), 700)))", "file": "review/brand2/phone2/844x390-03-where.jpg" },
+  { "name": "drive, turned", "expr": "(document.querySelector('[data-ref=whereToggle]').click(), document.querySelector('[data-ref=wheelBtn]').click(), new Promise(r => setTimeout(() => r(__milano.world.mode), 2200)))", "file": "review/brand2/phone2/844x390-04-drive.jpg" },
+  { "name": "the whole network, turned", "expr": "(document.querySelector('[data-ref=netToggle]').click(), new Promise(r => setTimeout(() => r(document.querySelector('[data-ref=brain]').className), 900)))", "file": "review/brand2/phone2/844x390-05-network.jpg" },
+
+  { "name": "what overlaps, at each size", "expr": "(async () => { document.querySelector('[data-ref=netToggle]').click(); const out = {}; const sel = ['.c-brand', '.c-modes', '.c-links', '.c-net', '.c-caption.show', '.c-wheel', '.c-figure', '.c-street', '.c-trip', '.c-where-head', '.c-wheel-btn', '.c-pad']; return [innerWidth, innerHeight, sel.map(s => { const e = document.querySelector(s); if (!e || !e.getClientRects().length) return s + ' -'; const b = e.getBoundingClientRect(); return `${s} ${Math.round(b.left)},${Math.round(b.top)} ${Math.round(b.width)}x${Math.round(b.height)}`; })]; })()" },
+  { "name": "console errors", "expr": "(window.__loadMarks||[]).filter(m=>/error|rejection/.test(m.stage)).map(m=>m.note)" }
+]

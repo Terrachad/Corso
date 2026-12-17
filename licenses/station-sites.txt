@@ -1,0 +1,32 @@
+The stations' sites: sources, licences and dates
+
+Read by the build (tools/build-map.mjs, "the stations' sites"); fetched by tools/fetch-station-sites.mjs.
+
+1. data-raw/stations/dbt.json
+   Comune di Milano, Database Topografico (DBT / DBGT) 2020
+     Catalogue: https://dati.comune.milano.it/dataset/ds2889_database-topografico-dbt-2020-shp
+     Service:   https://gisportal.comune.milano.it/federated/rest/services/DBGT/Milano_2020_DBGT/FeatureServer
+     Layers:    30 (020101 unità volumetrica: the buildings' volumes and the heights of their tops),
+                40 (020205 manufatto infrastruttura di trasporto, type 12: banchina / marciapiede ferroviario),
+                35 (010202 tratti minimi dell'elemento ferroviario: the tracks),
+                5 (punto quotato, on the ground)
+     Boxes:     round Milano Cadorna, Milano Porta Garibaldi, Milano Centrale, the Triennale (Palazzo dell'Arte)
+                and the Torre Velasca (map metres in the fetch script)
+     Fetched:   2026-12-17
+   Licence: Creative Commons Attribution. The catalogue lists the dataset as "cc-by" (its resources carry the code
+   A25_CCBY25IT, CC BY 2.5 Italia); the map service's description states CC BY 4.0. Attribution: "Comune di Milano".
+   The extract is cut to the boxes and its coordinates are put in the map's own frame; nothing else in it is changed.
+
+2. data-raw/stations/osm.json
+   OpenStreetMap: the railway platforms (railway=platform areas) in the stations' yards, which the map's extract lacks
+     Query:     an Overpass bounding-box query per yard (the fetch script)
+     Fetched:   2026-12-17 (the data's own timestamp is in the file)
+   Licence: Open Database Licence 1.0, (c) OpenStreetMap contributors.
+
+3. Standards used where the survey gives no number
+   The platforms' height over the rails where the survey lays platforms and tracks in one plane (Porta Garibaldi):
+   0.55 m, the national standard height for passenger platforms (Rete Ferroviaria Italiana).
+
+4. Looked at, never taken from
+   Google Earth (3D) was used only to look at the stations and the Triennale beside the app's frames (the matched
+   pairs in the review folder). No height, outline, position or colour was taken from it.

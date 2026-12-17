@@ -24,6 +24,7 @@ data-raw/*
 !data-raw/milano.json
 !data-raw/furniture.json
 !data-raw/stations.json
+!data-raw/stations/
 !data-raw/restrictions/
 !data-raw/drives/
 !data-raw/champions/

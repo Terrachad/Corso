@@ -119,11 +119,13 @@ export class DriveFx {
     if (!(dt > 0)) return;
     dt = Math.min(dt, 0.05);
     this.smokeMat.uniforms.uScale.value = viewH / (2 * Math.tan((camera.fov * Math.PI) / 360));
-    // ---- smoke from each tyre sliding: how far past its grip, how loaded, how fast it slides over the road
+    // ---- smoke from each tyre sliding: how far past its grip, how loaded, how fast it slides over the road; a car held
+    // where it stands (spinning its wheels against a wall) smokes far less than one sliding, so it never hides in it
+    const moving = 0.3 + 0.7 * smooth(0.5, 6, Math.hypot(car.vx, car.vy));
     car.wheels.forEach((w, i) => {
       if (!w.contact) { this.owe[i] = 0; return; }
       const slideV = Math.hypot(w.w * w.r - w.vx, w.vy);
-      const s = smooth(1.05, 2.2, w.slip) * Math.min(1, w.load / 1800) * smooth(2.5, 9, slideV);
+      const s = smooth(1.05, 2.2, w.slip) * Math.min(1, w.load / 1800) * smooth(2.5, 9, slideV) * moving;
       if (s <= 0.02) { this.owe[i] = 0; return; }
       this.owe[i] += s * 70 * dt;
       while (this.owe[i] >= 1) {
@@ -134,7 +136,7 @@ export class DriveFx {
         // (thrown back off the tyre a little, then left behind)
         const vx = car.vx * 0.25, vy = car.vy * 0.25;
         this.sv[k * 3] = vx + (Math.random() - 0.5) * 1.2; this.sv[k * 3 + 1] = 0.35 + Math.random() * 0.5; this.sv[k * 3 + 2] = vy + (Math.random() - 0.5) * 1.2;
-        this.sAge[k] = 0; this.sLife[k] = 1.6 + Math.random() * 1.6; this.sSize[k] = 0.5 + Math.random() * 0.4; this.sStr[k] = 0.25 + 0.3 * s;
+        this.sAge[k] = 0; this.sLife[k] = 1.6 + Math.random() * 1.6; this.sSize[k] = 0.5 + Math.random() * 0.4; this.sStr[k] = 0.18 + 0.27 * s;
       }
     });
     // ---- sparks where it grinds, and a burst on a hard hit

@@ -29,7 +29,7 @@ function run(c: Case) {
   const hand = new HandDrive();
   hand.setSpec(PRESETS[0], 0);
   const W = c.houses ? walls(c.houses) : null;
-  const P: Posts | null = c.posts ? (x, y, r, fn) => { for (const p of c.posts!) if (Math.hypot(p[0] - x, p[1] - y) < r + p[2]) fn(p[0], p[1], p[2]); } : null;
+  const P: Posts | null = c.posts ? (x, y, r, fn) => { for (const p of c.posts!) if (Math.hypot(p[0] - x, p[1] - y) < r + p[2]) fn(p[0], p[1], p[2], p[3] ?? 0, p[4] ?? 3); } : null;
   hand.useGround({ coords: [-5000, -5000, 5000, -5000, 5000, 5000, -5000, 5000], rings: [0, 4, 0] } as any, road as any, null, W?.segs ?? null, P);
   const others = new Bodies();
   others.list = (c.parked ?? []).map((p, i) => ({ id: 8_000_000 + i, x: p.x, y: p.y, h: p.h, v: 0 }));
@@ -97,6 +97,21 @@ for (const kmh of [10, 30, 50, 80, 120]) {
 {
   const o = run({ name: '', x: 6.6, y: 0, h: 0, kmh: 0, secs: 2.5, brake: 1, rev: true, houses: wallX(8.5) });
   check('reversing off a wall', !o.nan && o.x < 4, `reversed to x ${o.x.toFixed(2)}`);
+}
+// nosed into a post, then reversing away: never held by it
+{
+  const o = run({ name: '', x: 6.3, y: 0, h: 0, kmh: 0, secs: 2.5, brake: 1, rev: true, posts: [[8, 0, 0.12]] });
+  check('reversing off a post', !o.nan && o.x < 4, `reversed to x ${o.x.toFixed(2)}`);
+}
+// wedged between two parked cars (touching both sides, one ahead), reversing out
+{
+  const o = run({ name: '', x: 0, y: 0, h: 0, kmh: 0, secs: 2.5, brake: 1, rev: true, parked: [{ x: 0.5, y: 1.52, h: 0 }, { x: 0.5, y: -1.52, h: 0 }, { x: 3.3, y: 0, h: 0 }] });
+  check('reversing out from between parked cars', !o.nan && o.x < -2.5 && o.minR8 > 0.8, `reversed to x ${o.x.toFixed(2)}, least upright ${o.minR8.toFixed(2)}`);
+}
+// on a bridge's deck 6 m up: a tree standing on the ground under it is not met
+{
+  const o = run({ name: '', x: 0, y: 0, h: 0, kmh: 40, secs: 1.2, posts: [[8, 0, 0.3, -6, 4]] });
+  check('passing over a tree under the deck', !o.nan && o.hits === 0 && o.x > 10, `went on to x ${o.x.toFixed(2)}, hits ${o.hits}`);
 }
 // on its roof: no blow-up, stood back up
 {

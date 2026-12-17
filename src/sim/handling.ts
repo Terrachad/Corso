@@ -17,8 +17,9 @@ export type Walls = (x: number, y: number, out: { d: number; nx: number; ny: num
 /** the houses' walls near a point: each wall segment (ax, ay)-(bx, by) within about r of (x, y), once, with its unit
  *  normal out of its house (src/city/placement.ts Footprints.segmentsNear) */
 export type WallSegments = (x: number, y: number, r: number, fn: (ax: number, ay: number, bx: number, by: number, nx: number, ny: number) => void) => void;
-/** the posts near a point (lamp posts, poles, tree trunks, bollards): each a circle (x, y, radius), src/sim/drivePosts.ts */
-export type Posts = (x: number, y: number, r: number, fn: (px: number, py: number, pr: number) => void) => void;
+/** the posts near a point (lamp posts, poles, tree trunks, bollards): each a circle (x, y, radius) standing from height
+ *  `pz` for `ph` metres, src/sim/drivePosts.ts */
+export type Posts = (x: number, y: number, r: number, fn: (px: number, py: number, pr: number, pz: number, ph: number) => void) => void;
 
 /** what a contact was with */
 export type ContactKind = 'wall' | 'car' | 'parked' | 'tram' | 'post' | 'ground' | 'sill' | 'parapet' | '';
@@ -258,7 +259,8 @@ export class HandDrive {
     });
     others.level = null;
     // ---- posts: a circle against the box
-    if (this.posts) this.posts(ox, oy, hl + 1, (px, py, pr) => this.post(ox, oy, fx, fy, hl, hw, cz, px, py, pr));
+    // (only what stands where the body is: a car on a bridge's deck passes over the trees and poles under it)
+    if (this.posts) this.posts(ox, oy, hl + 1, (px, py, pr, pz, ph) => { if (pz < cz + 1 && pz + ph > cz - 0.6) this.post(ox, oy, fx, fy, hl, hw, cz, px, py, pr); });
     // ---- the ground under the body's sills and over its roof (a car on its side, or bottoming out on a kerb)
     this.body(fx, fy);
     this.solve();

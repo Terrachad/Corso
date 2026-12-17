@@ -8,7 +8,7 @@ export interface CityFile {
   origin: [number, number];
   bounds: [number, number, number, number];
   names: string[];
-  graph: { nodes: number[]; roads: number[]; lift?: number[] };
+  graph: { nodes: number[]; roads: number[]; lift?: number[]; liftField?: number[]; deckSpan?: { coords: number[]; rings: number[] } };
   buildings: {
     coords: number[];
     rings: number[];

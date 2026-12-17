@@ -17,7 +17,9 @@ export const DECK_DEPTH = 1.0, EMBANKMENT = 2.2;
  *  cuts the street's surface under a deck from DECK_MOUTH up to where a car fits under it) */
 export { LOW_DECK, DECK_MOUTH } from '../sim/decks';
 
-export interface DeckGraph { nodes: ArrayLike<number>; roads: ArrayLike<number>; lift?: ArrayLike<number> }
+/** the map's graph as the decks read it: `liftField` the slab's surveyed heights beside the carriageways, `deckSpan`
+ *  where a deck is a structure (tools/build-map.mjs, "the decks' real heights"; both absent: every deck as before) */
+export interface DeckGraph { nodes: ArrayLike<number>; roads: ArrayLike<number>; lift?: ArrayLike<number>; liftField?: ArrayLike<number>; deckSpan?: PolySet }
 export interface PolySet { coords: ArrayLike<number>; rings: ArrayLike<number> }
 
 /** The decks' centre lines with their heights, indexed for `heightAt`. */
@@ -32,6 +34,13 @@ export class Decks {
   private static CELL = 16;
   /** how far from a centre line a point still finds its deck (m): the car park beside the Bussa reaches ~35 m */
   static REACH = 40;
+  /** the slab's own heights beside the carriageways, on a grid (graph.liftField: its step in dm, then rows of
+   *  iy, ix0, n and n heights in cm): the surveyed surface where it is, not the nearest carriageway's height */
+  private field: Map<number, number> | null = null;
+  private fstep = 2;
+  /** where the deck is a structure over what it crosses (graph.deckSpan, the bridge's own outline); off it a deck is
+   *  a ramp on an earth bank. Null: no outline, every deck a structure. */
+  readonly span: ((x: number, z: number) => boolean) | null;
 
   constructor(g: DeckGraph) {
     const n = g.nodes.length / 2;
@@ -56,6 +65,29 @@ export class Decks {
       i += 5 + k;
     }
     this.roadDeck = Uint8Array.from(deck);
+    const F = g.liftField;
+    if (F && F.length > 1) {
+      this.fstep = F[0] / 10;
+      this.field = new Map();
+      for (let i = 1; i + 2 < F.length; ) {
+        const iy = F[i], ix0 = F[i + 1], n = F[i + 2];
+        for (let k = 0; k < n; k++) this.field.set(fkey(ix0 + k, iy), F[i + 3 + k] / 100);
+        i += 3 + n;
+      }
+    }
+    this.span = g.deckSpan && g.deckSpan.rings.length ? areaTest(paths(g.deckSpan)) : null;
+  }
+
+  /** the slab's surveyed height at (x, z) from its grid, -1 where the grid has none round the point */
+  private fieldAt(x: number, z: number) {
+    const F = this.field!, s = this.fstep, gx = x / s, gz = z / s, ix = Math.floor(gx), iz = Math.floor(gz), fx = gx - ix, fz = gz - iz;
+    let sw = 0, sh = 0;
+    for (const [dx, dz, w] of [[0, 0, (1 - fx) * (1 - fz)], [1, 0, fx * (1 - fz)], [0, 1, (1 - fx) * fz], [1, 1, fx * fz]]) {
+      const h = F.get(fkey(ix + dx, iz + dz));
+      if (h === undefined) continue;
+      sw += w; sh += w * h;
+    }
+    return sw > 0.2 ? sh / sw : -1;
   }
 
   get any() { return this.S.length > 0; }
@@ -90,6 +122,8 @@ export class Decks {
       if (d < best) { best = d; bh = h; bw = S[o + 6]; }
     }
     if (bh < 0 || best <= bw + 0.5) return bh;
+    // (beside it, where the slab's own heights are known: those)
+    if (this.field) { const f = this.fieldAt(x, z); if (f >= 0) return f; }
     let sw = 0, sh = 0;
     for (let k = 0; k < near.length; k += 2) {
       if (near[k] > best + 6) continue;
@@ -116,7 +150,9 @@ export function withDecks(b: { coords: ArrayLike<number>; rings: ArrayLike<numbe
     const lo = Math.min(P[a + 1], P[c + 1], P[d + 1]), hi = Math.max(P[a + 1], P[c + 1], P[d + 1]);
     rings.push(coords.length / 2, 3, 0);
     for (const v of [a, c, d]) coords.push(Math.round(P[v] * 10), Math.round(P[v + 2] * 10));
-    height.push(Math.round((hi + 1.6) * 10)); minHeight.push(lo < EMBANKMENT ? 0 : Math.round((lo - DECK_DEPTH) * 10)); kind.push(0);
+    // (an earth bank off the span is solid to the ground, however high)
+    const bank = !!decks.span && !decks.span((P[a] + P[c] + P[d]) / 3, (P[a + 2] + P[c + 2] + P[d + 2]) / 3);
+    height.push(Math.round((hi + 1.6) * 10)); minHeight.push(lo < EMBANKMENT || bank ? 0 : Math.round((lo - DECK_DEPTH) * 10)); kind.push(0);
   }
   // (the decks come after the houses, so the openings' house numbers hold)
   return { coords, rings, height, minHeight, kind, openings: b.openings };
@@ -133,6 +169,7 @@ export function deckMouths(surface: { setDeckHeights(h: (x: number, y: number) =
 
 type Pt = { X: number; Y: number };
 const CM = 100;
+const fkey = (ix: number, iz: number) => (ix + 32768) * 65536 + (iz + 32768);
 
 /** the rings of a PolySet (decimetres) as Clipper paths in centimetres */
 function paths(P: PolySet | undefined): Pt[][] {
@@ -259,6 +296,8 @@ export function deckTop(deck: PolySet, decks: Decks, side?: PolySet, TILE = 4, w
 const CONCRETE: [number, number, number] = [158, 148, 134], SOFFIT: [number, number, number] = [122, 112, 100];
 const KERB: [number, number, number] = [168, 160, 146], STEEL: [number, number, number] = [112, 111, 106], MESH: [number, number, number] = [96, 95, 92];
 const BAY: [number, number, number] = [214, 208, 194], YELLOW: [number, number, number] = [214, 176, 64];
+/** an earth bank's grass (the parks' green as the ground draws it, dry) and a roadside guardrail's galvanised steel */
+const GRASS: [number, number, number] = [98, 108, 60], GUARD: [number, number, number] = [168, 170, 166];
 
 /** what the structure is made of, for the stats */
 export interface DeckStats { edges: number; railing: number; kerbs: number; piers: number; abutments: number; steep: number; lamps: number; bays: number; soffit: number }
@@ -274,8 +313,15 @@ export interface DeckStats { edges: number; railing: number; kerbs: number; pier
  * and its zebra; the lights under the deck (`soffit`). Each ring's outward side is the side most of its edges' probes
  * find off the deck (a point 0.3 m out), not read from the rings' winding. Colours are sRGB (src/render/city.ts reads
  * them so).
+ * Where the map gives the deck's span (Decks.span, the bridge's own outline), all that is the structure's: the fascia,
+ * the parapet, the mesh, the piers, the underside, its lights and the abutments where the span begins; off it the
+ * deck is a ramp on an earth bank, as the Bussa's ramps are: a grass slope from its edge down to the ground, out as
+ * far as the open ground lets it (at most 1.5 m a metre of height; a wall where a street leaves it less than 0.6 m),
+ * and a steel guardrail along the edge. An edge comes down with the deck: the fascia's top and the kerb fall to the
+ * ground where the deck meets the street, so no block is left standing at a deck's foot. `report`: each edge piece as
+ * drawn (x0, z0, x1, z1, y0, y1, kind: 1 structure, 2 bank wall, 3 grass slope, 4 an abutment across the deck).
  */
-export function deckStructure(deck: PolySet, decks: Decks, top: DeckTop, clear: (x: number, z: number) => boolean, side?: PolySet, bays?: ArrayLike<number>, zebras?: ArrayLike<number>): DeckStructure & { lamps: Float32Array; soffit: Float32Array; stats: DeckStats } {
+export function deckStructure(deck: PolySet, decks: Decks, top: DeckTop, clear: (x: number, z: number) => boolean, side?: PolySet, bays?: ArrayLike<number>, zebras?: ArrayLike<number>, report?: number[]): DeckStructure & { lamps: Float32Array; soffit: Float32Array; stats: DeckStats } {
   const P: number[] = [], N: number[] = [], C: number[] = [], I: number[] = [];
   const stats: DeckStats = { edges: 0, railing: 0, kerbs: 0, piers: 0, abutments: 0, steep: 0, lamps: 0, bays: 0, soffit: 0 };
   const quad = (a: number[], b: number[], c: number[], d: number[], col: [number, number, number]) => {
@@ -299,6 +345,7 @@ export function deckStructure(deck: PolySet, decks: Decks, top: DeckTop, clear: 
     if (deep > 0) quad([ax - nx * deep / 2, y0 + tall, az - nz * deep / 2], [bx - nx * deep / 2, y1 + tall, bz - nz * deep / 2], [bx + nx * deep / 2, y1 + tall, bz + nz * deep / 2], [ax + nx * deep / 2, y0 + tall, az + nz * deep / 2], col);
   };
   const H = (x: number, z: number) => Math.max(0, decks.heightAt(x, z, Decks.REACH));
+  const span = decks.span;
   // the underside: the top's triangles, DECK_DEPTH down, facing down (not over an embankment, which is solid)
   {
     const T = top.position, base = P.length / 3;
@@ -310,6 +357,7 @@ export function deckStructure(deck: PolySet, decks: Decks, top: DeckTop, clear: 
       const run = Math.max(Math.hypot(T[a * 3] - T[b * 3], T[a * 3 + 2] - T[b * 3 + 2]), Math.hypot(T[b * 3] - T[c * 3], T[b * 3 + 2] - T[c * 3 + 2]), Math.hypot(T[a * 3] - T[c * 3], T[a * 3 + 2] - T[c * 3 + 2]));
       if ((Math.max(ya, yb, yc) - Math.min(ya, yb, yc)) / (run || 1) > 0.15 && run > 0.2) stats.steep++;
       if (ya < EMBANKMENT && yb < EMBANKMENT && yc < EMBANKMENT) continue;
+      if (span && !span((T[a * 3] + T[b * 3] + T[c * 3]) / 3, (T[a * 3 + 2] + T[b * 3 + 2] + T[c * 3 + 2]) / 3)) continue;
       I.push(base + a, base + c, base + b);
     }
   }
@@ -338,8 +386,14 @@ export function deckStructure(deck: PolySet, decks: Decks, top: DeckTop, clear: 
       const ux = mx / ml, uz = mz / ml, len = Math.min(d * 2.5, d / Math.max(0.4, ux * n1[0] + uz * n1[1]));
       return [p[0] - ux * len, p[1] - uz * len];
     });
-    const K = inset(0.45), R = inset(0.15), M = inset(0.04);
-    let walked = 0, nextPost = 0, nextBar = 0.06, nextWire = 0;
+    const K = inset(0.45), R = inset(0.15), M = inset(0.04), W = inset(0.3), WP = inset(0.42);
+    let walked = 0, nextPost = 0, nextBar = 0.06, nextWire = 0, nextGuard = 0;
+    // (an earth bank's slope: how far out the open ground runs from (x, z), up to 1.5 m a metre of height)
+    const room = (x: number, z: number, nx: number, nz: number, y: number) => {
+      const want = Math.max(0.4, y * 1.5);
+      for (let d = 0.5; d <= want; d += 0.5) if (!clear(x + nx * d, z + nz * d)) return d - 0.5;
+      return want;
+    };
     for (let k = 0; k < n; k++) {
       const j = (k + 1) % n, [ax, az] = pts[k], [bx, bz] = pts[j];
       const L = Math.hypot(bx - ax, bz - az);
@@ -353,11 +407,47 @@ export function deckStructure(deck: PolySet, decks: Decks, top: DeckTop, clear: 
         const [x0, z0] = lp(pts as unknown as number[][], t0), [x1, z1] = lp(pts as unknown as number[][], t1);
         const y0 = H(x0 - nx * 0.3, z0 - nz * 0.3), y1 = H(x1 - nx * 0.3, z1 - nz * 0.3);
         const seg = Math.hypot(x1 - x0, z1 - z0);
-        if (y0 < 0.3 && y1 < 0.3) { walked += seg; continue; } // (where the deck comes down to the street: no edge)
-        // the fascia: DECK_DEPTH deep, or to the ground where the deck is an embankment, up to the kerb's top
+        // (where the deck lies on the street, or is barely off it with the street's asphalt beside it, at its mouth:
+        // no edge; the street runs on under it)
+        if ((y0 < 0.02 && y1 < 0.02) || (y0 < 0.2 && y1 < 0.2 && !clear((x0 + x1) / 2 + nx * 0.5, (z0 + z1) / 2 + nz * 0.5))) { walked += seg; continue; }
+        // off the span: the earth bank, its grass slope (or a wall where a street leaves no room) and a guardrail
+        if (span && !span((x0 + x1) / 2 - nx * 0.3, (z0 + z1) / 2 - nz * 0.3)) {
+          const r0 = room(x0, z0, nx, nz, y0), r1 = room(x1, z1, nx, nz, y1);
+          if (r0 >= 0.6 * y0 && r1 >= 0.6 * y1) {
+            quad([x0, y0, z0], [x0 + nx * r0, 0, z0 + nz * r0], [x1 + nx * r1, 0, z1 + nz * r1], [x1, y1, z1], GRASS);
+            report?.push(x0, z0, x1, z1, y0, y1, 3);
+          } else {
+            quad([x0, 0, z0], [x1, 0, z1], [x1, y1, z1], [x0, y0, z0], CONCRETE);
+            report?.push(x0, z0, x1, z1, y0, y1, 2);
+          }
+          // the guardrail, 0.3 m in: posts every 2 m, a W-beam 0.45 to 0.75 m over the road, where the bank stands
+          // 0.3 m up or more (it runs down to its foot with it); a footway's or cycle track's own bank has none
+          if (Math.max(y0, y1) >= 0.3 && !onSide?.((x0 + x1) / 2 - nx * 0.3, (z0 + z1) / 2 - nz * 0.3)) {
+            const [gx0, gz0] = lp(W, t0), [gx1, gz1] = lp(W, t1), [px0, pz0] = lp(WP, t0), [px1, pz1] = lp(WP, t1);
+            rail(gx0, gz0, gx1, gz1, y0 + 0.45, y1 + 0.45, 0.3, nx, nz, 0.05, GUARD);
+            const gl = Math.hypot(px1 - px0, pz1 - pz0) || 1, ux = (px1 - px0) / gl, uz = (pz1 - pz0) / gl;
+            if (nextGuard < walked) nextGuard = walked;
+            for (; nextGuard < walked + seg; nextGuard += 2) {
+              const t = Math.max(0, Math.min(1, (nextGuard - walked) / gl)), px = px0 + (px1 - px0) * t, pz = pz0 + (pz1 - pz0) * t, gy = y0 + (y1 - y0) * t;
+              box(px - ux * 0.04, pz - uz * 0.04, px + ux * 0.04, pz + uz * 0.04, gy, gy + 0.78, gy, gy + 0.78, 0.05, STEEL);
+            }
+            stats.railing += seg;
+          }
+          walked += seg;
+          continue;
+        }
+        // the fascia: DECK_DEPTH deep, or to the ground where the deck is an embankment, up to the kerb's top (the kerb
+        // no taller than the deck stands, so the fascia comes down to nothing at a foot instead of ending in a block)
         const b0 = y0 < EMBANKMENT ? 0 : y0 - DECK_DEPTH, b1 = y1 < EMBANKMENT ? 0 : y1 - DECK_DEPTH;
-        quad([x0, b0, z0], [x1, b1, z1], [x1, y1 + 0.15, z1], [x0, y0 + 0.15, z0], CONCRETE);
-        if (y0 < 0.6 && y1 < 0.6) { walked += seg; continue; }
+        const k0 = Math.min(0.15, y0), k1 = Math.min(0.15, y1);
+        quad([x0, b0, z0], [x1, b1, z1], [x1, y1 + k1, z1], [x0, y0 + k0, z0], CONCRETE);
+        report?.push(x0, z0, x1, z1, y0, y1, 1);
+        if (y0 < 0.6 && y1 < 0.6) {
+          // (the kerb's top, low, where the deck comes down)
+          const [kx0, kz0] = lp(K, t0), [kx1, kz1] = lp(K, t1);
+          quad([x0, y0 + k0, z0], [x1, y1 + k1, z1], [kx1, y1 + k1, kz1], [kx0, y0 + k0, kz0], KERB);
+          walked += seg; continue;
+        }
         // (after a stretch with no railing, the bars, posts and wires start afresh where it starts again)
         if (nextBar < walked) nextBar = walked + 0.06;
         if (nextPost < walked) nextPost = walked;
@@ -380,8 +470,8 @@ export function deckStructure(deck: PolySet, decks: Decks, top: DeckTop, clear: 
             quad([bx2 + ux * (sa - W), gy + Y[w], bz2 + uz * (sa - W)], [bx2 + ux * (sa + W), gy + Y[w], bz2 + uz * (sa + W)], [bx2 + ux * (sb + W), gy + Y[w + 1], bz2 + uz * (sb + W)], [bx2 + ux * (sb - W), gy + Y[w + 1], bz2 + uz * (sb - W)], STEEL);
           }
         }
-        // steel posts every 2.4 m (taller where the mesh screen stands behind)
-        const high = Math.min(y0, y1) >= 4.5;
+        // steel posts every 2.4 m (taller where the mesh screen stands behind: over the span, or 4.5 m up and more)
+        const high = span ? true : Math.min(y0, y1) >= 4.5;
         for (; nextPost < walked + seg; nextPost += 2.4) {
           const [px, pz, gy] = at(nextPost - walked);
           box(px - ux * 0.04, pz - uz * 0.04, px + ux * 0.04, pz + uz * 0.04, gy, gy + 1.12, gy, gy + 1.12, 0.04, STEEL);
@@ -434,8 +524,19 @@ export function deckStructure(deck: PolySet, decks: Decks, top: DeckTop, clear: 
     if (Math.hypot(ax - px, az - pz) > 0.01) next = 12; // (a new road)
     px = bx; pz = bz;
     const L = Math.hypot(bx - ax, bz - az);
-    // the abutment: where the deck rises off its embankment, a wall across it closes the embankment's end
-    if ((ha - EMBANKMENT) * (hb - EMBANKMENT) < 0 && L > 0.01) {
+    // the abutment: where the span begins, a wall across it under the deck's end closes the bank (with no span: where
+    // the deck rises off its embankment, closing the embankment's end)
+    if (span && L > 0.01 && span(ax, az) !== span(bx, bz)) {
+      let lo = 0, hi = 1;
+      for (let it = 0; it < 12; it++) { const m = (lo + hi) / 2; if (span(ax + (bx - ax) * m, az + (bz - az) * m) === span(ax, az)) lo = m; else hi = m; }
+      const t = (lo + hi) / 2, x = ax + (bx - ax) * t, z = az + (bz - az) * t, h = ha + (hb - ha) * t;
+      const ux = (bx - ax) / L, uz = (bz - az) / L, w = half + 0.6;
+      if (h >= EMBANKMENT) {
+        box(x - uz * w, z + ux * w, x + uz * w, z - ux * w, 0, h - DECK_DEPTH, 0, h - DECK_DEPTH, 0.5, CONCRETE);
+        report?.push(x - uz * w, z + ux * w, x + uz * w, z - ux * w, h, h, 4);
+        stats.abutments++;
+      }
+    } else if (!span && (ha - EMBANKMENT) * (hb - EMBANKMENT) < 0 && L > 0.01) {
       const t = (EMBANKMENT - ha) / (hb - ha), x = ax + (bx - ax) * t, z = az + (bz - az) * t;
       const ux = (bx - ax) / L, uz = (bz - az) / L, w = half + 0.6;
       box(x - uz * w, z + ux * w, x + uz * w, z - ux * w, 0, EMBANKMENT - DECK_DEPTH + 0.3, 0, EMBANKMENT - DECK_DEPTH + 0.3, 0.4, CONCRETE);
@@ -443,7 +544,7 @@ export function deckStructure(deck: PolySet, decks: Decks, top: DeckTop, clear: 
     }
     for (; next < L; next += 24) {
       const t = next / L, x = ax + (bx - ax) * t, z = az + (bz - az) * t, h = ha + (hb - ha) * t;
-      if (h < EMBANKMENT + 0.5 || !clear(x, z)) continue;
+      if (h < EMBANKMENT + 0.5 || !clear(x, z) || (span && !span(x, z))) continue;
       const ux = (bx - ax) / L, uz = (bz - az) / L;
       box(x - ux * 0.6, z - uz * 0.6, x + ux * 0.6, z + uz * 0.6, 0, h - DECK_DEPTH, 0, h - DECK_DEPTH, Math.min(half * 0.55, 3), CONCRETE);
       stats.piers++;
@@ -517,7 +618,9 @@ export function deckStructure(deck: PolySet, decks: Decks, top: DeckTop, clear: 
   {
     let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
     for (const ring of whole) for (const q of ring) { x0 = Math.min(x0, q.X / CM); x1 = Math.max(x1, q.X / CM); z0 = Math.min(z0, q.Y / CM); z1 = Math.max(z1, q.Y / CM); }
-    for (let x = Math.floor(x0 / 10) * 10 + 5; x < x1; x += 10) for (let z = Math.floor(z0 / 10) * 10 + 5; z < z1; z += 10) if (onDeck(x, z) && H(x, z) >= 4.5) soffit.push(x, z);
+    // (over the span, where it has one, and 3 m up or more)
+    const lit = (x: number, z: number) => (span ? span(x, z) && H(x, z) >= 3 : H(x, z) >= 4.5);
+    for (let x = Math.floor(x0 / 10) * 10 + 5; x < x1; x += 10) for (let z = Math.floor(z0 / 10) * 10 + 5; z < z1; z += 10) if (onDeck(x, z) && lit(x, z)) soffit.push(x, z);
     for (const ring of whole) {
       const pts: [number, number][] = ring.map((q) => [q.X / CM, q.Y / CM]);
       let carry = 4;
@@ -529,7 +632,7 @@ export function deckStructure(deck: PolySet, decks: Decks, top: DeckTop, clear: 
         for (; d < L; d += 8) {
           for (const sd of [1, -1]) {
             const x = ax + ux * d - uz * 2 * sd, z = az + uz * d + ux * 2 * sd;
-            if (onDeck(x, z) && H(x, z) >= 4.5) { soffit.push(x, z); break; }
+            if (onDeck(x, z) && lit(x, z)) { soffit.push(x, z); break; }
           }
         }
         carry = d - L;

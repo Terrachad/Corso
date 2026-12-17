@@ -1539,7 +1539,7 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
       rig.updateDrive(dt, pose.x, pose.z, pose.h, k.vx, k.vy, k.reversing, k.ax, world.manual.hit + world.manual.jolt, met);
     } else rig.update(dt, pose.x, pose.z, pose.h);
     if (world.mode === 'drive') {
-      sound?.update(world.manual.car, world.manual.hit, world.manual.jolt); tune?.update();
+      sound?.update(world.manual.car, world.manual.hit, world.manual.jolt, world.manual.events); tune?.update();
       driveLog?.push(world.manual.car, world.manual.car.spec.name, keys, world.manual.input);
     }
     night += (nightGoal - night) * Math.min(1, dt * (reduceMotion ? 20 : 1.8));

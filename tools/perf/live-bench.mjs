@@ -198,7 +198,11 @@ const clip = async (seconds, dir) => {
   writeFileSync(join(ROOT, dir, 'frames.json'), JSON.stringify(frames));
   return frames.length;
 };
+// (the lock is checked before every job: a run that finds it taken from under it stops, rather than measure a
+// desktop another browser shares)
+const holds = () => spawnSync('bash', ['tools/perf/desk-lock.sh', 'holds', WHO], { cwd: ROOT }).status === 0;
 for (const j of jobs) {
+  if (!holds()) { results.error = `the desktop lock was lost before "${j.name}"`; log(`STOPPED: ${results.error}`); await finish(7); }
   const s = Date.now();
   try {
     // (a picture job without an expression: the window that many seconds after the page was ready)

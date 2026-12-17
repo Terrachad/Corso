@@ -1,2 +1,3 @@
-// ?v=next shows the redesign in progress (new look, camera and street surfaces); without it the app is unchanged.
-export const NEXT = new URLSearchParams(location.search).get('v') === 'next';
+// Corso's look, camera and street surfaces are the app; ?v=classic still opens the first version for comparison
+// (and ?v=next, from older links, is the default anyway).
+export const NEXT = new URLSearchParams(location.search).get('v') !== 'classic';

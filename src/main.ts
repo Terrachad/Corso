@@ -1478,6 +1478,8 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
   PERF.pacer = pacer; PERF.governor = governor;
   /** the frame's helpers that pin the stage for a still or a measurement (`stage.adapt` replaced) hold the governor too */
   const stagePinned = () => Object.prototype.hasOwnProperty.call(stage, 'adapt');
+  /** what the car you drive met this frame, for the camera's weight */
+  const met = { yawRate: 0, impact: 0, kerb: 0, scrape: 0, scrapeForce: 0 };
   const frame = (now: number) => {
     const tf = performance.now();
     if (starting) markOnce('frame: first', `frame time ${now.toFixed(0)}, clock ${performance.now().toFixed(0)}, last ${last.toFixed(0)}`);
@@ -1532,7 +1534,9 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
 
     if (rig.drive && world.mode === 'drive') {
       const k = world.manual.car;
-      rig.updateDrive(dt, pose.x, pose.z, pose.h, k.vx, k.vy, k.reversing, k.ax, world.manual.hit + world.manual.jolt);
+      const ev = world.manual.events;
+      met.yawRate = k.yawRate; met.impact = ev.impact; met.kerb = ev.kerb; met.scrape = ev.scrape; met.scrapeForce = ev.scrapeForce;
+      rig.updateDrive(dt, pose.x, pose.z, pose.h, k.vx, k.vy, k.reversing, k.ax, world.manual.hit + world.manual.jolt, met);
     } else rig.update(dt, pose.x, pose.z, pose.h);
     if (world.mode === 'drive') {
       sound?.update(world.manual.car, world.manual.hit, world.manual.jolt); tune?.update();

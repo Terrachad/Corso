@@ -1456,3 +1456,112 @@ Frames (1891 x 884, untracked) in `review/g4/` to `review/g8/`; the older before
 - Map checker: 63 lanes off the asphalt, one pole foot, one parked car in a building, two spans, as before
   (`review/fixed-1211/check-map-4.log`, with the kiosks on their islands). The page's audit in every batch: a panettone, two contact
   wires, a parked car, as before.
+
+## Sixteenth sitting (2026-12-16 and 17): the stations, their roofs on posts, the Triennale
+
+Branch `stations`, on `main` at b80658d. The owner: "Design proper garibaldi station too", with five frames of the try
+build: the Triennale on Viale Emilio Alemagna drawn as a block of flats under a tiled roof, a small tower house beside
+it; on Piazzale Cadorna a roof slab floating beside a house, and the station's flat roof running on as a huge slab
+over the square; Cadorna's platform roofs plain grey sheets over brown ground, nothing holding them up. Frames (1891 x
+884, untracked) in `review/stations/`: `pairs/` (Google Earth 3D beside the app, for looking only), `pairs/ba-*`
+(main | this branch), the sheets `sheet-*.jpg`.
+
+### Sources (`tools/fetch-station-sites.mjs`, `licenses/station-sites.txt`)
+
+- `data-raw/stations/dbt.json`: the Comune di Milano's topographic database (DBT 2020, CC BY) round Cadorna, Porta
+  Garibaldi, the Centrale, the Triennale and the park along Viale Alemagna: the buildings' volumes
+  with their heights (020101), the railway platforms (020205, type 12), the tracks (010202), spot heights; fetched
+  2026-12-17. The survey has no roofs on posts (none of its building, minor building, roof or detail layers draws
+  them): their heights stay OSM's.
+- `data-raw/stations/osm.json`: OSM's platform areas in the two yards (the extract has none of them), ODbL.
+- The surveys lay platforms and tracks in one plane at both stations (Porta Garibaldi's yard at 120.50 m throughout):
+  the platforms' 0.55 m over the rails is the national standard height, not a measurement. Each platform keeps its
+  track bed and its yard's ground (the streets round it) above sea level: Porta Garibaldi's bed 120.50 m under streets at
+  123.48 m, Cadorna's 120.55 m under 121.26 m. On this branch the yards lie at grade and `yardGround`
+  (src/city/stationSites.ts) gives 0; where the rail work sinks a yard it gives the bed less the ground (Porta
+  Garibaldi's -2.98 m), and the platforms, their roofs and the columns on them follow it.
+
+### What holds the slabs up (`src/city/canopies.ts`, `tools/world/slab-report.ts`)
+
+- One rule for both builders and the count. A slab is carried by the walls it stands against (a house whose walls reach
+  its underside, within 1.2 m of its outline), by what stands under it (a house, a part it is stacked on), and where
+  neither reaches by columns: a roof on posts reaches 4.5 m past its supports, a high one further (its underside over
+  1.5, at most 8 m: Porta Garibaldi's canopy 12 m up over its drop-off), a building's upper floors 6.5 m. The columns: one
+  row down a long narrow roof (under 16 m across and 2.5 times as long; two rows past 11 m), a grid on any other, 10 m
+  apart, beams across each column and along each row; then posts at the edge, posts under any part still out of
+  reach, and where the roadway runs under it two posts at its edges either side of the road with a beam between them,
+  up to 16 m apart. A column never stands on the roadway nor in a house, stands on a platform or on the roof of a lower
+  house under it, and is never longer than 15 m. A roof held round 60% of its outline spans between its walls
+  (Palazzo Lombardia's glass roof over its piazza). A roof nothing can be stood under and nothing carries (the roadway
+  drawn under the whole of it) is not drawn.
+- Drawn: the slab 0.32 m deep, a fascia 0.55 m deep round it (down to its base for a raised glass roof), its underside
+  lit at night (style 25: rows of lamps 1.6 m in from its long edges, a pool of light round them), columns 0.4 m
+  square, beams 0.38 m deep. The Centrale's shed stands on iron columns under every vault's springing, at every rib off
+  the roadway, with a girder along each springing (the vaults had stood 6 m up on nothing).
+- Count (a slab with 4 m2 or more further from every support than it reaches; the buildings a model stands in for, the
+  Torre Velasca's, not counted): main, as drawn, 127 of 219 floating, all roofs on posts. Now 6 of 200, and 4 not drawn:
+  floating, Porta Garibaldi's front canopy over the lane along its north-east edge (206 of 3,094 m2: the roadway runs
+  under the outline's edge, beyond any kerb), three of the six canopies over the Centrale's taxi rank on Piazza Luigi di
+  Savoia (12 to 24 m2 each), one in San Vittore's courts (18 m2), the Triennale's loggia over its portico at its corners
+  (42 of 242 m2); not drawn, two of the Centrale's taxi rank canopies and two small roofs over roads (28 and 43 m2: the
+  roadway under the whole of each). About 940 columns.
+- Not roofs: the Arena Civica's 24 stands, mapped as sloping roofs 5 m high over nothing, are solid at their mean height.
+
+### The stations (`tools/build-map.mjs` "the stations' sites", `buildingsNext.ts`, `stationSites.ts`)
+
+- **Buildings**, cut along the survey's volumes (pieces at the end of the list, the largest keeping the place):
+  Cadorna's hall 3.8 to 13.8 m (OSM: 4.5 m) and its office tower 39.1 to 42.3 m (37.5 m), the tower drawn as the
+  station's own, teal panels between bands of windows over a glazed hall (it stood as a palazzo with shutters; as an
+  office tower's curtain wall it lost its teal); Porta Garibaldi's station building 10.2, 15.5 and 18.9 m (10 m
+  guessed), its hall under the Bussa 3.8 and 4.1 m (5.4 m), every piece under the deck's underside. A station's own
+  white slab over its front, where it has no canopy, goes on its lettered building only (its other pieces each took one).
+- **Platforms**: 5 at Cadorna, 11 at Porta Garibaldi, 0.55 m over the yard, concrete sides, on top the paving, a white
+  edge 0.4 m wide and the yellow line 0.12 m wide 0.9 m in (bands cut in the build, in centimetres).
+- **Roofs over the platforms**, by station: Porta Garibaldi's 15 butterflies (1963: two halves falling 0.7 m to a dark
+  gutter down the middle, white edges, a central row of columns with beams falling to the gutter); Cadorna's 5 flat
+  roofs, a pale membrane over a rust-brown fascia 0.9 m deep; Cadorna's canopy over its square (Gae Aulenti's, 2000)
+  glazed ridges, bays 6.5 m wide rising 1.1 m, in a teal frame on slim red columns under its gutters (style 26: panes
+  1.25 by 1.6 m, the sky given back from above, seen through from below).
+- **The Centrale**, checked only: the hall, its wings and its portico unchanged; its shed now stands on columns; its
+  platforms (under the shed, 7 m over the square) are not drawn.
+
+### The Triennale (`build-map.mjs`, `bareGlsl.ts` `BRICK_HALL_WALL`)
+
+- Cut along its 25 volumes: 21 to 23.6 m (OSM: 20 m), the drum in the apse's court 10.7 m, two stair towers 29 m;
+  flat-roofed. The outline already had its semicircular end and its court.
+- Exposed brick (its storeys' count -3): courses of 8.5 cm, each brick its own shade, a stone plinth and coping, tall
+  windows a bay, laid round the apse as along one wall (2 by 4.4 m on the ground storey, 1.6 by 3 m every 5.4 m above),
+  in stone frames, steel bars.
+  Its loggia over the garden: white stone, its volume over a portico 3.5 to 10.2 m on columns.
+- The small tower house was a 50 m2 kiosk ("retail") guessed at 12 m: every guessed height in the boxes fetched takes
+  the survey's (this one 5 m), and so does a house under a roof on posts (Cadorna's shed under its canopy over the
+  square, 4.5 m in OSM and 3.5 m surveyed, put its tiles through the glass).
+
+### Frame rate (`review/stations/_tools/fps.mjs`, the page's own frames, vsync on, 1891 x 884)
+
+City view (2,700 m away, polar 0.6) over each station and Drive (the chase camera on Via Guglielmo Pepe beside Porta
+Garibaldi's platforms, and on Piazzale Cadorna past its canopy), 8 s each after 3 s, the app as it runs; main from its
+own checkout in the same window. Frames a second (mean), and the scene's GPU time (median, ms):
+
+| | main | this branch | again |
+|---|---|---|---|
+| Porta Garibaldi, City | 80.1 (11.0) | 83.1 (11.1) | 86.9 (10.7) |
+| Porta Garibaldi, Drive | 89.4 (10.2) | (window hidden) | 109.8 (7.9) |
+| Cadorna, City | 65.6 (13.7) | 62.6 (14.2) | 71.9 (13.7) |
+| Cadorna, Drive | 89.0 (9.4) | 89.6 (9.5) | (window hidden) |
+
+The differences are within one run and the next (Cadorna's City view 62.6 and 71.9 on this branch); the GPU time at
+each place is main's within half a millisecond.
+
+### Left
+
+- **The yards** lie at grade: the track bed, ballast and rails and the sunk yard are the rail work's (branch `ramps`).
+  The platforms carry their surveyed bed and ground, and `yardGround` is where that yard joins.
+- **Six slabs still float** in part (listed above): over the roadway at Porta Garibaldi's drop-off and the Centrale's
+  taxi rank, in San Vittore, and the Triennale's loggia at its corners.
+- **The Centrale's platforms** under its shed (7 m over the square in OSM) are not drawn; its hall is as it was.
+- **The roofs on posts' heights** are OSM's (the survey has none of them): Cadorna's platform roofs 4.5 m, Porta
+  Garibaldi's 5 m guessed.
+- **After the merge** with `passage-walls` (its own survey heights for small houses, its edicole) and `ramps` (its
+  lowered canopies under the Bussa): rebuild the map; the code merges cleanly with all three branches (only the map
+  file conflicts, as it is rebuilt).

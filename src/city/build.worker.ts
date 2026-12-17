@@ -17,6 +17,8 @@ import { F32 as NextF32 } from './geomUtil';
 import { buildRoadMarks, groundAux, type RoadMarks } from './roadMarks';
 import { Decks, deckTop, deckStructure, withDecks, type DeckStructure } from './decks';
 import { byCentroid, byOverlap, slabEnd, type Tiles } from './tiles';
+import { slabStructures, emitSlab, SLAB, type Profile } from './canopies';
+import { canopyProfiles } from './stationSites';
 
 export interface BuildingChunk {
   position: Float32Array;
@@ -315,29 +317,28 @@ function buildBuildings(f: CityFile): { chunks: BuildingChunk[]; tris: number; p
     }
     // a part inside an outline that is still drawn sits 8 cm inside it: no coplanar walls, no z-fighting
     if (B.kind[bi] & 32) for (let ri = 0; ri < rings.length; ri++) rings[ri] = offsetRing(rings[ri], signs[ri], -0.08);
-    // platform canopies (building=roof): a thin raised slab, no walls
+    // roofs on posts (building=roof): a slab with its fascia, on the columns and beams that hold it up
+    // (src/city/canopies.ts), as the redesign's builder draws them
     if ((B.kind[bi] & 7) === 5) {
-      const top = h, bottom = Math.max(mh, h - 0.3);
-      const flat: number[] = [], holesIdx: number[] = [];
-      for (let ri = 0; ri < rings.length; ri++) {
-        if (ri > 0) holesIdx.push(flat.length / 2);
-        for (let k = 0; k < rings[ri].x.length; k++) flat.push(rings[ri].x[k], rings[ri].z[k]);
-      }
-      const tri = earcut(flat, holesIdx, 2);
-      const canopy: [number, number, number] = [150, 152, 150];
-      const base = A.p.n / 3;
-      for (let k = 0; k < flat.length / 2; k++) v(flat[k * 2], top, flat[k * 2 + 1], 0, 1, 0, canopy, flat[k * 2], flat[k * 2 + 1], 0, 23);
-      pushUp(A.idx, tri, flat, base);
-      for (let ri = 0; ri < rings.length; ri++) {
-        const rr = rings[ri], n = rr.x.length;
-        for (let k = 0; k < n; k++) {
-          const j = (k + 1) % n, dx = rr.x[j] - rr.x[k], dz = rr.z[j] - rr.z[k], l = Math.hypot(dx, dz);
-          if (l < 0.05) continue;
-          const nx = (signs[ri] * dz) / l, nz = (-signs[ri] * dx) / l;
-          quad([[rr.x[k], bottom, rr.z[k]], [rr.x[j], bottom, rr.z[j]], [rr.x[j], top, rr.z[j]], [rr.x[k], top, rr.z[k]]], [nx, 0, nz], STONE_DARK, [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]], 30);
+      const cap = (rs: Ring[], y: (x: number, z: number) => number, up: boolean, c: [number, number, number], fw: number, fc: (x: number, z: number) => [number, number, number]) => {
+        const flat: number[] = [], holesIdx: number[] = [];
+        for (let ri = 0; ri < rs.length; ri++) {
+          if (ri > 0) holesIdx.push(flat.length / 2);
+          for (let k = 0; k < rs[ri].x.length; k++) flat.push(rs[ri].x[k], rs[ri].z[k]);
         }
-      }
-      tris += tri.length / 3;
+        const t = earcut(flat, holesIdx, 2), base = A.p.n / 3;
+        for (let k = 0; k < flat.length / 2; k++) { const q = fc(flat[k * 2], flat[k * 2 + 1]); v(flat[k * 2], y(flat[k * 2], flat[k * 2 + 1]), flat[k * 2 + 1], 0, up ? 1 : -1, 0, c, q[0], q[1], q[2], fw); }
+        if (up) pushUp(A.idx, t, flat, base);
+        else for (let k = 0; k < t.length; k += 3) {
+          const t0 = t[k], t1 = t[k + 1], t2 = t[k + 2];
+          const e = (flat[t1 * 2 + 1] - flat[t0 * 2 + 1]) * (flat[t2 * 2] - flat[t0 * 2]) - (flat[t1 * 2] - flat[t0 * 2]) * (flat[t2 * 2 + 1] - flat[t0 * 2 + 1]);
+          if (e > 0) A.idx.p3(base + t0, base + t2, base + t1); else A.idx.p3(base + t0, base + t1, base + t2);
+        }
+        return t.length / 3;
+      };
+      const canopy: [number, number, number] = [150, 152, 150];
+      const st = slabStructures(f).map.get(bi) ?? null;
+      tris += emitSlab(v, (p0, p1, p2) => A.idx.p3(p0, p1, p2), cap, offsetRing, rings, signs, h, h - SLAB, st, { top: canopy, soffit: [176, 174, 168], frame: STONE_DARK, fwTop: 23, fwSoffit: 30, fwFrame: 30 }, true, undefined, (canopyProfiles(f).get(bi) ?? 0) as Profile);
       continue;
     }
 

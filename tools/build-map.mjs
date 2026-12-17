@@ -1732,6 +1732,256 @@ if (sidePaths.length) {
 }
 console.log('deck surface:', { carriageway: deckAsphalt.length, side: deckSide.length, walk: deckWalk.length, cycle: deckCycle.length, bays: deckBays.length / 4, carsExpected: Math.round(deckBays.reduce((s, v, i) => s + (i % 4 === 3 ? v / 1000 : 0), 0)), zebras: deckZebras.length / 4 });
 
+// ---------- the stations' sites: their buildings' surveyed forms, their platforms and roofs; the Triennale ----------
+// The railway's station buildings stood as one block each at a guessed height (Cadorna's hall 4.5 m for its "one
+// level", Porta Garibaldi's 10 m), the stations' platforms are not in the extract at all, and the Triennale (the
+// Palazzo dell'Arte, 1933, in exposed brick) stood as a block of flats. The Comune di Milano's topographic database
+// (DBT 2020, data-raw/stations/dbt.json, tools/fetch-station-sites.mjs) surveys each building as the volumes it is
+// made of (020101 unità volumetrica), each with the height of its top:
+//  - a station building, its tower and the Triennale are cut along the volumes of the survey's own building under
+//    them, each piece the height of its volume's top over the building's ground (the base of its volumes on the
+//    ground), a volume over a portico raised to the portico's ceiling; what of the outline no volume covers keeps its
+//    height. The largest piece keeps the building's place in the list, the others go at the end (every look is seeded
+//    by it). Cadorna: its hall 4 to 14 m and its office tower 39 to 42 m (OSM: 4.5 and 37.5 m), the tower drawn as
+//    the station's (teal panels between bands of windows); Porta Garibaldi: 10.2, 15.5 and 18.9 m (OSM: 10 m guessed); its second hall stands under the
+//    Cavalcavia Bussa on its own volumes (3.8 and 4.1 m), and a piece a deck passes over stands under its underside;
+//  - the Triennale: its main block 21 to 23.6 m (OSM: 20), its lower drum in the apse 10.7 m, its loggia over the
+//    garden a volume over a portico 3.5 to 10.2 m. Its pieces are flat-roofed and listed as exposed brick, the loggia
+//    as white stone (`stationSites.brick`, `stone`: src/city/stationSites.ts);
+//  - a house whose height is a guess, or that stands under a roof on posts, in the boxes fetched round Cadorna, Porta
+//    Garibaldi and the Triennale, takes the survey's height; the Arena Civica's stands, mapped as sloping roofs over
+//    nothing, are solid (src/city/canopies.ts counts what holds every slab up);
+//  - the platforms: OpenStreetMap's (data-raw/stations/osm.json; the survey draws a platform only where nothing roofs
+//    it) at Cadorna and Porta Garibaldi; the Centrale's stand under its shed, which is left as it is. Their top over the
+//    track bed is the survey's where it resolves one, else the national standard's 0.55 m (both surveys lay platforms
+//    and tracks in one plane); the bed under the station's floor goes with them for a yard sunk to its height
+//    (`yardGround`);
+//  - the roofs over the platforms take their station's shape: Porta Garibaldi's butterflies, Cadorna's flat roofs with
+//    a deep fascia, and Cadorna's canopy over its square (Gae Aulenti's) glazed ridges on red columns
+//    (`stationSites.profiles`).
+// STATIONS=0: as before.
+let stationSites = null;
+if (process.env.STATIONS !== '0' && existsSync('data-raw/stations/dbt.json') && existsSync('data-raw/stations/osm.json')) {
+  const sites = JSON.parse(readFileSync('data-raw/stations/dbt.json', 'utf8')).sites;
+  const osmPlatforms = JSON.parse(readFileSync('data-raw/stations/osm.json', 'utf8')).platforms;
+  const triples = (flat) => { const o = []; for (let k = 0; k + 2 < flat.length; k += 3) o.push([flat[k], flat[k + 1], flat[k + 2] / 100]); return o; };
+  const median = (a) => { const s = a.slice().sort((p, q) => p - q); return s.length ? s[s.length >> 1] : NaN; };
+  const toP = (r) => r.map(([x, y]) => ({ X: x * CM, Y: y * CM }));
+  const pathsOf = (outer, holes) => [outer, ...holes].map(toP).map((r, i) => (Clipper.Clipper.Orientation(r) === (i === 0) ? r : r.slice().reverse()));
+  const clipped = (subject, clip, type) => {
+    const c = new Clipper.Clipper();
+    c.AddPaths(subject, Clipper.PolyType.ptSubject, true);
+    c.AddPaths(clip, Clipper.PolyType.ptClip, true);
+    const tree = new Clipper.PolyTree();
+    c.Execute(type, tree, Clipper.PolyFillType.pftNonZero, Clipper.PolyFillType.pftNonZero);
+    const out = [];
+    const walk = (node) => { for (const ch of node.Childs()) if (!ch.IsHole()) { out.push({ outer: clean(ch.Contour().map((q) => [Math.round(q.X / CM), Math.round(q.Y / CM)])), holes: ch.Childs().map((h) => clean(h.Contour().map((q) => [Math.round(q.X / CM), Math.round(q.Y / CM)]))).filter(Boolean) }); for (const h of ch.Childs()) walk(h); } };
+    walk(tree);
+    return out.filter((p) => p.outer && Math.abs(area2(p.outer)) / 200 >= 8);
+  };
+  const areaOf = (p) => (Math.abs(area2(p.outer)) - p.holes.reduce((s, h) => s + Math.abs(area2(h)), 0)) / 200;
+  const log = { pieces: [], platforms: [], loggia: null };
+  // (where a deck passes over a piece: its lowest top over it, so the piece stands under its underside)
+  const deckSegs = [];
+  for (const [, w, f, , ids] of roads) if (f & 2048) for (let k = 0; k + 1 < ids.length; k++) deckSegs.push([gNodes[ids[k] * 2], gNodes[ids[k] * 2 + 1], gNodes[ids[k + 1] * 2], gNodes[ids[k + 1] * 2 + 1], lift.get(ids[k]) ?? 0, lift.get(ids[k + 1]) ?? 0, (Math.max(w / 10, 4.4) / 2) * 10]);
+  const deckOverPiece = (outer) => {
+    let h = Infinity;
+    for (const [ax, ay, bx, by, ha, hb, hw] of deckSegs) {
+      const L = Math.hypot(bx - ax, by - ay), n = Math.max(1, Math.ceil(L / 20));
+      for (let q = 0; q <= n; q++) {
+        const t = q / n, x = ax + (bx - ax) * t, y = ay + (by - ay) * t;
+        if (inside([x, y], outer) || outer.some((p) => Math.hypot(p[0] - x, p[1] - y) < hw)) h = Math.min(h, ha + (hb - ha) * t);
+      }
+    }
+    return h;
+  };
+  // 1) the buildings, cut along the survey's volumes: the site, the OSM way (or relation + 1e10), and the survey's
+  // building(s) under it (cediuv): a part first, so the outline it stands in keeps the volumes the part does not take
+  const CUTS = [
+    ['cadorna', 752732742, /^EDIFC_1897$/, 'Cadorna, its tower'],
+    ['cadorna', 291667903, /^EDIFC_1897$/, 'Cadorna, its hall'],
+    ['garibaldi', 27638654, /^EDIFC_14436$/, 'Porta Garibaldi, its station building'],
+    ['garibaldi', 251066029, /^EDIFC_14436$/, 'Porta Garibaldi, its hall under the Bussa'],
+    ['triennale', 7828254 + 1e10, /^EDIFC_13467$/, 'the Triennale'],
+    ['triennale', 18237421 + 1e10, /^EDIFC_13467$/, 'the Triennale, its loggia'],
+  ];
+  const taken = new Set();
+  const brick = new Set(), stone = new Set();
+  for (const [site, id, ed, label] of CUTS) {
+    const S = sites[site];
+    const own = buildings.filter((b) => b.id === id);
+    if (!S || !own.length) { log.pieces.push(`${label}: not found`); continue; }
+    for (const b of own) {
+      const bb = bboxOf(b.outer);
+      // (the Triennale's loggia takes only the volume over its portico: its outline in OSM runs into the main block)
+      const vols = S.volumes.filter((v) => ed.test(v.ed) && !taken.has(v.id) && (id !== 18237421 + 1e10 || v.por !== '01')).map((v) => ({ ...v, rs: v.rings.map(triples) }))
+        .filter((v) => v.rs[0].length >= 3 && v.rs[0].some(([x, y]) => x >= bb[0] - 10 && x <= bb[2] + 10 && y >= bb[1] - 10 && y <= bb[3] + 10));
+      if (!vols.length) { log.pieces.push(`${label}: no volume of the survey under it`); continue; }
+      const ground = median(vols.filter((v) => v.por === '01').map((v) => v.rs[0][0][2]));
+      const g = Number.isFinite(ground) ? ground : median(vols.map((v) => v.rs[0][0][2]));
+      const whole = pathsOf(b.outer, b.holes);
+      const pieces = [];
+      let rest = [{ outer: b.outer, holes: b.holes }];
+      for (const v of vols) {
+        const vp = pathsOf(v.rs[0].map(([x, y]) => [x, y]), v.rs.slice(1).map((r) => r.map(([x, y]) => [x, y])));
+        const got = clipped(whole, vp, Clipper.ClipType.ctIntersection);
+        if (!got.length) continue;
+        // (a part takes the volumes it stands on for itself: the outline it stands in is not cut along them again)
+        if (b.isPart && got.reduce((t, p) => t + areaOf(p), 0) >= 0.5 * Math.abs(area2(v.rs[0])) / 200) taken.add(v.id);
+        // (its top over the building's ground; a volume on the ground stands on it, the ground falling 2 m across
+        // the Triennale's site, and one over a portico or cantilevered out from its own base)
+        const h = Math.round((v.qe - g) * 10) / 10, mh = v.por === '01' ? 0 : Math.max(0, Math.round((v.qe - v.av - g) * 10) / 10);
+        for (const p of got) pieces.push({ ...p, h, mh: mh >= 1 ? mh : 0, vol: v.id });
+        rest = clipped(rest.flatMap((p) => pathsOf(p.outer, p.holes)), vp, Clipper.ClipType.ctDifference);
+      }
+      if (!pieces.length) continue;
+      for (const p of rest) pieces.push({ ...p, h: b.h, mh: b.mh, vol: 0 });
+      pieces.sort((p, q) => areaOf(q) - areaOf(p));
+      const before = `${b.h} m${b.est ? ' (guessed)' : ''}`;
+      const made = pieces.map((p, k) => {
+        let h = p.h;
+        const cap = deckOverPiece(p.outer) - DECK_DEPTH_M - 0.4;
+        if (h > cap && cap >= 3) h = Math.round(cap * 10) / 10;
+        const piece = k === 0 ? b : { ...b };
+        Object.assign(piece, { outer: orient(p.outer, true), holes: p.holes.map((r) => orient(r, false)), h: Math.max(h, p.mh + 2.5), mh: p.mh, est: p.vol ? false : b.est });
+        // (a piece of a roof on posts the survey has a volume under is a building: on the ground, or over a portico from
+        // the portico's ceiling)
+        if (p.vol && piece.canopy) piece.canopy = false;
+        // (the Triennale's brick; its loggia over the garden is an arcade of white stone)
+        if (site === 'triennale') { piece.flatRoof = true; if (id === 18237421 + 1e10) { piece.wall = 0xe4ddd0; stone.add(piece); } else brick.add(piece); }
+        // (Cadorna's tower is the station's own, teal panels between its bands of windows over a glazed hall: drawn as
+        // the station, not as a block of flats with shutters)
+        if (id === 752732742) piece.station = buildings.find((q) => q.id === 291667903)?.station ?? piece.station;
+        return piece;
+      });
+      buildings.push(...made.slice(1));
+      log.pieces.push(`${label} ${b.id}: ${before} -> ${made.map((p) => `${p.mh ? `${p.mh}-` : ''}${p.h} m`).join(', ')} (${made.length} pieces, ground ${g.toFixed(2)} m)`);
+    }
+  }
+  // 1a) a "roof" part that is a slope from the ground (a skillion whose roof is most of its height, no min_height):
+  // the Arena Civica's stands, 24 parts of 5 m with a roof 4 m high, stood as a ring of flat slabs at 5 m. They are the
+  // stands themselves: solid, at their mean height
+  {
+    const stands = [];
+    for (const w of ways.values()) {
+      const t = w.tags;
+      if (!t || (t['building:part'] ?? t.building) !== 'roof' || t['roof:shape'] !== 'skillion' || num(t.min_height) > 0) continue;
+      const hh = num(t.height), rh = num(t['roof:height']);
+      if (hh > 0 && rh >= 0.6 * hh) stands.push([w.id, hh - rh / 2]);
+    }
+    let n = 0;
+    for (const [id, h] of stands) for (const b of buildings) if (b.id === id && b.canopy) { b.canopy = false; b.h = Math.round(h * 10) / 10; b.mh = 0; b.flatRoof = true; n++; }
+    if (n) log.pieces.push(`stands drawn as slopes of roof: ${n}, now solid at their mean height`);
+  }
+  // 1c) a house whose height is a guess, or that stands under a roof on posts, within the boxes the survey was fetched
+  // for, takes the height of the survey's volumes in it (the tallest of those it holds half of, over their own ground):
+  // a kiosk on Viale Emilio Alemagna, "retail" of 50 m2, stood 12 m tall beside the Triennale, a little tower in the
+  // park; a shed of 4.5 m under Cadorna's canopy over its square (the survey's 3.5 m) put its tiles through the glass
+  {
+    // (not round the Centrale, whose grand hall is left as it stands)
+    const near = ['cadorna', 'garibaldi', 'triennale', 'alemagna'].map((k) => sites[k]).filter(Boolean);
+    const boxes = near.map((S) => S.volumesBox?.map((v) => v * 10)).filter(Boolean);
+    const vols = near.flatMap((S) => (S.volumes ?? []).filter((v) => v.por === '01').map((v) => ({ v, r: triples(v.rings[0]) }))).filter(({ r }) => r.length >= 3);
+    const roofs = buildings.filter((q) => q.canopy).map((q) => ({ q, bb: bboxOf(q.outer) }));
+    const underRoof = (b, bb) => {
+      const over = roofs.filter(({ bb: r }) => r[0] < bb[2] && r[2] > bb[0] && r[1] < bb[3] && r[3] > bb[1]);
+      if (!over.length) return false;
+      const got = clipped(pathsOf(b.outer, b.holes), unionPaths(over.flatMap(({ q }) => pathsOf(q.outer, q.holes))), Clipper.ClipType.ctIntersection);
+      return got.reduce((t, p) => t + areaOf(p), 0) >= 0.3 * areaOf({ outer: b.outer, holes: b.holes });
+    };
+    for (const b of buildings) {
+      if (b.canopy || b.mh > 0 || b.station !== undefined) continue;
+      const bb = bboxOf(b.outer), c = centroid(b.outer);
+      if (!boxes.some((x) => c[0] >= x[0] && c[0] <= x[2] && c[1] >= x[1] && c[1] <= x[3])) continue;
+      const roofed = !b.est && underRoof(b, bb);
+      if (!b.est && !roofed) continue;
+      let best = 0;
+      for (const { v, r } of vols) {
+        if (!r.some(([x, y]) => x >= bb[0] - 5 && x <= bb[2] + 5 && y >= bb[1] - 5 && y <= bb[3] + 5)) continue;
+        const got = clipped(pathsOf(b.outer, b.holes), pathsOf(r.map(([x, y]) => [x, y]), []), Clipper.ClipType.ctIntersection);
+        if (got.reduce((t, p) => t + areaOf(p), 0) >= 0.5 * Math.abs(area2(r)) / 200) best = Math.max(best, v.av);
+      }
+      if (best >= 2.5) { log.pieces.push(`a ${roofed ? 'house under a roof on posts' : 'guessed house'} ${b.id} (${b.use || b.kind}): ${b.h} m -> ${best.toFixed(1)} m, the survey's`); b.h = Math.round(best * 10) / 10; b.est = false; }
+    }
+  }
+  // 2) the platforms at Cadorna and Porta Garibaldi
+  const platformsOut = [], platformRings = {};
+  for (const site of ['cadorna', 'garibaldi']) {
+    const S = sites[site];
+    if (!S?.tracks) continue;
+    const track = [];
+    for (const t of S.tracks) for (const p of t.paths) track.push(...triples(p));
+    const nearTrack = (x, y, d) => { let best = null, bd = d; for (const q of track) { const e = Math.hypot(q[0] - x, q[1] - y); if (e < bd) { bd = e; best = q; } } return best; };
+    // (the survey's platforms against its tracks: each platform vertex less the nearest track point within 6 m)
+    const diffs = [];
+    for (const p of S.platforms) for (const r of p.rings) for (const [x, y, z] of triples(r)) { const q = nearTrack(x, y, 60); if (q) diffs.push(z - q[2]); }
+    const surveyed = median(diffs);
+    const top = surveyed >= 0.2 && surveyed <= 1.2 ? Math.round(surveyed * 100) / 100 : 0.55;
+    const floor = median(S.volumes.filter((v) => v.por === '01' && (site === 'cadorna' ? v.ed === 'EDIFC_1897' : v.ed === 'EDIFC_14436')).map((v) => triples(v.rings[0])[0][2]));
+    // (the map's ground there: the survey's spot heights on the ground round the yard, the streets' level)
+    const datum = median(S.spots.map((q) => q.p[2] / 100));
+    const [x0, y0, x1, y1] = S.yard.map((v) => v * 10);
+    let n = 0;
+    const bedsAll = [];
+    const siteRings = (platformRings[site] = []);
+    for (const p of osmPlatforms) {
+      const r = [];
+      for (let k = 0; k + 1 < p.ring.length; k += 2) r.push([p.ring[k], p.ring[k + 1]]);
+      const c = centroid(r);
+      if (c[0] < x0 || c[0] > x1 || c[1] < y0 || c[1] > y1) continue;
+      const ring = clean(orient(r, true));
+      if (!ring) continue;
+      siteRings.push(ring);
+      const beds = ring.map(([x, y]) => nearTrack(x, y, 120)).filter(Boolean).map((q) => q[2]);
+      const bed = Math.round(median(beds) * 100);
+      bedsAll.push(bed / 100);
+      // (its top in bands, each a set of polygons in cm: the white edge 0.4 m wide, the yellow line 0.12 m wide 0.9 m
+      // in, the paving between; and its outline, for its sides)
+      const outline = pathsOf(ring, []);
+      const inset = (d) => offsetPaths(outline, -d * 100, true);
+      const cut = (a, b) => { const c = new Clipper.Clipper(); c.AddPaths(a, Clipper.PolyType.ptSubject, true); c.AddPaths(b, Clipper.PolyType.ptClip, true); const o = new Clipper.Paths(); c.Execute(Clipper.ClipType.ctDifference, o, Clipper.PolyFillType.pftNonZero, Clipper.PolyFillType.pftNonZero); return o; };
+      const line = cut(inset(0.9), inset(1.02));
+      const bands = [[0, outline], [1, cut(inset(0.4), line)], [2, cut(outline, inset(0.4))], [3, line]];
+      platformsOut.push(Math.round(top * 100), Number.isFinite(bed) ? bed : 0, Math.round(datum * 100), bands.length);
+      for (const [kind, paths] of bands) {
+        // (as polygons: each outer ring with the holes inside it)
+        const c = new Clipper.Clipper();
+        c.AddPaths(paths, Clipper.PolyType.ptSubject, true);
+        const tree = new Clipper.PolyTree();
+        c.Execute(Clipper.ClipType.ctUnion, tree, Clipper.PolyFillType.pftNonZero, Clipper.PolyFillType.pftNonZero);
+        const polys = [];
+        const walk = (node) => { for (const ch of node.Childs()) if (!ch.IsHole()) { polys.push([ch.Contour(), ...ch.Childs().map((h) => h.Contour())].filter((r) => r.length >= 3)); for (const h of ch.Childs()) walk(h); } };
+        walk(tree);
+        const kept = polys.filter((rs) => rs.length && Math.abs(Clipper.Clipper.Area(rs[0])) >= 0.05 * 1e4);
+        platformsOut.push(kind, kept.length);
+        for (const rs of kept) { platformsOut.push(rs.length); for (const r of rs) platformsOut.push(r.length, ...r.flatMap((q) => [q.X, q.Y])); }
+      }
+      n++;
+    }
+    log.platforms.push(`${site}: ${n} platforms, ${top} m over the bed (${Number.isFinite(surveyed) ? `the survey's ${surveyed.toFixed(2)} m` : 'none surveyed'}${top === 0.55 ? ', the standard taken' : ''}), the track bed by them at ${median(bedsAll).toFixed(2)} m, the station's floor at ${floor.toFixed(2)} m, the streets round at ${datum.toFixed(2)} m`);
+  }
+  // 3) the roofs' shapes (src/city/canopies.ts, Profile): a roof on posts over a station's platforms (a quarter of it
+  // or more) is its platform roof, at Porta Garibaldi a butterfly (1), at Cadorna flat with a deep fascia (2); Cadorna's
+  // canopy over its square (Gae Aulenti's, 2000) glazed ridges on red columns (3)
+  const profiled = [];
+  for (const b of buildings) {
+    if (!b.canopy) continue;
+    if (b.id === 234309657) { profiled.push([b, 3]); continue; }
+    for (const site of ['garibaldi', 'cadorna']) {
+      const yard = sites[site]?.yard, rs = platformRings[site] ?? [];
+      const c = centroid(b.outer);
+      if (!yard || !rs.length || c[0] < yard[0] * 10 || c[0] > yard[2] * 10 || c[1] < yard[1] * 10 || c[1] > yard[3] * 10) continue;
+      const over = clipped(pathsOf(b.outer, b.holes), unionPaths(rs.flatMap((r) => pathsOf(r, []))), Clipper.ClipType.ctIntersection);
+      if (over.reduce((t, p) => t + areaOf(p), 0) >= 0.25 * areaOf({ outer: b.outer, holes: b.holes })) { profiled.push([b, site === 'garibaldi' ? 1 : 2]); break; }
+    }
+  }
+  log.platforms.push(`roofs shaped: ${profiled.filter((p) => p[1] === 1).length} butterflies at Porta Garibaldi, ${profiled.filter((p) => p[1] === 2).length} platform roofs at Cadorna, ${profiled.filter((p) => p[1] === 3).length} glazed canopy`);
+  // (the buildings by themselves: their indices are taken when the list is final, at the output)
+  stationSites = { platforms: platformsOut, brick, stone, profiled };
+  console.log('the stations\' sites:');
+  for (const l of [...log.pieces, ...log.platforms]) console.log('  ' + l);
+}
+
 // (the houses opened over the passages stand whole again, and their openings are written with them: per opening, the
 // house's index, the clearance tagged (dm, 0 none), and the passage's floor within the house, a ring of dm points)
 const passageOut = [];
@@ -1840,6 +2090,10 @@ const out = {
   landmarks,
 };
 if (passageOut.length) out.buildings.openings = passageOut;
+if (stationSites) {
+  const at = new Map(buildings.map((b, i) => [b, i])), ix = (set) => [...set].map((b) => at.get(b)).filter((i) => i !== undefined).sort((p, q) => p - q);
+  out.stationSites = { platforms: stationSites.platforms, brick: ix(stationSites.brick), stone: ix(stationSites.stone), profiles: stationSites.profiled.map(([b, k]) => [at.get(b), k]).filter(([i]) => i !== undefined).sort((p, q) => p[0] - q[0]).flat() };
+}
 mkdirSync('public/data', { recursive: true });
 const s = JSON.stringify(out);
 writeFileSync(OUT, s);

@@ -321,10 +321,12 @@ export class CameraRig {
     // the speed's distance and lens, and a kick wider as the car pulls (narrower as it brakes)
     this.chaseSpeed += (speed - this.chaseSpeed) * (1 - Math.exp(-dt * 2.5));
     this.dKick += (Math.max(-4, Math.min(6, ahead)) * T.kick - this.dKick) * (1 - Math.exp(-dt * 4));
-    const s = this.chaseSpeed, dist = this.distance * this.driveScale * (1 + Math.min(0.35, s * 0.006));
-    // (the lens widens with the speed, and toward top speed a good deal more: none of it under 60 km/h)
-    const fast = Math.min(1, Math.max(0, (s - 16.7) / 33.3)), wide = T.wide * fast * fast * (3 - 2 * fast);
-    const fov = this.lens + Math.min(T.fovMax, s * T.fovPerMs) + wide + this.dKick;
+    // (the lens widens with the speed, and toward top speed a good deal more: none of it under 60 km/h. That last part
+    // stretches the street round the car, not the car: the camera comes in by as much, so the car keeps its size)
+    const fast = Math.min(1, Math.max(0, (this.chaseSpeed - 16.7) / 33.3)), wide = T.wide * fast * fast * (3 - 2 * fast);
+    const lens0 = this.lens + Math.min(T.fovMax, this.chaseSpeed * T.fovPerMs) + this.dKick, fov = lens0 + wide;
+    const keep = Math.tan((lens0 * Math.PI) / 360) / Math.tan((fov * Math.PI) / 360);
+    const s = this.chaseSpeed, dist = this.distance * this.driveScale * (1 + Math.min(0.35, s * 0.006)) * keep;
     if (Math.abs(this.camera.fov - fov) > 0.02) { this.camera.fov = fov; this.camera.updateProjectionMatrix(); }
     // a shake: each jolt kicks a damped spring in a new direction; a hit kicks it the way it was thrown, a kerb kicks
     // it up

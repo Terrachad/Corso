@@ -211,6 +211,15 @@ export class DriveAudio {
       if (v > 7 && !soft) this.shot(this.bufs.glass, Math.min(0.5, (v - 7) / 14), 0.9 + Math.random() * 0.2, 12000);
       if (k === 'post') this.shot(this.bufs.glass, Math.min(0.35, v / 25), 0.32, 3000);
     }
+    // a bin, a bollard or a sign knocked over: a plastic bin's hollow crunch, a cast-iron bollard's clank, a sign
+    // pole's ring (src/sim/drivePosts.ts POST_KINDS: 6 bollard, 8 bin, 9 sign)
+    const kn = met.knocks;
+    for (let i = 0; i + 7 < kn.length; i += 8) {
+      const v = kn[i + 6], kind = kn[i + 7], loud = Math.min(1, 0.25 + v / 20);
+      if (kind === 8) { this.shot(this.bufs.crunch, loud * 0.55, 1.7 + Math.random() * 0.2, 2600); this.shot(this.bufs.knock, loud * 0.5, 1.4, 1800); }
+      else if (kind === 6) { this.shot(this.bufs.knock, loud * 0.8, 0.85, 1500); this.shot(this.bufs.glass, loud * 0.35, 0.22 + Math.random() * 0.04, 2400); }
+      else { this.shot(this.bufs.glass, loud * 0.4, 0.45 + Math.random() * 0.1, 5000); this.shot(this.bufs.knock, loud * 0.35, 1.6, 2000); }
+    }
     // a tyre on a kerb's edge
     if (met.kerb > 0.6 && t - this.lastKerbT > 0.09) {
       this.lastKerbT = t;

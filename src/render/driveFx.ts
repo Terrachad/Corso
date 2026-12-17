@@ -162,6 +162,23 @@ export class DriveFx {
       const sl = Math.hypot(car.vx, car.vy) || 1;
       fire(Math.min(60, Math.round(met.impact * 3)), met.ix, met.iz, met.iy, [car.vx / sl, 0, car.vy / sl], [met.inx, met.iny], Math.min(10, met.impact * 0.5), groundY);
     }
+    // ---- a bin, a bollard or a sign knocked over: a few bits of it, and a spark or two off a bollard's iron
+    for (let i = 0; i + 7 < met.knocks.length; i += 8) {
+      const kn = met.knocks, x = kn[i + 1], y = kn[i + 2], z = kn[i + 3], v = kn[i + 6], kind = kn[i + 7];
+      if (kind === 6 && v > 6) fire(Math.round(v), x, Math.max(groundY + 0.2, z - 0.1), y, [car.vx / (Math.hypot(car.vx, car.vy) || 1), 0, car.vy / (Math.hypot(car.vx, car.vy) || 1)], [kn[i + 4] / (v || 1), kn[i + 5] / (v || 1)], v * 0.4, groundY);
+      const n = Math.min(10, Math.round(2 + v * 0.4));
+      for (let j = 0; j < n; j++) {
+        const k = this.cNext; this.cNext = (this.cNext + 1) % CHIPS;
+        this.cp[k * 3] = x + (Math.random() - 0.5) * 0.4; this.cp[k * 3 + 1] = Math.max(groundY + 0.1, z - 0.2 + Math.random() * 0.4); this.cp[k * 3 + 2] = y + (Math.random() - 0.5) * 0.4;
+        this.cv[k * 3] = kn[i + 4] * (0.4 + Math.random() * 0.6) + (Math.random() - 0.5) * 2.5; this.cv[k * 3 + 1] = 0.8 + Math.random() * 2.5; this.cv[k * 3 + 2] = kn[i + 5] * (0.4 + Math.random() * 0.6) + (Math.random() - 0.5) * 2.5;
+        this.cw[k * 3] = Math.random() - 0.5; this.cw[k * 3 + 1] = Math.random() - 0.5; this.cw[k * 3 + 2] = (Math.random() - 0.5) * 30;
+        this.cq[k].setFromEuler(new THREE.Euler(Math.random() * 6, Math.random() * 6, Math.random() * 6));
+        this.cAge[k] = 0; this.cSize[k] = 0.025 + Math.random() ** 2 * 0.06; this.cFloor[k] = groundY;
+        const g = kind === 8 ? 0.06 + Math.random() * 0.05 : 0.18 + Math.random() * 0.15;
+        this.chips.instanceColor!.setXYZ(k, g, g, g * 1.05);
+      }
+      this.chips.instanceColor!.needsUpdate = true;
+    }
     // ---- chips off a hard hit: paint, black plastic, glass
     if (met.impact > 5.5 && met.impactKind !== 'sill' && met.impactKind !== 'ground') {
       const n = Math.min(40, Math.round((met.impact - 4) * 2.2));

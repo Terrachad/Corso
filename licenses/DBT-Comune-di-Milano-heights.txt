@@ -1,0 +1,17 @@
+Comune di Milano: Database Topografico (DBT / DBGT) 2020, building volumes
+
+Used for: data-raw/dbt/heights.json, the heights of the map's buildings under 150 m2 that OpenStreetMap gives no
+height or storeys for, each taken from the survey's building volumes over it (their top over their foot, and their
+underside where they stand over a portico). tools/fetch-dbt-heights.mjs fetches the volumes and writes the file;
+tools/build-map.mjs reads it.
+
+Source: Comune di Milano, Database Topografico 2020
+  Catalogue: https://dati.comune.milano.it/dataset/ds2889_database-topografico-dbt-2020-shp
+  Service:   https://gisportal.comune.milano.it/federated/rest/services/DBGT/Milano_2020_DBGT/FeatureServer
+  Layer:     30 (020101 Unita volumetrica)
+  Fetched:   2026-12-16
+
+Licence: Creative Commons Attribution. The catalogue lists the dataset as "cc-by" (its resources carry the code
+A25_CCBY25IT, CC BY 2.5 Italia); the map service's description states CC BY 4.0. Attribution: "Comune di Milano".
+Only heights are kept, one per OpenStreetMap building, with the share of it the survey covers and the volume's area;
+no outline from the survey is in the file.

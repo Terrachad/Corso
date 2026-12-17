@@ -34,7 +34,7 @@ import { StreetFurniture } from '../../src/render/streetFurniture';
 import { tramOverhead } from '../../src/render/tramWires';
 import { streetLamps } from '../../src/render/nightLights';
 import { avenueTrees } from '../../src/render/avenueTrees';
-import { streetLife } from '../../src/render/streetLife';
+import { streetLife, mappedEdicole } from '../../src/render/streetLife';
 import { TALL, KERB } from '../../src/render/models/streetKit';
 import { placementRaster } from '../../src/city/placement';
 import { Decks, withDecks } from '../../src/city/decks';
@@ -507,7 +507,7 @@ const rows = avenueTrees({
 });
 const trunks: number[] = [];
 for (const t of rows.trees) trunks.push(t.x, t.z);
-const life = streetLife(st, placeOn, trunks, kit, built.walls, (x, z) => groundMap.surfAt(x, z), city.furniture.busStops);
+const life = streetLife(st, placeOn, trunks, kit, built.walls, (x, z) => groundMap.surfAt(x, z), city.furniture.busStops, mappedEdicole(city.buildings, (x, z) => placeOn.isRoad(x, z)));
 console.log(`placers: ${secs()} s`, JSON.stringify(Object.fromEntries(Object.entries(rec).map(([k, v]) => [k, v.length / 4]))));
 // what the rules did on the way (the worker's trees, the rows, the tram overhead)
 for (const k of ['treesMoved', 'treesShrunk', 'treesDropped', 'mappedTrees', 'mappedDropped', 'parkDropped']) count(k, built.stats[k] ?? 0);
@@ -544,7 +544,10 @@ for (const [part, list] of Object.entries(rec)) {
     // (a post on a deck, its matrix half a metre above the kit's ground: tested from above the deck's railing)
     const y = Math.max(0, list[i + 2] - 0.15), up = y > 0.5;
     if (up) count(`${part}s on a deck`);
-    if (!fpPlace.clear(x, z, r, up ? y + 1.7 : 0, up ? y + 4.5 : GROUND_CLEAR)) flag(`pole.foot`, x, z, undefined, part);
+    // (an edicola the map stands where it is, a building of kind 6, stands in its own footprint: streetLife.ts)
+    const own = part === 'edicola' && ((k) => k >= 0 && k < city.buildings.height.length && (city.buildings.kind[k] & 7) === 6)(fpPlace.at(x, z));
+    if (own) count('edicolas the map stands');
+    else if (!fpPlace.clear(x, z, r, up ? y + 1.7 : 0, up ? y + 4.5 : GROUND_CLEAR)) flag(`pole.foot`, x, z, undefined, part);
     if (!up && discOnLane(x, z, r)) flag('pole.onLane', x, z, undefined, part);
     // the lampione's swan neck reaches 1.9 m over the street at 8.2 to 9.5 m
     if (part === 'lampione') {

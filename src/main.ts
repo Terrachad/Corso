@@ -50,7 +50,7 @@ import { ON_STREET } from './sim/surface';
 import { auditPlacements } from './render/world/placementAudit';
 import { dressPits } from './render/world/treePits';
 import { loadPlaneTrees, type PlaneTrees } from './render/planeTrees';
-import { streetLife } from './render/streetLife';
+import { streetLife, mappedEdicole } from './render/streetLife';
 import { photoSetsReady } from './render/textures';
 import { lookTextures } from './render/look/lookKit';
 import { assetsReady } from './render/look/assets';
@@ -476,7 +476,7 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
   await breathe();
   mark('boot: street life');
   // (models: the ground's surface and the bus stops, so a kiosk stands on paving and clear of a shelter)
-  const life = nextCity ? streetLife(world.streets, placeOn, trunks, kit, build.walls, (x, z) => groundMap.surfAt(x, z), build.furniture.busStops) : null;
+  const life = nextCity ? streetLife(world.streets, placeOn, trunks, kit, build.walls, (x, z) => groundMap.surfAt(x, z), build.furniture.busStops, mappedEdicole(build.houses, (x, z) => placeOn.isRoad(x, z))) : null;
   if (life) { stage.scene.add(life.group); for (const mesh of life.meshes) culler.add(mesh, 0.55); }
   // (the kit's two draws: what stands tall, what stands at the kerb)
   if (kit) { const tall = kit.tall.build('kit-tall'), kerb = kit.kerb.build('kit-kerb'); furniture.group.add(tall, kerb); culler.add(tall); culler.add(kerb, 0.55); }
@@ -532,7 +532,7 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
   mark('boot: camera, interface');
   const rig = new CameraRig(stage.camera, canvas);
   // (the follow camera keeps out of the houses: their walls, as for the view)
-  if (nextCity && build.occluders) rig.clear = new CameraClear(build.occluders);
+  if (nextCity && build.occluders) rig.clear = new CameraClear(build.occluders, build.passageCam);
   if (NEXT) {
     rig.lift = 1.7;
     // foliage sits in the late light as dusty olive, not as fresh paint

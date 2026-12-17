@@ -174,7 +174,9 @@ research/    training plans and results
 
 ## Credits and licence
 
-Map data © OpenStreetMap contributors, under the ODbL. The textures are CC0 sets from Poly Haven and ambientCG
+Map data © OpenStreetMap contributors, under the ODbL. The heights of the small buildings OpenStreetMap leaves
+without one are from the Comune di Milano's topographic database (DBT 2020), under CC BY
+(`licenses/DBT-Comune-di-Milano-heights.txt`). The textures are CC0 sets from Poly Haven and ambientCG
 (`public/textures/CREDITS.md`). The models are from Sketchfab under CC BY 4.0, modified: Fiat 500 x Outlaw by Subin,
 Torre Velasca by fox_emperor, Fiat Abarth 500 by Luquita, 2011 Fiat Punto by tonielpro520 and Toyota Prius 2012 by
 Doz3; the tram is JoTrain's CAF Urbos 3, under the Sketchfab Free Standard licence, repainted. The type is Bodoni

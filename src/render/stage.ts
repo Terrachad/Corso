@@ -156,7 +156,7 @@ export class Stage {
 
     this.sun.castShadow = true;
     // (?v=next: a low sun stretches every shadow texel along the street, so desktops get a finer map)
-    const fine = !this.phone && !this.lite && new URLSearchParams(location.search).get('v') === 'next';
+    const fine = !this.phone && !this.lite && NEXT;
     this.sun.shadow.mapSize.setScalar(this.phone ? 1024 : fine ? 4096 : 2048);
     this.sun.shadow.bias = -0.0003;
     if (fine) { this.sun.shadow.bias = -0.00012; this.sun.shadow.normalBias = 0.05; }
@@ -224,7 +224,7 @@ export class Stage {
     this.composer.addPass(new EffectPass(this.camera, new SMAAEffect({ preset: this.phone ? SMAAPreset.MEDIUM : SMAAPreset.HIGH })));
 
     // ?v=next: a slightly wider lens for the low follow view
-    if (new URLSearchParams(location.search).get('v') === 'next') this.camera.fov = 42;
+    if (NEXT) this.camera.fov = 42;
     this.resize();
     // a resize clears the canvas: it waits for the start of the next frame, which then draws straight into the
     // new buffer (resizing between frames showed the page through the cleared canvas: a white flash on phones,

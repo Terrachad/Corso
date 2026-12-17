@@ -36,7 +36,9 @@ const SITE = WORKTREE ? Number(process.env.CORSO_PORT ?? 5198) : 5191;
 // (the debugging port is the one this Chrome picks for itself, read from its own profile: a fixed port can be held
 // by something else, such as an adb forward to a phone, and the harness would drive that instead)
 let PORT = 0;
-const profile = join(tmpdir(), 'corso-live-bench-profile');
+// (one profile per port: a second Chrome given a profile already open hands its window to the first, and the run
+// would drive another checkout's page)
+const profile = join(tmpdir(), `corso-live-bench-profile-${SITE}`);
 const jobs = JSON.parse(readFileSync(jobsFile, 'utf8'));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);

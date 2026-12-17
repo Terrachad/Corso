@@ -1678,3 +1678,74 @@ pavement beside it.
   the same, line for line); the frame time over the yard is the same with main's map and this one on this branch's
   code (from 520 m up: 13.6 and 13.1 ms of scene on the graphics card; the Farini bridge 6.1 ms a frame, vsync);
   `npx tsc --noEmit` and `npm run build` clean. With `BUSSA_DBT=0` the build writes main's map, byte for byte.
+
+## Seventeenth sitting (2026-12-17 and 18): the look's slice: roofs, far trees, the map's end
+
+Branch `look`, on the base at 166193d (main 76f8240 merged). Render-side only: no map build, nothing in `src/sim`.
+Judged on three fixed cameras and the owner's five (`tools/perf/jobs-look-slice.json`: Via Manzoni from the chase
+camera, Piazzale Cadorna at street level, Cadorna from above), all under `sera`, the default look. The golden grade,
+its amber air and its warm shade are as they were: a take with the shade lit blue and the air thinned was shown and
+taken back the same day ("it lost that orangy warm look"), and is not in the code.
+
+### Roofs (`src/city/roofs.ts`, `buildingsNext.ts`, `look/wallsGlsl.ts`; `?lw=-roofs`: as before)
+
+A pitched roof was a slope up to 5.5 m deep round a level top at one height: from above every block was an orange
+slab with bevelled edges. Now every free edge carries a slope at 26 degrees, the slopes meet in ridges, hips and
+valleys, and an edge with a neighbour's wall against two thirds of it ends in a gable with its own wall under the
+roof's edge. The surface is the distance to the nearest free edge times the pitch, laid as bands between mitred
+insets of the outline (clipper), a band's edge kept only just before a wing closes into its ridge; no slope runs
+further in than 7.5 m (a deeper block keeps a level top). Ridge and hip tiles lie as a paler course over each line
+where two slopes part by 50 degrees and more. In the shader no two roofs are of one clay (all warm: orange, burnt
+umber, a darker fifth), and two roofs in five carry roof lights in their slopes.
+
+- `tools/world/roof-report.ts`: the houses' build 2.2 s with the level tops and about 7 s with these in node
+  (the page's worker: 2.7 s and 6.8 s); 1,097,675 triangles and 1,675,257; 7,483 pitched roofs and 8,329.
+- The trees are planted by a build worker of their own (four workers, was three), which takes 1.7 s off the houses'
+  worker; the page was ready in 18.9 to 21.7 s over these sittings against 19.3 s before, other work on the PC
+  moving it more than the roofs do. Still owed: the roofs' time. Their steps are the same for every load, so they
+  belong in the map build (a list of kept insets a house), which this slice does not touch.
+
+### The parks' far trees (`src/render/props.ts`, `planeTrees.ts`; `?lw=-trees`: as before)
+
+Past 130 m a park's planes and limes were the older leaf cards, a dark tuft a third of the crown's width: from a
+roof Parco Sempione read as scrub. They are the grown trees' own impostors now (the eight sides and the top already
+baked for the avenue rows), with a shadow: the same card turned toward the sun in the depth pass (that pass is
+not told where its camera stands, so the card is given the sun's way itself).
+
+### The map's end (`src/render/edgeFog.ts`, `sky.ts`; rewritten, no switch)
+
+The bank had an outline, a top and a plan in a texture, began 277 to 899 m inside the map and lit itself where it
+was first met: it lay over Stazione Centrale, the Bosco Verticale, the Darsena and the west of Parco Sempione, read
+as solid gold past the edge and showed a dark hump before a car driven out. It is one field of the city's own warm
+haze now. Its share rises from nothing to whole over 660 m along a line that is no square's: a rounded square
+through the map's sides, brought into the map in bays up to 520 m deep and two to four kilometres across. Round
+every named place within 850 m of the map's side (ten of the eighteen) it stands off, clear to 380 m; past the
+map's own side it is whole within 170 m, so the plain ground out there is never seen half veiled (a first take
+left it so, and from the highest views a dark rim traced the map). It falls off with height as air does (140 m, a
+trace to a kilometre), and is followed along each ray in eight stretches that lengthen from the eye, the height's
+part of each exact. Nothing in it is lit apart from the rest. Its colour is the look's gold, orange toward the
+sun, a deeper gold seen from above, and along the horizon half the sky's own colour at that bearing, warmed, so it
+meets the sky without a line. No texture; a ray with both ends in the middle of the city costs two reads of the plan.
+
+- Not seen at night (the review helper's shots came out by day), nor with the landmarks' labels on, nor in motion.
+- The plain app's pass (`edgeFade.ts`) carries the same field; it was built, not looked at.
+
+### Smaller
+
+- A break in the tarmac is grey stone a third as bright as its photograph (they read as splashes of paint).
+- `Look.atm`: a look's own sky and air over the defaults of `world/atmosphere.ts`.
+
+### Frames and frame rate
+
+Sheets in `review/look/` (untracked): `sheet-three-cameras.jpg` (base, the cool take, now), `sheet-owner-five.jpg`
+(base and now), `sheet-fog.jpg`. On the two street cameras the frame is the base's but for the sky's end and the
+tarmac's breaks: the roofs and the far trees are the overview's. The street's own ground and fronts are still owed. The page's own frames over 6 s at 1891 x 884, vsync, full quality held, one
+browser: Via Manzoni driving 98 a second before and 114 now, Cadorna at street level 105 and 117, Cadorna from above
+84 and 93 (the graphics card's share 9.0, 8.8 and 11.1 ms before; 8.0, 8.3 and 10.4 ms now). Other builders' jobs ran
+on the PC through all of it: a reading, not a measurement.
+
+### Left, for the roll-out
+
+- The owner's o3 camera stands inside a row tree's crown (the tree is new with the pavement rules).
+- The basin drawn as flat teal water on Piazzale Cadorna; the Castello's flat brick roof; Cadorna's tower front.
+- Dormers, roof terraces and aerials; chimneys by kind.

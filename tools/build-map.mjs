@@ -2087,6 +2087,44 @@ if (process.env.HOUSES !== '0') {
     const passageWays = [];
     roads.forEach(([, w, , , ids], i) => { if (passageRoad[i] === 1 || passageRoad[i] === 2) passageWays.push(...offsetPaths([pts(ids)], (Math.max(w / 10, 4.4) / 2) * 100, false)); });
     core.push(...passageWays);
+    // (where one way runs on into the next at a node of theirs alone and the lanes' bands differ there, the wider band
+    // narrows to the other's over 1 in 6 and ends square at the node: its round end held the kerb that much nearer the
+    // facades for a few metres, an S in a kerb that runs straight, as at the corner of Viale Monte Nero and Via
+    // Bergamo, 0.82 m. Never under its lane's body and 0.3 m: such a node keeps its bands, and is logged)
+    const segBand = (w, f, a, b) => Math.max(1.5, Math.max(offOn(w, f, a, b), offOn(w, f, b, a)) / 10 + 0.925 + LANE_ROOM);
+    const segOff = (w, f, a, b) => Math.max(offOn(w, f, a, b), offOn(w, f, b, a)) / 10;
+    const endsAt = new Map();
+    roads.forEach(([, w, f, , ids], i) => {
+      if (f & (32 | 2048) || ids.length < 2) return;
+      const n = ids.length;
+      for (const [v, a, b] of [[ids[0], ids[0], ids[1]], [ids[n - 1], ids[n - 2], ids[n - 1]]]) {
+        if (!endsAt.has(v)) endsAt.set(v, []);
+        endsAt.get(v).push({ i, band: segBand(w, f, a, b), off: segOff(w, f, a, b) });
+      }
+    });
+    const narrowAt = new Map(); // `${road}:${node}` -> the band to narrow to (m)
+    kerbLog.bandsNarrowed = 0;
+    for (const [v, l] of endsAt) {
+      if (l.length !== 2 || usesK.get(v) !== 2 || l[0].i === l[1].i) continue;
+      const [p, q] = l[0].band >= l[1].band ? l : [l[1], l[0]];
+      if (p.band - q.band < 0.05) continue;
+      if (q.band < p.off + 0.925 + 0.3) { (kerbLog.bandsKept ??= []).push(`${names[roads[p.i][3]] ?? '-'} / ${names[roads[q.i][3]] ?? '-'} at ${Math.round(gNodes[v * 2] / 10)},${Math.round(gNodes[v * 2 + 1] / 10)}`); continue; }
+      narrowAt.set(`${p.i}:${v}`, q.band); kerbLog.bandsNarrowed++;
+    }
+    // (a segment's band: round at both ends as before, or narrowing to `to` at its end b over 1 in 6, square there)
+    const bandOf = (a, b, band, to) => {
+      if (to === undefined) return offsetPaths([pts([a, b])], band * 100, false);
+      const ax = gNodes[a * 2] * CM, ay = gNodes[a * 2 + 1] * CM, bx = gNodes[b * 2] * CM, by = gNodes[b * 2 + 1] * CM;
+      const len = Math.hypot(bx - ax, by - ay) || 1, ux = (bx - ax) / len, uy = (by - ay) / len, nx = -uy, ny = ux;
+      const L = Math.min(len, (band - to) * 600), mx = bx - ux * L, my = by - uy * L;
+      const P = (x, y, o) => ({ X: Math.round(x + nx * o * 100), Y: Math.round(y + ny * o * 100) });
+      const ring = [P(mx, my, band), P(bx, by, to), P(bx, by, -to), P(mx, my, -band)];
+      const out = [Clipper.Clipper.Orientation(ring) ? ring : ring.reverse()];
+      // (the full band from a up to where the narrowing starts, square there, and round at a as before)
+      if (len - L > 1) { const co = new Clipper.ClipperOffset(2, 20), o = new Clipper.Paths(); co.AddPath([{ X: Math.round(ax), Y: Math.round(ay) }, { X: Math.round(mx), Y: Math.round(my) }], Clipper.JoinType.jtRound, Clipper.EndType.etOpenButt); co.Execute(o, band * 100); out.push(...o); }
+      out.push(...offsetPaths([[{ X: Math.round(ax), Y: Math.round(ay) }, { X: Math.round(ax + ux * 10), Y: Math.round(ay + uy * 10) }]], band * 100, false));
+      return out;
+    };
     roads.forEach(([, w, f, , ids], i) => {
       if (f & (32 | 2048)) return;
       const m = roadMeta[i];
@@ -2094,7 +2132,9 @@ if (process.env.HOUSES !== '0') {
       for (let k = 0; k + 1 < ids.length; k++) {
         const off = Math.max(offOn(w, f, ids[k], ids[k + 1]), offOn(w, f, ids[k + 1], ids[k])) / 10;
         band = Math.max(band, off + 0.925 + LANE_ROOM);
-        const lb = offsetPaths([pts([ids[k], ids[k + 1]])], (Math.max(1.5, off + 0.925 + LANE_ROOM)) * 100, false);
+        const sb = Math.max(1.5, off + 0.925 + LANE_ROOM);
+        const toEnd = k + 2 === ids.length ? narrowAt.get(`${i}:${ids[k + 1]}`) : undefined, toStart = k === 0 ? narrowAt.get(`${i}:${ids[0]}`) : undefined;
+        const lb = toStart !== undefined ? bandOf(ids[k + 1], ids[k], sb, toStart) : bandOf(ids[k], ids[k + 1], sb, toEnd);
         core.push(...lb); bodies.push(...lb);
       }
       const H = Math.max(w / 10, 4.4) / 2, P = ids.map((v) => [gNodes[v * 2] / 10, gNodes[v * 2 + 1] / 10]);

@@ -10,7 +10,8 @@ const fnv = (b: ArrayBufferView) => {
   for (let i = 0; i < u.length; i++) { h ^= u[i]; h = Math.imul(h, 0x01000193); }
   return (h >>> 0).toString(16).padStart(8, '0');
 };
-// (since 2026-12-16 passages keep their streets through the pavement rules, tools/build-map.mjs: before, 318221f7
+// (since 2026-12-16 a band narrows to the next way's where one runs on into it, tools/build-map.mjs: before, 03d36178
+// 3f08770e 96c91035 3f4f65e3 8c91b3a6; passages keep their streets through the pavement rules: before, 318221f7
 // 262eaa38 b87f2a1a 3956dc7b ec82a2d4; main's streets through houses are merged in: before, b2625f7f c13840dc c8491d67
 // 78ba9ce3 7763e1bc; facades keep 1.5 m of pavement and islands are convex: before, 0d087ad9 8d50a3c5 6f6d5d12 d17a76bd
 // af6c6ee7; kerbs are lines along the lanes: before, a860a27d 90ea636a d5ce68c9 72b73787 3429fd17; the turns' room
@@ -24,7 +25,7 @@ const fnv = (b: ArrayBufferView) => {
 // 47a828da 4b03a06e f28d3745 0bcca28b; every street keeps its pavement: before, 95ae07f6 4371efd2 8fb7e826 2ce3cce9
 // ac6d668e; and the old city's lanes run to their walls: before, a83d44f4 9e048fd0 4480368f 8be151a5 f432fddf; since
 // 2026-12-10 the houses cut the roadway: before, d74760a1 eaa162e0 a3712e06 2bc6fcb5 9b68628c)
-const WANT = { position: '03d36178', index: '3f08770e', surf: '96c91035', color: '3f4f65e3', outline: '8c91b3a6' };
+const WANT = { position: 'edc6e2df', index: '8b217223', surf: '7ac32a9c', color: '5f0cb38d', outline: 'c708c2b6' };
 
 const g = globalThis as any;
 const t0 = performance.now();

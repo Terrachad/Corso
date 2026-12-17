@@ -183,7 +183,7 @@
   .v-next .c-menu-place .c-menu-hint { order: 3; margin: 0 !important; font-size: var(--s-label); }
   .v-next .c-menu-keys { display: none; }
   .v-next .c-menu-more { display: flex; gap: 8px; }
-  .v-next .c-menu-more .c-menu-act { flex: 1; justify-content: center; min-height: 48px; }
+  .v-next .c-menu-more .c-menu-act { flex: 1; justify-content: center; min-height: 48px; padding: 0 8px; white-space: nowrap; }
 
   /* closing: one bar at the foot of the sheet, under the thumb, kept in view while the sheet scrolls */
   .v-next .c-menu > form {
@@ -220,6 +220,9 @@
   }
   .v-next dialog.c-sheet.c-menu[open] { animation-name: c-sheet-in; }
   .v-next .c-menu-modes button { min-height: 56px; }
+  /* the whole network, turned: the full height, over the header, its 27 names set smaller so each has its row */
+  .v-next .c-net.c-open { z-index: 10; top: calc(env(safe-area-inset-top) + 8px); bottom: 8px; }
+  .v-next .c-net.c-open .net-inputs { font-size: 10px; }
 
   .v-next .c-title-foot { grid-template-columns: minmax(0, 1fr) auto; row-gap: 0; }
   .v-next .c-title-pitch { grid-column: 1; grid-row: 1; }

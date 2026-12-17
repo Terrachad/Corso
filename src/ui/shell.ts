@@ -353,6 +353,8 @@ class Shell {
     if (d.open) return;
     this.syncMenu();
     d.showModal();
+    // (opening moves focus to Close, which stands at the foot on a phone: the sheet still opens at its top)
+    d.scrollTop = 0;
   }
 
   private syncMenu() {

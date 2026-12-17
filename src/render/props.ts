@@ -3,6 +3,7 @@ import { uploadInstances, copy16 } from './instanceUpload';
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { withFade, type PlaneTrees, type TreeVariant } from './planeTrees';
 import { CULL, type View } from './cull';
+import { LOOK } from './look/lookKit';
 import { forestKind, forestTurn, forestStretch } from '../city/placement';
 
 // Procedural props: tree species with near/far levels of detail, Milanese lamp posts, chimneys.
@@ -267,6 +268,8 @@ export class Forest {
   private grown: (THREE.InstancedMesh[][] | null)[] | null = null;
   private grownMats: (Float32Array | null)[] = [];
   private grownR: [number, number, number] = [45, 130, 320];
+  /** (the look work, ?lw=trees) beyond the grown trees' meshes, their own impostors in place of the leaf cards: one a kind */
+  private far: (THREE.InstancedMesh | null)[] = [];
   private cardMat: THREE.Material;
   /** (with a view) the hand-over bands of the grown trees' near and mid copies and of the cards beyond them: as the
    *  rows' (planeTrees.ts withFade), at the parks' own distances */
@@ -328,6 +331,23 @@ export class Forest {
         return parts;
       });
     });
+    // (the look work, ?lw=trees) Past 130 m a park's planes and limes were the older leaf cards: a dark tuft on a
+    // stick, a third of the crown's width, so a park from a roof read as scrub. They are now the grown trees' own
+    // impostors (the eight sides and the top baked from the same models), which keep the crown's size, its colour
+    // and its light, and lay its shadow.
+    const imp = pt.impostor;
+    this.far = this.kinds.map((_, k) => {
+      const v = pick[k]?.[0];
+      if (!LOOK.trees || !imp || !v?.impostor || !this.grownMats[k]) return null;
+      let mat = imp.material(v);
+      if (this.bands) { mat = withFade(imp.fresh(v), this.bands[2]); }
+      const im = new THREE.InstancedMesh(imp.geometry, mat, Math.max(1, this.mats[k].length / 16));
+      im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      im.frustumCulled = false; im.count = 0; im.castShadow = true; im.receiveShadow = true;
+      im.customDepthMaterial = imp.depth(v);
+      this.group.add(im);
+      return im;
+    });
     this.lastR = -1;
   }
 
@@ -372,6 +392,8 @@ export class Forest {
       const arrs = this.meshes[k].map((m) => m.instanceMatrix.array as Float32Array);
       const counts = [0, 0, 0], gc = [0, 0, 0];
       const gk = !cityView && this.grown ? this.grown[k] : null, gm = this.grownMats[k];
+      const fm = this.far[k] ?? null, fa = fm && gm ? (fm.instanceMatrix.array as Float32Array) : null;
+      let fc = 0;
       for (let j = 0; j < pos.length / 2; j++) {
         const dx = pos[j * 2] - x, dz = pos[j * 2 + 1] - z, d2 = dx * dx + dz * dz;
         if (d2 > f2) continue;
@@ -391,12 +413,15 @@ export class Forest {
           gc[lod]++;
           continue;
         }
-        // (beyond the grown trees, the cards' mid and far copies only)
+        // (beyond the grown trees, their impostors)
+        if (fa && gm) { copy16(fa, fc * 16, gm, j * 16); fc++; continue; }
+        // (or the cards' mid and far copies only)
         const lod = CULL.proof ? 1 : d2 < n2 && !gk ? 0 : d2 < m2 ? 1 : 2;
         copy16(arrs[lod], counts[lod] * 16, mats, j * 16);
         counts[lod]++;
       }
       this.meshes[k].forEach((m, lod) => { m.count = counts[lod]; uploadInstances(m, m.count, false); });
+      if (fm) { fm.count = fc; uploadInstances(fm, fc, false); }
       const all = this.grown?.[k];
       if (all) all.forEach((parts, lod) => { for (const im of parts) { im.count = gk ? gc[lod] : 0; uploadInstances(im, im.count, false); } });
     }

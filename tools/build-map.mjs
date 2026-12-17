@@ -982,7 +982,11 @@ if (process.env.WIDTHS !== '0') {
     // the pavements: in Milan about a fifth of the space between the facades each side (1.4 m in an 8 m street,
     // 2.5 m in a 14 m one), at least 1 m, at most 4 m; none where OSM says there is none, one side for left/right
     const side = Math.max(1, Math.min(4, corridor * 0.18));
-    const sw = /^(no|none)$/.test(m.sidewalk) ? (keepsNoWalk(r[4], corridor) ? 0 : 2) : /^(left|right)$/.test(m.sidewalk) ? 1 : 2;
+    // (a covered way, through a house, keeps OSM's word on its pavements, given back nowhere: the passage keeps the
+    // width its corridor has, as Via Anselmo Ronchetti's 8.4 m, nor does the divided road's rule below take the facades
+    // it is measured by under the house for its own, which made Ronchetti's 3 m)
+    const covered = ways.get(roadWay[i])?.tags?.covered === 'yes';
+    const sw = /^(no|none)$/.test(m.sidewalk) ? (covered || keepsNoWalk(r[4], corridor) ? 0 : 2) : /^(left|right)$/.test(m.sidewalk) ? 1 : 2;
     m.corridor = corridor;
     // never narrower than its driving lanes (3 m each) nor 3 m; at most 24 m
     const rule = (room) => Math.min(Math.max(24, m.lanes > 0 ? m.lanes * 3.5 : 0), Math.max(room, m.lanes > 0 ? m.lanes * 3 : 3, 3));
@@ -994,14 +998,14 @@ if (process.env.WIDTHS !== '0') {
     // either side of its way, and its corridor took the median and the other carriageway (Viale Monte Nero's, 23-24 m
     // each, ran to the facades). PAVE=0: as before
     m.near = near.slice().sort((p, q) => p - q)[Math.floor(near.length * 0.4)] / 10;
-    let w = m.twin && PAVE_ON ? rule(Math.min(corridor - side * sw, 2 * (m.near - side))) : whole;
+    let w = m.twin && PAVE_ON && !covered ? rule(Math.min(corridor - side * sw, 2 * (m.near - side))) : whole;
     // with its lanes given, no wider than they, its bus lanes and a row of parked cars each side need (3.5 m a lane,
     // 2 m a row: Piazzale Baiamonti's one-lane ways were 24 m and ran over the kiosks' islands). LANE_CAP=0: as before
     // Not where mapped trees stand within the carriageway the cap leaves (and 1.5 m): a street with a row of trees down
     // its middle (Via Castel Morrone, two lanes) or along its old carriageway would have its lanes moved in under their
     // crowns
     const bus = (r[2] & 512 ? 1 : 0) + (r[2] & 1024 ? 1 : 0);
-    if (m.lanes > 0 && LANE_CAP && (m.lanes + bus) * 3.5 + m.rows * 2 < w) {
+    if (m.lanes > 0 && LANE_CAP && !covered && (m.lanes + bus) * 3.5 + m.rows * 2 < w) {
       const cap = (m.lanes + bus) * 3.5 + m.rows * 2;
       // (a roundabout, or a piazza's loop by its name: Via Cenisio's and Via Melzi d'Eril's carriageways make loops too,
       // and are streets)
@@ -2077,6 +2081,12 @@ if (process.env.HOUSES !== '0') {
     };
     const usesK = new Map();
     roads.forEach(([, , , , ids]) => { for (const v of ids) usesK.set(v, (usesK.get(v) ?? 0) + 1); });
+    // (a passage, a street through a house at street level, keeps its street as laid with the roadway, out to its
+    // mouths: no kerb line, pavement round a facade or rounding takes it, and a street it opens on draws its kerb round
+    // it as round a side street, not across its mouth)
+    const passageWays = [];
+    roads.forEach(([, w, , , ids], i) => { if (passageRoad[i] === 1 || passageRoad[i] === 2) passageWays.push(...offsetPaths([pts(ids)], (Math.max(w / 10, 4.4) / 2) * 100, false)); });
+    core.push(...passageWays);
     roads.forEach(([, w, f, , ids], i) => {
       if (f & (32 | 2048)) return;
       const m = roadMeta[i];
@@ -2162,7 +2172,7 @@ if (process.env.HOUSES !== '0') {
       const op = (type, a, b) => { const c = new Clipper.Clipper(); c.AddPaths(a, Clipper.PolyType.ptSubject, true); c.AddPaths(b, Clipper.PolyType.ptClip, true); const r = new Clipper.Paths(); c.Execute(type, r, Clipper.PolyFillType.pftNonZero, Clipper.PolyFillType.pftNonZero); return r; };
       const tramWay = offsetPaths(trams.map((l) => { const o = []; for (let k = 0; k + 1 < l.length; k += 2) o.push({ X: l[k] * CM, Y: l[k + 1] * CM }); return o; }), TRAM_HALF + 50, false);
       const zone = op(Clipper.ClipType.ctIntersection, offsetPaths(houses, 150, true), unionPaths(walkWays));
-      const add = op(Clipper.ClipType.ctDifference, zone, unionPaths([...bodies, ...tramWay, ...offsetPaths(turns, (0.925 + 0.3) * 100, false), ...offsetPaths(fans, (0.925 + 0.3) * 100, true)]));
+      const add = op(Clipper.ClipType.ctDifference, zone, unionPaths([...bodies, ...passageWays, ...tramWay, ...offsetPaths(turns, (0.925 + 0.3) * 100, false), ...offsetPaths(fans, (0.925 + 0.3) * 100, true)]));
       kerbLog.facadeArea = Math.round(areaP(op(Clipper.ClipType.ctDifference, add, out)));
       out.push(...add);
     }

@@ -95,7 +95,7 @@ export type WorkerMsg =
   | { type: 'part'; name: string; ms: number }
   /** what the simulation is built from, sent as soon as the map is read, so the page builds its world while the city is built */
   | { type: 'map'; map: CityMap }
-  | { type: 'done'; build: CityBuild; share?: 'buildings' | 'ground' | 'pavement' }
+  | { type: 'done'; build: CityBuild; share?: BuildShare }
   | { type: 'detail'; mesh: DetailMesh }
   | { type: 'error'; message: string };
 
@@ -1060,8 +1060,8 @@ function wallSegments(f: CityFile) {
 // ?v=next keeps the worker (and the city file) alive after the build, to stream facade relief cell by cell
 let kept: CityFile | null = null;
 /** what a worker builds when the build is shared between three (`only` in the request): the pieces of one CityBuild */
-export type BuildShare = 'buildings' | 'ground' | 'pavement';
-self.onmessage = async (e: MessageEvent<{ url?: string; next?: boolean; detail?: string; chunk?: number; world?: string[]; only?: BuildShare; tile?: number }>) => {
+export type BuildShare = 'buildings' | 'ground' | 'pavement' | 'trees';
+self.onmessage = async (e: MessageEvent<{ url?: string; next?: boolean; detail?: string; chunk?: number; world?: string[]; only?: BuildShare; tile?: number; roofs?: boolean }>) => {
   if (e.data.detail !== undefined) {
     if (!kept) return;
     const mesh = buildDetail(kept, e.data.detail);
@@ -1070,7 +1070,7 @@ self.onmessage = async (e: MessageEvent<{ url?: string; next?: boolean; detail?:
   }
   try {
     const next = e.data.next === true;
-    // (?v=next: three workers build side by side, each its share of the same build: the house blocks and trees, the
+    // (?v=next: four workers build side by side, each its share of the same build: the house blocks, the trees, the
     // ground with what is painted on it, the pavements and kerbs. Each function is called as it is in a build by
     // one worker and reads only the city file, so the buffers are the same, byte for byte)
     const only = e.data.only, does = (share: BuildShare) => !only || only === share;
@@ -1100,15 +1100,12 @@ self.onmessage = async (e: MessageEvent<{ url?: string; next?: boolean; detail?:
       if (next) {
         kept = f;
         nextChimneys = new NextF32();
-        const b = buildBuildingsNext(f, nextChimneys, e.data.chunk);
+        const b = buildBuildingsNext(f, nextChimneys, e.data.chunk, { roofs: e.data.roofs });
         built = b; build.detailCells = b.cells; build.occluders = b.occluders; build.passageCam = b.passages; build.stationNames = stationNames(f);
       } else built = buildBuildings(f);
       const { chunks, tris, pitched } = built;
       part('buildings');
-      if (only) post({ type: 'progress', stage: 'Planting trees', value: 0.88 });
-      const { trees, street: streetTrees, stats: treeStats } = buildTrees(f);
       const chimneys = nextChimneys ? nextChimneys.out() : CHIM.out();
-      part('trees');
       const tp: number[] = [];
       for (const p of tramLinesOf(f.trams)) {
         for (let k = 0; k + 3 < p.length; k += 2) {
@@ -1118,15 +1115,24 @@ self.onmessage = async (e: MessageEvent<{ url?: string; next?: boolean; detail?:
         }
       }
       Object.assign(build, {
-        buildings: chunks, trees, streetTrees, chimneys, tramPts: Float32Array.from(tp),
+        buildings: chunks, chimneys, tramPts: Float32Array.from(tp),
         walls: next ? wallSegments(f) : undefined,
       } satisfies Partial<CityBuild>);
-      Object.assign(stats, { buildings: f.buildings.height.length, pitchedRoofs: pitched, buildingTris: tris, chunks: chunks.length, trees: trees.length / 4, ...treeStats });
-      transfer.push(trees.buffer, chimneys.buffer);
+      Object.assign(stats, { buildings: f.buildings.height.length, pitchedRoofs: pitched, buildingTris: tris, chunks: chunks.length });
+      transfer.push(chimneys.buffer);
       for (const c of chunks) { transfer.push(c.position.buffer, c.normal.buffer, c.color.buffer, c.facade.buffer, c.index.buffer); if (c.fac2) transfer.push(c.fac2.buffer); }
       if (build.occluders) transfer.push(build.occluders.buffer);
       if (build.passageCam) transfer.push(build.passageCam.walls.buffer, build.passageCam.rooms.buffer);
       part('walls, tram points');
+    }
+    // (the trees are a share of their own where the build is shared: the roofs took their place beside the houses)
+    if (does('trees')) {
+      if (only) post({ type: 'progress', stage: 'Planting trees', value: 0.88 });
+      const { trees, street: streetTrees, stats: treeStats } = buildTrees(f);
+      Object.assign(build, { trees, streetTrees } satisfies Partial<CityBuild>);
+      Object.assign(stats, { trees: trees.length / 4, ...treeStats });
+      transfer.push(trees.buffer);
+      part('trees');
     }
     let crossings: number[] = [];
     // (the kerb drops need the zebras, so with ?world=drops the pavements' worker lays the ground and its marks too, for itself)
@@ -1200,7 +1206,7 @@ self.onmessage = async (e: MessageEvent<{ url?: string; next?: boolean; detail?:
     }
     if (Object.keys(tiles).length) build.tiles = tiles;
     build.stats = stats;
-    // (a share is a piece of the build: the page puts the three together, src/main.ts)
+    // (a share is a piece of the build: the page puts them together, src/main.ts)
     post({ type: 'done', build: build as CityBuild, share: only }, transfer);
   } catch (err) {
     post({ type: 'error', message: (err as Error).message });

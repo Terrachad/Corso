@@ -586,6 +586,12 @@ export const WALLS_COLOR = /* glsl */ `#include <color_fragment>
       float nearT = 1.0 - smoothstep(0.02, 0.09, fwT);
       vec3 clay = diffuseColor.rgb * (0.78 + 0.34 * fract(bseed * 11.7));
       clay = mix(clay, vec3(lumw(clay)) * vec3(1.12, 0.97, 0.84), 0.3 + 0.25 * old);        // sun-bleached, dusty
+      ${LOOK.roofs ? `// (the look work, ?lw=roofs) no two roofs of one clay: from above the city read as one orange. All stay
+      // warm: two in five are a deeper burnt umber, one in five darker still, a few keep a fresh red-orange
+      float famR = fract(bseed * 23.7), darkR = fract(bseed * 41.3);
+      clay = mix(clay, vec3(lumw(clay)) * vec3(1.22, 0.8, 0.52), smoothstep(0.3, 0.95, famR) * 0.45);
+      clay *= mix(1.0, 0.74, smoothstep(0.6, 1.0, darkR));
+      clay = mix(clay, clay * vec3(1.14, 0.94, 0.8), step(famR, 0.15) * 0.7);` : ''}
       clay *= mix(vec3(lumw(rel)), rel, 0.35) * mix(1.0, t.aux, 0.6);
       // relaid patches in a fresher clay; soot and lichen in drifts, heavier toward the eave where water stands
       float relaid = smoothstep(0.62, 0.7, rnoise(vWorld.xz * 0.16 + bseed * 11.0));
@@ -596,6 +602,19 @@ export const WALLS_COLOR = /* glsl */ `#include <color_fragment>
       diffuseColor.rgb = clay * weather;
       gTn = normalize(vec3(t.normal.xy * 1.2 * nearT, 1.0));
       gRough = clamp(t.rough + 0.1 * (1.0 - nearT), 0.65, 1.0);
+      ${LOOK.roofs ? `// roof lights in the slopes of the attics that are lived in (two roofs in five): a pane of 0.8 by 1.2 m in a
+      // lead frame, one to a few along the slope, between the rafters. They mirror the sky
+      if (kind < 20.5 && fract(bseed * 17.3) > 0.6) {
+        vec2 cellL = vec2(3.9, 3.2), gL = c / cellL, idL = floor(gL), fL = (fract(gL) - 0.5) * cellL;
+        if (c.y > 1.3 && hash12(idL + bseed * 91.0) > 0.8) {
+          float aaL = max(fwidth(c.x), fwidth(c.y)), farL = 1.0 - smoothstep(0.5, 1.1, aaL);
+          float frameL = inRect(fL, vec2(0.0), vec2(0.47, 0.68), aaL) * farL, paneL = inRect(fL, vec2(0.0), vec2(0.39, 0.6), aaL) * farL;
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.16, 0.15, 0.14), frameL);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.018, 0.024, 0.032), paneL);
+          gRough = mix(gRough, 0.06, paneL);
+          gTn = normalize(mix(gTn, vec3(0.0, 0.0, 1.0), frameL));
+        }
+      }` : ''}
     } else if (kind < 22.5) {
       diffuseColor.rgb *= weather * (0.95 + 0.08 * (1.0 - smoothstep(0.25, 0.5, fwM * 2.7)) * (rnoise(vWorld.xz * 2.7) - 0.5));
     } else if (kind < 23.5) {

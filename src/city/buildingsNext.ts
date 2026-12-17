@@ -613,14 +613,16 @@ export function shedStructure(f: CityFile, bi: number): Structure | null {
   if ((f.buildings.kind[bi] & 7) !== 5) return null;
   const sh = sitesOf(f).shed(bi);
   if (!sh) return null;
-  const { ux, uz, a0, a1, cuts } = sh, vx = -uz, vz = ux, ribs = shedRibs(sh);
+  const { ux, uz, a0, a1, cuts } = sh, vx = -uz, vz = ux, ribs = shedRibs(sh), index = slabStructures(f).index;
   const cols: number[] = [], beams: number[] = [];
   const at = (a: number, b: number) => [ux * a + vx * b, uz * a + vz * b];
+  // (no column on the roadway: one there is left out, as under any roof on posts)
   for (const b of cuts) for (let q = 0; q <= ribs; q++) {
     const [x, z] = at(a0 + 0.4 + ((a1 - a0 - 0.8) * q) / ribs, b);
+    if (index.onRoad(x, z)) continue;
     cols.push(x, z, 0);
-    if (q > 0) beams.push(cols[cols.length - 6], cols[cols.length - 5], x, z);
   }
+  for (const b of cuts) beams.push(...at(a0 + 0.4, b), ...at(a1 - 0.4, b));
   return { ux, uz, a0, a1, b0: cuts[0], b1: cuts[cuts.length - 1], cols, beams, by: 'columns' };
 }
 
@@ -1042,7 +1044,10 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK): {
       };
       for (const b of cuts) {
         const ribs = shedRibs(shed);
-        for (let q = 0; q <= ribs; q++) colAt(a0 + 0.4 + ((a1 - a0 - 0.8) * q) / ribs, b, 2 * COL_R + 0.1, 0, Y0 - 0.8, false);
+        for (let q = 0; q <= ribs; q++) {
+          const a = a0 + 0.4 + ((a1 - a0 - 0.8) * q) / ribs, [cx, , cz] = at(a, b, 0);
+          if (!slabStructures(f).index.onRoad(cx, cz)) colAt(a, b, 2 * COL_R + 0.1, 0, Y0 - 0.8, false);
+        }
         for (let q = 0; q < ribs; q++) colAt(a0 + 0.4 + ((a1 - a0 - 0.8) * (q + 0.5)) / ribs, b, 0.45, Y0 - 0.8, Y0, true);
       }
       continue;
@@ -1069,7 +1074,10 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK): {
     const slabTri = (p0: number, p1: number, p2: number) => A.idx.p3(p0, p1, p2);
     if (P.canopy) {
       const st = slabStructures(f).map.get(bi) ?? null, profile = (canopyProfiles(f).get(bi) ?? 0) as Profile;
-      tris += emitSlab(v, slabTri, cap, offsetRing, rings, signs, h, h - SLAB, st, profile ? PROFILE_LOOKS[profile] : canopyLook(f.buildings.roof[bi]), true, mh >= RAISED && h - mh <= 8 ? mh : undefined, profile);
+      if (st?.drop) continue;
+      // (a platform's roof stands on its yard's ground, as its platform does)
+      const g = profile === 1 || profile === 2 ? yardGround(f, x0, z0) : 0;
+      tris += emitSlab(v, slabTri, cap, offsetRing, rings, signs, h + g, h + g - SLAB, st, profile ? PROFILE_LOOKS[profile] : canopyLook(f.buildings.roof[bi]), true, mh >= RAISED && h - mh <= 8 ? mh : undefined, profile);
       continue;
     }
     if (mh >= RAISED) {
@@ -1121,7 +1129,8 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK): {
       const rr = rings[ri], sign = signs[ri], n = rr.x.length;
       // (a grand hall's, and a toll house's pavilion in the same stone and bays)
       const runs = P.station === 2 || P.sempione?.kind === 'pavilion' ? runOffsets(rr, sign) : null;
-      const bows = style < 3 ? bowRuns(rr, sign) : null;
+      // (a brick hall's curved end, the Triennale's apse, is a bow too: its bays laid round it, not facet by facet)
+      const bows = style < 3 || P.brick ? bowRuns(rr, sign) : null;
       // (a round tower's outline is short edges: its merlons are laid along the whole round, not edge by edge)
       let short = 0, perim = 0;
       for (let k = 0; k < n; k++) { const l = Math.hypot(rr.x[(k + 1) % n] - rr.x[k], rr.z[(k + 1) % n] - rr.z[k]); perim += l; if (l < 3.4) short += l; }
@@ -1399,7 +1408,8 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK): {
 
     // ---- a station's canopy, where it has none of its own: a white concrete slab 4.5 m deep over the middle of its
     // front, 3.6 to 5.2 m up
-    if (P.station === 1) {
+    // (on the station's lettered building only: cut along the survey's volumes, its other pieces would each take one)
+    if (P.station === 1 && P.stationRow >= 0) {
       const fr = S.front(P);
       if (fr && !fr[6]) {
         const [ax, az, bx, bz, nx, nz] = fr, len = Math.hypot(bx - ax, bz - az), tx = (bx - ax) / len, tz = (bz - az) / len;

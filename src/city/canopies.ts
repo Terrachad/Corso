@@ -21,8 +21,13 @@ import { platformTopAt, canopyProfiles } from './stationSites';
 
 /** m a slab reaches past its last support unaided: a concrete cantilever's, a platform roof's half width */
 export const CANTILEVER = 4.5;
+/** m a roof on posts reaches past its columns: CANTILEVER, more for a high one, a deep slab (Porta Garibaldi's canopy
+ *  over its drop-off, 12 m up, reaches 7.8 m over the lane beside its columns), at most 8 m */
+export const reachOf = (canopy: boolean, under: number) => (canopy ? Math.min(8, Math.max(CANTILEVER, under / 1.5)) : OVERHANG);
 /** m a raised building's floors reach past what stands under them: the Torre Velasca's top over its shaft, 4 to 6 m */
 export const OVERHANG = 6.5;
+/** m2 of a slab out of reach of every support that makes it floating (tools/world/slab-report.ts) */
+export const FLOAT = 4;
 /** m: the longest column a slab is stood on */
 export const COLUMN_MAX = 15;
 /** m between columns along a row, as platform roofs and porticoes stand */
@@ -43,6 +48,8 @@ export interface Structure {
   beams: number[];
   /** what carries it: 'columns', 'walls' (a cantilever off the walls it stands against), 'under' (stacked), 'none' */
   by: 'columns' | 'walls' | 'under' | 'none';
+  /** nothing can stand under it and nothing carries it (a roof over the roadway from kerb to kerb): not drawn */
+  drop?: boolean;
 }
 
 interface Bld { x: number[]; z: number[]; holes: Ring[]; bottom: number; top: number; canopy: boolean; box: [number, number, number, number] }
@@ -240,7 +247,7 @@ export function structureOf(S: SlabIndex, bi: number, rings: Ring[], under: numb
   const under0 = samples.filter(([x, z]) => S.standsAt(x, z, under - 1.5, under + 0.2, bi) >= 0);
   const pts = [...sup.pts, ...under0];
   const near = (x: number, z: number, list: [number, number][], d: number) => list.some(([px, pz]) => Math.abs(px - x) < d && Math.abs(pz - z) < d && Math.hypot(px - x, pz - z) < d);
-  const reach = S.blds[bi].canopy ? CANTILEVER : OVERHANG;
+  const reach = reachOf(S.blds[bi].canopy, under), CANT = S.blds[bi].canopy ? reach : CANTILEVER;
   const free = sup.ring >= SPANNED ? [] : samples.filter(([x, z]) => !near(x, z, pts, reach));
   if (!free.length) { out.by = under0.length && sup.ring < SPANNED ? 'under' : pts.length ? 'walls' : 'none'; return out; }
   // what a column at (x, z) stands on: the top of a building under the slab, or a platform, or the ground; none where a
@@ -251,7 +258,7 @@ export function structureOf(S: SlabIndex, bi: number, rings: Ring[], under: numb
     const k = S.standsAt(x, z, 0, under - 1.5, bi);
     if (k >= 0) foot = Math.max(foot, S.blds[k].top);
     // (no column longer than COLUMN_MAX: a tower's overhang, a roof over a court high up is not stood on the ground)
-    return under - foot >= 2 && under - foot <= COLUMN_MAX ? foot : NaN;
+    return under - foot >= 1 && under - foot <= COLUMN_MAX ? foot : NaN;
   };
   // columns: the rows' places across, and along them every SPAN or less
   const spine = W < 16 && L >= 2.5 * W;
@@ -273,7 +280,7 @@ export function structureOf(S: SlabIndex, bi: number, rings: Ring[], under: numb
         const x = wx - uz * d, z = wz + ux * d, foot = footAt(x, z);
         if (Number.isNaN(foot) || edgeDist(rings, x, z) < 0.35) continue;
         // (only where the slab needs it: within reach of a part nothing else carries)
-        if (near(x, z, free, CANTILEVER + SPAN / 2)) placed.push({ x, z, foot, ia, ib });
+        if (near(x, z, free, CANT + SPAN / 2)) placed.push({ x, z, foot, ia, ib });
         break;
       }
     }
@@ -298,7 +305,7 @@ export function structureOf(S: SlabIndex, bi: number, rings: Ring[], under: numb
   for (const p of placed) out.cols.push(p.x, p.z, p.foot);
   // a part the rows leave further than CANTILEVER from every column (the rows' places fell on the roadway, or in a
   // corner of an odd outline): a post at the slab's edge nearest it, 0.35 m in, where one can stand
-  const rowReach = (x: number, z: number) => placed.some((p) => Math.hypot(p.x - x, p.z - z) < CANTILEVER + (spine ? W / 2 : SPAN / 2));
+  const rowReach = (x: number, z: number) => placed.some((p) => Math.hypot(p.x - x, p.z - z) < CANT + (spine ? W / 2 : SPAN / 2));
   const left = free.filter(([x, z]) => !rowReach(x, z));
   if (left.length && placed.length) {
     const edge: [number, number][] = [];
@@ -308,8 +315,8 @@ export function structureOf(S: SlabIndex, bi: number, rings: Ring[], under: numb
     }
     const posts: [number, number][] = [];
     for (const [x, z] of left) {
-      if (posts.some(([px, pz]) => Math.hypot(px - x, pz - z) < CANTILEVER)) continue;
-      let best: [number, number, number] | null = null, bd = CANTILEVER;
+      if (posts.some(([px, pz]) => Math.hypot(px - x, pz - z) < CANT)) continue;
+      let best: [number, number, number] | null = null, bd = CANT;
       for (const [ex, ez] of edge) {
         const d = Math.hypot(ex - x, ez - z);
         if (d >= bd || posts.some(([px, pz]) => Math.hypot(px - ex, pz - ez) < 4)) continue;
@@ -344,14 +351,54 @@ export function structureOf(S: SlabIndex, bi: number, rings: Ring[], under: numb
     for (let k = 0; k < out.beams.length; k += 4) for (let q = 0; q <= 8; q++) beamPts.push([out.beams[k] + ((out.beams[k + 2] - out.beams[k]) * q) / 8, out.beams[k + 1] + ((out.beams[k + 3] - out.beams[k + 1]) * q) / 8]);
     let cols = colPts();
     for (const [x, z] of free) {
-      if (near(x, z, cols, CANTILEVER) || near(x, z, beamPts, BEAM_REACH)) continue;
+      if (near(x, z, cols, CANT) || near(x, z, beamPts, BEAM_REACH)) continue;
       const foot = footAt(x, z);
       if (Number.isNaN(foot) || edgeDist(rings, x, z) < 0.35 || near(x, z, cols, 5)) continue;
       out.cols.push(x, z, foot);
       cols = colPts();
     }
   }
+  // what is left over the roadway is spanned: two posts at the slab's edge, 0.35 m in, either side of it where they can
+  // stand, up to 16 m apart, and a beam between them under the slab (the Centrale's taxi rank, Porta Garibaldi's drop-off)
+  {
+    const held = () => {
+      const cp: [number, number][] = [...pts];
+      for (let k = 0; k < out.cols.length; k += 3) cp.push([out.cols[k], out.cols[k + 1]]);
+      const bp: [number, number][] = [];
+      for (let k = 0; k < out.beams.length; k += 4) for (let q = 0; q <= 8; q++) bp.push([out.beams[k] + ((out.beams[k + 2] - out.beams[k]) * q) / 8, out.beams[k + 1] + ((out.beams[k + 3] - out.beams[k + 1]) * q) / 8]);
+      return (x: number, z: number) => near(x, z, cp, CANT) || near(x, z, bp, BEAM_REACH);
+    };
+    let isHeld = held();
+    const rest = free.filter(([x, z]) => !isHeld(x, z));
+    if (rest.length) {
+      const edge: [number, number, number][] = [];
+      const r = inset0(rings[0], 0.35);
+      for (let i = 0, n = r.x.length; i < n; i++) {
+        const j = (i + 1) % n, l = Math.hypot(r.x[j] - r.x[i], r.z[j] - r.z[i]), m = Math.max(1, Math.ceil(l));
+        for (let q = 0; q < m; q++) { const x = r.x[i] + ((r.x[j] - r.x[i]) * q) / m, z = r.z[i] + ((r.z[j] - r.z[i]) * q) / m, foot = footAt(x, z); if (!Number.isNaN(foot)) edge.push([x, z, foot]); }
+      }
+      for (const [x, z] of rest) {
+        if (isHeld(x, z)) continue;
+        let best: [number, number, number, number, number, number] | null = null, bl = 16;
+        for (const p of edge) for (const q of edge) {
+          const l = Math.hypot(q[0] - p[0], q[1] - p[1]);
+          if (l >= bl || l < 3) continue;
+          const t = Math.max(0, Math.min(1, ((x - p[0]) * (q[0] - p[0]) + (z - p[1]) * (q[1] - p[1])) / (l * l)));
+          if (Math.hypot(p[0] + (q[0] - p[0]) * t - x, p[1] + (q[1] - p[1]) * t - z) > 2) continue;
+          let inside = true;
+          for (let u = 0.1; u < 1; u += 0.1) if (!inSlab(rings, p[0] + (q[0] - p[0]) * u, p[1] + (q[1] - p[1]) * u)) { inside = false; break; }
+          if (inside) { bl = l; best = [p[0], p[1], p[2], q[0], q[1], q[2]]; }
+        }
+        if (!best) continue;
+        out.cols.push(best[0], best[1], best[2], best[3], best[4], best[5]);
+        out.beams.push(best[0], best[1], best[3], best[4]);
+        isHeld = held();
+      }
+    }
+  }
   out.by = out.cols.length ? 'columns' : pts.length ? 'walls' : 'none';
+  // (a slab nothing can be stood under, still floating, is not drawn: it cannot be where the map puts it)
+  if (!out.cols.length && holdOf(S, bi, rings, under, out).free >= FLOAT) out.drop = true;
   return out;
 }
 
@@ -405,7 +452,7 @@ export function holdOf(S: SlabIndex, bi: number, rings: Ring[], under: number, s
   let free = 0;
   for (const [x, z] of samples) {
     if (sup.ring >= SPANNED) continue;
-    if (!near(x, z, pts, S.blds[bi].canopy ? CANTILEVER : OVERHANG) && !near(x, z, beamPts, BEAM_REACH)) free += step * step;
+    if (!near(x, z, pts, reachOf(S.blds[bi].canopy, under)) && !near(x, z, beamPts, BEAM_REACH)) free += step * step;
   }
   return { area, free, ring: sup.ring };
 }
@@ -557,7 +604,7 @@ export function emitSlab(v: Vert, tri: (a: number, b: number, c: number) => void
   }
   for (let k = 0; k < st.cols.length; k += 3) {
     const x = st.cols[k], z = st.cols[k + 1], foot = st.cols[k + 2], hu = profile === 3 ? top : hUnder(x, z), head = st.beams.length ? hu - BEAM : hu;
-    if (head - foot < 1.8) continue;
+    if (head - foot < 0.5) continue;
     const r = profile === 3 ? 0.14 : COL_R;
     beam(x - st.ux * r, z - st.uz * r, x + st.ux * r, z + st.uz * r, r * 2, foot, head, foot, head, true, false, look.cols ?? look.frame);
   }

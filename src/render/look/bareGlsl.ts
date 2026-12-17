@@ -548,9 +548,10 @@ export const GRAND_HALL_WALL = /* glsl */ `
 /**
  * A hall of exposed brick (its storeys' count -3, src/city/stationSites.ts): the Triennale's Palazzo dell'Arte, 1933.
  * Red brick in courses of 8.5 cm, each brick its own shade, the joints a paler mortar that gives way to its mean from
- * afar; a stone plinth to 0.9 m and a stone coping 0.5 m deep at the top. Tall windows in bays of 5 m: the ground
- * storey's 2 by 4.4 m, 1.2 m up, and over it a storey every 5.4 m from 7 m, its window 1.6 by 3 m; each in a stone
- * frame with a sill, steel glazing bars in three rows. Lit warm through at night.
+ * afar; a stone plinth to 0.9 m and a stone coping 0.5 m deep at the top. A tall window a bay, the bays laid by the
+ * builder (round a curved end as along one wall): the ground storey's 2 by 4.4 m, 1.2 m up, and over it a storey every
+ * 5.4 m from 7 m, its window 1.6 by 3 m; each in a stone frame with a sill, steel glazing bars in three rows. Lit warm
+ * through at night.
  */
 export const BRICK_HALL_WALL = /* glsl */ `
       float yB = vFacade.y, topB = vFacade.z;
@@ -568,14 +569,16 @@ export const BRICK_HALL_WALL = /* glsl */ `
       float plinthB = 1.0 - smoothstep(0.9 - aaB, 0.9 + aaB, yB);
       float copeB = smoothstep(topB - 0.5 - aaB, topB - 0.5 + aaB, yB);
       wallCol = mix(wallCol, stoneB, max(plinthB, copeB));
-      // the windows: which storey, and the window's box in it
-      float uB = (fract(um / 5.0) - 0.5) * 5.0;
+      // the windows: one a bay, as the builder lays them (vFacade.x counts bays along the wall, or round a curved end
+      // laid as one; vFac2.w a bay's width), none in a blind wall; which storey, and the window's box in it
+      float bwB = vFac2.w > 0.5 ? vFac2.w : 5.0;
+      float uB = (fract(vFacade.x) - 0.5) * bwB;
       bool groundB = yB < 7.0;
       float rowB = groundB ? 0.0 : floor((yB - 7.0) / 5.4) + 1.0;
       float baseB = groundB ? 0.0 : 7.0 + (rowB - 1.0) * 5.4;
       vec2 PB = vec2(uB, yB - baseB);
       vec2 ocB = groundB ? vec2(0.0, 3.4) : vec2(0.0, 2.5), ohB = groundB ? vec2(1.0, 2.2) : vec2(0.8, 1.5);
-      float fitsB = step(baseB + ocB.y + ohB.y + 0.4, topB - 0.5) * step(4.0, topB);
+      float fitsB = step(baseB + ocB.y + ohB.y + 0.4, topB - 0.5) * step(4.0, topB) * step(-0.5, vFac2.w) * step(2.2, bwB);
       float openB = inRect(PB, ocB, ohB, aaB) * fitsB;
       float frameB = (inRect(PB, ocB, ohB + 0.18, aaB) - openB) * fitsB;
       float sillB = inRect(PB, vec2(0.0, ocB.y - ohB.y - 0.24), vec2(ohB.x + 0.3, 0.07), aaB) * fitsB;
@@ -586,7 +589,7 @@ export const BRICK_HALL_WALL = /* glsl */ `
       float mxB = (0.5 - abs(fract(gB.x / (ohB.x * 2.0 / 3.0) + 0.5) - 0.5)) * (ohB.x * 2.0 / 3.0);
       float myB = (0.5 - abs(fract(gB.y / (ohB.y * 2.0 / 3.0) + 0.5) - 0.5)) * (ohB.y * 2.0 / 3.0);
       float barB = max(1.0 - clamp((mxB - 0.035) / aaB + 0.5, 0.0, 1.0), 1.0 - clamp((myB - 0.035) / aaB + 0.5, 0.0, 1.0)) * keepB;
-      vec2 pidB = vec2(floor(um / 5.0), rowB) + seedRow;
+      vec2 pidB = vec2(floor(vFacade.x), rowB) + seedRow;
       openCol = mix(vec3(0.13, 0.13, 0.135) * (0.9 + 0.2 * hash12(pidB)), vec3(0.06, 0.06, 0.06), barB);
       openRough = mix(0.12, 0.5, barB);
       openMetal = 0.4;

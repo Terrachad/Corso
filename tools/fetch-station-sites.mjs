@@ -1,4 +1,4 @@
-// Fetches what the railway's stations, the Triennale and the Torre Velasca's shaft are built from, for the sites tools/build-map.mjs gives
+// Fetches what the railway's stations and the Triennale are built from, for the sites tools/build-map.mjs gives
 // their real forms ("station sites"):
 //  - data-raw/stations/dbt.json: the Comune di Milano's topographic database (DBT 2020, "DBGT", CC BY: see
 //    licenses/station-sites.txt) round each site: the buildings' volumes with their surveyed heights (020101 unità
@@ -24,8 +24,6 @@ const SITES = {
   triennale: { yard: null, volumes: [-1325, -335, -1190, -195] },
   // (the Triennale's side of the park along Viale Emilio Alemagna: the small houses OSM gives no height)
   alemagna: { yard: null, volumes: [-1400, -360, -1140, 20] },
-  // (the Torre Velasca: OSM gives its top, 62 to 90 m, over a core of 297 m2; the survey has the shaft it stands on)
-  velasca: { yard: null, volumes: [25, 1095, 85, 1150] },
 };
 const LAYERS = {
   volumes: [30, '1=1'], // 020101 unità volumetrica

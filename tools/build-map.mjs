@@ -1732,20 +1732,6 @@ if (sidePaths.length) {
 }
 console.log('deck surface:', { carriageway: deckAsphalt.length, side: deckSide.length, walk: deckWalk.length, cycle: deckCycle.length, bays: deckBays.length / 4, carsExpected: Math.round(deckBays.reduce((s, v, i) => s + (i % 4 === 3 ? v / 1000 : 0), 0)), zebras: deckZebras.length / 4 });
 
-// (the houses opened over the passages stand whole again, and their openings are written with them: per opening, the
-// house's index, the clearance tagged (dm, 0 none), and the passage's floor within the house, a ring of dm points)
-const passageOut = [];
-if (passageOpen.length) {
-  for (let k = buildings.length - 1; k >= 0; k--) if (buildings[k].passagePiece) buildings.splice(k, 1);
-  for (const { b } of passageOpen) if (b.passageWhole) { Object.assign(b, b.passageWhole); delete b.passageWhole; }
-  const at = new Map(buildings.map((b, i) => [b, i]));
-  for (const { b, rings, clear } of passageOpen) {
-    const i = at.get(b);
-    if (i === undefined) { console.log('  a passage\'s house was lost:', b.id); continue; }
-    for (const r of rings) passageOut.push(i, Math.round(clear * 10), r.length, ...r.flat());
-  }
-}
-
 // ---------- the stations' sites: their buildings' surveyed forms, their platforms and roofs; the Triennale ----------
 // The railway's station buildings stood as one block each at a guessed height (Cadorna's hall 4.5 m for its "one
 // level", Porta Garibaldi's 10 m), the stations' platforms are not in the extract at all, and the Triennale (the
@@ -1756,15 +1742,15 @@ if (passageOpen.length) {
 //    them, each piece the height of its volume's top over the building's ground (the base of its volumes on the
 //    ground), a volume over a portico raised to the portico's ceiling; what of the outline no volume covers keeps its
 //    height. The largest piece keeps the building's place in the list, the others go at the end (every look is seeded
-//    by it). Cadorna: its hall 4 to 14 m and its office tower 39 to 42 m (OSM: 4.5 and 37.5 m), the tower clad as an
-//    office tower; Porta Garibaldi: 10.2, 15.5 and 18.9 m (OSM: 10 m guessed); its second hall stands under the
+//    by it). Cadorna: its hall 4 to 14 m and its office tower 39 to 42 m (OSM: 4.5 and 37.5 m), the tower drawn as
+//    the station's (teal panels between bands of windows); Porta Garibaldi: 10.2, 15.5 and 18.9 m (OSM: 10 m guessed); its second hall stands under the
 //    Cavalcavia Bussa on its own volumes (3.8 and 4.1 m), and a piece a deck passes over stands under its underside;
 //  - the Triennale: its main block 21 to 23.6 m (OSM: 20), its lower drum in the apse 10.7 m, its loggia over the
 //    garden a volume over a portico 3.5 to 10.2 m. Its pieces are flat-roofed and listed as exposed brick, the loggia
 //    as white stone (`stationSites.brick`, `stone`: src/city/stationSites.ts);
-//  - a house whose height is a guess, in the boxes fetched round Cadorna, Porta Garibaldi and the Triennale, takes the
-//    survey's height; the Arena Civica's stands, mapped as sloping roofs over nothing, are solid; the Torre Velasca's
-//    top stands on the survey's shaft (src/city/canopies.ts counts what holds every slab up);
+//  - a house whose height is a guess, or that stands under a roof on posts, in the boxes fetched round Cadorna, Porta
+//    Garibaldi and the Triennale, takes the survey's height; the Arena Civica's stands, mapped as sloping roofs over
+//    nothing, are solid (src/city/canopies.ts counts what holds every slab up);
 //  - the platforms: OpenStreetMap's (data-raw/stations/osm.json; the survey draws a platform only where nothing roofs
 //    it) at Cadorna and Porta Garibaldi; the Centrale's stand under its shed, which is left as it is. Their top over the
 //    track bed is the survey's where it resolves one, else the national standard's 0.55 m (both surveys lay platforms
@@ -1863,8 +1849,9 @@ if (process.env.STATIONS !== '0' && existsSync('data-raw/stations/dbt.json') && 
         if (p.vol && piece.canopy) piece.canopy = false;
         // (the Triennale's brick; its loggia over the garden is an arcade of white stone)
         if (site === 'triennale') { piece.flatRoof = true; if (id === 18237421 + 1e10) { piece.wall = 0xe4ddd0; stone.add(piece); } else brick.add(piece); }
-        // (Cadorna's office tower is clad in teal panels and glass, as an office tower: flag 128)
-        if (id === 752732742) piece.modern = true;
+        // (Cadorna's tower is the station's own, teal panels between its bands of windows over a glazed hall: drawn as
+        // the station, not as a block of flats with shutters)
+        if (id === 752732742) piece.station = buildings.find((q) => q.id === 291667903)?.station ?? piece.station;
         return piece;
       });
       buildings.push(...made.slice(1));
@@ -1886,47 +1873,35 @@ if (process.env.STATIONS !== '0' && existsSync('data-raw/stations/dbt.json') && 
     for (const [id, h] of stands) for (const b of buildings) if (b.id === id && b.canopy) { b.canopy = false; b.h = Math.round(h * 10) / 10; b.mh = 0; b.flatRoof = true; n++; }
     if (n) log.pieces.push(`stands drawn as slopes of roof: ${n}, now solid at their mean height`);
   }
-  // 1b) the Torre Velasca: OSM maps its top (62 to 90 m, 1,269 m2) and a core of 297 m2 from the ground, and the top
-  // stood out over nothing on every side; the survey's volumes on the ground under it (its shaft, 82 to 100 m high to
-  // the lantern) are its shaft, added as a part up to the top's underside, 0.15 m inside its outline
+  // 1c) a house whose height is a guess, or that stands under a roof on posts, within the boxes the survey was fetched
+  // for, takes the height of the survey's volumes in it (the tallest of those it holds half of, over their own ground):
+  // a kiosk on Viale Emilio Alemagna, "retail" of 50 m2, stood 12 m tall beside the Triennale, a little tower in the
+  // park; a shed of 4.5 m under Cadorna's canopy over its square (the survey's 3.5 m) put its tiles through the glass
   {
-    const top = buildings.find((b) => b.id === 520978032), S = sites.velasca;
-    const ground = median((S?.volumes ?? []).filter((v) => v.ed === 'EDIFC_14394' && v.por === '01').map((v) => triples(v.rings[0])[0][2]));
-    // (only those on the ground: the survey extrudes the top's overhang down to the portico, 3.4 m up, where nothing
-    // under it can be seen from the air)
-    for (const por of ['01']) {
-      const sel = (S?.volumes ?? []).filter((v) => v.ed === 'EDIFC_14394' && v.por === por && v.av > 60);
-      const vols = sel.map((v) => v.rings.map(triples).map((r) => r.map(([x, y]) => [x, y])));
-      if (!top || !vols.length) continue;
-      const mh = por === '01' ? 0 : Math.max(0, Math.round((median(sel.map((v) => v.qe - v.av)) - ground) * 10) / 10);
-      const shaft = toPolygons(offsetPaths(unionPaths(vols.flatMap((rs) => pathsOf(rs[0], rs.slice(1)))), -15, true)).filter((p) => Math.abs(area2(p.outer)) / 200 >= 20);
-      for (const p of shaft) {
-        const outer = clean(p.outer);
-        if (!outer) continue;
-        buildings.push({ ...top, outer: orient(outer, true), holes: p.holes.map(clean).filter(Boolean).map((r) => orient(r, false)), h: top.mh, mh, est: false, host: null });
-        log.pieces.push(`the Torre Velasca's shaft: ${(Math.abs(area2(outer)) / 200).toFixed(0)} m2 from the survey's ${vols.length} volumes ${por === '01' ? 'on the ground' : `over its portico, from ${mh} m`}, to ${top.mh} m under its top`);
-      }
-    }
-  }
-  // 1c) a house whose height is a guess, within the boxes the survey was fetched for, takes the height of the survey's
-  // volumes in it (the tallest of those it holds half of, over their own ground): a kiosk on Viale Emilio Alemagna,
-  // "retail" of 50 m2, stood 12 m tall beside the Triennale, a little tower in the park
-  {
-    // (not round the Centrale, whose grand hall is left as it stands, nor the Torre Velasca, a landmark of its own)
+    // (not round the Centrale, whose grand hall is left as it stands)
     const near = ['cadorna', 'garibaldi', 'triennale', 'alemagna'].map((k) => sites[k]).filter(Boolean);
     const boxes = near.map((S) => S.volumesBox?.map((v) => v * 10)).filter(Boolean);
     const vols = near.flatMap((S) => (S.volumes ?? []).filter((v) => v.por === '01').map((v) => ({ v, r: triples(v.rings[0]) }))).filter(({ r }) => r.length >= 3);
+    const roofs = buildings.filter((q) => q.canopy).map((q) => ({ q, bb: bboxOf(q.outer) }));
+    const underRoof = (b, bb) => {
+      const over = roofs.filter(({ bb: r }) => r[0] < bb[2] && r[2] > bb[0] && r[1] < bb[3] && r[3] > bb[1]);
+      if (!over.length) return false;
+      const got = clipped(pathsOf(b.outer, b.holes), unionPaths(over.flatMap(({ q }) => pathsOf(q.outer, q.holes))), Clipper.ClipType.ctIntersection);
+      return got.reduce((t, p) => t + areaOf(p), 0) >= 0.3 * areaOf({ outer: b.outer, holes: b.holes });
+    };
     for (const b of buildings) {
-      if (!b.est || b.canopy || b.mh > 0) continue;
-      const bb = bboxOf(b.outer);
-      if (!boxes.some((x) => bb[0] >= x[0] && bb[2] <= x[2] && bb[1] >= x[1] && bb[3] <= x[3])) continue;
+      if (b.canopy || b.mh > 0 || b.station !== undefined) continue;
+      const bb = bboxOf(b.outer), c = centroid(b.outer);
+      if (!boxes.some((x) => c[0] >= x[0] && c[0] <= x[2] && c[1] >= x[1] && c[1] <= x[3])) continue;
+      const roofed = !b.est && underRoof(b, bb);
+      if (!b.est && !roofed) continue;
       let best = 0;
       for (const { v, r } of vols) {
         if (!r.some(([x, y]) => x >= bb[0] - 5 && x <= bb[2] + 5 && y >= bb[1] - 5 && y <= bb[3] + 5)) continue;
         const got = clipped(pathsOf(b.outer, b.holes), pathsOf(r.map(([x, y]) => [x, y]), []), Clipper.ClipType.ctIntersection);
         if (got.reduce((t, p) => t + areaOf(p), 0) >= 0.5 * Math.abs(area2(r)) / 200) best = Math.max(best, v.av);
       }
-      if (best >= 2.5) { log.pieces.push(`a guessed house ${b.id} (${b.use || b.kind}): ${b.h} m -> ${best.toFixed(1)} m, the survey's`); b.h = Math.round(best * 10) / 10; b.est = false; }
+      if (best >= 2.5) { log.pieces.push(`a ${roofed ? 'house under a roof on posts' : 'guessed house'} ${b.id} (${b.use || b.kind}): ${b.h} m -> ${best.toFixed(1)} m, the survey's`); b.h = Math.round(best * 10) / 10; b.est = false; }
     }
   }
   // 2) the platforms at Cadorna and Porta Garibaldi
@@ -1943,6 +1918,8 @@ if (process.env.STATIONS !== '0' && existsSync('data-raw/stations/dbt.json') && 
     const surveyed = median(diffs);
     const top = surveyed >= 0.2 && surveyed <= 1.2 ? Math.round(surveyed * 100) / 100 : 0.55;
     const floor = median(S.volumes.filter((v) => v.por === '01' && (site === 'cadorna' ? v.ed === 'EDIFC_1897' : v.ed === 'EDIFC_14436')).map((v) => triples(v.rings[0])[0][2]));
+    // (the map's ground there: the survey's spot heights on the ground round the yard, the streets' level)
+    const datum = median(S.spots.map((q) => q.p[2] / 100));
     const [x0, y0, x1, y1] = S.yard.map((v) => v * 10);
     let n = 0;
     const bedsAll = [];
@@ -1956,7 +1933,7 @@ if (process.env.STATIONS !== '0' && existsSync('data-raw/stations/dbt.json') && 
       if (!ring) continue;
       siteRings.push(ring);
       const beds = ring.map(([x, y]) => nearTrack(x, y, 120)).filter(Boolean).map((q) => q[2]);
-      const bed = Math.round((median(beds) - floor) * 100);
+      const bed = Math.round(median(beds) * 100);
       bedsAll.push(bed / 100);
       // (its top in bands, each a set of polygons in cm: the white edge 0.4 m wide, the yellow line 0.12 m wide 0.9 m
       // in, the paving between; and its outline, for its sides)
@@ -1965,7 +1942,7 @@ if (process.env.STATIONS !== '0' && existsSync('data-raw/stations/dbt.json') && 
       const cut = (a, b) => { const c = new Clipper.Clipper(); c.AddPaths(a, Clipper.PolyType.ptSubject, true); c.AddPaths(b, Clipper.PolyType.ptClip, true); const o = new Clipper.Paths(); c.Execute(Clipper.ClipType.ctDifference, o, Clipper.PolyFillType.pftNonZero, Clipper.PolyFillType.pftNonZero); return o; };
       const line = cut(inset(0.9), inset(1.02));
       const bands = [[0, outline], [1, cut(inset(0.4), line)], [2, cut(outline, inset(0.4))], [3, line]];
-      platformsOut.push(Math.round(top * 100), Number.isFinite(bed) ? bed : 0, bands.length);
+      platformsOut.push(Math.round(top * 100), Number.isFinite(bed) ? bed : 0, Math.round(datum * 100), bands.length);
       for (const [kind, paths] of bands) {
         // (as polygons: each outer ring with the holes inside it)
         const c = new Clipper.Clipper();
@@ -1981,7 +1958,7 @@ if (process.env.STATIONS !== '0' && existsSync('data-raw/stations/dbt.json') && 
       }
       n++;
     }
-    log.platforms.push(`${site}: ${n} platforms, ${top} m over the bed (${Number.isFinite(surveyed) ? `the survey's ${surveyed.toFixed(2)} m` : 'none surveyed'}${top === 0.55 ? ', the standard taken' : ''}), the track bed by them ${median(bedsAll).toFixed(2)} m from the station's floor (${floor.toFixed(2)} m)`);
+    log.platforms.push(`${site}: ${n} platforms, ${top} m over the bed (${Number.isFinite(surveyed) ? `the survey's ${surveyed.toFixed(2)} m` : 'none surveyed'}${top === 0.55 ? ', the standard taken' : ''}), the track bed by them at ${median(bedsAll).toFixed(2)} m, the station's floor at ${floor.toFixed(2)} m, the streets round at ${datum.toFixed(2)} m`);
   }
   // 3) the roofs' shapes (src/city/canopies.ts, Profile): a roof on posts over a station's platforms (a quarter of it
   // or more) is its platform roof, at Porta Garibaldi a butterfly (1), at Cadorna flat with a deep fascia (2); Cadorna's
@@ -1999,14 +1976,24 @@ if (process.env.STATIONS !== '0' && existsSync('data-raw/stations/dbt.json') && 
     }
   }
   log.platforms.push(`roofs shaped: ${profiled.filter((p) => p[1] === 1).length} butterflies at Porta Garibaldi, ${profiled.filter((p) => p[1] === 2).length} platform roofs at Cadorna, ${profiled.filter((p) => p[1] === 3).length} glazed canopy`);
-  const at = new Map(buildings.map((b, i) => [b, i]));
-  stationSites = {
-    platforms: platformsOut, brick: [...brick].map((b) => at.get(b)).filter((i) => i !== undefined).sort((p, q) => p - q),
-    stone: [...stone].map((b) => at.get(b)).filter((i) => i !== undefined).sort((p, q) => p - q),
-    profiles: profiled.map(([b, k]) => [at.get(b), k]).filter(([i]) => i !== undefined).sort((p, q) => p[0] - q[0]).flat(),
-  };
+  // (the buildings by themselves: their indices are taken when the list is final, at the output)
+  stationSites = { platforms: platformsOut, brick, stone, profiled };
   console.log('the stations\' sites:');
   for (const l of [...log.pieces, ...log.platforms]) console.log('  ' + l);
+}
+
+// (the houses opened over the passages stand whole again, and their openings are written with them: per opening, the
+// house's index, the clearance tagged (dm, 0 none), and the passage's floor within the house, a ring of dm points)
+const passageOut = [];
+if (passageOpen.length) {
+  for (let k = buildings.length - 1; k >= 0; k--) if (buildings[k].passagePiece) buildings.splice(k, 1);
+  for (const { b } of passageOpen) if (b.passageWhole) { Object.assign(b, b.passageWhole); delete b.passageWhole; }
+  const at = new Map(buildings.map((b, i) => [b, i]));
+  for (const { b, rings, clear } of passageOpen) {
+    const i = at.get(b);
+    if (i === undefined) { console.log('  a passage\'s house was lost:', b.id); continue; }
+    for (const r of rings) passageOut.push(i, Math.round(clear * 10), r.length, ...r.flat());
+  }
 }
 
 // ---------- serialise ----------
@@ -2103,7 +2090,10 @@ const out = {
   landmarks,
 };
 if (passageOut.length) out.buildings.openings = passageOut;
-if (stationSites) out.stationSites = stationSites;
+if (stationSites) {
+  const at = new Map(buildings.map((b, i) => [b, i])), ix = (set) => [...set].map((b) => at.get(b)).filter((i) => i !== undefined).sort((p, q) => p - q);
+  out.stationSites = { platforms: stationSites.platforms, brick: ix(stationSites.brick), stone: ix(stationSites.stone), profiles: stationSites.profiled.map(([b, k]) => [at.get(b), k]).filter(([i]) => i !== undefined).sort((p, q) => p[0] - q[0]).flat() };
+}
 mkdirSync('public/data', { recursive: true });
 const s = JSON.stringify(out);
 writeFileSync(OUT, s);

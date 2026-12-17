@@ -11,7 +11,7 @@ Read by the build (tools/build-map.mjs, "the stations' sites"); fetched by tools
                 35 (010202 tratti minimi dell'elemento ferroviario: the tracks),
                 5 (punto quotato, on the ground)
      Boxes:     round Milano Cadorna, Milano Porta Garibaldi, Milano Centrale, the Triennale (Palazzo dell'Arte)
-                and the Torre Velasca (map metres in the fetch script)
+                and the park along Viale Emilio Alemagna (map metres in the fetch script)
      Fetched:   2026-12-17
    Licence: Creative Commons Attribution. The catalogue lists the dataset as "cc-by" (its resources carry the code
    A25_CCBY25IT, CC BY 2.5 Italia); the map service's description states CC BY 4.0. Attribution: "Comune di Milano".

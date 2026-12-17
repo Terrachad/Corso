@@ -2,10 +2,12 @@
 // data-raw/stations): their platforms, raised over the track bed with a white edge and the yellow line, and the
 // buildings drawn in exposed brick (the Triennale's Palazzo dell'Arte).
 //
-// The platforms' heights: `top`, the platform's top over the track bed (the survey's where it resolves one, Cadorna's
-// 0.6 m, else the national standard's 0.55 m); `bed`, the track bed under the station's own floor (Cadorna's 1.2 m,
-// Porta Garibaldi's 0.6 m). The map lays its yards at grade, so a platform stands on the street's ground: `yardGround`
-// is where a yard sunk to its surveyed height joins in.
+// The platforms' heights: `top`, the platform's top over the track bed (the survey's where it resolves one, else the
+// national standard's 0.55 m); `bed`, the survey's track bed by it, and `datum`, the survey's ground round its yard (the
+// streets' level, the map's zero there), both in metres above sea level (Porta Garibaldi's bed 120.50 m under streets at
+// 123.48 m; Cadorna's 120.55 m, 121.26 m). The map lays its yards at grade, so a platform stands on the street's
+// ground: `yardGround` is where a yard sunk to its surveyed height joins in, and the platforms, their roofs and the
+// columns under them follow it.
 import type { CityFile } from './data';
 import type { Ring } from './geomUtil';
 
@@ -16,11 +18,12 @@ export interface Platform {
   ring: Ring;
   /** per band (Band), its polygons: each an outer ring and its holes (m) */
   bands: Ring[][][];
-  top: number; bed: number; box: [number, number, number, number];
+  top: number; bed: number; datum: number; box: [number, number, number, number];
 }
 
 const platformCache = new WeakMap<CityFile, Platform[]>();
-/** the stations' platforms (m), from the city file: per platform its top and bed (cm), its bands' count, and per band
+/** the stations' platforms (m), from the city file: per platform its top over its bed, its bed and its yard's ground
+ *  above sea level (cm), its bands' count, and per band
  *  its kind, its polygons' count and per polygon its rings' count and per ring its length and its points (cm) */
 export function platformsOf(f: CityFile): Platform[] {
   let out = platformCache.get(f);
@@ -28,8 +31,8 @@ export function platformsOf(f: CityFile): Platform[] {
   out = [];
   const P = f.stationSites?.platforms ?? [];
   for (let i = 0; i < P.length; ) {
-    const top = P[i] / 100, bed = P[i + 1] / 100, nb = P[i + 2];
-    i += 3;
+    const top = P[i] / 100, bed = P[i + 1] / 100, datum = P[i + 2] / 100, nb = P[i + 3];
+    i += 4;
     const bands: Ring[][][] = [[], [], [], []];
     for (let b = 0; b < nb; b++) {
       const kind = P[i], np = P[i + 1];
@@ -51,7 +54,7 @@ export function platformsOf(f: CityFile): Platform[] {
     if (!ring) continue;
     let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
     for (let k = 0; k < ring.x.length; k++) { x0 = Math.min(x0, ring.x[k]); x1 = Math.max(x1, ring.x[k]); z0 = Math.min(z0, ring.z[k]); z1 = Math.max(z1, ring.z[k]); }
-    out.push({ ring, bands, top, bed, box: [x0, z0, x1, z1] });
+    out.push({ ring, bands, top, bed, datum, box: [x0, z0, x1, z1] });
   }
   platformCache.set(f, out);
   return out;
@@ -59,7 +62,8 @@ export function platformsOf(f: CityFile): Platform[] {
 
 /**
  * The ground of a station's yard at (x, z) (m over the street's): 0, the map's yards lying at grade. Where a yard is
- * sunk to its surveyed track bed, this gives that height, and the platforms and the columns on them follow it.
+ * sunk to its surveyed track bed this is that height (a platform's `bed` less its `datum`: Porta Garibaldi's -2.98 m),
+ * and the platforms, their roofs and the columns on them follow it.
  */
 export function yardGround(_f: CityFile, _x: number, _z: number) {
   return 0;

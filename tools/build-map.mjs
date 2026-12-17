@@ -268,19 +268,23 @@ for (const b of buildingPolys) {
 // its own that the survey has no volume for, under TINY m2, is a kiosk, a shaft or a stair house: TINY_H high and
 // flat-roofed (not a part of a building, nor a church's, a tower's or a historic one's); and so is one under LONE m2
 // that the survey has nothing over or near (none of a like size within 8 m): no such house stood in 2020.
-// DBT_HEIGHTS=0: as before.
+// A newsagent's kiosk (OSM's shop=newsagent or kiosk, or building=kiosk with no other use), and an untagged house seen
+// to be one (SEEN_EDICOLE), is a candidate edicola: one standing free by a street is drawn as the city's edicola (see
+// "the edicole" below). DBT_HEIGHTS=0: as before.
 const DBT_HEIGHTS = process.env.DBT_HEIGHTS !== '0' && existsSync('data-raw/dbt/heights.json') ? JSON.parse(readFileSync('data-raw/dbt/heights.json', 'utf8')).buildings : null;
 const TINY = 20, LONE = 50, TINY_H = 3; // m2, m2, m
 const surveyLog = { surveyed: 0, lower: 0, higher: 0, portico: 0, low: 0 };
 /** the heights to give, by OSM id (below, "small buildings' heights, given") */
 const surveyed = new Map();
-/** the low flat-roofed houses, by OSM id */
-const lowFlat = new Set();
+/** the candidate edicole and the low flat-roofed houses, by OSM id; the untagged houses seen to be edicole (Piazza
+ *  Filippo Meda's, 8 m2, in the owner's Earth view of 2026-12-16: a flat-roofed newsstand at the corner) */
+const newsstands = new Set(), lowFlat = new Set(), SEEN_EDICOLE = new Set([1441837122]);
 const surveyHeight = (b, outer, hm) => {
   if (!DBT_HEIGHTS || !hm.est) return hm;
-  const s = DBT_HEIGHTS[b.id], a = Math.abs(area2(outer)) / 200;
+  const s = DBT_HEIGHTS[b.id], a = Math.abs(area2(outer)) / 200, shop = b.tags.shop;
   const own = !b.part && !b.tags['building:part'] && !b.insideHost && !b.sacredPart && !b.historicPart && !b.tags.historic
     && !/^(tower|bell_tower|church|chapel|cathedral|castle)$/.test(b.tags.building || '');
+  if (own && a >= 4 && a < TINY && (shop === 'newsagent' || shop === 'kiosk' || (b.tags.building === 'kiosk' && !shop && !b.tags.amenity) || SEEN_EDICOLE.has(b.id))) newsstands.add(b.id);
   if (s && s[0] > 0) {
     const h = Math.min(Math.max(s[0] / 10, 2.5), 240), mh = s[1] > 0 && s[1] / 10 < h - 2.5 ? s[1] / 10 : 0;
     surveyed.set(b.id, { h, mh });
@@ -1791,6 +1795,46 @@ if (passageOpen.length) {
   }
 }
 
+// ---------- the edicole ----------
+// A candidate edicola (see "small buildings' heights from the city's survey") that stands free, no other house within
+// 0.6 m of it, and by a street, its middle within 8 m of a drivable street's side, is drawn as the city's edicola, the
+// street kit's (src/render/streetLife.ts), in place of a box: kind 6, TINY_H high, flat. Piazza Filippo Meda's, at the
+// corner of the crossings, is one (an untagged house of 8 m2 the survey has no volume for).
+if (newsstands.size) {
+  const near = (p, ring) => {
+    let best = Infinity;
+    for (let k = 0; k < ring.length; k++) {
+      const [ax, ay] = ring[k], [bx, by] = ring[(k + 1) % ring.length], vx = bx - ax, vy = by - ay;
+      const t = Math.max(0, Math.min(1, ((p[0] - ax) * vx + (p[1] - ay) * vy) / (vx * vx + vy * vy || 1)));
+      best = Math.min(best, Math.hypot(ax + vx * t - p[0], ay + vy * t - p[1]));
+    }
+    return best;
+  };
+  const ground = buildings.filter((b) => b.mh < 4.5 && !b.canopy).map((b) => ({ b, bb: bboxOf(b.outer) }));
+  const drawn = [];
+  for (const b of buildings) {
+    if (!newsstands.has(b.id) || b.mh >= 4.5) continue;
+    const bb = bboxOf(b.outer), c = centroid(b.outer);
+    // (dm: 0.6 m)
+    const free = !ground.some((o) => o.b !== b && o.bb[0] <= bb[2] + 6 && o.bb[2] >= bb[0] - 6 && o.bb[1] <= bb[3] + 6 && o.bb[3] >= bb[1] - 6
+      && (b.outer.some((p) => near(p, o.b.outer) < 6 || inside(p, o.b.outer)) || o.b.outer.some((p) => near(p, b.outer) < 6 || inside(p, b.outer))));
+    let street = false;
+    for (const [, w, f, , ids] of roads) {
+      if (street || f & (32 | 2048)) continue;
+      for (let k = 0; k + 1 < ids.length && !street; k++) {
+        const ax = gNodes[ids[k] * 2], ay = gNodes[ids[k] * 2 + 1], vx = gNodes[ids[k + 1] * 2] - ax, vy = gNodes[ids[k + 1] * 2 + 1] - ay;
+        const t = Math.max(0, Math.min(1, ((c[0] - ax) * vx + (c[1] - ay) * vy) / (vx * vx + vy * vy || 1)));
+        if (Math.hypot(ax + vx * t - c[0], ay + vy * t - c[1]) - w / 2 <= 80) street = true;
+      }
+    }
+    if (!free || !street) continue;
+    b.edicola = true; b.h = Math.min(b.h, TINY_H); b.flatRoof = true;
+    drawn.push(`${b.id} ${centroid(b.outer).map((v) => (v / 10).toFixed(1)).join(',')} ${b.use}`);
+  }
+  console.log(`edicole: ${drawn.length} of ${newsstands.size} candidates stand free by a street`);
+  for (const l of drawn) console.log('  edicola', l);
+}
+
 // ---------- serialise ----------
 const flatRing = (r) => r.flat();
 const bOut = { c: [], o: [], h: [], m: [], w: [], r: [], k: [], n: [] };
@@ -1809,7 +1853,7 @@ for (const b of buildings) {
   bOut.m.push(Math.round(b.mh * 10));
   bOut.w.push(b.wall);
   bOut.r.push(b.roof);
-  const kind = b.canopy ? 5 : /church|cathedral|basilica|chapel/.test(b.kind) ? 1 : /castle|palace|historic|fort/.test(b.kind) ? 4 : /train_station|transportation/.test(b.kind) ? 2 : b.h > 60 ? 3 : 0;
+  const kind = b.edicola ? 6 : b.canopy ? 5 : /church|cathedral|basilica|chapel/.test(b.kind) ? 1 : /castle|palace|historic|fort/.test(b.kind) ? 4 : /train_station|transportation/.test(b.kind) ? 2 : b.h > 60 ? 3 : 0;
   // bit 32: a part standing inside an outline that is still drawn
   bOut.k.push(kind + (b.est ? 8 : 0) + (b.isPart ? 16 : 0) + (b.isPart && b.host && b.host.keptWithParts ? 32 : 0) + (b.flatRoof ? 64 : 0) + (b.modern ? 128 : 0));
 }

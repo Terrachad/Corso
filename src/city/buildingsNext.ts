@@ -806,6 +806,8 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK): {
       pushUp(A.idx, tri, flat, base);
       tris += tri.length / 3;
     }
+    // (an edicola, kind 6 from the map: the street kit draws it, src/render/streetLife.ts)
+    if (P.kind === 6) continue;
 
     const sem = P.sempione;
     if (sem && sem.kind === 'arch') {

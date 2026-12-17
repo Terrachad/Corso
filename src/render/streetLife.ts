@@ -4,6 +4,7 @@ import type { Streets } from '../sim/streets';
 import { kerbDistance, offRoad, type Raster } from '../city/streetRules';
 import { wallIndex } from './avenueTrees';
 import { KIT_Y, type StreetKitBatches } from './models/streetKit';
+import type { BuildingLayer } from '../city/placement';
 
 /**
  * Small things that stand on Milan's pavements (?v=next), by rule from the street graph:
@@ -20,10 +21,11 @@ import { KIT_Y, type StreetKitBatches } from './models/streetKit';
  *  - a no-parking sign 17 m into a main street, a 30 sign at the start of a 30 km/h street;
  *  - five bike hoops in a row where the pavement is 3.6 m wide or more, about one street in four;
  *  - an edicola by a junction of main streets where the pavement is 5.6 m wide or more, standing on the pavement
- *    with no part of it or its counter on a lawn or in water, 350 m apart at least.
+ *    with no part of it or its counter on a lawn or in water, 350 m apart at least; and where the map has one (kind 6,
+ *    tools/build-map.mjs "the edicole"), there, its counter turned away from the nearest roadway (`mappedEdicole`).
  * Every part of the kit goes 12 cm into the pavement, so on a ramp down to a crossing nothing floats.
  */
-export function streetLife(st: Streets, raster: Raster, trunks: number[] = [], kit?: StreetKitBatches, wallList?: Float32Array, surfAt?: (x: number, z: number) => number, busStops?: ArrayLike<number>) {
+export function streetLife(st: Streets, raster: Raster, trunks: number[] = [], kit?: StreetKitBatches, wallList?: Float32Array, surfAt?: (x: number, z: number) => number, busStops?: ArrayLike<number>, mapped: ArrayLike<number> = []) {
   const bollards: number[] = [], bins: number[] = [];
   // tree stems (x, z): a bollard or a bin gives way to them
   const stems = new Map<number, number[]>();
@@ -38,7 +40,7 @@ export function streetLife(st: Streets, raster: Raster, trunks: number[] = [], k
     return false;
   };
   const useKit = !!kit && kit.kerb.has('bollard');
-  if (useKit) return kitLife(st, raster, kit!, atStem, wallList, surfAt, busStops);
+  if (useKit) return kitLife(st, raster, kit!, atStem, wallList, surfAt, busStops, mapped);
   for (let i = 0; i < st.segA.length; i++) {
     const road = st.segRoad[i];
     if (st.roadClass[road] > 4 || st.roadTunnel[road] || st.roadDeck?.[road]) continue;
@@ -97,13 +99,19 @@ const PAVED = new Set([3, 5]), SOFT = new Set([2, 4]);
 
 /** The kit's rule (see streetLife). Without `surfAt` no kiosk is placed: room and no wall alone put one on a park's
  *  lawn (review/n5-kit-sheet.jpg). */
-function kitLife(st: Streets, raster: Raster, kit: StreetKitBatches, atStem: (x: number, y: number, r: number) => boolean, wallList?: Float32Array, surfAt?: (x: number, z: number) => number, busStops: ArrayLike<number> = []) {
+function kitLife(st: Streets, raster: Raster, kit: StreetKitBatches, atStem: (x: number, y: number, r: number) => boolean, wallList?: Float32Array, surfAt?: (x: number, z: number) => number, busStops: ArrayLike<number> = [], mapped: ArrayLike<number> = []) {
   const walls = wallList ? wallIndex(wallList) : null;
   const degree = new Uint8Array(st.count);
   for (let i = 0; i < st.segA.length; i++) { if (degree[st.segA[i]] < 250) degree[st.segA[i]]++; if (degree[st.segB[i]] < 250) degree[st.segB[i]]++; }
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1), up = new THREE.Vector3(0, 1, 0);
   const stats = { bollards: 0, panettoni: 0, bins: 0, racks: 0, edicole: 0, signs: 0, onRoad: 0 };
   const kiosks: number[] = [];
+  // (the map's own edicole first: the rule's keep their distance from them)
+  for (let k = 0; k + 2 < mapped.length; k += 3) {
+    kit.tall.add('edicola', m4.compose(p.set(mapped[k], KIT_Y, mapped[k + 1]), q.setFromAxisAngle(up, mapped[k + 2]), one));
+    kiosks.push(mapped[k], mapped[k + 1]);
+    stats.edicole++;
+  }
   const put = (part: string, x: number, y: number, turn: number) => {
     kit.kerb.add(part, m4.compose(p.set(x, KIT_Y, y), q.setFromAxisAngle(up, turn), one));
     if (raster.isRoad(x, y)) stats.onRoad++;
@@ -187,4 +195,34 @@ function kitLife(st: Streets, raster: Raster, kit: StreetKitBatches, atStem: (x:
     }
   }
   return { group: new THREE.Group(), meshes: [] as THREE.InstancedMesh[], stats };
+}
+
+/**
+ * The edicole the map draws where they stand (a building of kind 6: tools/build-map.mjs, "the edicole"), for
+ * `streetLife`: x, z and the turn that puts the counter away from the nearest roadway (`isRoad`, within 12 m), as
+ * the rule's own edicole stand; with no roadway near, along the footprint's longer side.
+ */
+export function mappedEdicole(b: BuildingLayer, isRoad: (x: number, y: number) => boolean): number[] {
+  const out: number[] = [];
+  if (!b.kind) return out;
+  for (let i = 0, k = 0; i < b.rings.length; k++) {
+    const st = b.rings[i], n = b.rings[i + 1];
+    i += 3 + b.rings[i + 2];
+    if ((b.kind[k] & 7) !== 6) continue;
+    let x = 0, z = 0, lx = 1, lz = 0, ll = 0;
+    for (let q = 0; q < n; q++) {
+      const ax = b.coords[(st + q) * 2] / 10, az = b.coords[(st + q) * 2 + 1] / 10, bx = b.coords[(st + ((q + 1) % n)) * 2] / 10, bz = b.coords[(st + ((q + 1) % n)) * 2 + 1] / 10;
+      x += ax; z += az;
+      const l = Math.hypot(bx - ax, bz - az);
+      if (l > ll) { ll = l; lx = (bx - ax) / l; lz = (bz - az) / l; }
+    }
+    x /= n; z /= n;
+    let best = Infinity, nx = -lz, nz = lx;
+    for (let d = 0; d < 24; d++) {
+      const dx = Math.cos((d / 24) * 2 * Math.PI), dz = Math.sin((d / 24) * 2 * Math.PI);
+      for (let r = 1; r <= 12 && r < best; r += 0.25) if (isRoad(x + dx * r, z + dz * r)) { best = r; nx = -dx; nz = -dz; break; }
+    }
+    out.push(x, z, Math.atan2(nx, nz));
+  }
+  return out;
 }

@@ -53,6 +53,8 @@ export function drawKerb(loader: HTMLElement, svg: SVGSVGElement, bar: HTMLEleme
   };
   const place = () => {
     line.style.strokeDashoffset = String(1 - shown);
+    // (before the line has been laid there is no path to stand the dot on: asking an empty path for a point throws)
+    if (!length) return;
     const p = line.getPointAtLength(shown * length);
     car.setAttribute('cx', p.x.toFixed(1));
     car.setAttribute('cy', p.y.toFixed(1));
@@ -65,6 +67,8 @@ export function drawKerb(loader: HTMLElement, svg: SVGSVGElement, bar: HTMLEleme
     place();
     if (shown < target) requestAnimationFrame(step); else running = false;
   };
+  // (laid first, so the line has its path before the first progress is shown on it)
+  lay();
   readProgress(bar, (v) => {
     target = Math.max(target, v);
     if (still()) { shown = target; place(); return; }
@@ -74,5 +78,4 @@ export function drawKerb(loader: HTMLElement, svg: SVGSVGElement, bar: HTMLEleme
   size.observe(loader);
   new MutationObserver(lay).observe(loader, { attributes: true, attributeFilter: ['data-goal'] });
   document.fonts.ready.then(lay);
-  lay();
 }

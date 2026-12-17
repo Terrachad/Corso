@@ -32,7 +32,8 @@ export function paintLoader(root = document.getElementById('app')): HTMLElement 
   const loader = root.querySelector<HTMLElement>('.c-loader')!;
   const bar = loader.querySelector<HTMLElement>('[data-ref="loadBar"]')!;
   const meta = loader.querySelector<HTMLElement>('[data-ref="loadMeta"]')!;
-  drawKerb(loader, loader.querySelector('svg.c-kerb') as SVGSVGElement, bar);
+  // (the line is decoration: if it cannot be drawn, the page loads without it)
+  try { drawKerb(loader, loader.querySelector('svg.c-kerb') as SVGSVGElement, bar); } catch (e) { console.error(e); }
   readProgress(bar, (v) => meta.setAttribute('aria-valuenow', String(Math.round(v * 100))));
   return loader;
 }

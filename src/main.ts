@@ -24,6 +24,7 @@ import { loadTreeModels } from './render/props';
 import { RouteLine, Rays, Beacon, Halo } from './render/overlays';
 import { SkidMarks } from './render/skidMarks';
 import { drivePostsFrom } from './render/drivePostsFrom';
+import { DriveFx } from './render/driveFx';
 import type { CityBuild, CityMap, WorkerMsg } from './city/build.worker';
 import type { DetailMesh } from './city/buildingsNext';
 import { World, STEP, type Mode, type Destination, type WorldEvent } from './sim/world';
@@ -347,6 +348,9 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
   // the rubber the car you drive leaves where its tyres slide (one draw)
   const skids = new SkidMarks();
   stage.scene.add(skids.mesh);
+  // what the car you drive throws off: tyre smoke, sparks, chips (?fx=0: none; the car drives the same without them)
+  const fx = params.get('fx') === '0' ? null : new DriveFx(stage.uniforms.uNight);
+  if (fx) stage.scene.add(fx.group);
   // cars parked along the kerbs (render only), loaded after the first frame
   const crossingPts: number[] = [];
   for (let i = 0; i < build.furniture.crossings.length; i += 2) { const n = build.furniture.crossings[i]; crossingPts.push(world.streets.x[n], world.streets.y[n]); }
@@ -975,6 +979,18 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
     }
     return null;
   }
+  /** the pad's rumble: a hit's blow, a kerb's knock, a scrape's buzz (a pad that has a rumble) */
+  let rumbleAt = 0;
+  function rumble(ev: import('./sim/handling').DriveEvents) {
+    const hit = Math.min(1, ev.impact / 12), kerb = Math.min(0.6, ev.kerb / 8), scrape = ev.scrape > 0.6 ? Math.min(0.35, Math.sqrt(ev.scrape * ev.scrapeForce) / 700) : 0;
+    const strong = Math.max(hit, kerb * 0.7), weak = Math.max(hit * 0.6, kerb, scrape), now = performance.now();
+    if (strong + weak < 0.05 || (now - rumbleAt < 70 && hit < 0.3)) return;
+    rumbleAt = now;
+    for (const p of navigator.getGamepads?.() ?? []) {
+      const a = (p as (Gamepad & { vibrationActuator?: { playEffect?: (t: string, o: object) => Promise<unknown> } }) | null)?.vibrationActuator;
+      if (p?.connected && a?.playEffect) { a.playEffect('dual-rumble', { duration: hit > 0.05 ? 200 : 90, strongMagnitude: strong, weakMagnitude: weak }).catch(() => {}); break; }
+    }
+  }
   /** a review helper's driver (drivePlay `move`): sets the inputs each frame in place of the keys and the pad */
   let probeDriver: ((inp: import('./sim/carPhysics').CarInput) => void) | null = null;
   /** R in Drive: a stuck car back on the street nearest it, facing the way it pointed */
@@ -1540,6 +1556,8 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
     } else rig.update(dt, pose.x, pose.z, pose.h);
     if (world.mode === 'drive') {
       sound?.update(world.manual.car, world.manual.hit, world.manual.jolt, world.manual.events); tune?.update();
+      if (fx) { fx.setPaint(heroBase); fx.update(dt, world.manual.car, world.manual.events, stage.camera, canvas.height, hero.position.y); }
+      if (padAt > keyAt) rumble(world.manual.events);
       driveLog?.push(world.manual.car, world.manual.car.spec.name, keys, world.manual.input);
     }
     night += (nightGoal - night) * Math.min(1, dt * (reduceMotion ? 20 : 1.8));
@@ -2132,5 +2150,5 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
     };
     requestAnimationFrame(tick);
   });
-  (window as any).__milano = { draws, flat, flatLayers, cull: CULL, view, world, stage, rig, city, build, perf, setMode, ui, advance, hold, capture, shot, place, bench, census, ab, abDrive, trial, worstFrames, spreadOf, audit, avenueRows: avenue, hero, THREE_: THREE, VIEWS, ROAD, roadLayer, LOOKS, overhead, life, parked, modelTraffic, tramView, groundMap, furniture, lampPosts, culler, avenue, avenueStats, drivePlay, driveSound: () => sound, driveExtras, houses, drivePosts };
+  (window as any).__milano = { draws, flat, flatLayers, cull: CULL, view, world, stage, rig, city, build, perf, setMode, ui, advance, hold, capture, shot, place, bench, census, ab, abDrive, trial, worstFrames, spreadOf, audit, avenueRows: avenue, hero, THREE_: THREE, VIEWS, ROAD, roadLayer, LOOKS, overhead, life, parked, modelTraffic, tramView, groundMap, furniture, lampPosts, culler, avenue, avenueStats, drivePlay, driveSound: () => sound, driveExtras, houses, drivePosts, driveFx: fx };
 }

@@ -3,6 +3,8 @@ import type { FarCity as FarBuffers } from './farCityBuild';
 import { FAR } from './farCityBuild';
 
 const ONE = new THREE.Vector3(1, 1, 1);
+/** how far past the map's edge the ground is plain, under the fog bank (m) */
+const FAR_PLAIN = 1200;
 
 /**
  * The far city (?v=next): one draw for everything that stands where the detailed city is not held. The mapped
@@ -89,7 +91,13 @@ export class FarCity {
             float kind = vColor.a;
             vec2 toCam = vFarW.xz - uFarHole.xy;
             vec3 alb = pow(vColor.rgb, vec3(2.2));
-            if (kind < 0.25) {
+            // (the first stretch past the map's edge lies under the fog bank, ../edgeFog.ts: plain ground, no blocks,
+            // no trees, no streets, so a car driven out into the fog finds open ground fading round it)
+            float pastEdge = max(max(uFarBounds.x - vFarW.x, vFarW.x - uFarBounds.z), max(uFarBounds.y - vFarW.z, vFarW.z - uFarBounds.w));
+            bool plain = pastEdge > 0.0 && pastEdge < ${FAR_PLAIN.toFixed(1)};
+            if (plain && (kind < 0.44 || kind >= 0.6)) discard;
+            if (plain) alb = vec3(0.105, 0.082, 0.05) * (0.86 + 0.28 * farNoise(vFarW.xz / 9.0));
+            else if (kind < 0.25) {
               // (a mapped building's prism: left out where the roofs are cut away round the car)
               if (dot(toCam, toCam) < uFarHole.z * uFarHole.z) discard;
               if (uFarNight > 0.0 && abs(vFarN.y) < 0.3) farEmit = farRooms();
@@ -98,7 +106,7 @@ export class FarCity {
               if (vFarW.x > uFarBounds.x && vFarW.x < uFarBounds.z && vFarW.z > uFarBounds.y && vFarW.z < uFarBounds.w) discard;
               // (the same ground it lies on, by what the sky alone leaves of its light: it follows the look)
               alb = farGround(vFarW.xz) * uFarShade;
-            } else if (kind < 0.6) alb = farGround(vFarW.xz);
+            } else if (kind < 0.6) { if (!plain) alb = farGround(vFarW.xz); }
             // (crowns: broken into leaf and gap)
             else if (kind < 0.9) {
               // (and, near enough to resolve them, the gaps cut out of the outline: a row is crowns, not a hedge)

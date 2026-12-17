@@ -512,11 +512,11 @@ export class Stage {
   /** (?v=next) draws the sky after everything solid (true), so it is shaded only where it shows; or first, as it was */
   skyLast(on: boolean) { this.sky.renderOrder = on ? 1 : -10; }
 
-  /** Dissolve the world where the mapped area ends (bounds in metres: minX, minZ, maxX, maxZ). */
-  setMapBounds(b: [number, number, number, number]) {
+  /** Dissolve the world where the mapped area ends (bounds in metres: minX, minZ, maxX, maxZ); `keep`: the named places (x, z) the haze stands off from. */
+  setMapBounds(b: [number, number, number, number], keep: readonly (readonly [number, number])[] = []) {
     if (this.edgePass || this.far) return;
     // (the warm fog bank that hides where the map ends: ./edgeFog.ts, in the air pass or a pass of its own)
-    this.air?.setEdgeFog(b);
+    this.air?.setEdgeFog(b, keep);
     if (this.pano && this.air) {
       // (the redesign: the far city goes on past the map, the fog bank between)
       this.far = new FarCity(this.scene, b, this.sunDir, () => {
@@ -529,7 +529,7 @@ export class Stage {
     }
     // (the redesign without the far city: the air pass already holds the bank)
     if (this.air) return;
-    this.edge = new EdgeFadeEffect(this.camera, b);
+    this.edge = new EdgeFadeEffect(this.camera, b, keep);
     this.edge.light(edgeFogColour(this.fogNow, new THREE.Color(this.look.haze).lerp(NIGHT_HAZE, this.uniforms.uNight.value as number), this.uniforms.uNight.value as number), this.sunDir);
     this.edgePass = new EffectPass(this.camera, this.edge);
     // right after ambient occlusion, before tone mapping

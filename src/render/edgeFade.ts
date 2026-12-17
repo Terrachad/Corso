@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { Effect, EffectAttribute } from 'postprocessing';
-import { EDGE_FOG, edgeFogUniforms } from './edgeFog';
+import { EDGE_FOG, edgeFogUniforms, setEdgeFogKeep } from './edgeFog';
 
 /**
  * The plain app's end of the map (the redesign's is in sky.ts's air): the warm fog bank of ./edgeFog.ts, in its own
@@ -25,7 +25,7 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth,
 }`;
 
 export class EdgeFadeEffect extends Effect {
-  constructor(private camera: THREE.PerspectiveCamera, bounds: [number, number, number, number]) {
+  constructor(private camera: THREE.PerspectiveCamera, bounds: [number, number, number, number], keep: readonly (readonly [number, number])[] = []) {
     super('EdgeFadeEffect', frag, {
       attributes: EffectAttribute.DEPTH,
       uniforms: new Map<string, THREE.Uniform>([
@@ -35,6 +35,7 @@ export class EdgeFadeEffect extends Effect {
         ...edgeFogUniforms(bounds),
       ]),
     });
+    setEdgeFogKeep(this.uniforms, bounds, keep);
   }
 
   setSize() { /* resolution independent */ }

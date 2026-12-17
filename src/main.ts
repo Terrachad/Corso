@@ -25,6 +25,7 @@ import { RouteLine, Rays, Beacon, Halo } from './render/overlays';
 import { SkidMarks } from './render/skidMarks';
 import { drivePostsFrom } from './render/drivePostsFrom';
 import { DriveFx } from './render/driveFx';
+import { KnockedProps } from './render/knockedProps';
 import type { CityBuild, CityMap, WorkerMsg } from './city/build.worker';
 import type { DetailMesh } from './city/buildingsNext';
 import { World, STEP, type Mode, type Destination, type WorldEvent } from './sim/world';
@@ -496,7 +497,9 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
   let kitTall: THREE.InstancedMesh | null = null, kitKerb: THREE.InstancedMesh | null = null;
   if (kit) { const tall = (kitTall = kit.tall.build('kit-tall')), kerb = (kitKerb = kit.kerb.build('kit-kerb')); furniture.group.add(tall, kerb); culler.add(tall); culler.add(kerb, 0.55); }
   // the posts the car you drive meets as solids: the kit's posts, bollards and bins, and the trees' trunks
-  const drivePosts = drivePostsFrom({ tall: kitTall, kerb: kitKerb, poles: furniture.poles, lampPosts, trees: build.trees, avenue: avenueTreesAt, built: (m) => culler.all(m) });
+  const { grid: drivePosts, sources: postSources } = drivePostsFrom({ tall: kitTall, kerb: kitKerb, poles: furniture.poles, lampPosts, trees: build.trees, avenue: avenueTreesAt, built: (m) => culler.all(m) });
+  // (the bins, bollards and signs it knocks over, flung and left lying: the world's, so drawn with the effects off too)
+  const knocked = new KnockedProps(culler, postSources);
   mark('boot: posts for the car you drive', `${drivePosts.count}`);
   // (?v=next) the hero's contact shadow: a soft dark pool under the car, so it sits on the street in sun and in shade
   let contact: THREE.Mesh | null = null;
@@ -979,10 +982,12 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
     }
     return null;
   }
-  /** the pad's rumble: a hit's blow, a kerb's knock, a scrape's buzz (a pad that has a rumble) */
+  /** the pad's rumble: a hit's blow, a kerb's knock (or a bin's), a scrape's buzz (a pad that has a rumble) */
   let rumbleAt = 0;
   function rumble(ev: import('./sim/handling').DriveEvents) {
-    const hit = Math.min(1, ev.impact / 12), kerb = Math.min(0.6, ev.kerb / 8), scrape = ev.scrape > 0.6 ? Math.min(0.35, Math.sqrt(ev.scrape * ev.scrapeForce) / 700) : 0;
+    let knock = 0;
+    for (let i = 6; i < ev.knocks.length; i += 8) knock = Math.max(knock, ev.knocks[i]);
+    const hit = Math.min(1, ev.impact / 12), kerb = Math.min(0.6, Math.max(ev.kerb, knock * 0.4) / 8), scrape = ev.scrape > 0.6 ? Math.min(0.35, Math.sqrt(ev.scrape * ev.scrapeForce) / 700) : 0;
     const strong = Math.max(hit, kerb * 0.7), weak = Math.max(hit * 0.6, kerb, scrape), now = performance.now();
     if (strong + weak < 0.05 || (now - rumbleAt < 70 && hit < 0.3)) return;
     rumbleAt = now;
@@ -1552,14 +1557,21 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
       const k = world.manual.car;
       const ev = world.manual.events;
       met.yawRate = k.yawRate; met.impact = ev.impact; met.kerb = ev.kerb; met.scrape = ev.scrape; met.scrapeForce = ev.scrapeForce;
+      // (a bin or a bollard knocked over jolts the view a little, as a kerb does)
+      for (let i = 6; i < ev.knocks.length; i += 8) met.kerb = Math.max(met.kerb, ev.knocks[i] * 0.3);
       rig.updateDrive(dt, pose.x, pose.z, pose.h, k.vx, k.vy, k.reversing, k.ax, world.manual.hit + world.manual.jolt, met);
     } else rig.update(dt, pose.x, pose.z, pose.h);
     if (world.mode === 'drive') {
       sound?.update(world.manual.car, world.manual.hit, world.manual.jolt, world.manual.events); tune?.update();
       if (fx) { fx.setPaint(heroBase); fx.update(dt, world.manual.car, world.manual.events, stage.camera, canvas.height, hero.position.y); }
       if (padAt > keyAt) rumble(world.manual.events);
+      const kn = world.manual.events.knocks, kc = world.manual.car;
+      for (let i = 0; i + 7 < kn.length; i += 8) { drivePosts.knock(kn[i]); knocked.knock(kn[i], kn[i + 4], kn[i + 5], kn[i + 6], kc.vx, kc.vy); }
+      // (heard, shown and felt once: a paused frame drives nothing and shows nothing again)
+      world.manual.clearEvents();
       driveLog?.push(world.manual.car, world.manual.car.spec.name, keys, world.manual.input);
     }
+    knocked.update(dt);
     night += (nightGoal - night) * Math.min(1, dt * (reduceMotion ? 20 : 1.8));
     // (the street's reflections are taken again once the night, or the day, has fully come: a capture from before it lit the street with the other's light)
     if (night !== nightGoal && Math.abs(night - nightGoal) < 0.002) { night = nightGoal; probe.force = true; }

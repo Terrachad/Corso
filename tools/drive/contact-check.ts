@@ -29,7 +29,7 @@ function run(c: Case) {
   const hand = new HandDrive();
   hand.setSpec(PRESETS[0], 0);
   const W = c.houses ? walls(c.houses) : null;
-  const P: Posts | null = c.posts ? (x, y, r, fn) => { for (const p of c.posts!) if (Math.hypot(p[0] - x, p[1] - y) < r + p[2]) fn(p[0], p[1], p[2], p[3] ?? 0, p[4] ?? 3); } : null;
+  const P: Posts | null = c.posts ? (x, y, r, fn) => { c.posts!.forEach((p, i) => { if (Math.hypot(p[0] - x, p[1] - y) < r + p[2]) fn(p[0], p[1], p[2], p[3] ?? 0, p[4] ?? 3, 0, p[5] ?? 0, i); }); } : null;
   hand.useGround({ coords: [-5000, -5000, 5000, -5000, 5000, 5000, -5000, 5000], rings: [0, 4, 0] } as any, road as any, null, W?.segs ?? null, P);
   const others = new Bodies();
   others.list = (c.parked ?? []).map((p, i) => ({ id: 8_000_000 + i, x: p.x, y: p.y, h: p.h, v: 0 }));
@@ -41,7 +41,7 @@ function run(c: Case) {
   hand.settle(a);
   const I = hand.input;
   I.gas = c.gas ?? 0; I.brake = c.brake ?? 0; I.steer = c.steer ?? 0; I.held = !!c.steer; I.keys = true;
-  const o = { maxGain: 0, maxDepth: 0, hits: 0, firstHit: 0, maxUp: 1, minUp: 1, speedAfter: 0, speed0: c.kmh / 3.6, nan: false, x: 0, y: 0, restHits: 0, rolledBack: false, minR8: 1 };
+  const o = { maxGain: 0, maxDepth: 0, hits: 0, firstHit: 0, maxUp: 1, minUp: 1, speedAfter: 0, speed0: c.kmh / 3.6, nan: false, x: 0, y: 0, restHits: 0, rolledBack: false, minR8: 1, knocks: 0 };
   let t = 0;
   for (; t < c.secs; t += DRIVE_STEP) {
     const e0 = energy(k);
@@ -49,6 +49,7 @@ function run(c: Case) {
     const e1 = energy(k);
     // (the engine may add its power; a contact never more)
     if ((hand as any).nc > 0) o.maxGain = Math.max(o.maxGain, e1 - e0 - 80000 * DRIVE_STEP);
+    o.knocks += hand.events.knocks.length / 8;
     if (hand.hit > 0.3) { o.hits++; if (!o.firstHit) o.firstHit = hand.hit; if (t > c.secs - 1) o.restHits++; }
     o.minR8 = Math.min(o.minR8, k.R[8]);
     // the body's deepest corner in a house
@@ -82,6 +83,11 @@ for (const kmh of [10, 30, 50, 80, 120]) {
 {
   const o = run({ name: '', x: 0, y: 0, h: 0, kmh: 40, secs: 1.5, posts: [[8, 0, 0.12]] });
   check('lamp post at 40 km/h', !o.nan && o.x < 8 && o.speedAfter < 3 && o.minR8 > 0.8, `stopped at x ${o.x.toFixed(2)} (post at 8), speed after ${(o.speedAfter * 3.6).toFixed(1)} km/h`);
+}
+// a bin (15 kg) and then a bollard (40 kg) in the way at 50 km/h: knocked over once each, the car hardly slowed
+{
+  const o = run({ name: '', x: 0, y: 0, h: 0, kmh: 50, secs: 1.5, posts: [[8, 0.3, 0.24, 0, 1.1, 15], [16, -0.2, 0.09, 0, 0.9, 40]] });
+  check('bin and bollard at 50 km/h', !o.nan && o.knocks === 2 && o.x > 18 && o.speedAfter > 0.85 * o.speed0 && o.minR8 > 0.8 && o.hits === 0, `knocked ${o.knocks}, kept ${(o.speedAfter * 3.6).toFixed(0)} of 50 km/h, hits ${o.hits}`);
 }
 // a parked car ahead at 50 km/h
 {

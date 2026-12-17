@@ -1,18 +1,23 @@
 // The city's posts for the car you drive (src/sim/drivePosts.ts), read from what the city draws: the street kit's two
 // batches (each copy's part is in its instance colour's red, src/render/models/streetKit.ts), or without the kit the
 // signal poles and the lamp posts' own meshes; and the trees' trunks (the map's trees and the avenue rows). The scene's
-// x, z are the ground's x, y and its y the height. What a car would knock over rather than stop on (bins, bollards,
-// signs) is left out: met as a solid it would stop the car dead, and drawn standing it cannot be knocked over yet.
+// x, z are the ground's x, y and its y the height. What a car knocks over rather than stops on (bins, bollards, signs)
+// has a mass, and each kit copy is kept by its post's id, so a knocked one can be flung (src/render/knockedProps.ts).
 import type * as THREE from 'three';
 import { PostGrid, type PostKind } from '../sim/drivePosts';
 import { TALL, KERB } from './models/streetKit';
 
-/** a part's stem or body at the height a car meets it (m), how tall it stands (m), and what it is: the parts a car stops
- *  on (a concrete panettone too); bins, bollards and signs are not among them */
-const PART: Record<string, [number, number, PostKind]> = {
-  tram_pole: [0.14, 8, 'tram pole'], lampione: [0.12, 6, 'lamp post'], signal: [0.09, 3, 'signal'], edicola: [0.95, 2.6, 'kiosk'],
-  panettone: [0.33, 0.5, 'panettone'],
+/** a part's stem or body at the height a car meets it (m), how tall it stands (m), what it is, and its mass for one a car
+ *  knocks over (kg; 0: it stops the car, a concrete panettone too) */
+const PART: Record<string, [number, number, PostKind, number]> = {
+  tram_pole: [0.14, 8, 'tram pole', 0], lampione: [0.12, 6, 'lamp post', 0], signal: [0.09, 3, 'signal', 0], edicola: [0.95, 2.6, 'kiosk', 0],
+  panettone: [0.33, 0.5, 'panettone', 0],
+  bollard: [0.09, 0.9, 'bollard', 40], bin: [0.24, 1.1, 'bin', 15],
+  sign_stop: [0.04, 2.5, 'sign', 12], sign_precedenza: [0.04, 2.5, 'sign', 12], sign_sosta: [0.04, 2.5, 'sign', 12], sign_pedoni: [0.04, 2.5, 'sign', 12], sign_trenta: [0.04, 2.5, 'sign', 12], sign_dritto: [0.04, 2.5, 'sign', 12],
 };
+
+/** a knockable post's copy: its mesh, its index there as built, and its stem's radius */
+export interface PostSource { mesh: THREE.InstancedMesh; index: number; r: number; h: number }
 
 export function drivePostsFrom(o: {
   tall?: THREE.InstancedMesh | null; kerb?: THREE.InstancedMesh | null;
@@ -23,7 +28,7 @@ export function drivePostsFrom(o: {
   /** every copy of a mesh as built, where a culler has taken its buffer over (it draws only those near) */
   built?: (mesh: THREE.InstancedMesh) => { mats: Float32Array; cols: Float32Array | null } | null;
 }) {
-  const grid = new PostGrid();
+  const grid = new PostGrid(), sources = new Map<number, PostSource>();
   const copies = (mesh: THREE.InstancedMesh) => {
     const b = o.built?.(mesh);
     return b ? { M: b.mats, C: b.cols, n: b.mats.length / 16 } : { M: mesh.instanceMatrix.array as Float32Array, C: (mesh.instanceColor?.array as Float32Array | undefined) ?? null, n: mesh.count };
@@ -34,7 +39,9 @@ export function drivePostsFrom(o: {
     if (!C) return false;
     for (let i = 0; i < n; i++) {
       const p = PART[names[Math.round(C[i * 3])]];
-      if (p) grid.add(M[i * 16 + 12], M[i * 16 + 14], p[0], M[i * 16 + 13], p[1], p[2]);
+      if (!p) continue;
+      const id = grid.add(M[i * 16 + 12], M[i * 16 + 14], p[0], M[i * 16 + 13], p[1], p[2], p[3]);
+      if (p[3] > 0 && id >= 0) sources.set(id, { mesh, index: i, r: p[0], h: p[1] });
     }
     return true;
   };
@@ -49,5 +56,5 @@ export function drivePostsFrom(o: {
   const T = o.trees;
   if (T) for (let i = 0; i + 3 < T.length; i += 4) grid.add(T[i], T[i + 1], 0.22 * T[i + 2], 0, 3 * T[i + 2], 'tree');
   for (const t of o.avenue ?? []) grid.add(t.x, t.z, 0.3 * t.scale, 0, 3 * t.scale, 'avenue tree');
-  return grid;
+  return { grid, sources };
 }

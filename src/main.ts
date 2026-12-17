@@ -391,6 +391,10 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
   let tramsTaken = false;
   PERF.farHide = { hero: heroFar, trams: tramFar };
   const tramView = new TramView(12);
+  // (the trams' places before each step of the simulation, kept by their view, which draws them between those and
+  // where the step leaves them, as the cars are drawn; the simulation itself is untouched)
+  const stepWorld = world.step.bind(world);
+  world.step = (dt?: number) => { tramView.keep(world.trams); stepWorld(dt); };
   tramView.view = view;
   tramView.load(new URL('models/tram.glb', document.baseURI).href).then(() => stage.scene.add(tramView.group)).catch((e) => console.warn('tram not loaded', e));
   // phones: fewer cars around, lighter levels of detail sooner
@@ -1047,7 +1051,7 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
 
   const sway = new Sway();
   function drawCars(alpha: number) {
-    tramView.update(world.trams);
+    tramView.update(world.trams, alpha);
     parked.update(stage.uniforms.uTime.value as number, rig.target.x, rig.target.z, stage.camera.position);
     const f = world.focus;
     const c = f.car;

@@ -725,6 +725,9 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
   const walls = (x: number, y: number, out: { d: number; nx: number; ny: number }) => {
     out.d = houses.wallDist(x, y, 1.2, 0.1, 1.6, wallOut); out.nx = wallOut.dx; out.ny = wallOut.dz;
   };
+  /** the houses' walls near the car you drive, each a segment with its normal out of the house: the body meets them
+   *  as solids, their corners included (src/sim/handling.ts) */
+  const wallSegs = (x: number, y: number, r: number, fn: (ax: number, ay: number, bx: number, by: number, nx: number, ny: number) => void) => houses.segmentsNear(x, y, r, 0.1, 1.6, fn);
   const DRIVE_KEYS = new Set(['w', 'a', 's', 'd', ' ', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright']);
   /** the sound of the car you drive and the tuning panel: loaded on entering Drive (?tune=1 for the panel) */
   let sound: import('./render/driveAudio').DriveAudio | null = null;
@@ -762,7 +765,7 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
     // into Drive, your car takes the network's over as it is going; out of it, the network's car takes yours back
     // where it is, at a speed it knows (no reverse, nothing past its top) and with its wheel within its own lock
     if (m === 'drive' && prev !== 'drive') {
-      world.manual.useGround(build.asphalt, world.surface, walls);
+      world.manual.useGround(build.asphalt, world.surface, walls, wallSegs);
       // (past the map's edge the car you drive goes on over the plain ground under the fog)
       if (world.manual.ground) world.manual.ground.beyond = build.meta.bounds.map((v) => v / 10) as [number, number, number, number];
       world.manual.take(world.hero, world.time);

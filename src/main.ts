@@ -497,7 +497,7 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
   let kitTall: THREE.InstancedMesh | null = null, kitKerb: THREE.InstancedMesh | null = null;
   if (kit) { const tall = (kitTall = kit.tall.build('kit-tall')), kerb = (kitKerb = kit.kerb.build('kit-kerb')); furniture.group.add(tall, kerb); culler.add(tall); culler.add(kerb, 0.55); }
   // the posts the car you drive meets as solids: the kit's posts, bollards and bins, and the trees' trunks
-  const { grid: drivePosts, sources: postSources } = drivePostsFrom({ tall: kitTall, kerb: kitKerb, poles: furniture.poles, lampPosts, trees: build.trees, avenue: avenueTreesAt, built: (m) => culler.all(m) });
+  const { grid: drivePosts, sources: postSources } = drivePostsFrom({ tall: kitTall, kerb: kitKerb, poles: furniture.poles, lampPosts, trees: build.trees, avenue: avenueTreesAt, built: (m) => culler.all(m), under: (x, y) => world.surface.isUnder(x, y) });
   // (the bins, bollards and signs it knocks over, flung and left lying: the world's, so drawn with the effects off too)
   const knocked = new KnockedProps(culler, postSources);
   mark('boot: posts for the car you drive', `${drivePosts.count}`);
@@ -2162,5 +2162,5 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
     };
     requestAnimationFrame(tick);
   });
-  (window as any).__milano = { draws, flat, flatLayers, cull: CULL, view, world, stage, rig, city, build, perf, setMode, ui, advance, hold, capture, shot, place, bench, census, ab, abDrive, trial, worstFrames, spreadOf, audit, avenueRows: avenue, hero, THREE_: THREE, VIEWS, ROAD, roadLayer, LOOKS, overhead, life, parked, modelTraffic, tramView, groundMap, furniture, lampPosts, culler, avenue, avenueStats, drivePlay, driveSound: () => sound, driveExtras, houses, drivePosts, driveFx: fx };
+  (window as any).__milano = { draws, flat, flatLayers, cull: CULL, view, world, stage, rig, city, build, perf, setMode, ui, advance, hold, capture, shot, place, bench, census, ab, abDrive, trial, worstFrames, spreadOf, audit, avenueRows: avenue, hero, THREE_: THREE, VIEWS, ROAD, roadLayer, LOOKS, overhead, life, parked, modelTraffic, tramView, groundMap, furniture, lampPosts, culler, avenue, avenueStats, drivePlay, driveSound: () => sound, driveExtras, houses, drivePosts, driveFx: fx, knocked };
 }

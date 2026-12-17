@@ -17,6 +17,9 @@ const PART: Record<string, [number, number, PostKind, number]> = {
 };
 
 /** a knockable post's copy: its mesh, its index there as built, and its stem's radius */
+/** how high what stands under a bridge's deck reaches, for the car you drive (m): well under any deck's soffit */
+const UNDER_DECK = 2.5;
+
 export interface PostSource { mesh: THREE.InstancedMesh; index: number; r: number; h: number }
 
 export function drivePostsFrom(o: {
@@ -27,8 +30,13 @@ export function drivePostsFrom(o: {
   avenue?: readonly { x: number; z: number; scale: number }[];
   /** every copy of a mesh as built, where a culler has taken its buffer over (it draws only those near) */
   built?: (mesh: THREE.InstancedMesh) => { mats: Float32Array; cols: Float32Array | null } | null;
+  /** is (x, y) under a bridge's deck? What stands there reaches no higher than UNDER_DECK, so a car up on the deck
+   *  passes over it (a tree's crown goes on through the deck, its trunk does not) */
+  under?: (x: number, y: number) => boolean;
 }) {
   const grid = new PostGrid(), sources = new Map<number, PostSource>();
+  const add = (x: number, y: number, r: number, z: number, h: number, kind: PostKind, mass = 0) =>
+    grid.add(x, y, r, z, o.under?.(x, y) ? Math.min(h, UNDER_DECK) : h, kind, mass);
   const copies = (mesh: THREE.InstancedMesh) => {
     const b = o.built?.(mesh);
     return b ? { M: b.mats, C: b.cols, n: b.mats.length / 16 } : { M: mesh.instanceMatrix.array as Float32Array, C: (mesh.instanceColor?.array as Float32Array | undefined) ?? null, n: mesh.count };
@@ -40,7 +48,7 @@ export function drivePostsFrom(o: {
     for (let i = 0; i < n; i++) {
       const p = PART[names[Math.round(C[i * 3])]];
       if (!p) continue;
-      const id = grid.add(M[i * 16 + 12], M[i * 16 + 14], p[0], M[i * 16 + 13], p[1], p[2], p[3]);
+      const id = add(M[i * 16 + 12], M[i * 16 + 14], p[0], M[i * 16 + 13], p[1], p[2], p[3]);
       if (p[3] > 0 && id >= 0) sources.set(id, { mesh, index: i, r: p[0], h: p[1] });
     }
     return true;
@@ -48,13 +56,13 @@ export function drivePostsFrom(o: {
   const tallDone = kit(o.tall, TALL);
   kit(o.kerb, KERB);
   if (!tallDone) {
-    for (const [x, z] of o.poles ?? []) grid.add(x, z, 0.09, 0, 3, 'signal');
+    for (const [x, z] of o.poles ?? []) add(x, z, 0.09, 0, 3, 'signal');
     const L = o.lampPosts;
-    if (L) { const { M, n } = copies(L); for (let i = 0; i < n; i++) grid.add(M[i * 16 + 12], M[i * 16 + 14], 0.12, M[i * 16 + 13], 6, 'lamp post'); }
+    if (L) { const { M, n } = copies(L); for (let i = 0; i < n; i++) add(M[i * 16 + 12], M[i * 16 + 14], 0.12, M[i * 16 + 13], 6, 'lamp post'); }
   }
   // (a card tree's trunk stands about 0.22 m round its middle at scale 1, an avenue plane's 0.3; both on the ground)
   const T = o.trees;
-  if (T) for (let i = 0; i + 3 < T.length; i += 4) grid.add(T[i], T[i + 1], 0.22 * T[i + 2], 0, 3 * T[i + 2], 'tree');
-  for (const t of o.avenue ?? []) grid.add(t.x, t.z, 0.3 * t.scale, 0, 3 * t.scale, 'avenue tree');
+  if (T) for (let i = 0; i + 3 < T.length; i += 4) add(T[i], T[i + 1], 0.22 * T[i + 2], 0, 3 * T[i + 2], 'tree');
+  for (const t of o.avenue ?? []) add(t.x, t.z, 0.3 * t.scale, 0, 3 * t.scale, 'avenue tree');
   return { grid, sources };
 }

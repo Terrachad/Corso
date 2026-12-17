@@ -1,0 +1,54 @@
+/* The loader: paper, the plan of the city drawn as the map is read, the word and the kerb line.
+   It is painted by the page's first script (src/loadEarly.ts), before the app's own styles arrive, so it
+   carries everything it needs. */
+html, body { margin: 0; height: 100%; overflow: hidden; }
+
+.v-next .c-loader {
+  position: fixed; inset: 0; z-index: 60; box-sizing: border-box; padding: var(--c-edge);
+  background: var(--c-paper); color: var(--c-ink);
+  display: grid; grid-template-rows: auto 1fr auto auto;
+  transition: background-color var(--t-dive) var(--curve-dive), visibility 0s var(--t-dive);
+}
+.v-next .c-loader-plan {
+  position: absolute; inset: 0; overflow: hidden; pointer-events: none; opacity: 0.11;
+  transition: transform var(--t-dive) var(--curve-dive), opacity var(--t-dive) var(--curve-dive);
+}
+.v-next .c-loader-plan canvas { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+.v-next .c-loader-plan.in { animation: c-plan-in 900ms var(--curve-arrive) both; }
+.v-next .c-loader > p, .v-next .c-loader > .c-loader-word { position: relative; z-index: 1; }
+.v-next .c-loader-place { margin: 0; font: 500 var(--s-label)/1.3 var(--f-sans); color: var(--c-ink); }
+.v-next .c-loader-place span { margin-left: 14px; font-weight: 400; color: var(--c-ink-3); }
+.v-next .c-loader-word {
+  grid-row: 3; overflow: hidden; margin-left: -0.035em; padding: 0.1em 0.06em 0.045em 0;
+  font: italic 400 var(--s-poster)/0.74 var(--f-serif); letter-spacing: -0.035em;
+}
+.v-next .c-loader-word span { display: inline-block; animation: c-rise var(--t-rise) var(--curve-rise) both 120ms; }
+.v-next .c-kerb { position: absolute; z-index: 1; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.v-next .c-kerb path { fill: none; stroke: var(--c-ink); stroke-width: var(--c-kerb); }
+.v-next .c-kerb-bed { opacity: 0.2; }
+.v-next .c-kerb-line { stroke-dasharray: 1; stroke-dashoffset: 1; }
+.v-next .c-kerb-car { fill: var(--c-signal); }
+.v-next .c-kerb-goal { fill: none; stroke: var(--c-ink); stroke-width: var(--c-kerb); opacity: 0; transition: opacity var(--t-open) var(--curve-open); }
+.v-next .c-kerb-goal.on { opacity: 0.55; }
+.v-next .c-loader-meta {
+  grid-row: 4; margin: 18px 0 0; display: flex; align-items: baseline; gap: 18px;
+  font: 400 var(--s-text)/1.3 var(--f-sans); color: var(--c-ink-2);
+}
+.v-next .c-loader-pct { color: var(--c-ink-3); font-variant-numeric: tabular-nums; }
+.v-next .c-loader-pct b { font-weight: 400; }
+.v-next .c-loader.failed .c-kerb-car { display: none; }
+.v-next .c-loader.failed .c-loader-meta { color: var(--c-ink); font-weight: 500; }
+
+/* the dive: the paper clears to the street, the plan opens round the car's spot as the camera stands there */
+.v-next .c-loader.done { background-color: rgba(239, 232, 218, 0); visibility: hidden; pointer-events: none; }
+.v-next .c-loader.done .c-loader-plan { transform: scale(9); opacity: 0; }
+.v-next .c-loader.done > p,
+.v-next .c-loader.done > .c-loader-word,
+.v-next .c-loader.done .c-kerb { opacity: 0; transition: opacity calc(var(--t-dive) / 2) var(--curve-fade); }
+
+@keyframes c-rise { from { transform: translateY(104%); } }
+@keyframes c-plan-in { from { opacity: 0; } }
+
+@media (max-width: 760px) {
+  .v-next .c-loader-plan { opacity: 0.13; }
+}

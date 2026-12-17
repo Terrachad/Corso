@@ -1,0 +1,90 @@
+/* Corso's one token set: colour, type, space and motion. Every rule of the interface reads these
+   (design/BRAND.md). Loaded by the loader's first paint (src/ui/loader.ts) and by the interface (next.css). */
+
+@font-face {
+  font-family: 'Bodoni Moda Var';
+  font-style: normal;
+  font-weight: 400 900;
+  font-display: swap;
+  src: url('./fonts/bodoni-moda-latin-opsz-normal.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Bodoni Moda Var';
+  font-style: italic;
+  font-weight: 400 900;
+  font-display: swap;
+  src: url('./fonts/bodoni-moda-latin-opsz-italic.woff2') format('woff2');
+}
+
+.v-next {
+  /* paper and ink: the loader, the sheets, the menu */
+  --c-paper: #efe8da;
+  --c-paper-2: #e4dccb;
+  --c-ink: #1a1510;
+  --c-ink-2: #4a4136;
+  --c-ink-3: #6b6052;
+  --c-rule: rgba(26, 21, 16, 0.18);
+  /* film: type and lines on the picture */
+  --c-film: #fbf4e6;
+  --c-film-2: #e0d6c3;
+  --c-film-rule: rgba(251, 244, 230, 0.34);
+  --c-shade: 22, 15, 9;
+  --c-subtitle: 0 0 1px rgba(var(--c-shade), 0.95), 0 1px 3px rgba(var(--c-shade), 0.8), 0 0 16px rgba(var(--c-shade), 0.55);
+  /* the one accent, with one job: the network at work */
+  --c-signal: #ff5b14;
+
+  --f-serif: 'Bodoni Moda Var', 'Bodoni Moda', 'Didot', serif;
+  --f-sans: 'Schibsted Grotesk', 'Helvetica Neue', Arial, sans-serif;
+  --s-label: 12px;
+  --s-text: 14px;
+  --s-text-l: 16px;
+  --s-title-s: 24px;
+  --s-title: 32px;
+  --s-display: 56px;
+  --s-figure: clamp(84px, 7.4vw, 148px);
+  --s-poster: clamp(112px, 23vw, 440px);
+
+  --c-edge: clamp(18px, 2.2vw, 40px);
+  --c-kerb: 1.5px;
+  --c-hit: 40px;
+
+  /* motion: every move has a name, a duration and a curve */
+  --t-rise: 1300ms;
+  --curve-rise: cubic-bezier(0.2, 0.9, 0.1, 1);
+  --t-dive: 1200ms;
+  --curve-dive: cubic-bezier(0.62, 0, 0.3, 1);
+  --t-settle: 900ms;
+  --curve-settle: cubic-bezier(0.5, 0, 0.12, 1);
+  --t-wait: 380ms;
+  --t-step: 70ms;
+  --t-arrive: 720ms;
+  --d-arrive: 16px;
+  --curve-arrive: cubic-bezier(0.16, 0.84, 0.24, 1);
+  --t-ink: 520ms;
+  --curve-ink: cubic-bezier(0.3, 0.7, 0.1, 1);
+  --t-wheel: 420ms;
+  --t-touch: 180ms;
+  --curve-touch: cubic-bezier(0.3, 0, 0.2, 1);
+  --t-open: 460ms;
+  --curve-open: cubic-bezier(0.22, 0.8, 0.16, 1);
+  --t-sheet: 640ms;
+  --t-caption: 560ms;
+  --t-trip: 300ms;
+  --t-fade: 200ms;
+  --curve-fade: cubic-bezier(0.4, 0, 0.6, 1);
+
+  background: var(--c-paper);
+  color: var(--c-film);
+  font: 400 var(--s-text)/1.45 var(--f-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* a phone turned on its side: the word (loader and title alike) is held to the short height */
+@media (max-height: 500px) and (orientation: landscape) {
+  .v-next { --s-poster: min(23vw, 40vh); }
+}
+
+/* ?fx=0: every decorative move off, so each function can be shown to work without one */
+.v-next.fx-off *,
+.v-next.fx-off *::before,
+.v-next.fx-off *::after { animation-duration: 0s !important; animation-delay: 0s !important; transition-duration: 0s !important; transition-delay: 0s !important; }

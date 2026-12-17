@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { uploadInstances } from './instanceUpload';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import type { Trams } from '../sim/trams';
+import { TRAM_MODULES, type Tram, type Trams } from '../sim/trams';
 import type { View } from './cull';
 import { NEXT } from '../flags';
 
@@ -32,6 +32,18 @@ function milanLivery(m: THREE.Material) {
   };
   m.customProgramCacheKey = () => 'tram-livery-v1';
 }
+
+const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
+/** from heading a to heading b the short way round, a share t of the way */
+const lerpAngle = (a: number, b: number, t: number) => {
+  let d = b - a;
+  while (d > Math.PI) d -= 2 * Math.PI;
+  while (d < -Math.PI) d += 2 * Math.PI;
+  return a + d * t;
+};
+/** a module that moved further than this in one step (m), or turned further (radians), was put there, not driven
+ *  there: a tram that appeared, or turned round where it stood. It is drawn where it is, not swept across */
+const JUMP = 6, TURN = 1.2;
 
 export class TramView {
   readonly group = new THREE.Group();
@@ -73,9 +85,33 @@ export class TramView {
   /** (?v=next) what is in sight: a tram out of sight, its shadow too, is not drawn */
   view: View | null = null;
 
-  update(trams: Trams | null) {
+  /** where each tram's modules stood before the simulation's last step (x, y, heading per module): kept by `keep` */
+  private before = new Map<Tram, Float64Array>();
+  /** the poses drawn last frame, by tram (its front body's id): per module x, z (the map's y), heading */
+  readonly drawn: { id: number; mods: number[][] }[] = [];
+
+  /** Called before each step of the simulation: where each tram's modules stand now, to draw them from. The view keeps
+   *  its own copy; the simulation's trams are only read. */
+  keep(trams: Trams | null) {
+    if (!trams) { this.before.clear(); return; }
+    for (const t of trams.trams) {
+      if (!t.active) { this.before.delete(t); continue; }
+      let b = this.before.get(t);
+      if (!b) this.before.set(t, (b = new Float64Array(TRAM_MODULES.length * 3)));
+      t.modules.forEach((p, i) => { b![i * 3] = p.x; b![i * 3 + 1] = p.y; b![i * 3 + 2] = p.h; });
+    }
+  }
+
+  /**
+   * Draws the trams. `alpha`: how far the frame lies between the simulation's last two steps (0 the one before, 1 the
+   * last), as the cars are drawn: each module between where it stood before the step (`keep`) and where the step left
+   * it, its heading the short way round. Drawn as the last step left them, the trams moved in steps of a thirtieth of a
+   * second, five or six frames each on a 165 Hz screen: they juddered (the owner's frame of 2026-12-17).
+   */
+  update(trams: Trams | null, alpha = 1) {
     if (!this.modules.length) return;
     let n = 0;
+    const a = Math.max(0, Math.min(1, alpha));
     if (trams) for (const t of trams.trams) {
       if (!t.active || n >= this.capacity) continue;
       if (this.view) {
@@ -83,13 +119,21 @@ export class TramView {
         const c = t.modules[2] ?? t.modules[0];
         if (c && !this.view.sees(c.x, c.y, 19, 3.7) && !this.view.shadowSeen(c.x, c.y, 19, 3.7)) continue;
       }
+      // (from where it stood before the step, unless it was put where it is)
+      let b = this.before.get(t) ?? null;
+      if (b && (Math.hypot(t.modules[0].x - b[0], t.modules[0].y - b[1]) > JUMP || Math.abs(lerpAngle(b[2], t.modules[0].h, 1) - b[2]) > TURN)) b = null;
+      const d = this.drawn[n] ?? (this.drawn[n] = { id: 0, mods: TRAM_MODULES.map(() => [0, 0, 0, 0]) });
+      d.id = t.bodies[0].id;
       t.modules.forEach((pose, i) => {
-        this.q.setFromAxisAngle(this.up, -pose.h);
-        this.m.compose(this.p.set(pose.x, 0, pose.y), this.q, this.one);
+        const x = b ? lerp(b[i * 3], pose.x, a) : pose.x, y = b ? lerp(b[i * 3 + 1], pose.y, a) : pose.y, h = b ? lerpAngle(b[i * 3 + 2], pose.h, a) : pose.h;
+        this.q.setFromAxisAngle(this.up, -h);
+        this.m.compose(this.p.set(x, 0, y), this.q, this.one);
         for (const part of this.modules[i]) part.mesh.setMatrixAt(n, this.tmp.multiplyMatrices(this.m, part.local));
+        const o = d.mods[i]; o[0] = x; o[1] = y; o[2] = 0; o[3] = h;
       });
       n++;
     }
+    this.drawn.length = n;
     for (const parts of this.modules) for (const part of parts) { part.mesh.count = n; uploadInstances(part.mesh, n, false); }
   }
 }

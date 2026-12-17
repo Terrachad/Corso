@@ -7,6 +7,7 @@ import { N8AOPostPass } from 'n8ao';
 import { GpuTimer } from './gpuTimer';
 import { FrameStats } from './frameStats';
 import { EdgeFadeEffect } from './edgeFade';
+import { edgeFogColour } from './edgeFog';
 import { GradeEffect, LOOKS, sunVector, type Look } from './looks';
 import { NEXT } from '../flags';
 import { skyMaterial, AirEffect, streetProbe } from './sky';
@@ -110,6 +111,7 @@ export class Stage {
   private tone: ToneMappingEffect;
   private edge: EdgeFadeEffect | null = null;
   private edgePass: EffectPass | null = null;
+  private fogNow = new THREE.Color();
   private dprCap: number;
   private dpr: number;
   private frameAvg = 12;
@@ -466,8 +468,10 @@ export class Stage {
     this.hemi.groundColor.setHex(L.ground).lerp(NIGHT_GROUND, t);
     const hazeNow = new THREE.Color(L.haze).lerp(NIGHT_HAZE, t);
     (this.scene.fog as THREE.Fog | null)?.color.copy(hazeNow);
-    if (this.edge) this.edge.haze = hazeNow;
     if (this.air) { this.air.uniforms.get('uPanoMix')!.value = this.pano ? d : 0; this.air.uniforms.get('uGlow')!.value = (L.sunGlow ?? 0) * d; (this.air.uniforms.get('uHaze')!.value as THREE.Color).setRGB(...L.horizon, THREE.LinearSRGBColorSpace).multiplyScalar(1.5).lerp(this.far?.mesh ? NIGHT_AIR : NIGHT_HAZE, t); this.air.setLamps(LAMP_FIELD.texture, LAMP_FIELD.box, this.lampNow.copy(LAMP_LIGHT).multiplyScalar((this.pano ? N.lamp : LAMP_GAIN) * t)); }
+    // (the fog bank where the map ends: golden by day at the brightness of the look's own haze, dark amber at night)
+    if (this.edge) this.edge.light(edgeFogColour(this.fogNow, hazeNow, t), this.sunDir);
+    if (this.air) this.air.edgeFogLight(edgeFogColour(this.fogNow, this.air.uniforms.get('uHaze')!.value as THREE.Color, t), this.sunDir);
     this.bloom.intensity = this.bloomAllowed ? Math.max(t, L.name === 'Ora blu' ? 0.6 : 0, L.glare ?? 0) * 1.4 : 0;
     this.ao.configuration.intensity = L.aoIntensity * d + 1.2 * t;
     this.grade.set(L.grade, t, this.next);
@@ -511,8 +515,10 @@ export class Stage {
   /** Dissolve the world where the mapped area ends (bounds in metres: minX, minZ, maxX, maxZ). */
   setMapBounds(b: [number, number, number, number]) {
     if (this.edgePass || this.far) return;
+    // (the warm fog bank that hides where the map ends: ./edgeFog.ts, in the air pass or a pass of its own)
+    this.air?.setEdgeFog(b);
     if (this.pano && this.air) {
-      // (the redesign: the city goes on past the map instead of sinking into a bank of cloud)
+      // (the redesign: the far city goes on past the map, the fog bank between)
       this.far = new FarCity(this.scene, b, this.sunDir, () => {
         this.skyU.uGroundAir.value = 1;
         this.air!.setFar(atmosphereOf(this.lookName, this.look).high);
@@ -521,8 +527,10 @@ export class Stage {
       });
       return;
     }
+    // (the redesign without the far city: the air pass already holds the bank)
+    if (this.air) return;
     this.edge = new EdgeFadeEffect(this.camera, b);
-    this.edge.setLayers(this.quality >= 2 ? 3 : 1);
+    this.edge.light(edgeFogColour(this.fogNow, new THREE.Color(this.look.haze).lerp(NIGHT_HAZE, this.uniforms.uNight.value as number), this.uniforms.uNight.value as number), this.sunDir);
     this.edgePass = new EffectPass(this.camera, this.edge);
     // right after ambient occlusion, before tone mapping
     this.composer.addPass(this.edgePass, 2);
@@ -685,7 +693,6 @@ export class Stage {
     this.ao.enabled = q >= 3;
     this.ao.configuration.halfRes = q === 3;
     this.grain.blendMode.opacity.value = q >= 2 ? 0.035 : 0;
-    this.edge?.setLayers(q >= 2 ? 3 : 1);
     this.bloomAllowed = q >= 1;
     this.setNight(this.uniforms.uNight.value as number);
   }

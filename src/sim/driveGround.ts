@@ -16,6 +16,9 @@ export class DriveGround implements Ground {
   private x0 = 0; private y0 = 0; private gw = 0; private gh = 0;
   /** the road's own height under the car (a deck, a ramp): set by the world each frame */
   base = 0;
+  /** the map's edges (min x, min y, max x, max y; null: none): past them lies plain ground at the road's height, with the
+   *  pavement's last kerb eased down to it over a few metres */
+  beyond: [number, number, number, number] | null = null;
   /** no kerbs (in a tunnel, on a deck): the ground is the road's height everywhere */
   flat = false;
 
@@ -97,6 +100,11 @@ export class DriveGround implements Ground {
   wheel(x: number, y: number, fx: number, fy: number, r: number, w: number, out: { h: number; nx: number; ny: number }) {
     out.nx = 0; out.ny = 0;
     if (this.flat) { out.h = this.base; return; }
+    const B = this.beyond;
+    if (B) {
+      const e = Math.max(B[0] - x, x - B[2], B[1] - y, y - B[3]);
+      if (e > 0) { out.h = this.base + (this.road(x, y) ? 0 : KERB_H * Math.max(0, 1 - e / 6)); return; }
+    }
     const k = this.k;
     if (!this.nearest(x, y, r + w, k)) {
       // no kerb in reach: on the roadway, or deep in a pavement (or a square: the same stone)

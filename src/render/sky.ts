@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { Effect, EffectAttribute } from 'postprocessing';
 import { LAMP_FIELD } from './world/lampField';
+import { EDGE_FOG, edgeFogUniforms } from './edgeFog';
 
 // The sky and the air of the redesign (?v=next).
 //  - skyMaterial: a clear late-afternoon sky. Deep zenith, a pale horizon that warms toward the sun, the sun's
@@ -120,6 +121,7 @@ uniform vec4 uHeroCol;     // their colour times their strength now (0 by day or
 uniform vec3 uSunUv;       // where the sun stands on the screen (uv) and how far it is in front of the camera (0: behind)
 uniform vec3 uRays;        // rays from the sun past what stands before it: strength, the screen's height a ray is followed for, the screen's width over its height
 ${FAR_AIR}
+${EDGE_FOG}
 /** the followed car's low beams at P: wide forward, cut off just above the lamps' height, brightest just under the cut */
 float heroBeam(vec3 P) {
   vec2 f = uHero.zw, sd = vec2(-f.y, f.x);
@@ -140,8 +142,15 @@ float heroBeam(vec3 P) {
 float viewDistOf(float d) { vec4 v = uInvProj * vec4(0.0, 0.0, d * 2.0 - 1.0, 1.0); return -v.z / v.w; }
 
 void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth, out vec4 outputColor) {
-  // (only the sky itself, drawn at the far plane: the plain 30 km off is a few millionths short of it)
-  if (depth >= 0.9999999) { outputColor = inputColor; return; }
+  // (only the sky itself, drawn at the far plane: the plain 30 km off is a few millionths short of it. Where the
+  // map ends the fog bank stands against it: ./edgeFog.ts)
+  if (depth >= 0.9999999) {
+    vec4 sv = uInvProj * vec4(uv * 2.0 - 1.0, 1.0, 1.0); sv /= sv.w;
+    vec3 sd = normalize((uCamWorld * vec4(sv.xyz, 1.0)).xyz - uCamPos);
+    vec2 sf = edgeFog(uCamPos, sd, 1e9, fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))));
+    outputColor = vec4(mix(inputColor.rgb, edgeFogColour(sd, sf.y), sf.x), inputColor.a);
+    return;
+  }
   vec4 ndc = vec4(uv * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
   vec4 view = uInvProj * ndc;
   view /= view.w;
@@ -288,7 +297,9 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth,
       outc += uSunAir * (uRays.x * (open / 16.0) * fall * (1.0 - exp(-dist / 70.0)));
     }
   }
-  outputColor = vec4(outc + lampAir, inputColor.a);
+  // where the map ends, the warm fog bank (./edgeFog.ts) over all of it
+  vec2 ef = edgeFog(uCamPos, dir, dist, fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))));
+  outputColor = vec4(mix(outc + lampAir, edgeFogColour(dir, ef.y), ef.x), inputColor.a);
 }`;
 
 export class AirEffect extends Effect {
@@ -312,6 +323,8 @@ export class AirEffect extends Effect {
         ['uMist', new THREE.Uniform(new THREE.Vector2(0, 1 / 30))], ['uSunAir', new THREE.Uniform(new THREE.Color(0, 0, 0))], ['uDust', new THREE.Uniform(0.003)],
         ['uLamps', new THREE.Uniform(null)], ['uLampBox', new THREE.Uniform(new THREE.Vector4(0, 0, 1, 1))], ['uLampCol', new THREE.Uniform(new THREE.Color(0, 0, 0))],
         ['uLampK', new THREE.Uniform(new THREE.Vector2(0, 0))], ['uHero', new THREE.Uniform(new THREE.Vector4(0, 0, 1, 0))], ['uHeroCol', new THREE.Uniform(new THREE.Vector4(0, 0, 0, 0))], ['uSunUv', new THREE.Uniform(new THREE.Vector3())], ['uRays', new THREE.Uniform(new THREE.Vector3(0, 0.45, 1))],
+        // (no bank until the map's edges are given: setEdgeFog)
+        ...edgeFogUniforms([-1e7, -1e7, 1e7, 1e7]),
         ['uShafts', new THREE.Uniform(0)], ['uBeam', new THREE.Uniform(0.8)], ['uReach', new THREE.Uniform(130)], ['uVeil', new THREE.Uniform(new THREE.Vector2(0, 1))], ['uShadow', new THREE.Uniform(null)], ['uShadowM', new THREE.Uniform(new THREE.Matrix4())],
       ]),
     });
@@ -364,6 +377,10 @@ export class AirEffect extends Effect {
   setHeadlamps(c: THREE.Color, haze: number) { this.heroCol.set(c.r, c.g, c.b, haze); }
   /** the lamps' light on its own on the darkest ground, and the share of it the street's haze gives back a metre */
   setLampAir(floor: number, haze: number) { (this.uniforms.get('uLampK')!.value as THREE.Vector2).set(floor, haze); }
+  /** where the map ends (min x, min z, max x, max z, m): the warm fog bank there (./edgeFog.ts) */
+  setEdgeFog(bounds: [number, number, number, number]) { (this.uniforms.get('uFogBox')!.value as THREE.Vector4).set(...bounds); }
+  /** the bank's colour now (linear) and the way to the sun */
+  edgeFogLight(c: THREE.Color, sun: THREE.Vector3) { (this.uniforms.get('uFogCol')!.value as THREE.Color).copy(c); (this.uniforms.get('uFogSun')!.value as THREE.Vector3).copy(sun); }
   /** the far city is drawn: the air above the haze counts (extinction per metre), and deep air is the horizon's colour */
   setFar(high: number) { this.uniforms.get('uHigh')!.value = high; this.uniforms.get('uFarAir')!.value = 1; }
   set(sunDir: THREE.Vector3, haze: THREE.Color, sun: THREE.Color, density: number, glow: number) {

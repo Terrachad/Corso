@@ -748,33 +748,71 @@ function buildGround(f: CityFile) {
     quad(...offset(ax, az, bx, bz, off + (off > 0 ? -0.03 : 0.03)), 0.045, G.groove, 0.05);
     quad(...offset(ax, az, bx, bz, off + (off > 0 ? 0.025 : -0.025)), 0.06, G.steel, 0.05);
   });
-  // granite wheel strips (trottatoie) along porphyry streets without trams: two per lane, under the wheels
+  // granite wheel strips (trottatoie) along porphyry streets without trams: two per lane, under the wheels. Only
+  // along a real stone street, in runs of 45 m and more with setts under every metre: never stubs on a paved table
+  // or a square's paving crossing an asphalt street (there the road layer carries the lane lines over), and they
+  // stop short of real junctions
   if (settRoad.rings.length) {
     const sett = new Surface(settRoad);
+    const TC = new Set<number>();
+    const tk = (x: number, z: number) => (Math.floor(x / 9) + 4000) * 8000 + Math.floor(z / 9) + 4000;
+    for (const pts of tramLines) for (let k = 0; k + 1 < pts.length; k += 2) TC.add(tk(pts[k], pts[k + 1]));
     const tramNear = (x: number, z: number) => {
-      for (const pts of tramLines) for (let k = 0; k + 1 < pts.length; k += 2) if (Math.abs(pts[k] - x) < 9 && Math.abs(pts[k + 1] - z) < 9) return true;
+      for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) if (TC.has(tk(x + i * 9, z + j * 9))) return true;
       return false;
     };
+    const RUN = 45, STEP = 1;
     SURF = 8;
     for (const r of roads) {
       if (r.cls > 5) continue;
       const lanes: number[] = r.flags & 3 ? [0] : [-r.w / 4, r.w / 4];
+      // (the street's pieces, and how far along the street each starts)
+      const P: { ax: number; az: number; ux: number; uz: number; l: number; at: number }[] = [];
+      let at = 0;
       for (let k = 0; k + 1 < r.ids.length; k++) {
         const a = r.ids[k], b = r.ids[k + 1];
-        const ax = N[a * 2] / 10, az = N[a * 2 + 1] / 10, bx = N[b * 2] / 10, bz = N[b * 2 + 1] / 10;
-        const l = Math.hypot(bx - ax, bz - az);
-        if (l < 6) continue;
-        const ux = (bx - ax) / l, uz = (bz - az) / l, px = -uz, pz = ux;
-        const mx = (ax + bx) / 2, mz = (az + bz) / 2;
-        if (!sett.isRoad(mx, mz) || tramNear(mx, mz)) continue;
-        for (const lane of lanes) for (const wheel of [-0.78, 0.78]) {
-          const o = lane + wheel;
-          // continuous along the street; it stops short only of real junctions (and stays on the setts)
-          const s0 = degree[a] >= 3 ? Math.min(9, l * 0.4) : 0, s1 = degree[b] >= 3 ? l - Math.min(9, l * 0.4) : l;
-          if (s1 - s0 < 2) continue;
-          const x0 = ax + ux * s0 + px * o, z0 = az + uz * s0 + pz * o, x1 = ax + ux * s1 + px * o, z1 = az + uz * s1 + pz * o;
-          if (!sett.isRoad(x0, z0) || !sett.isRoad(x1, z1) || !sett.isRoad((x0 + x1) / 2, (z0 + z1) / 2)) continue;
-          quad(x0, z0, x1, z1, 0.55, G.trott, s0 === 0 || s1 === l ? 0.3 : 0);
+        const ax = N[a * 2] / 10, az = N[a * 2 + 1] / 10, bx = N[b * 2] / 10, bz = N[b * 2 + 1] / 10, l = Math.hypot(bx - ax, bz - az);
+        if (l < 0.05) continue;
+        P.push({ ax, az, ux: (bx - ax) / l, uz: (bz - az) / l, l, at });
+        at += l;
+      }
+      if (at < RUN) continue;
+      // (the junctions along it: 9 m clear of each)
+      const jn: number[] = [];
+      {
+        let d = 0;
+        for (let k = 0; k < r.ids.length; k++) {
+          if (k > 0) d += Math.hypot(N[r.ids[k] * 2] - N[r.ids[k - 1] * 2], N[r.ids[k] * 2 + 1] - N[r.ids[k - 1] * 2 + 1]) / 10;
+          if (degree[r.ids[k]] >= 3) jn.push(d);
+        }
+      }
+      for (const lane of lanes) for (const wheel of [-0.78, 0.78]) {
+        const o = lane + wheel;
+        // samples along: piece, distance into it, on setts
+        const S: { p: number; s: number; ok: boolean }[] = [];
+        for (let p = 0; p < P.length; p++) {
+          const q = P[p], n = Math.max(1, Math.round(q.l / STEP));
+          for (let i = p === 0 ? 0 : 1; i <= n; i++) {
+            const s0 = (q.l * i) / n, x = q.ax + q.ux * s0 - q.uz * o, z = q.az + q.uz * s0 + q.ux * o;
+            const ok = sett.isRoad(x, z) && !tramNear(q.ax + q.ux * s0, q.az + q.uz * s0) && !jn.some((d) => Math.abs(d - (q.at + s0)) < 9);
+            S.push({ p, s: s0, ok });
+          }
+        }
+        for (let i = 0; i < S.length; ) {
+          if (!S[i].ok) { i++; continue; }
+          let e = i;
+          while (e + 1 < S.length && S[e + 1].ok) e++;
+          const len = P[S[e].p].at + S[e].s - (P[S[i].p].at + S[i].s);
+          if (len >= RUN) {
+            // one quad a piece of the street, run end to run end
+            for (let p = S[i].p; p <= S[e].p; p++) {
+              const q = P[p], s0 = p === S[i].p ? S[i].s : 0, s1 = p === S[e].p ? S[e].s : q.l;
+              if (s1 - s0 < 0.05) continue;
+              const x0 = q.ax + q.ux * s0 - q.uz * o, z0 = q.az + q.uz * s0 + q.ux * o, x1 = q.ax + q.ux * s1 - q.uz * o, z1 = q.az + q.uz * s1 + q.ux * o;
+              quad(x0, z0, x1, z1, 0.55, G.trott, p === S[i].p && p === S[e].p ? 0 : 0.3);
+            }
+          }
+          i = e + 1;
         }
       }
     }

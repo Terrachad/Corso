@@ -4,7 +4,7 @@
 // whatever they have said meanwhile.
 import BuildWorker from './city/build.worker?worker';
 import type { BuildShare, WorkerMsg } from './city/build.worker';
-import { NEXT } from './flags';
+import { NEXT, lookSwitch } from './flags';
 import { CULL } from './render/cullFlags';
 import { mark } from './loadMarks';
 
@@ -14,8 +14,8 @@ const params = new URLSearchParams(location.search);
 export interface BuildCrewMember { worker: Worker; only?: BuildShare; take(f: (e: MessageEvent<WorkerMsg>) => void): void }
 
 /**
- * Starts the city's build: one worker, or (`split`, the redesign only) three side by side, each its share: the house
- * blocks and trees (it stays, to stream relief), the ground and what is painted on it, the pavements and kerbs.
+ * Starts the city's build: one worker, or (`split`, the redesign only) four side by side, each its share: the house
+ * blocks (it stays, to stream relief), the ground and what is painted on it, the pavements and kerbs, the trees.
  */
 export function startBuild(next: boolean, split: boolean): BuildCrewMember[] {
   const request = {
@@ -24,6 +24,8 @@ export function startBuild(next: boolean, split: boolean): BuildCrewMember[] {
     tile: CULL.cellSize,
     // (?world=...: the world lead's switches for the kerbs and pavements, read by the worker: src/city/pavement.ts)
     world: (params.get('world') ?? '').split(','),
+    // (the look work, ?lw=roofs: roofs that meet in ridges, hips and gables, src/city/roofs.ts)
+    roofs: lookSwitch('roofs'),
   };
   const one = (only?: BuildShare): BuildCrewMember => {
     const worker = new BuildWorker();
@@ -35,7 +37,7 @@ export function startBuild(next: boolean, split: boolean): BuildCrewMember[] {
     worker.postMessage(only ? { ...request, only } : request);
     return { worker, only, take(f) { to = f; for (const e of held.splice(0)) f(e); } };
   };
-  return split && next ? (['buildings', 'ground', 'pavement'] as const).map(one) : [one()];
+  return split && next ? (['buildings', 'ground', 'pavement', 'trees'] as const).map(one) : [one()];
 }
 
 /** a phone, as the stage tells it (src/render/stage.ts): its lite tier builds the classic city */
@@ -46,8 +48,8 @@ const phone = matchMedia('(pointer: coarse)').matches && Math.min(screen.width, 
  */
 export const early = (() => {
   const next = NEXT && !phone && params.get('lite') !== '1';
-  // (the build shared between three workers; ?split=0: one worker builds it all)
+  // (the build shared between four workers; ?split=0: one worker builds it all)
   const split = params.get('split') !== '0';
-  mark('build started early', next ? (split ? 'three workers' : 'one worker') : 'classic');
+  mark('build started early', next ? (split ? 'four workers' : 'one worker') : 'classic');
   return { next, split, crew: startBuild(next, split) };
 })();

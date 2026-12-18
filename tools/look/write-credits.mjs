@@ -21,7 +21,7 @@ const built = fs.existsSync(look) ? fs.readdirSync(look).map((f) => ({ file: f, 
 
 const L = [];
 L.push('# Texture credits', '');
-L.push('Every file here is a photographed, tiling material set or a decal under CC0 1.0 (public domain dedication):');
+L.push('Every file here, the sheets of greater Milan apart (their own section below), is a photographed, tiling material set or a decal under CC0 1.0 (public domain dedication):');
 L.push('[Poly Haven](https://polyhaven.com/license) and [ambientCG](https://docs.ambientcg.com/license/). No credit is');
 L.push('required; the sources are listed so each file can be traced. None is a scan of a building or a landmark.');
 L.push('This file is written by `tools/look/write-credits.mjs`.', '');
@@ -42,6 +42,12 @@ L.push('', '## Built files (`public/textures/look/`)', '');
 L.push('Made by `tools/look/build-textures.mjs` from the sets above; `look.json` names the set behind each layer.', '');
 L.push('| File | MB |', '|---|---|');
 for (const r of built) L.push(`| ${r.file} | ${mb(r.bytes)} |`);
+L.push('', '## Greater Milan past the map (`public/textures/v2/outskirts/`)', '');
+L.push('Not photographs: three sheets painted by `tools/world/bake-outskirts.py` from OpenStreetMap vector data (buildings, streets, land use, water, railways for 12 km each way from the centre), fetched 2026-12-18 by `tools/world/fetch-outskirts.mjs`. (c) OpenStreetMap contributors, Open Database License 1.0; the sheets are a Produced Work and the app credits the source on screen. Details in `licenses/OpenStreetMap-outskirts.txt`.', '');
+L.push('| File | What |', '|---|---|');
+L.push('| milano-near.webp | 4096 x 4096, 5,120 m each way: roofs, streets, avenue trees, parks, water, railways |');
+L.push('| milano-near-height.png | 2048 x 2048, the same square: heights for the painted shadows |');
+L.push('| milano-far.webp | 2048 x 2048, 12,288 m each way: land use, main roads, railways, water, a fleck for every building |');
 L.push('', '## Tools downloaded (not shipped, kept outside the repository)', '');
 L.push('| Tool | Source | Licence | MB |', '|---|---|---|---|');
 L.push('| KTX-Software 4.4.2, Windows x64 (unpacked, not installed; sha256 1f323b0fec19794f5e6c0425a61d4b1da396872a10be862d105f4f4b2d2957fe) | https://github.com/KhronosGroup/KTX-Software/releases/download/v4.4.2/KTX-Software-4.4.2-Windows-x64.exe | Apache-2.0 | 6.12 |');

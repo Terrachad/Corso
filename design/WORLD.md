@@ -1678,3 +1678,227 @@ pavement beside it.
   the same, line for line); the frame time over the yard is the same with main's map and this one on this branch's
   code (from 520 m up: 13.6 and 13.1 ms of scene on the graphics card; the Farini bridge 6.1 ms a frame, vsync);
   `npx tsc --noEmit` and `npm run build` clean. With `BUSSA_DBT=0` the build writes main's map, byte for byte.
+
+## Seventeenth sitting (2026-12-17 and 18): the look's slice: roofs, far trees, the map's end
+
+Branch `look`, on the base at 166193d (main 76f8240 merged). Render-side only: no map build, nothing in `src/sim`.
+Judged on three fixed cameras and the owner's five (`tools/perf/jobs-look-slice.json`: Via Manzoni from the chase
+camera, Piazzale Cadorna at street level, Cadorna from above), all under `sera`, the default look. The golden grade,
+its amber air and its warm shade are as they were: a take with the shade lit blue and the air thinned was shown and
+taken back the same day ("it lost that orangy warm look"), and is not in the code.
+
+### Roofs (`src/city/roofs.ts`, `buildingsNext.ts`, `look/wallsGlsl.ts`; `?lw=-roofs`: as before)
+
+A pitched roof was a slope up to 5.5 m deep round a level top at one height: from above every block was an orange
+slab with bevelled edges. Now every free edge carries a slope at 26 degrees, the slopes meet in ridges, hips and
+valleys, and an edge with a neighbour's wall against two thirds of it ends in a gable with its own wall under the
+roof's edge. The surface is the distance to the nearest free edge times the pitch, laid as bands between mitred
+insets of the outline (clipper), a band's edge kept only just before a wing closes into its ridge; no slope runs
+further in than 7.5 m (a deeper block keeps a level top). Ridge and hip tiles lie as a paler course over each line
+where two slopes part by 50 degrees and more. In the shader no two roofs are of one clay (all warm: orange, burnt
+umber, a darker fifth), and two roofs in five carry roof lights in their slopes.
+
+- `tools/world/roof-report.ts`: the houses' build 2.2 s with the level tops and about 7 s with these in node
+  (the page's worker: 2.7 s and 6.8 s); 1,097,675 triangles and 1,675,257; 7,483 pitched roofs and 8,329.
+- The trees are planted by a build worker of their own (four workers, was three), which takes 1.7 s off the houses'
+  worker; the page was ready in 18.9 to 21.7 s over these sittings against 19.3 s before, other work on the PC
+  moving it more than the roofs do. Still owed: the roofs' time. Their steps are the same for every load, so they
+  belong in the map build (a list of kept insets a house), which this slice does not touch.
+
+### The parks' far trees (`src/render/props.ts`, `planeTrees.ts`; `?lw=-trees`: as before)
+
+Past 130 m a park's planes and limes were the older leaf cards, a dark tuft a third of the crown's width: from a
+roof Parco Sempione read as scrub. They are the grown trees' own impostors now (the eight sides and the top already
+baked for the avenue rows), with a shadow: the same card turned toward the sun in the depth pass (that pass is
+not told where its camera stands, so the card is given the sun's way itself).
+
+### The map's end (`src/render/edgeFog.ts`, `sky.ts`; rewritten, no switch)
+
+The bank had an outline, a top and a plan in a texture, began 277 to 899 m inside the map and lit itself where it
+was first met: it lay over Stazione Centrale, the Bosco Verticale, the Darsena and the west of Parco Sempione, read
+as solid gold past the edge and showed a dark hump before a car driven out. It is one field of the city's own warm
+haze now. Its share rises from nothing to whole over 660 m along a line that is no square's: a rounded square
+through the map's sides, brought into the map in bays up to 520 m deep and two to four kilometres across. Round
+every named place within 850 m of the map's side (ten of the eighteen) it stands off, clear to 380 m; past the
+map's own side it is whole within 170 m, so the plain ground out there is never seen half veiled (a first take
+left it so, and from the highest views a dark rim traced the map). It falls off with height as air does (140 m, a
+trace to a kilometre), and is followed along each ray in eight stretches that lengthen from the eye, the height's
+part of each exact. Nothing in it is lit apart from the rest. Its colour is the look's gold, orange toward the
+sun, a deeper gold seen from above, and along the horizon half the sky's own colour at that bearing, warmed, so it
+meets the sky without a line. No texture; a ray with both ends in the middle of the city costs two reads of the plan.
+
+- Not seen at night (the review helper's shots came out by day), nor with the landmarks' labels on, nor in motion.
+- The plain app's pass (`edgeFade.ts`) carries the same field; it was built, not looked at.
+
+### Smaller
+
+- A break in the tarmac is grey stone a third as bright as its photograph (they read as splashes of paint).
+- `Look.atm`: a look's own sky and air over the defaults of `world/atmosphere.ts`.
+
+### Frames and frame rate
+
+Sheets in `review/look/` (untracked): `sheet-three-cameras.jpg` (base, the cool take, now), `sheet-owner-five.jpg`
+(base and now), `sheet-fog.jpg`. On the two street cameras the frame is the base's but for the sky's end and the
+tarmac's breaks: the roofs and the far trees are the overview's. The street's own ground and fronts are still owed. The page's own frames over 6 s at 1891 x 884, vsync, full quality held, one
+browser: Via Manzoni driving 98 a second before and 114 now, Cadorna at street level 105 and 117, Cadorna from above
+84 and 93 (the graphics card's share 9.0, 8.8 and 11.1 ms before; 8.0, 8.3 and 10.4 ms now). Other builders' jobs ran
+on the PC through all of it: a reading, not a measurement.
+
+### Left, for the roll-out
+
+- The owner's o3 camera stands inside a row tree's crown (the tree is new with the pavement rules).
+- The basin drawn as flat teal water on Piazzale Cadorna; the Castello's flat brick roof; Cadorna's tower front.
+- Dormers, roof terraces and aerials; chimneys by kind.
+
+## Eighteenth sitting (2026-12-18): the map's end: nothing ends
+
+Branch `atmosphere`, from `look` at 1d85343 with Corso's look as the plain address (0f4b601) and main's lock at
+1b6c2e0. Render-side only. The owner, on the seventeenth sitting's haze: "The fog is fully broken". From high and
+steep it was a flat, closed tan sheet with the city cut out of it as an island, and at night the sheet glowed
+brighter than the city.
+
+### Why it was broken
+
+- The haze was 140 m deep at 1/45 a metre: looked down through, 97 % closed, whatever its outline.
+- Past the map's own side it was forced whole, so its far line was the data's rectangle.
+- Under it the ground was blanked to plain brown for 1,200 m. There was nothing to see through to.
+- Distance cannot hide an edge from above: every ground point is about as far from a high camera as any other.
+
+### What stands there now
+
+- **The ground goes on** (`src/render/world/farCity.ts`, `farCityBuild.ts`). Greater Milan for 12 km each way from
+  the centre, painted from OpenStreetMap by `tools/world/bake-outskirts.py` (fetched by `fetch-outskirts.mjs`; raw
+  answers in the assets store, credits in `licenses/OpenStreetMap-outskirts.txt`):
+  - `milano-near.webp`, 4096 px over 5,120 m each way (2.5 m a pixel): 53,834 roofs each in its own clay or grey,
+    27,144 streets by class, 50,170 plane crowns along the avenues, parks, water, railways;
+  - `milano-near-height.png`: what stands how high, so the material lays each roof's shadow along the look's sun
+    (two reads);
+  - `milano-far.webp`, 2048 px over 12,288 m each way: land use, main roads, railways, water, a fleck of roof for
+    each of 147,453 buildings, fields in strips where the land is farmed or empty;
+  - `milano-rim.bin`: 8,988 real houses within 650 to 1,100 m of the map's side as solids (outline, height, the
+    roof colour of the paint under them), thinned out over their last 350 m so no line shows where they end.
+  The map's own projection, so the map's streets run on into it without a break (seen with the air taken off,
+  straight down over the north side and the north-east corner; measured over all four sides the paint is within 0.04
+  of the city's brightness and 0.09 of its saturation). Past 12 km the older plain of fields by rule takes over. The blocks
+  laid out by rule round the map are gone (`FAR.ring` 0). No aerial imagery anywhere.
+- **The air** (`src/render/edgeFog.ts`, `sky.ts`): a ground mist 12 m deep at 1/85 a metre and a haze of distance
+  900 m deep that thickens away from the centre. Along the ground the mist closes a view in some 300 m; looked
+  down through it is an eighth, and its light is held to a fifth when seen from straight above, so it tints the
+  ground and does not whiten it. Its line comes into the map in bays, stands off the named places, and breaks
+  into banks a kilometre out. The first version (`?v=classic`) keeps its old bank whole in `edgeFade.ts`: nothing
+  is drawn past its map.
+- **A car driven out** goes on over bare ground: within 420 m of a camera under 130 m the paint gives way to earth
+  (its streets a shade darker on it) and the houses round the map are not drawn. They stand in the mist ahead and
+  to the sides as silhouettes.
+- **Night**: the painted streets carry lamps as points (one place in each 20 m square, lit where it falls on a
+  roadway), the houses round the map their lit rooms; the mist is a dark amber, an eighth of it from above.
+- **The camera** from above 900 m may lean out to 1.12 rad (was 0.95), so the horizon's haze comes into the frame.
+
+### Cost
+
+Frame intervals at 1891 x 884, vsync, full quality held, one browser, other builders' jobs on the PC (a reading):
+
+| View | Before: per second, graphics card ms | Now |
+|---|---|---|
+| City 2,700 m oblique | 35, 38.1 | 58, 17.1 |
+| City 4,000 m steep | 25, 41.7 | 71, 13.2 |
+| 5,200 m steep | 26, 24.7 | 85, 11.8 |
+| 5,200 m, his frame | 67, 13.4 | 76, 12.1 |
+| North side from 2,700 m | 69, 15.4 | 71, 13.5 |
+| Straight down over the north side | 57, 27.7 | 83, 10.1 |
+| Past the north side at car height | 142, 3.5 | 160, 3.9 |
+| his o2, o4 | 89, 10.2; 88, 10.4 | 90, 10.3; 90, 10.7 |
+
+The before column was taken under other builders' load and is not a fair pair. Memory: three textures, about 110 MB on the card uncompressed (the near sheet
+85 MB with its levels); downloads 3.6 MB together. Still owed: the sheets as compressed textures (KTX2, as the
+ground's are), and a half-size near sheet for weaker cards.
+
+### Left
+
+- From a low City camera just past the map (under about 300 m, steep) the paint is 2.5 m a pixel and soft.
+- The houses round the map are flat-topped; the map's own have pitched roofs. From above the difference is small,
+  from a roof at the map's side it shows.
+- The lite tier draws no far city, so it keeps the bank that stood there before (140 m deep, closed from above,
+  `setEdgeFogClosed`): the old sheet. The painted ground alone would be cheap enough for it; owed.
+- Not seen: `fog`, `blue`, `afternoon`.
+
+### The rule since (18 December, the owner: "We still expose boundary, we dont need to do it, darsena example")
+
+No view the app allows shows where the modelled city ends, except far off and under haze.
+
+- **The camera** (`src/render/cameraRig.ts`, `limits`): the greatest distance is 3,000 m (was 4,200). Up to 1,100 m
+  a view may look almost straight down (0.18 rad); from there to 3,000 m it must lean, to 0.62. Its target stays
+  inside the map: 200 m in up to 1,100 m, 950 m in at 3,000 m, and further in the steeper it looks (0.55 of its
+  distance less 150 m when looking straight down). The target is eased to its limit each frame, so a view dragged or
+  zoomed past it glides back; nothing stops dead. `EDGE_ROAM` is 0. Chase cameras under 60 m are not held.
+- **The houses round the map** now reach 1,400 to 1,900 m from its side (18,607 of 70 m2 and more), each clay roof
+  sloping up from its sides at 26 degrees to a level top, so the modelled city passes into them roof for roof.
+- **The haze of distance** is three times thicker from 0.9 to 2.1 km past the map: the ground that is paint alone
+  lies under it.
+- **The lite tier** (phones, weak cards) has the painted ground too (`src/render/world/farGroundLite.ts`): one ring,
+  two reads a pixel, half-size sheets (about 27 MB on the card), under the scene's own fog. It draws without the
+  air pass, so it has neither the mist nor the houses round the map.
+- Proof: `tools/perf/make-edge-jobs.mjs` asks the City camera for the worst it could do over every side and corner
+  and the Darsena, lets the rig settle, and returns the map's sides as they fall on the screen;
+  `review/air/mark-edge.py` draws them on each frame.
+
+### Handover (2026-12-18, second)
+
+Seen on the laptops and the desktop (frames in `review/air/`, untracked; `sheet-7` to `sheet-13`):
+
+- **Every side, every corner and the Darsena**, the City camera asked for its worst and left to the rig: by day
+  the map's own line crosses the frame, and what stands across it is solid sloped-roof houses for 1.4 to 1.9 km;
+  where those end lies in haze or off the frame. At 1,100 m straight down by the Darsena a large flat yard past
+  the line still reads as paint in the frame's corner.
+- **Night**: from 3,000 m the lamps run on past the line as thick and as warm as the map's. From 1,100 m they were
+  still points beside the map's pools; their pools were widened to 11 m after the last sitting (3f5b962), not seen.
+- **The drive out of the north side by hand**, Drive's camera and Follow's distance, day and night: 300 m past the
+  side at 135 km/h, even ground into even haze, the houses a band of silhouettes (lit windows at night) that keeps
+  its distance; no squares seen to drop, no hump, no wall. The page's own frames over the 13 s: median 11.6 to
+  12.1 ms, 99th centile 18 to 24 ms, one 303 ms frame at night and one 103 ms by day.
+- **His frame of the beige wall** (Piazzale Cadorna from low, three bearings): the city carries on to a hazy
+  horizon. His exact standpoint was not found.
+- **The lite tier**: the painted ground is there and the streets meet, but it does not pass: the lite city is lit
+  and coloured differently from the full one (bright, blue-shadowed, block trees), the paint beside it read dark
+  and green, with no houses and no haze on it, so the map's end is plain to see. The paint was raised 1.8 times
+  after that sitting (not seen). For phones to have the desktop look the lite tier itself has to change; the
+  ground past the map cannot do it alone.
+- **`?v=classic`**: loads without an error and keeps its own bank (two frames, `sheet-14-classic.jpg`: the map
+  fades into it at the sides, as before). The camera's new limits hold there too, the rig being one.
+
+### Handover (2026-12-18, first; kept for the record, superseded above)
+
+Seen on the code as it stands or within two small edits of it (frames in `review/air/`, untracked): every City
+height steep and oblique, the four sides, straight down over each side, a 6 s pan over the north side by day and
+by night, a zoom from 300 m to 4,200 m, a free camera at car height 150 m and 400 m past the north side, his o1
+to o5 (unchanged). Not yet seen, in the order they matter:
+
+1. **The drive out by hand.** The jobs (`AIR_DRIVE=1` in `tools/perf/make-air-jobs.mjs`) put the car on Viale
+   Francesco Restelli where it leaves the north side and send a W key, but the page did not take the key: the car
+   stood for 13 s (the frames from Drive's camera at the side itself are right: bare ground ahead, houses in the
+   mist, no wall). Still to see with the car moving: whether the houses round the map leave in 14 m squares as it
+   nears, whether the 420 m ring of bare ground is seen to travel with it, whether the darker bands read as humps.
+2. **Night on the last code** (mist a fifth as bright from above, lamps one to a 20 m square), **the lite tier**
+   (`?lite=1`: the old bank by depth) and **the first version** (`?v=classic`: its bank kept in `edgeFade.ts`).
+   Their sittings were queued (`review/air/jobs-now-night.json`, `jobs-lite.json`, `jobs-classic.json`).
+3. **A fair pair of timings**: `review/air/jobs-frames.json` run back to back here and in a checkout of 7f24d63
+   (`D:/v.o-wt/portfolio-projects/corso-air-before`, a detached worktree with three junctions: take the junctions
+   off with `cmd /c rmdir` before removing it, never by force).
+
+Seen since: the rig's own limits (4,200 m at 0.12 and at 1.12 rad on four bearings, steep from the roam's limit
+past each side: the near sheet's own side does not show), and his two frames of 18 December
+(`F:/corso-captures/owner-1218/`: the Darsena from above, and low cameras by the west and south sides). From the
+high steep views a pale wedge lay over the roofs, in the base as well: the sun's screen rays taking everything far
+for open sky. They are the street's now, gone above 900 m (`sky.ts`). From 160 m straight down just past the side
+the ground is soft paint with boxes on it: the weakest view left.
+
+Next, by what it changes on screen:
+
+- The houses round the map with the map's own pitched roofs (`src/city/roofs.ts` takes an outline).
+- The lamps past the map at the map's own density and size, counted against the map's.
+- The sheets as KTX2; a 2048 near sheet for weaker cards; the painted ground alone on the lite tier.
+- Google's data is allowed since 18 December (the owner's word; the key is read by Vite as
+  `VITE_GOOGLE_MAPS_KEY`). Not used here. Where it would help most is the ring just past the map seen from a low
+  camera, where paint at 2.5 m a pixel is soft; from high up the painted ground already carries the frame, costs
+  one draw and no request. If it is drawn, it goes under the same mist and haze (they read depth alone), with
+  Google's attribution on screen, and the painted ground stays as what is drawn without a key.

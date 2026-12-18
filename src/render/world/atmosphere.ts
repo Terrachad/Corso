@@ -44,5 +44,5 @@ const BY_LOOK: Record<string, Partial<Atmosphere>> = {
 };
 
 export function atmosphereOf(key: string, look: Look): Atmosphere {
-  return { cover: look.cloud ?? 0.42, gain: look.skyGain ?? 2, seed: look.cloudSeed ?? [3.7, 1.9], wind: WIND, high: 0.000016, alps: 1, fall: 1 / 140, mist: [0.0011, 11], sunAir: 0.55 * (look.sunGlow ?? 0.6), dust: 0.0028, shafts: true, beam: 1.4, veil: [0, 1], fill: 1, sunGain: 1, rays: 0.9, ...BY_LOOK[key] };
+  return { cover: look.cloud ?? 0.42, gain: look.skyGain ?? 2, seed: look.cloudSeed ?? [3.7, 1.9], wind: WIND, high: 0.000016, alps: 1, fall: 1 / 140, mist: [0.0011, 11], sunAir: 0.55 * (look.sunGlow ?? 0.6), dust: 0.0028, shafts: true, beam: 1.4, veil: [0, 1], fill: 1, sunGain: 1, rays: 0.9, ...BY_LOOK[key], ...look.atm };
 }

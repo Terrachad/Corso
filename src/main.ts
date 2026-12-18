@@ -94,8 +94,8 @@ const CHASE = NEXT ? { d: 19, p: 1.33 } : { d: 140, p: 0.7 };
 const DRIVE_CAM = NEXT ? { d: 9.5, p: 1.3 } : { d: 60, p: 0.95 };
 const EVO_CAM = { d: 170, p: 0.68 };
 const CITY_CAM = { d: 2700, p: 0.6 };
-/** how far past the map's edge the camera may be moved into the fog (m) */
-const EDGE_ROAM = 400;
+/** how far past the map's side a view's target may be moved (m): not at all, the rig keeps it inside (cameraRig.ts limits) */
+const EDGE_ROAM = 0;
 
 mark('script');
 const canvas = document.getElementById('scene') as HTMLCanvasElement;
@@ -195,7 +195,7 @@ const mapIn = new Promise<CityMap>((r) => { gotMap = r; });
 const worldIn = mapIn.then(startWorld);
 const onWorker = (from: Worker, tag: string) => async (e: MessageEvent<WorkerMsg>) => {
   const m = e.data;
-  // (three workers report side by side: the loader shows the furthest of them and never steps back)
+  // (the workers report side by side: the loader shows the furthest of them and never steps back)
   if (m.type === 'progress') { mark(`worker${tag}: ${m.stage}`); if (m.value >= loadShown) { loadShown = m.value; setLoad(m.stage, m.value); } }
   else if (m.type === 'part') mark(`worker${tag} part: ${m.name}`, `${m.ms} ms`);
   else if (m.type === 'error') { mark('worker failed', m.message); setLoad(`Could not load the map: ${m.message}`, 1); ui.loader.classList.add('failed'); }
@@ -203,7 +203,7 @@ const onWorker = (from: Worker, tag: string) => async (e: MessageEvent<WorkerMsg
   else if (m.type === 'map') { mark('map in'); gotMap(m.map); }
   else {
     if (from !== worker || !nextCity) from.terminate();
-    if (m.share) { mark(`worker${tag} done`); shares.push(m.build); if (shares.length < 3) return; }
+    if (m.share) { mark(`worker${tag} done`); shares.push(m.build); if (shares.length < crew.length) return; }
     // (the pieces of one build: each key comes from one worker; the counts are added together)
     const pieces = m.share ? shares : [m.build];
     const build = Object.assign({}, await mapIn, ...pieces, { stats: Object.assign({}, ...pieces.map((b) => b.stats)), tiles: Object.assign({}, ...pieces.map((b) => b.tiles)) }) as CityBuild;
@@ -591,7 +591,7 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
     routeLine.fine = true;
   }
   const [bx0, by0, bx1, by1] = build.meta.bounds.map((v) => v / 10);
-  stage.setMapBounds([bx0, by0, bx1, by1]);
+  stage.setMapBounds([bx0, by0, bx1, by1], landmarks.map((l) => [l.x, l.y] as const));
   // (the camera may be moved on into the fog bank past the map's edge, ./render/edgeFog.ts, a few hundred metres)
   rig.bounds = { minX: bx0 - EDGE_ROAM, maxX: bx1 + EDGE_ROAM, minZ: by0 - EDGE_ROAM, maxZ: by1 + EDGE_ROAM };
 

@@ -20,7 +20,9 @@ import { passageFloors, inPassage, type PassageFloor } from '../../city/passages
 /** how far inside the real building a prism's walls stand, and how far under its eaves its top (m) */
 const INSET = 0.7, DROP = 1.1;
 /** the unmapped city: a district's size (m) and how far its seed strays, the width of an avenue and of a street (m), how wide the ring of built blocks is and how far the ground reaches (m) */
-export const FAR = { district: 640, jitter: 0.7, avenue: 30, street: 14, ring: 1300, reach: 29000 };
+// (ring 0: no blocks are laid out by rule round the map any more. Greater Milan's own ground is painted there,
+// ./farCity.ts; the districts go on as paint past its sides)
+export const FAR = { district: 640, jitter: 0.7, avenue: 30, street: 14, ring: 0, reach: 29000 };
 
 const hex = (h: number): [number, number, number] => [(h >> 16) & 255, (h >> 8) & 255, h & 255];
 // (the city's own palette: src/city/build.worker.ts)
@@ -136,7 +138,7 @@ function inside(K: ArrayLike<number>, start: number, len: number, x: number, z: 
   return r;
 }
 
-export function buildFarCity(f: CityFile): FarCity {
+export function buildFarCity(f: CityFile, rim?: ArrayBuffer): FarCity {
   const P = new F32(), C = new U8(), N = new U8(), I = new U32();
   let nv = 0;
   const vert = (x: number, y: number, z: number, c: ArrayLike<number>, shade: number, kind: number, nx: number, ny: number, nz: number) => {
@@ -502,6 +504,70 @@ export function buildFarCity(f: CityFile): FarCity {
           if (x1 - x0 > 20) { const u = x0 + (x1 - x0) * (0.3 + 0.4 * rand(lh + 60)); prism([toWorld(u - 3, z0 + 3), toWorld(u + 3, z0 + 3), toWorld(u + 3, z1 - 3), toWorld(u - 3, z1 - 3)], h, h + 2.8, wc, rc, 1); }
         }
         scatter(6, lh + 70, (lx, lz) => boxes.every(([x0, z0, x1, z1]) => lx < x0 - 5 || lx > x1 + 5 || lz < z0 - 5 || lz > z1 + 5));
+      }
+      blocks++;
+    }
+  }
+
+  // ---- the houses that stand round the map (tools/world/bake-outskirts.py, from OpenStreetMap): each as its own
+  // outline raised to its height, in the colour its roof has in the painted ground under it. A clay roof slopes up
+  // from every side at 26 degrees to a level top, as the map's own roofs read from above; a grey one is level.
+  if (rim && rim.byteLength > 4) {
+    const dv = new DataView(rim), count = dv.getUint32(0, true);
+    /** is (x, z) inside the outline? */
+    const within = (q: number[], x: number, z: number) => {
+      let c = false;
+      for (let k = 0, j = q.length / 2 - 1; k < q.length / 2; j = k++) {
+        const ax = q[k * 2], az = q[k * 2 + 1], bx = q[j * 2], bz = q[j * 2 + 1];
+        if (az > z !== bz > z && x < ((bx - ax) * (z - az)) / (bz - az) + ax) c = !c;
+      }
+      return c;
+    };
+    const area2f = (q: number[]) => { let a = 0; for (let k = 0, m = q.length / 2; k < m; k++) { const j = (k + 1) % m; a += q[k * 2] * q[j * 2 + 1] - q[j * 2] * q[k * 2 + 1]; } return a; };
+    /** the outline moved in by d on every side; null where it would cross itself or a corner is too sharp */
+    const moveIn = (q: number[], area: number, d: number): number[] | null => {
+      const m = q.length / 2;
+      for (const s of [1, -1]) {
+        const out: number[] = [];
+        let ok = true;
+        for (let k = 0; k < m && ok; k++) {
+          const p = (k + m - 1) % m, n = (k + 1) % m;
+          let e0x = q[k * 2] - q[p * 2], e0z = q[k * 2 + 1] - q[p * 2 + 1], e1x = q[n * 2] - q[k * 2], e1z = q[n * 2 + 1] - q[k * 2 + 1];
+          const l0 = Math.hypot(e0x, e0z) || 1, l1 = Math.hypot(e1x, e1z) || 1;
+          e0x /= l0; e0z /= l0; e1x /= l1; e1z /= l1;
+          const den = 1 + e0x * e1x + e0z * e1z;
+          if (den < 0.3) { ok = false; break; }
+          const x = q[k * 2] + ((-e0z - e1z) * s * d) / den, z = q[k * 2 + 1] + ((e0x + e1x) * s * d) / den;
+          if (!within(q, x, z)) ok = false;
+          out.push(x, z);
+        }
+        if (!ok) continue;
+        const a = area2f(out);
+        if (a > 0 !== area > 0 || Math.abs(a) > Math.abs(area) * 0.9 || Math.abs(a) < Math.abs(area) * 0.1) continue;
+        return out;
+      }
+      return null;
+    };
+    let o = 4;
+    for (let b = 0; b < count && o + 6 <= rim.byteLength; b++) {
+      const m = dv.getUint8(o), h = dv.getUint8(o + 1), rc = [dv.getUint8(o + 2), dv.getUint8(o + 3), dv.getUint8(o + 4)], wb = dv.getUint8(o + 5), wc = WALLS[(wb & 127) % WALLS.length];
+      o += 6;
+      const flat: number[] = [];
+      for (let k = 0; k < m; k++, o += 4) flat.push(dv.getInt16(o, true) / 4, dv.getInt16(o + 2, true) / 4);
+      const area = area2f(flat);
+      for (let k = 0; k < m; k++) { const j = (k + 1) % m; wall(flat[k * 2], flat[k * 2 + 1], flat[j * 2], flat[j * 2 + 1], 0, h, wc, KIND.block, area > 0 ? 1 : -1); }
+      const d = Math.min(4.2, Math.sqrt(Math.abs(area) / 2) / 4.5);
+      const top = wb & 128 || m > 14 ? null : moveIn(flat, area, d), lid = top ?? flat, y = top ? h + d * 0.49 : h;
+      if (top) for (let k = 0; k < m; k++) {
+        const j = (k + 1) % m;
+        face([[flat[k * 2], h, flat[k * 2 + 1]], [flat[j * 2], h, flat[j * 2 + 1]], [top[j * 2], y, top[j * 2 + 1]], [top[k * 2], y, top[k * 2 + 1]]], 0, 1, 0, rc, KIND.block);
+      }
+      const tri = earcut(lid, undefined, 2), v0 = nv;
+      for (let k = 0; k < lid.length; k += 2) vert(lid[k], y, lid[k + 1], rc, 1, KIND.block, 0, 1, 0);
+      for (let k = 0; k < tri.length; k += 3) {
+        const a = tri[k], c = tri[k + 1], e = tri[k + 2];
+        const up = (lid[c * 2] - lid[a * 2]) * (lid[e * 2 + 1] - lid[a * 2 + 1]) - (lid[e * 2] - lid[a * 2]) * (lid[c * 2 + 1] - lid[a * 2 + 1]) < 0;
+        I.p1(v0 + a); if (up) { I.p1(v0 + c); I.p1(v0 + e); } else { I.p1(v0 + e); I.p1(v0 + c); }
       }
       blocks++;
     }

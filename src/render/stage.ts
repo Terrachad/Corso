@@ -15,6 +15,7 @@ import { CULL } from './cull';
 import { SkyPanorama, panoramaSky, CITY_GLOW } from './skyBake';
 import { atmosphereOf } from './world/atmosphere';
 import { FarCity } from './world/farCity';
+import { FarGroundLite } from './world/farGroundLite';
 import { LAMP_FIELD } from './world/lampField';
 import { hyp } from '../sim/fmath';
 
@@ -81,6 +82,8 @@ export class Stage {
   };
   /** (?v=next) what stands beyond the held city and beyond the map (src/render/world/farCity.ts) */
   private far: FarCity | null = null;
+  /** (the lite tier) the painted ground alone past the map */
+  private farLite: FarGroundLite | null = null;
   private streamEdge = 0;
   /** how strongly the street takes the computed sky as its fill light (the sky is physically dimmer than the painted one the materials were tuned under) */
   private get fill() { return this.pano ? 2.2 : 1; }
@@ -352,6 +355,7 @@ export class Stage {
       this.probeFace = 0;
     }
     if (this.far?.mesh) hide = [...hide, this.far.mesh];
+    if (this.farLite) hide = [...hide, this.farLite.mesh];
     const vis = hide.map((o) => o.visible);
     for (const o of hide) o.visible = false;
     this.sky.position.copy(this.probeCam.position);
@@ -512,11 +516,11 @@ export class Stage {
   /** (?v=next) draws the sky after everything solid (true), so it is shaded only where it shows; or first, as it was */
   skyLast(on: boolean) { this.sky.renderOrder = on ? 1 : -10; }
 
-  /** Dissolve the world where the mapped area ends (bounds in metres: minX, minZ, maxX, maxZ). */
-  setMapBounds(b: [number, number, number, number]) {
+  /** Dissolve the world where the mapped area ends (bounds in metres: minX, minZ, maxX, maxZ); `keep`: the named places (x, z) the haze stands off from. */
+  setMapBounds(b: [number, number, number, number], keep: readonly (readonly [number, number])[] = []) {
     if (this.edgePass || this.far) return;
     // (the warm fog bank that hides where the map ends: ./edgeFog.ts, in the air pass or a pass of its own)
-    this.air?.setEdgeFog(b);
+    this.air?.setEdgeFog(b, keep);
     if (this.pano && this.air) {
       // (the redesign: the far city goes on past the map, the fog bank between)
       this.far = new FarCity(this.scene, b, this.sunDir, () => {
@@ -527,9 +531,10 @@ export class Stage {
       });
       return;
     }
-    // (the redesign without the far city: the air pass already holds the bank)
-    if (this.air) return;
-    this.edge = new EdgeFadeEffect(this.camera, b);
+    // (the lite tier, phones and weak cards: the painted ground alone goes on past its map, ./world/farGroundLite.ts,
+    // and the scene's own fog takes it with distance: it draws without the air pass, so the mist is not on it)
+    if (this.air) { this.farLite = new FarGroundLite(this.scene, b); return; }
+    this.edge = new EdgeFadeEffect(this.camera, b, keep);
     this.edge.light(edgeFogColour(this.fogNow, new THREE.Color(this.look.haze).lerp(NIGHT_HAZE, this.uniforms.uNight.value as number), this.uniforms.uNight.value as number), this.sunDir);
     this.edgePass = new EffectPass(this.camera, this.edge);
     // right after ambient occlusion, before tone mapping
@@ -613,7 +618,7 @@ export class Stage {
     this.placeLights();
     // (the far city and the plain reach to 30 km; the rig keeps the far plane where the held city ends, which is
     // what the city's own culling is taken against, so it is moved out here, for the drawing alone)
-    if (this.far?.mesh && this.camera.far < 40000) { this.camera.far = 40000; this.camera.updateProjectionMatrix(); }
+    if ((this.far?.mesh || this.farLite) && this.camera.far < 40000) { this.camera.far = 40000; this.camera.updateProjectionMatrix(); }
     if (this.pano) {
       // (the next moment of the cumulus: a strip of it, never in a frame that draws a face of the reflection probe)
       const timed = this.stats && this.pano.baking && !this.probeBusy ? this.stats : null, was = timed?.current;

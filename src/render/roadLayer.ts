@@ -208,7 +208,9 @@ const STRIP = /* glsl */ `
       vec2 d = vec2(u - (cell * 43.0 - 3.0 + 5.0 + 33.0 * h.y), v - clamp((h.z < 0.5 ? cA : cB) + (h.z - 0.5) * 1.6, -kl + 0.8, kr - 0.8));
       vec4 br = decal(d, vec2(0.8 + 0.7 * h.y), 5.0 + floor(h.z * 3.99));
       br.rgb = vec3(dot(br.rgb, vec3(0.3, 0.59, 0.11))) * vec3(0.5, 0.5, 0.49);
-      layDecal(br, 1.0, wearK, 0.9);
+      // (a break in the tarmac shows the grey stone under it, a third as bright as its
+      // photograph: at the picture's own sand colour, five times the tarmac's, each read as a splash of paint)
+      layDecal(br, 0.36, wearK, 0.9);
     }
   }
   #endif

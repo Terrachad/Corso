@@ -1,154 +1,136 @@
 import * as THREE from 'three';
 
 /**
- * Where the built map ends: a thick, warm fog bank. Seen from above it is a sea of golden cloud round the city, not a
- * frame: its outline is a rounded, warped closed curve (a superellipse set well inside the map's sides, the corners
- * fogged early, pushed in and out by noise kilometres across into bays and headlands), it thins toward the city over
- * some 700 m, with low tongues of it lying in the streets further in, and its top rises and falls between about 150
- * and 500 m, lit on the side toward the sun. Past the map's edge it thins in patches over the far city's stand-ins.
- * From a street it closes the far end of the street; a car driven out into it sees the ground round it fade.
+ * Where the built map ends: nothing ends. The ground goes on past the map's sides as greater Milan's own streets,
+ * roofs and fields (./world/farCity.ts), and the air over it is the city's air, in two layers:
+ *  - a ground mist that lies round the map's rim and out over the plain, 12 m deep. Along the ground it closes a
+ *    view within a few hundred metres, so a car driven out fades into it evenly; from a roof it lies low and tall
+ *    things stand out of it; from high above one looks down through its 12 m and it is a thin veil over streets
+ *    that carry on, never a sheet. Its line follows no square: it comes into the map in broad bays, stands off from
+ *    every named place near the map's side, and out on the plain it lies in banks with clear ground between;
+ *  - the haze of distance, 900 m deep, thickening away from the city's centre and thick from a kilometre or two
+ *    past the map, where the solid houses round it give way to painted ground: the far ground dissolves into it by
+ *    degrees on every side, toward the horizon from an oblique view and toward the frame's rim from a steep one,
+ *    and the centre under the camera stays clear.
+ * Their light is the sun's gold, deepening to orange where the view runs toward the sun; the passes that draw it may
+ * carry it on into the sky's own colour at that bearing (sky.ts), so it meets the sky without a line.
  *
- * The bank's plan (how far past its outline a place lies, its top, its tongues, its billows) is drawn once into a small
- * texture over the map and round it (bakeEdgeFog); a full-screen pass that already reads the depth (sky.ts's air in
- * the redesign, ./edgeFade.ts in the plain app) follows each pixel's ray under the bank's top, twelve reads of that
- * texture front to back, no draw of its own.
+ * Followed along each pixel's ray in eight stretches that lengthen away from the eye; the height's part of each is
+ * exact, the plan's part is read once a stretch. No texture: the plan is sums of sines. A full-screen pass that
+ * already reads the depth carries it (sky.ts's air in the redesign, ./edgeFade.ts in the plain app); a ray that
+ * begins and ends in the middle of the city, under the haze's reach, costs two reads of the plan.
  */
 export const EDGE_FOG = /* glsl */ `
-uniform vec4 uFogBox;      // the map's edges: min x, min z, max x, max z (m)
-uniform sampler2D uFogField; // the bank's plan: past its outline (r), its top (g), its tongues (b), its billows (a)
-uniform vec4 uFogFieldBox; // where that plan lies: min x, min z, and one over its width and depth
-uniform float uFogK;       // extinction where the bank is whole (1/m)
+uniform vec4 uFogBox;      // the map's sides: min x, min z, max x, max z (m)
+uniform float uFogK;       // the mist's extinction at the ground where it is whole (1/m); 0: none
 uniform vec3 uFogCol;      // its colour (linear)
 uniform vec3 uFogSun;      // the way to the sun
-vec4 fogPlan(vec2 xz) { return texture2D(uFogField, (xz - uFogFieldBox.xy) * uFogFieldBox.zw); }
-float fogRect(vec2 xz) { return max(max(uFogBox.x - xz.x, xz.x - uFogBox.z), max(uFogBox.y - xz.y, xz.y - uFogBox.w)); }
-// the bank's extinction at p (1/m)
-float fogDensity(vec3 p) {
-  vec4 f = fogPlan(p.xz);
-  if (f.r < 0.004 && f.b < 0.004) return 0.0;
-  float top = mix(40.0, f.g * 600.0, f.r);
-  float body = f.r * (1.0 - smoothstep(top * 0.5, top, p.y));
-  // (past the map's edge, over the far city, it thins in patches)
-  float past = mix(1.0, 0.25 + 0.95 * f.a, smoothstep(0.0, 150.0, fogRect(p.xz)));
-  // (tongues: low fog in the streets, under the house tops)
-  float tongue = f.b * (1.0 - smoothstep(5.0, 24.0, p.y));
-  return uFogK * (body * (0.5 + f.a) * past + 0.35 * tongue);
+uniform vec2 uFogKeep[12]; // the named places it stands off from (x, z)
+uniform float uFogKeepN;   // how many of them
+uniform float uFogHaze;    // the haze of distance: its extinction at the ground where it is whole (1/m)
+uniform vec2 uFogBank;     // the mist's depth (m), and 1 for a mist with no clear ground between its banks, whole to the edge of sight
+const float HAZE_DEEP = 900.0;
+// metres past the rounded square that the map's sides touch at their middles (negative: inside)
+float fogPast(vec2 xz) {
+  vec2 h = 0.5 * (uFogBox.zw - uFogBox.xy), q = abs(xz - 0.5 * (uFogBox.xy + uFogBox.zw)) / h;
+  return (pow(q.x * q.x * q.x + q.y * q.y * q.y, 1.0 / 3.0) - 1.0) * min(h.x, h.y);
 }
-/** the share of the bank between the camera and what is \`dist\` metres along \`dir\` (x) and how brightly it is lit
- *  where it is first seen (y); \`j\`: this pixel's jitter, 0 to 1 */
+// how much of the mist a place has: 0 in the city, 1 where it is whole. Its line is no square's: it comes into the
+// map in bays up to 520 m deep and two to four kilometres across, and thickens over 660 m. Round each named place
+// (uFogKeep) it stands off, clear to 380 m and back to itself by 700 m. From a kilometre past the map it breaks
+// into banks, a third of the plain under them, and is gone by nine kilometres.
+float fogShare(vec2 xz, float past) {
+  float bay = 0.6 * (0.5 + 0.5 * sin(xz.x * 0.0031 + 0.9) * sin(xz.y * 0.0027 + 2.3)) + 0.4 * (0.5 + 0.5 * sin((xz.x + xz.y) * 0.0017 + 4.1) * sin((xz.x - xz.y) * 0.0021 + 1.3));
+  float e = smoothstep(-280.0, 380.0, past + 520.0 * bay);
+  if (e <= 0.0) return 0.0;
+  for (int i = 0; i < 12; i++) { if (float(i) < uFogKeepN) e *= smoothstep(380.0, 700.0, distance(xz, uFogKeep[i])); }
+  // (its body is uneven everywhere, a fifth thinner here and thicker there; the banks further out)
+  float wisp = sin(xz.x * 0.0113 + 1.7 * sin(xz.y * 0.0041)) * sin(xz.y * 0.0097 + 1.3 * sin(xz.x * 0.0052 + 2.0));
+  float bank = smoothstep(-0.25, 0.55, sin(xz.x * 0.00113 + 2.1 + 1.4 * sin(xz.y * 0.00071)) * sin(xz.y * 0.00127 + 0.6 + 1.2 * sin(xz.x * 0.00083 + 1.0)));
+  float outer = smoothstep(900.0, 2600.0, past);
+  e *= (1.0 + 0.22 * wisp) * mix(mix(1.0, bank, outer) * (1.0 - smoothstep(4500.0, 9000.0, past)), 1.0, uFogBank.y);
+  return e * e;
+}
+// a layer \`deep\` metres deep along a stretch of ray from height ya to yb: its mean density there (1 at the ground)
+float fogColumn(float ya, float yb, float deep) {
+  ya = max(ya, 0.0); yb = max(yb, 0.0);
+  float dy = yb - ya;
+  return abs(dy) > 0.5 ? (exp(-ya / deep) - exp(-yb / deep)) * deep / dy : exp(-ya / deep);
+}
+/** how much of the mist and the haze lies between the camera and what is \`dist\` metres along \`dir\` (x), and the haze's share of it (y); \`j\`: this pixel's jitter, 0 to 1 */
 vec2 edgeFog(vec3 cam, vec3 dir, float dist, float j) {
   if (uFogK <= 0.0) return vec2(0.0, 1.0);
-  float t0 = 0.0, t1 = min(dist, 12000.0), topMax = 620.0;
-  // (above the bank's highest top only the part of the ray that comes down into it)
-  if (cam.y > topMax) { if (dir.y >= -1e-4) return vec2(0.0, 1.0); t0 = (cam.y - topMax) / -dir.y; }
-  if (dir.y > 1e-4) t1 = min(t1, (topMax - cam.y) / dir.y);
+  float t1 = min(dist, 26000.0);
+  // (the city is a rounded square: a ray with both ends well inside it never leaves it)
+  if (fogPast(cam.xz) < -800.0 && fogPast(cam.xz + dir.xz * t1) < -800.0) return vec2(0.0, 1.0);
+  // (above four kilometres there is none: only the part of a ray under that)
+  float t0 = 0.0;
+  if (cam.y > 4000.0) { if (dir.y >= -1e-4) return vec2(0.0, 1.0); t0 = (cam.y - 4000.0) / -dir.y; }
+  if (dir.y > 1e-4) t1 = min(t1, (4000.0 - cam.y) / dir.y);
   if (t1 <= t0) return vec2(0.0, 1.0);
-  float T = 1.0, dt = (t1 - t0) / 12.0;
-  vec3 seen = vec3(0.0); bool hit = false;
-  for (int i = 0; i < 12; i++) {
-    vec3 p = cam + dir * (t0 + dt * (float(i) + j));
-    float a = 1.0 - exp(-fogDensity(p) * dt);
-    if (!hit && a > 0.02) { seen = p; hit = true; }
-    T *= 1.0 - a;
-    if (T < 0.002) break;
+  float mist = 0.0, haze = 0.0, a = t0, span = t1 - t0;
+  for (int i = 1; i <= 8; i++) {
+    float u = float(i) / 8.0, b = t0 + span * u * u;
+    vec2 at = cam.xz + dir.xz * mix(a, b, 0.25 + 0.5 * j);
+    float past = fogPast(at), ya = cam.y + dir.y * a, yb = cam.y + dir.y * b;
+    if (past > -800.0) {
+      // (the mist lies under nine times its depth: a stretch that passes above it reads no plan)
+      if (min(ya, yb) < 9.0 * uFogBank.x) { float share = fogShare(at, past); if (share > 0.0) mist += share * fogColumn(ya, yb, uFogBank.x) * (b - a); }
+      // (and thick from where the houses round the map thin out, 0.9 to 2.1 km past its side: what is paint alone lies under it)
+      haze += (smoothstep(-800.0, 9000.0, past) + 3.0 * smoothstep(900.0, 2100.0, past)) * fogColumn(ya, yb, HAZE_DEEP) * (b - a);
+    }
+    a = b;
   }
-  if (!hit) return vec2(0.0, 1.0);
-  // (lit where first seen: the top's slope toward the sun from the plan, brighter high up, the billows' own light)
-  vec4 f = fogPlan(seen.xz);
-  float gx = fogPlan(seen.xz + vec2(30.0, 0.0)).g - fogPlan(seen.xz - vec2(30.0, 0.0)).g;
-  float gz = fogPlan(seen.xz + vec2(0.0, 30.0)).g - fogPlan(seen.xz - vec2(0.0, 30.0)).g;
-  vec3 n = normalize(vec3(-gx * 10.0, 1.0, -gz * 10.0));
-  float top = max(mix(40.0, f.g * 600.0, f.r), 1.0);
-  float lit = 0.72 + 0.24 * max(dot(n, uFogSun), 0.0) + 0.16 * smoothstep(0.0, top, seen.y) + 0.12 * (f.a - 0.5);
-  return vec2(1.0 - T, lit);
+  float od = uFogK * mist + uFogHaze * haze;
+  return vec2(1.0 - exp(-od), uFogHaze * haze / max(od, 1e-6));
 }
-vec3 edgeFogColour(vec3 dir, float lit) { float s = max(dot(dir, uFogSun), 0.0); return uFogCol * lit * (0.92 + 0.3 * pow(s, 5.0)); }
+// its light: the sun's gold, deeper and brighter where the view runs toward the sun; seen from above it stands
+// against the ground and not against the sky's glow, a deeper gold the steeper the view: looked straight down
+// through, it tints the ground and does not whiten it
+vec3 edgeFogColour(vec3 dir, float lit) {
+  float s = max(dot(dir, uFogSun), 0.0), s2 = s * s;
+  return uFogCol * lit * mix(vec3(0.94), vec3(1.5, 1.22, 0.9), s2 * s2) * mix(0.22, 1.0, smoothstep(-0.8, 0.02, dir.y));
+}
 `;
 
-/** extinction where the bank is whole (1/m) */
-export const EDGE_FOG_K = 1 / 20;
-/** the bank's shape: its outline this far inside the map's sides at their middles (m), its thinning toward the city
- *  (m), the reach of its tongues further in (m), the warp's reach either way (m), its shore's raggedness (m), and how square the outline is (a superellipse's power: 2 a circle, 2.5 well rounded) */
-export const EDGE_FOG_PLAN = { inset: 80, thin: 650, tongues: 420, warp: 460, shore: 240, round: 2.5 } as const;
+/** the mist's extinction at the ground where it is whole (1/m): a car's view closes in some 300 m, and through its whole depth from above seven eighths of the ground shows */
+export const EDGE_FOG_K = 1 / 85;
+/** the haze of distance: its extinction at the ground where it is whole (1/m): ground ten kilometres off, seen from two, keeps two thirds of itself */
+export const EDGE_HAZE_K = 0.000115;
 const DAY_GOLD = new THREE.Color(0xe8bf82), NIGHT_AMBER = new THREE.Color(0x5a3519);
 
-// ---- the plan, drawn on the CPU (the same in the page and in the tools that measure it)
-const hash = (x: number, y: number) => { let h = Math.imul(x | 0, 374761393) ^ Math.imul(y | 0, 668265263); h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
-const smooth = (t: number) => t * t * (3 - 2 * t);
-function noise(x: number, y: number) {
-  const ix = Math.floor(x), iy = Math.floor(y), fx = smooth(x - ix), fy = smooth(y - iy);
-  const a = hash(ix, iy), b = hash(ix + 1, iy), c = hash(ix, iy + 1), d = hash(ix + 1, iy + 1);
-  return a + (b - a) * fx + (c - a) * fy + (a - b - c + d) * fx * fy;
-}
-const noise2 = (x: number, y: number) => 0.62 * noise(x, y) + 0.38 * noise(x * 2.03 + 17.1, y * 2.03 + 9.2);
-const smoothstep = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
-
-/** metres past the bank's outline at (x, z): a rounded superellipse inside the map's sides, warped */
-export function fogOutline(b: readonly number[], x: number, z: number) {
-  const P = EDGE_FOG_PLAN, cx = (b[0] + b[2]) / 2, cz = (b[1] + b[3]) / 2, hx = (b[2] - b[0]) / 2 - P.inset, hz = (b[3] - b[1]) / 2 - P.inset;
-  // (three scales of warp: bays and headlands a kilometre and more across, smaller ones on them, and a ragged shore)
-  const wx = (noise2(x / 1250 + 3.1, z / 1250 + 7.3) - 0.5) * 2 * P.warp * 0.5 + (noise(x / 620 + 5.3, z / 620 + 1.1) - 0.5) * 2 * P.warp * 0.35 + (noise(x / 280 + 9.9, z / 280 + 4.2) - 0.5) * 2 * P.warp * 0.2;
-  const wz = (noise2(x / 1250 + 11.7, z / 1250 + 2.9) - 0.5) * 2 * P.warp * 0.5 + (noise(x / 620 + 2.9, z / 620 + 8.8) - 0.5) * 2 * P.warp * 0.35 + (noise(x / 280 + 1.4, z / 280 + 6.6) - 0.5) * 2 * P.warp * 0.2;
-  const qx = Math.abs(x + wx - cx) / hx, qz = Math.abs(z + wz - cz) / hz;
-  const s = Math.pow(Math.pow(qx, P.round) + Math.pow(qz, P.round), 1 / P.round);
-  // (and a ragged shore on it, a couple of hundred metres across: never a straight run)
-  return (s - 1) * Math.min(hx, hz) + (noise2(x / 230 + 6.1, z / 230 + 3.3) - 0.5) * P.shore;
-}
-
-/** the bank's plan at (x, z): whole-ness (0 clear, 1 whole), top (m), tongue (0 to 1), billow (0 to 1) */
-export function fogPlanAt(b: readonly number[], x: number, z: number) {
-  const P = EDGE_FOG_PLAN, e = fogOutline(b, x, z);
-  const r0 = smoothstep(-P.thin, 60, e), er = Math.max(b[0] - x, x - b[2], b[1] - z, z - b[3]);
-  // (and the map's real edge always under it: a soft union with a ramp on the data's own sides, so no bay reaches it)
-  const r = 1 - (1 - r0) * (1 - Math.pow(smoothstep(-320, 0, er), 1.5));
-  const whole = r * r * Math.sqrt(r);
-  const top = 150 + 350 * noise2(x / 900 + 4.4, z / 900 + 0.7);
-  const tongue = smoothstep(-P.thin - P.tongues, -P.thin * 0.55, e) * (1 - smoothstep(-P.thin * 0.3, 0, e)) * smoothstep(0.56, 0.8, noise2(x / 380 + 13, z / 380 + 2));
-  const billow = noise2(x / 190 + 7.7, z / 190 + 1.9);
-  return { whole, top, tongue, billow, e };
-}
-
-/** the plan as a texture over the map and 1.6 km round it (about 27 m a texel), and where it lies */
-export function bakeEdgeFog(b: readonly number[], n = 256) {
-  const m = 1600, x0 = b[0] - m, z0 = b[1] - m, w = b[2] - b[0] + 2 * m, d = b[3] - b[1] + 2 * m;
-  const data = new Uint8Array(n * n * 4);
-  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
-    const p = fogPlanAt(b, x0 + ((i + 0.5) / n) * w, z0 + ((j + 0.5) / n) * d), k = (j * n + i) * 4;
-    data[k] = Math.round(p.whole * 255); data[k + 1] = Math.round(Math.min(1, p.top / 600) * 255);
-    data[k + 2] = Math.round(p.tongue * 255); data[k + 3] = Math.round(p.billow * 255);
-  }
-  const tex = new THREE.DataTexture(data, n, n, THREE.RGBAFormat, THREE.UnsignedByteType);
-  tex.magFilter = THREE.LinearFilter; tex.minFilter = THREE.LinearFilter; tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
-  tex.needsUpdate = true;
-  return { tex, box: new THREE.Vector4(x0, z0, 1 / w, 1 / d) };
-}
-
-/** the uniforms; `bounds` null: no bank (until the map is known) */
+/** the uniforms; `bounds` null: none of it (until the map is known) */
 export function edgeFogUniforms(bounds: [number, number, number, number] | null): [string, THREE.Uniform][] {
-  const baked = bounds ? bakeEdgeFog(bounds) : null;
   return [
     ['uFogBox', new THREE.Uniform(new THREE.Vector4(...(bounds ?? [-1e7, -1e7, 1e7, 1e7])))],
-    ['uFogField', new THREE.Uniform(baked?.tex ?? null)],
-    ['uFogFieldBox', new THREE.Uniform(baked?.box ?? new THREE.Vector4(0, 0, 1, 1))],
     ['uFogK', new THREE.Uniform(bounds ? EDGE_FOG_K : 0)],
     ['uFogCol', new THREE.Uniform(DAY_GOLD.clone())],
     ['uFogSun', new THREE.Uniform(new THREE.Vector3(0, 1, 0))],
+    ['uFogKeep', new THREE.Uniform(Array.from({ length: 12 }, () => new THREE.Vector2(1e7, 1e7)))],
+    ['uFogKeepN', new THREE.Uniform(0)],
+    ['uFogHaze', new THREE.Uniform(EDGE_HAZE_K)],
+    ['uFogBank', new THREE.Uniform(new THREE.Vector2(12, 0))],
   ];
 }
 
-/** gives an effect's uniforms the bank of a map (`bounds`) */
+/** gives an effect's uniforms the haze round a map (`bounds`) */
 export function setEdgeFogBounds(u: Map<string, THREE.Uniform>, bounds: [number, number, number, number]) {
-  const baked = bakeEdgeFog(bounds);
   (u.get('uFogBox')!.value as THREE.Vector4).set(...bounds);
-  (u.get('uFogField')!.value as THREE.Texture | null)?.dispose();
-  u.get('uFogField')!.value = baked.tex;
-  (u.get('uFogFieldBox')!.value as THREE.Vector4).copy(baked.box);
   u.get('uFogK')!.value = EDGE_FOG_K;
 }
 
+/** the named places the haze stands off from: those within reach of it (850 m of the map's side), 12 at most, nearest the side first */
+export function setEdgeFogKeep(u: Map<string, THREE.Uniform>, bounds: readonly number[], places: readonly (readonly [number, number])[]) {
+  const side = (p: readonly [number, number]) => Math.min(p[0] - bounds[0], bounds[2] - p[0], p[1] - bounds[1], bounds[3] - p[1]);
+  const near = places.filter((p) => side(p) < 850).sort((a, b) => side(a) - side(b)).slice(0, 12);
+  const slots = u.get('uFogKeep')!.value as THREE.Vector2[];
+  near.forEach((p, i) => slots[i].set(p[0], p[1]));
+  u.get('uFogKeepN')!.value = near.length;
+}
+
 /**
- * The bank's colour now: the look's golden light by day, brought to the brightness of its own haze (`haze`, linear),
- * and a dark amber at night (the city's light in it), never grey.
+ * Its colour now: the look's golden light by day, brought to the brightness of its own haze (`haze`, linear), and a
+ * dark amber at night (the city's light in it), never grey.
  */
 export function edgeFogColour(out: THREE.Color, haze: THREE.Color, night: number) {
   const lum = 0.2126 * haze.r + 0.7152 * haze.g + 0.0722 * haze.b, gold = 0.2126 * DAY_GOLD.r + 0.7152 * DAY_GOLD.g + 0.0722 * DAY_GOLD.b;

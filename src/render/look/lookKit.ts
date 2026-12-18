@@ -7,7 +7,7 @@ import { GROUND_LAYERS, BUILDING_LAYERS, type LayerInfo } from './lookLayers';
  * The look work's switches and its shared textures (?v=next only; the classic app never reads them).
  *   Under ?v=next every switch is on unless the address says otherwise:
  *   ?lw=-walls,-park        all but those (a minus turns one off)
- *   ?lw=setts,tarmac        only those (any of values, hot, setts, tarmac, paving, stone, park, decals, walls, blind)
+ *   ?lw=setts,tarmac        only those (any of values, hot, setts, tarmac, paving, stone, park, decals, walls, blind, roofs, trees)
  *   ?lw=all                 all, as with no ?lw at all;  ?lw=none  none: the look as it was before the look work
  *   `hot` is the grade that follows `values` (the low warm light kept, the crush gone) and wins over it when
  *   both are on; ?lw=hotb is its second take (hue held, warmth by balance), only by name
@@ -21,7 +21,7 @@ const every = asked.has('all') || !named;
 const on = (k: string) => NEXT && !asked.has('none') && !asked.has('-' + k) && (every || asked.has(k));
 const on2 = (k: string) => NEXT && !asked.has('none') && asked.has(k);
 export const LOOK = {
-  values: on('values'), hot: on('hot') || on2('hotb'), hotb: on2('hotb'), setts: on('setts'), tarmac: on('tarmac'), paving: on('paving'), stone: on('stone'), park: on('park'), decals: on('decals'), walls: on('walls'),
+  values: on('values'), hot: on('hot') || on2('hotb'), hotb: on2('hotb'), setts: on('setts'), tarmac: on('tarmac'), paving: on('paving'), stone: on('stone'), park: on('park'), decals: on('decals'), walls: on('walls'), roofs: on('roofs'), trees: on('trees'),
   // (walls without openings are part of the wall shader: nothing without it)
   blind: on('blind') && on('walls'),
 };

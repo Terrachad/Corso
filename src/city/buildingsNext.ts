@@ -7,6 +7,7 @@
 //     string courses, bed moulds and modillions under the cornice, gutters and downpipes), built on request
 //     for one 120 m cell at a time, so only the streets near the camera carry it.
 import earcut from 'earcut';
+import { hipRoof, type HipRoof } from './roofs';
 import type { CityFile } from './data';
 import { replacedBuildings, sempioneSites, PAVILION_ROOF, type Sempione } from './landmarkSites';
 import { F32, U8, U32, rand, hex, offsetRing, signedArea, ringsTangle, pushUp, type Ring } from './geomUtil';
@@ -795,7 +796,11 @@ const canopyLook = (col: number): SlabLook => {
  *  house's front over each mouth (ax, az, bx, bz, top, its foot: the passage's top) and the passage's own walls (from
  *  the ground, as high as the house), and each passage's floor under its ceiling (the ceiling's height, the count of
  *  points, then x, z each). */
-export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK): { chunks: NextChunk[]; tris: number; pitched: number; cells: string[]; occluders: Float32Array; passages: { walls: Float32Array; rooms: Float32Array } } {
+/** the roofs' pitch (rise per metre of run: 26 degrees, coppi laid on a Lombard roof) and the furthest a slope runs in from its eave (m) */
+const ROOF_PITCH = 0.5, ROOF_RUN = 7.5;
+
+/** `opts.roofs`: pitched roofs meet in ridges, hips and gables (./roofs.ts); without it, a slope round a level top */
+export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK, opts: { roofs?: boolean } = {}): { chunks: NextChunk[]; tris: number; pitched: number; cells: string[]; occluders: Float32Array; passages: { walls: Float32Array; rooms: Float32Array } } {
   const S = sitesOf(f);
   const kiosks = pavedKiosks(f);
   const occ = new F32(), passWalls = new F32(), passRooms = new F32();
@@ -1514,7 +1519,62 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK): {
     });
     let depth = 0;
     let inset: Ring[] = [];
-    if (wantPitch) {
+    let hip: HipRoof | null = null;
+    if (wantPitch && opts.roofs) {
+      // (an edge with a neighbour's wall against most of it, as high as this eave or higher, ends the roof in a gable)
+      hip = hipRoof(eaves, (ax, az, bx, bz, nx, nz) => {
+        let n = 0;
+        for (const t of [0.25, 0.5, 0.75]) if (S.heightAt(ax + (bx - ax) * t + nx * 0.5, az + (bz - az) * t + nz * 0.5, bi) > h - 2) n++;
+        return n >= 2;
+      }, ROOF_PITCH, ROOF_RUN);
+    }
+    if (hip) {
+      const mat = 10 + (rand(bi + 3) < 0.7 ? 0 : 1), sl = Math.hypot(1, ROOF_PITCH), T = hip.tri;
+      const slopes: number[] = [];
+      for (let k = 0; k < T.length; k += 9) {
+        const p = [[T[k], h + T[k + 1], T[k + 2]], [T[k + 3], h + T[k + 4], T[k + 5]], [T[k + 6], h + T[k + 7], T[k + 8]]];
+        const e1 = [p[1][0] - p[0][0], p[1][1] - p[0][1], p[1][2] - p[0][2]], e2 = [p[2][0] - p[0][0], p[2][1] - p[0][1], p[2][2] - p[0][2]];
+        let nx = e1[1] * e2[2] - e1[2] * e2[1], ny = e1[2] * e2[0] - e1[0] * e2[2], nz = e1[0] * e2[1] - e1[1] * e2[0];
+        const nl = Math.hypot(nx, ny, nz) || 1;
+        if (ny < 0) { nx = -nx; ny = -ny; nz = -nz; }
+        nx /= nl; ny /= nl; nz /= nl;
+        const flatLen = Math.hypot(nx, nz);
+        if (flatLen < 0.02) { tri3(p, [0, 1, 0], tileCol, p.map((q) => [q[0], q[2], seed]), 21); continue; }
+        // (the tiles' rows run along the slope's own level line, counted up the slope from the eave)
+        const tx = -nz / flatLen, tz = nx / flatLen;
+        tri3(p, [nx, ny, nz], tileCol, p.map((q) => [(q[0] - x0) * tx + (q[2] - z0) * tz, ((q[1] - h) / ROOF_PITCH) * sl, seed]), mat);
+        if ((T[k + 1] + T[k + 4] + T[k + 7]) / 3 > hip.top * 0.45) slopes.push(k);
+      }
+      // ---- the gables: the wall carried up under the roof's edge where it stands against a neighbour
+      for (let k = 0, W = hip.walls; k < W.length; k += 8) {
+        quad([[W[k], h, W[k + 2]], [W[k + 3], h, W[k + 5]], [W[k + 3], h + W[k + 4], W[k + 5]], [W[k], h + W[k + 1], W[k + 2]]], [W[k + 6], 0, W[k + 7]], wall, Z4, 30);
+      }
+      // ---- the ridge and hip tiles: a course of coppi laid over each line where two slopes part, 0.34 m wide, bedded
+      // in mortar a hand above the slopes and a shade paler than them
+      const capCol: [number, number, number] = [Math.min(255, tileCol[0] * 1.1 + 8), Math.min(255, tileCol[1] * 1.1 + 8), Math.min(255, tileCol[2] * 1.1 + 8)];
+      for (let k = 0, R = hip.ridges; k < R.length; k += 9) {
+        const ax = R[k], ay = h + R[k + 1], az = R[k + 2], bx = R[k + 3], by = h + R[k + 4], bz = R[k + 5], nx = R[k + 6], ny = R[k + 7], nz = R[k + 8];
+        const dx = bx - ax, dy = by - ay, dz = bz - az;
+        let sx = dy * nz - dz * ny, sy = dz * nx - dx * nz, sz = dx * ny - dy * nx;
+        const sLen = Math.hypot(sx, sy, sz) || 1;
+        sx *= 0.17 / sLen; sy *= 0.17 / sLen; sz *= 0.17 / sLen;
+        const ux = nx * 0.07, uy = ny * 0.07, uz = nz * 0.07;
+        quad([[ax - sx + ux, ay - sy + uy, az - sz + uz], [bx - sx + ux, by - sy + uy, bz - sz + uz], [bx + sx + ux, by + sy + uy, bz + sz + uz], [ax + sx + ux, ay + sy + uy, az + sz + uz]], [nx, ny, nz], capCol,
+          [[ax, az, seed], [bx, bz, seed], [bx, bz, seed], [ax, az, seed]], 21);
+      }
+      pitched++;
+      // chimneys on the upper slopes, set along the tiles' rows
+      const nChim = slopes.length ? 1 + Math.floor(rand(bi + 61) * Math.min(6, 1 + area / 90)) : 0;
+      for (let c = 0; c < nChim; c++) {
+        const k = slopes[Math.floor(rand(bi * 13 + c) * slopes.length)];
+        const cx = (T[k] + T[k + 3] + T[k + 6]) / 3, cr = (T[k + 1] + T[k + 4] + T[k + 7]) / 3, cz = (T[k + 2] + T[k + 5] + T[k + 8]) / 3;
+        // (the slope's level line, from the triangle's own lie)
+        const e1x = T[k + 3] - T[k], e1y = T[k + 4] - T[k + 1], e1z = T[k + 5] - T[k + 2], e2x = T[k + 6] - T[k], e2y = T[k + 7] - T[k + 1], e2z = T[k + 8] - T[k + 2];
+        const nx = e1y * e2z - e1z * e2y, nz = e1x * e2y - e1y * e2x;
+        chimneys.p4(cx, h + cr - 0.35, cz, 1.1 + rand(bi + c) * 1.1);
+        chimneys.p4(Math.atan2(nx, -nz), 0, 0, 0);
+      }
+    } else if (wantPitch) {
       // (then a shallow slope 1.6 or 1.1 m deep, where a narrow wing allows no deeper one)
       for (const k of [0.42, 0.28, 0.16, -1.6, -1.1]) {
         const d = k < 0 ? Math.min(-k, thickness * 0.16) : Math.min(5.5, thickness * k);
@@ -1525,7 +1585,9 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK): {
         if (!ringsTangle(ins) && ins.every((rr, ri) => Math.sign(signedArea(rr)) === Math.sign(signedArea(rings[ri])) && Math.abs(signedArea(rr)) > 1 && keepsTurn(rings[ri], rr))) { depth = d; inset = ins; break; }
       }
     }
-    if (depth > 0) {
+    if (hip) {
+      // (laid above)
+    } else if (depth > 0) {
       const ridge = h + (depth + overhang) * 0.62;
       const mat = 10 + (rand(bi + 3) < 0.7 ? 0 : 1);
       for (let ri = 0; ri < rings.length; ri++) {

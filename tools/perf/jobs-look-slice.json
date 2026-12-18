@@ -1,0 +1,52 @@
+[
+ {
+  "name": "c1-via-manzoni-drive",
+  "expr": "__milano.shot(\"slice-c1-via-manzoni-drive\",{\"at\":[156,111,0.5,-0.85]},1,'sera')",
+  "timeoutS": 180
+ },
+ {
+  "name": "c2-piazzale-cadorna-street",
+  "expr": "__milano.shot(\"slice-c2-piazzale-cadorna-street\",{\"cam\":[-1085,198,75,1.4486,215,0]},1,'sera')",
+  "timeoutS": 180
+ },
+ {
+  "name": "o1-alemagna-triennale",
+  "expr": "__milano.shot(\"slice-o1-alemagna-triennale\",{\"cam\":[-1270,-190,380,0.9076,-50,0]},1,'sera')",
+  "timeoutS": 180
+ },
+ {
+  "name": "o2-piazzale-cadorna",
+  "expr": "__milano.shot(\"slice-o2-piazzale-cadorna\",{\"cam\":[-1050,205,230,1.0472,200,0]},1,'sera')",
+  "timeoutS": 180
+ },
+ {
+  "name": "o3-cadorna-street",
+  "expr": "__milano.shot(\"slice-o3-cadorna-street\",{\"cam\":[-1085,198,75,1.4486,185,0]},1,'sera')",
+  "timeoutS": 180
+ },
+ {
+  "name": "o4-leopardi-above",
+  "expr": "__milano.shot(\"slice-o4-leopardi-above\",{\"cam\":[-1260,120,430,0.5236,240,0]},1,'sera')",
+  "timeoutS": 180
+ },
+ {
+  "name": "o5-cadorna-canopies-low",
+  "expr": "__milano.shot(\"slice-o5-cadorna-canopies-low\",{\"cam\":[-1222,82,45,1.4137,230,0]},1,'sera')",
+  "timeoutS": 180
+ },
+ {
+  "name": "frames c1-via-manzoni-drive",
+  "expr": "(async (name, view) => { const m = __milano; m.place(view); m.hold(false); await new Promise((r) => setTimeout(r, 2000)); const dts = []; let last = performance.now(); await new Promise((res) => { const t0 = last; const f = (t) => { dts.push(t - last); last = t; if (t - t0 < 6000) requestAnimationFrame(f); else res(); }; requestAnimationFrame(f); }); dts.shift(); const sum = dts.reduce((a, b) => a + b, 0); dts.sort((a, b) => a - b); const q = (p) => +dts[Math.floor(p * (dts.length - 1))].toFixed(1); m.hold(true); return { name, frames: dts.length, fps: Math.round((1000 * dts.length) / sum), medianMs: q(0.5), p95Ms: q(0.95), p99Ms: q(0.99), maxMs: q(1), gpuMs: +m.stage.gpu.ms.toFixed(1), quality: m.stage.qualityLevel, dpr: m.stage.pixelRatio }; })(\"c1-via-manzoni-drive\",{\"at\":[156,111,0.5,-0.85]})",
+  "timeoutS": 60
+ },
+ {
+  "name": "frames c2-piazzale-cadorna-street",
+  "expr": "(async (name, view) => { const m = __milano; m.place(view); m.hold(false); await new Promise((r) => setTimeout(r, 2000)); const dts = []; let last = performance.now(); await new Promise((res) => { const t0 = last; const f = (t) => { dts.push(t - last); last = t; if (t - t0 < 6000) requestAnimationFrame(f); else res(); }; requestAnimationFrame(f); }); dts.shift(); const sum = dts.reduce((a, b) => a + b, 0); dts.sort((a, b) => a - b); const q = (p) => +dts[Math.floor(p * (dts.length - 1))].toFixed(1); m.hold(true); return { name, frames: dts.length, fps: Math.round((1000 * dts.length) / sum), medianMs: q(0.5), p95Ms: q(0.95), p99Ms: q(0.99), maxMs: q(1), gpuMs: +m.stage.gpu.ms.toFixed(1), quality: m.stage.qualityLevel, dpr: m.stage.pixelRatio }; })(\"c2-piazzale-cadorna-street\",{\"cam\":[-1085,198,75,1.4486,215,0]})",
+  "timeoutS": 60
+ },
+ {
+  "name": "frames c3-cadorna-overview",
+  "expr": "(async (name, view) => { const m = __milano; m.place(view); m.hold(false); await new Promise((r) => setTimeout(r, 2000)); const dts = []; let last = performance.now(); await new Promise((res) => { const t0 = last; const f = (t) => { dts.push(t - last); last = t; if (t - t0 < 6000) requestAnimationFrame(f); else res(); }; requestAnimationFrame(f); }); dts.shift(); const sum = dts.reduce((a, b) => a + b, 0); dts.sort((a, b) => a - b); const q = (p) => +dts[Math.floor(p * (dts.length - 1))].toFixed(1); m.hold(true); return { name, frames: dts.length, fps: Math.round((1000 * dts.length) / sum), medianMs: q(0.5), p95Ms: q(0.95), p99Ms: q(0.99), maxMs: q(1), gpuMs: +m.stage.gpu.ms.toFixed(1), quality: m.stage.qualityLevel, dpr: m.stage.pixelRatio }; })(\"c3-cadorna-overview\",{\"cam\":[-1050,205,230,1.0472,200,0]})",
+  "timeoutS": 60
+ }
+]

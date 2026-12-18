@@ -65,7 +65,7 @@ export interface PlaneTrees {
     /** a set of the same fading materials (near, mid, far) on bands of the caller's own: the parks' trees hand over at their own distances */
     on(bands: { value: THREE.Vector4 }[]): Record<'plane' | 'lime', { bark: THREE.Material; leaf: THREE.Material }[]>;
   };
-  impostor: { info: ImpostorInfo; geometry: THREE.BufferGeometry; material(variant: TreeVariant): THREE.Material } | null;
+  impostor: { info: ImpostorInfo; geometry: THREE.BufferGeometry; material(variant: TreeVariant): THREE.Material; /** a card of its own for a caller's hand-over band, and its shadow */ fresh(variant: TreeVariant): THREE.Material; depth(variant: TreeVariant): THREE.Material } | null;
   dispose(): void;
 }
 
@@ -324,17 +324,8 @@ export function withFade<T extends THREE.Material>(m: T, band: { value: THREE.Ve
   return m;
 }
 
-/** an upright card turned to the camera about the stem, showing the nearest of eight baked sides (or the top from high above) */
-function impostorMaterial(map: THREE.Texture, normals: THREE.Texture, info: ImpostorInfo, frames: { u: number; v: number }[]) {
-  const m = new THREE.MeshStandardMaterial({ map, alphaTest: 0.5, roughness: 0.7, metalness: 0 });
-  m.onBeforeCompile = (s) => {
-    s.uniforms.uImpN = { value: normals };
-    s.uniforms.uFrames = { value: frames.map((f) => new THREE.Vector2(f.u, f.v)) };
-    s.uniforms.uFrame = { value: new THREE.Vector4(info.frameU, info.frameV, info.metres, info.centreHeight) };
-    s.vertexShader = s.vertexShader
-      .replace('#include <common>', `#include <common>
-        uniform vec2 uFrames[9]; uniform vec4 uFrame; varying vec2 vImpUv; varying vec2 vImpYaw; varying float vImpTop;`)
-      .replace('#include <project_vertex>', /* glsl */ `
+/** the impostor's card: placed and turned toward whoever looks (the camera, or the sun when it lays its shadow) */
+const IMPOSTOR_VERTEX = /* glsl */ `
         mat4 treeM = modelMatrix;
         #ifdef USE_INSTANCING
         treeM = modelMatrix * instanceMatrix;
@@ -358,7 +349,19 @@ function impostorMaterial(map: THREE.Texture, normals: THREE.Texture, info: Impo
         vec3 flat_ = o + vec3(ax.x, 0.0, ax.y) * (position.x * uFrame.z * sc) - vec3(az.x, 0.0, az.y) * (position.y * uFrame.z * sc) + vec3(0.0, uFrame.w * sc, 0.0);
         wp = mix(wp, flat_, vImpTop);
         vec4 mvPosition = viewMatrix * vec4(wp, 1.0);
-        gl_Position = projectionMatrix * mvPosition;`)
+        gl_Position = projectionMatrix * mvPosition;`;
+
+/** an upright card turned to the camera about the stem, showing the nearest of eight baked sides (or the top from high above) */
+function impostorMaterial(map: THREE.Texture, normals: THREE.Texture, info: ImpostorInfo, frames: { u: number; v: number }[]) {
+  const m = new THREE.MeshStandardMaterial({ map, alphaTest: 0.5, roughness: 0.7, metalness: 0 });
+  m.onBeforeCompile = (s) => {
+    s.uniforms.uImpN = { value: normals };
+    s.uniforms.uFrames = { value: frames.map((f) => new THREE.Vector2(f.u, f.v)) };
+    s.uniforms.uFrame = { value: new THREE.Vector4(info.frameU, info.frameV, info.metres, info.centreHeight) };
+    s.vertexShader = s.vertexShader
+      .replace('#include <common>', `#include <common>
+        uniform vec2 uFrames[9]; uniform vec4 uFrame; varying vec2 vImpUv; varying vec2 vImpYaw; varying float vImpTop;`)
+      .replace('#include <project_vertex>', IMPOSTOR_VERTEX)
       .replace('#include <worldpos_vertex>', `
         #if defined( USE_ENVMAP ) || defined( DISTANCE ) || defined ( USE_SHADOWMAP ) || defined ( USE_TRANSMISSION ) || NUM_SPOT_LIGHT_COORDS > 0
         vec4 worldPosition = vec4(wp, 1.0);
@@ -376,6 +379,26 @@ function impostorMaterial(map: THREE.Texture, normals: THREE.Texture, info: Impo
         vec3 nonPerturbedNormal = normal;`);
   };
   m.customProgramCacheKey = () => 'tree-impostor-v1';
+  return m;
+}
+
+/** the impostor's shadow: the same card turned toward the sun, cut out by the side baked from there */
+function impostorDepthMaterial(map: THREE.Texture, info: ImpostorInfo, frames: { u: number; v: number }[], sun: { value: THREE.Vector3 }) {
+  const m = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
+  m.onBeforeCompile = (s) => {
+    s.uniforms.uImpMap = { value: map }; s.uniforms.uSunDir = sun;
+    s.uniforms.uFrames = { value: frames.map((f) => new THREE.Vector2(f.u, f.v)) };
+    s.uniforms.uFrame = { value: new THREE.Vector4(info.frameU, info.frameV, info.metres, info.centreHeight) };
+    s.vertexShader = s.vertexShader
+      .replace('#include <common>', `#include <common>
+        uniform vec2 uFrames[9]; uniform vec4 uFrame; uniform vec3 uSunDir; varying vec2 vImpUv; varying vec2 vImpYaw; varying float vImpTop;`)
+      // (a depth pass is not told where its camera stands: the card turns toward the sun itself)
+      .replace('#include <project_vertex>', IMPOSTOR_VERTEX.replace('vec3 toCam = cameraPosition - o;', 'vec3 toCam = uSunDir * 1000.0;'));
+    s.fragmentShader = s.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform sampler2D uImpMap; varying vec2 vImpUv; varying vec2 vImpYaw; varying float vImpTop;')
+      .replace('#include <map_fragment>', 'if (texture2D(uImpMap, vImpUv).a < 0.5) discard;');
+  };
+  m.customProgramCacheKey = () => 'tree-impostor-depth-v1';
   return m;
 }
 
@@ -436,13 +459,19 @@ export async function loadPlaneTrees(opts: LoadOptions = {}): Promise<PlaneTrees
   if (man.impostor) {
     const info = man.impostor;
     const a = tex(info.files[0], true, false), n = tex(info.files[1], false, false);
-    const cache = new Map<string, THREE.Material>();
+    const cache = new Map<string, THREE.Material>(), depths = new Map<string, THREE.Material>();
     impostor = {
       info,
       geometry: new THREE.PlaneGeometry(1, 1),
       material: (variant) => {
         let m = cache.get(variant.name);
         if (!m) { m = impostorMaterial(a, n, info, variant.impostor?.frames ?? []); cache.set(variant.name, m); }
+        return m;
+      },
+      fresh: (variant) => impostorMaterial(a, n, info, variant.impostor?.frames ?? []),
+      depth: (variant) => {
+        let m = depths.get(variant.name);
+        if (!m) { m = impostorDepthMaterial(a, info, variant.impostor?.frames ?? [], uniforms.uSunDir); depths.set(variant.name, m); }
         return m;
       },
     };

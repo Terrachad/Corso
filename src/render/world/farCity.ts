@@ -3,16 +3,18 @@ import type { FarCity as FarBuffers } from './farCityBuild';
 import { FAR } from './farCityBuild';
 
 const ONE = new THREE.Vector3(1, 1, 1);
-/** how far past the map's edge the ground is plain, under the fog bank (m): a car driven out finds open ground for well
- *  over a kilometre and never runs into a stand-in; past it the far city's stand-ins go on under the bank */
-const FAR_PLAIN = 1200;
+/** greater Milan's ground as paint (tools/world/bake-outskirts.py, from OpenStreetMap): how far each sheet reaches from the map's centre (m) */
+const NEAR_HALF = 5120, WIDE_HALF = 12288;
 
 /**
- * The far city (?v=next): one draw for everything that stands where the detailed city is not held. The mapped
- * buildings as plain prisms beyond the stream's reach, the unmapped blocks beyond the map's edge, and the ground
- * from there to the edge of sight, painted with the same bent grid of roofs and streets and then with fields
- * (./farCityBuild.ts). It writes depth, so the air takes it as it takes the city, and it replaces the bank of
- * cloud the map used to end in (../edgeFade.ts, still the plain app's).
+ * The far city: one draw for everything that stands where the detailed city is not held. The mapped buildings as
+ * plain prisms beyond the stream's reach, and the ground from the map's side to the edge of sight: greater Milan
+ * itself for twelve kilometres each way, its real streets, roofs, parks, railways and fields painted from
+ * OpenStreetMap (two sheets, the near one with every roof's outline and height, so roofs lay shadows), and past
+ * that a plain of fields and villages laid out by rule (./farCityBuild.ts). The streets of the map run on into it
+ * without a break. It writes depth, so the air takes it as it takes the city. Under a camera near the ground it is
+ * bare ground for a few hundred metres round, the paint's streets still darker bands on it: a car driven out of the
+ * map drives on over open ground, not over roofs.
  */
 export class FarCity {
   mesh: THREE.Mesh | null = null;
@@ -21,6 +23,10 @@ export class FarCity {
   private tone = new THREE.Vector3(1, 1, 1);
   private shade = new THREE.Vector3(0.25, 0.27, 0.32);
   private night = { value: 0 };
+  /** the painted ground: the near sheet, its heights, the wide sheet, and whether all three have come */
+  /** the painted ground's tone against the mapped city's: its gain and how much of its colour it keeps */
+  paint = new THREE.Vector2(1, 1);
+  private maps = { near: { value: null as THREE.Texture | null }, high: { value: null as THREE.Texture | null }, wide: { value: null as THREE.Texture | null }, on: { value: 0 } };
   counts: FarBuffers['counts'] | null = null;
 
   /** `sun`: the unit vector toward the sun, as the stage keeps it (the far city's shadows are laid along it) */
@@ -44,7 +50,21 @@ export class FarCity {
       onReady?.();
     };
     worker.onerror = (e) => console.warn('far city not built', e.message);
-    worker.postMessage({ url: new URL('data/milano.json', document.baseURI).href });
+    worker.postMessage({ url: new URL('data/milano.json', document.baseURI).href, rim: new URL('textures/v2/outskirts/milano-rim.bin', document.baseURI).href });
+    const loader = new THREE.TextureLoader();
+    let came = 0;
+    const sheet = (file: string, slot: { value: THREE.Texture | null }, colour: boolean) => loader.load(new URL(`textures/v2/outskirts/${file}`, document.baseURI).href, (t) => {
+      t.flipY = false;
+      t.colorSpace = colour ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+      t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
+      t.anisotropy = colour ? 8 : 1;
+      if (!colour) { t.generateMipmaps = false; t.minFilter = THREE.LinearFilter; }
+      slot.value = t;
+      if (++came === 3) this.maps.on.value = 1;
+    });
+    sheet('milano-near.webp', this.maps.near, true);
+    sheet('milano-near-height.png', this.maps.high, false);
+    sheet('milano-far.webp', this.maps.wide, true);
   }
 
   /**
@@ -70,6 +90,7 @@ export class FarCity {
       sh.uniforms.uFarSun = { value: this.sun };
       sh.uniforms.uFarNight = this.night;
       sh.uniforms.uFarBounds = { value: new THREE.Vector4(...bounds) };
+      sh.uniforms.uFarNear = this.maps.near; sh.uniforms.uFarHigh = this.maps.high; sh.uniforms.uFarWide = this.maps.wide; sh.uniforms.uFarMap = this.maps.on; sh.uniforms.uFarPaint = { value: this.paint };
       sh.vertexShader = sh.vertexShader
         .replace('#include <common>', '#include <common>\nvarying vec3 vFarW; varying vec3 vFarN; uniform vec3 uFarSun;')
         // (a shadow's vertex stands at the height of the roof that casts it: it is laid on the ground along the sun,
@@ -92,13 +113,7 @@ export class FarCity {
             float kind = vColor.a;
             vec2 toCam = vFarW.xz - uFarHole.xy;
             vec3 alb = pow(vColor.rgb, vec3(2.2));
-            // (the first stretch past the map's edge lies under the fog bank, ../edgeFog.ts: plain ground, no blocks,
-            // no trees, no streets, so a car driven out into the fog finds open ground fading round it)
-            float pastEdge = max(max(uFarBounds.x - vFarW.x, vFarW.x - uFarBounds.z), max(uFarBounds.y - vFarW.z, vFarW.z - uFarBounds.w));
-            bool plain = pastEdge > 0.0 && pastEdge < ${FAR_PLAIN.toFixed(1)};
-            if (plain && (kind < 0.44 || kind >= 0.6)) discard;
-            if (plain) alb = vec3(0.105, 0.082, 0.05) * (0.86 + 0.28 * farNoise(vFarW.xz / 9.0));
-            else if (kind < 0.25) {
+            if (kind < 0.25) {
               // (a mapped building's prism: left out where the roofs are cut away round the car)
               if (dot(toCam, toCam) < uFarHole.z * uFarHole.z) discard;
               if (uFarNight > 0.0 && abs(vFarN.y) < 0.3) farEmit = farRooms();
@@ -107,7 +122,15 @@ export class FarCity {
               if (vFarW.x > uFarBounds.x && vFarW.x < uFarBounds.z && vFarW.z > uFarBounds.y && vFarW.z < uFarBounds.w) discard;
               // (the same ground it lies on, by what the sky alone leaves of its light: it follows the look)
               alb = farGround(vFarW.xz) * uFarShade;
-            } else if (kind < 0.6) { if (!plain) alb = farGround(vFarW.xz); }
+            } else if (kind < 0.6) {
+              alb = farGround(vFarW.xz);
+              // (under a camera near the ground the paint gives way to plain open earth for a few hundred metres
+              // round, in the mist of ../edgeFog.ts: a car driven out of the map drives over ground, not over roofs)
+              float low = (1.0 - smoothstep(25.0, 130.0, cameraPosition.y)) * (1.0 - smoothstep(160.0, 420.0, distance(vFarW.xz, cameraPosition.xz)));
+              // (the paint's light and dark are kept: the street the car left runs on ahead as a darker band)
+              if (uFarNight > 0.0 && uFarMap > 0.5) farEmit += vec3(1.0, 0.68, 0.38) * 1.3 * farLamps(vFarW.xz) * (1.0 - low);
+              if (low > 0.0) { alb = mix(alb, vec3(0.125, 0.108, 0.086) * clamp(0.72 + 2.0 * dot(alb, vec3(0.3, 0.5, 0.2)), 0.86, 1.1) * (0.9 + 0.2 * farNoise(vFarW.xz / 9.0)), low); farLamp *= 1.0 - low; }
+            }
             // (crowns: broken into leaf and gap)
             else if (kind < 0.9) {
               // (and, near enough to resolve them, the gaps cut out of the outline: a row is crowns, not a hedge)
@@ -120,7 +143,11 @@ export class FarCity {
               float clump = farNoise(vFarW.xz / 1.3 + vFarW.y * 0.77 + 5.0);
               alb *= mix(0.84, 0.62 + 0.45 * smoothstep(0.2, 0.8, clump), 1.0 - smoothstep(0.35, 1.4, fine)) * vec3(0.46, 0.46, 0.9);
             } else {
-              alb *= (0.88 + 0.24 * farNoise(vFarW.xz / 6.0)) * 0.8;
+              // (a house round the map: not drawn within a few hundred metres of a camera near the ground, where
+              // the ground is plain earth; they thin out toward it house by house)
+              float low = (1.0 - smoothstep(25.0, 130.0, cameraPosition.y)) * (1.0 - smoothstep(160.0, 420.0, distance(vFarW.xz, cameraPosition.xz)));
+              if (low > 0.0 && farNoise(floor(vFarW.xz / 14.0)) < low * 1.2) discard;
+              alb *= (0.88 + 0.24 * farNoise(vFarW.xz / 6.0)) * (abs(vFarN.y) < 0.3 ? 0.8 : uFarPaint.x);
               if (abs(vFarN.y) < 0.3) {
                 // (a house front: rows of windows, a darker ground floor; their mean tone where they are too fine to draw)
                 float u = dot(vFarW.xz, normalize(vec2(-vFarN.z, vFarN.x))), fine = fwidth(u) + fwidth(vFarW.y);
@@ -147,6 +174,7 @@ export class FarCity {
 // fine for the screen.
 const paint = /* glsl */ `
 uniform vec3 uFarHole; uniform vec3 uFarTone; uniform vec4 uFarBounds; uniform vec3 uFarSun; uniform vec3 uFarShade;
+uniform sampler2D uFarNear; uniform sampler2D uFarHigh; uniform sampler2D uFarWide; uniform float uFarMap; uniform vec2 uFarPaint;
 varying vec3 vFarW; varying vec3 vFarN; uniform float uFarNight;
 /** how much of this place of the painted ground is a street under lamps (written by farGround) */
 float farLamp;
@@ -176,7 +204,60 @@ vec2 farSeed(ivec2 c, out int h) {
   h = c.x * 7349 + c.y * 3571;
   return (vec2(c) + 0.5 + ${FAR.jitter.toFixed(2)} * (vec2(farRand(h + 11), farRand(h + 12)) - 0.5)) * ${FAR.district.toFixed(1)};
 }
+/**
+ * Greater Milan's own ground at p, and how much of it there is here (0 past the wide sheet's sides). Near the map
+ * every roof has its outline and its height: what stands up-sun of a place and higher lays its shadow on it (two
+ * reads of the heights along the way to the sun). \`lamp\`: how much of the place is roadway.
+ */
+vec4 farMap(vec2 p, out float lamp) {
+  float m = max(abs(p.x), abs(p.y));
+  float inWide = 1.0 - smoothstep(${(WIDE_HALF - 2200).toFixed(1)}, ${(WIDE_HALF - 150).toFixed(1)}, m);
+  float inNear = 1.0 - smoothstep(${(NEAR_HALF - 700).toFixed(1)}, ${(NEAR_HALF - 60).toFixed(1)}, m);
+  // (both sheets are read wherever this runs: a read inside a branch has no slope to choose its level by)
+  vec2 uv = p / ${(2 * NEAR_HALF).toFixed(1)} + 0.5;
+  vec3 c = texture2D(uFarWide, p / ${(2 * WIDE_HALF).toFixed(1)} + 0.5).rgb, n = texture2D(uFarNear, uv).rgb;
+  // (shadows where the screen resolves a house: finer than 9 m a pixel)
+  float fine = length(fwidth(p));
+  if (inNear > 0.0 && fine < 9.0) {
+    vec2 L = uFarSun.xz / max(uFarSun.y, 0.26) / ${(2 * NEAR_HALF).toFixed(1)};
+    float h0 = textureLod(uFarHigh, uv, 0.0).r * 510.0;
+    float sh = max(smoothstep(0.0, 4.0, textureLod(uFarHigh, uv + L * 7.0, 0.0).r * 510.0 - 7.0 - h0), smoothstep(0.0, 6.0, textureLod(uFarHigh, uv + L * 17.0, 0.0).r * 510.0 - 17.0 - h0));
+    n *= mix(vec3(1.0), uFarShade, sh * (1.0 - smoothstep(5.0, 9.0, fine)));
+  }
+  c = mix(c, n, inNear);
+  // (roadway: dark and without colour)
+  float lum = dot(c, vec3(0.3, 0.5, 0.2)), chroma = max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b));
+  lamp = (1.0 - smoothstep(0.055, 0.085, lum)) * (1.0 - smoothstep(0.008, 0.016, chroma));
+  // (the paint's own grain: no lot is one flat tone)
+  c = mix(vec3(dot(c, vec3(0.3, 0.5, 0.2))), c, uFarPaint.y) * uFarPaint.x * (0.9 + 0.2 * farNoise(p / 31.0));
+  return vec4(c, inWide);
+}
+/**
+ * The painted streets' lamps at night, as points: one to a 28 m square where a roadway runs through it
+ * (the near sheet's every street, the wide sheet's main roads), so the lamps of the map run on past its sides as
+ * the streets do. A point is never smaller than a pixel; past 30 m a pixel they are their mean, which farGround gives.
+ */
+float farLamps(vec2 p) {
+  float fine = length(fwidth(p));
+  if (fine > 30.0 || max(abs(p.x), abs(p.y)) > ${(WIDE_HALF - 2200).toFixed(1)}) return 0.0;
+  vec2 cell = floor(p / 28.0);
+  int h = int(cell.x) * 7349 + int(cell.y) * 3571;
+  // (two places tried in each square, the first that falls on a roadway is the lamp)
+  vec2 at = vec2(0.0); float street = 0.0;
+  for (int i = 0; i < 2 && street < 0.5; i++) {
+    at = (cell + 0.12 + 0.76 * vec2(farRand(h + 1 + i * 7), farRand(h + 2 + i * 7))) * 28.0;
+    vec3 c = max(abs(at.x), abs(at.y)) < ${(NEAR_HALF - 400).toFixed(1)} ? textureLod(uFarNear, at / ${(2 * NEAR_HALF).toFixed(1)} + 0.5, 0.0).rgb : textureLod(uFarWide, at / ${(2 * WIDE_HALF).toFixed(1)} + 0.5, 0.0).rgb;
+    float lum = dot(c, vec3(0.3, 0.5, 0.2)), chroma = max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b));
+    street = (1.0 - smoothstep(0.06, 0.09, lum)) * (1.0 - smoothstep(0.008, 0.016, chroma));
+  }
+  // (a pool of light on the roadway, as the map's own lamps lay: eleven metres across from near, a pixel from far)
+  float r = max(11.0, 1.0 * fine), d = distance(p, at);
+  return street * (1.0 - smoothstep(0.12 * r, r, d)) * (0.7 + 0.3 * farRand(h + 3)) * (1.0 - smoothstep(18.0, 30.0, fine));
+}
 vec3 farGround(vec2 p) {
+  float mapLamp = 0.0;
+  vec4 mapped = uFarMap > 0.5 ? farMap(p, mapLamp) : vec4(0.0);
+  if (mapped.a >= 1.0) { farLamp = 0.5 * mapLamp; return mapped.rgb; }
   const float DIST = ${FAR.district.toFixed(1)}, AVE = ${FAR.avenue.toFixed(1)}, STREET = ${FAR.street.toFixed(1)}, RING = ${FAR.ring.toFixed(1)};
   const vec3 street = vec3(0.05, 0.047, 0.043), paving = vec3(0.16, 0.145, 0.12);
   // how far past the map's edge
@@ -256,6 +337,6 @@ vec3 farGround(vec2 p) {
   // (a lamp every 30 m along each street, as a pool on the roadway where the screen resolves it, their mean further off)
   float alongX = min(f.y, pitch.y - f.y) < min(lo, hi) ? q.x : q.y, m30 = mod(alongX + 15.0 + float(h1 & 7) * 3.0, 30.0) - 15.0;
   float dots = bd - AVE * 0.5 - 1.5 < min(min(lo, hi), min(f.y, pitch.y - f.y)) - STREET * 0.5 ? 0.5 : mix(0.15 + 1.6 * exp(-m30 * m30 / 12.0), 0.48, smoothstep(2.5, 7.0, px));
-  farLamp = mix((1.0 - smoothstep(-px, px, d)) * dots, 0.16, smoothstep(14.0, 50.0, px)) * built;
-  return mix(field, town, built);
+  farLamp = mix(mix((1.0 - smoothstep(-px, px, d)) * dots, 0.16, smoothstep(14.0, 50.0, px)) * built, 0.5 * mapLamp, mapped.a);
+  return mix(mix(field, town, built), mapped.rgb, mapped.a);
 }`;

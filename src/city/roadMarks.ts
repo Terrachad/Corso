@@ -333,15 +333,15 @@ export function buildRoadMarks(f: CityFile, ground: GroundBuffers, tramLines: nu
       if (ok[k] && bedded[k]) stats.okBedded++;
     }
     // A short stretch of stone in a street that is tarmac either side of it (a paved table across the street, a
-    // square's paving carried over it: up to 35 m) carries the street's lines over it, painted on the stone, and none of
-    // the tarmac's wear: the lines go on across, the trench, the patches and the covers stop at the seam. Longer stone
-    // streets carry granite wheel strips instead (src/city/build.worker.ts)
+    // square's paving carried over it: up to 60 m) carries the street's lines over it, painted on the stone, and none of
+    // the tarmac's wear: the lines go on across, the trench, the patches and the covers stop at the seam. (Granite wheel
+    // strips lie only on stone streets that run on to a junction, src/city/build.worker.ts: never here.)
     const stone = new Uint8Array(m);
     for (let k = 0; k < m; ) {
       if (ok[k] || !base[k] || !stoneAt(X[k], Z[k]) || tramWithin(X[k], Z[k], half + 1.2)) { k++; continue; }
       let e = k;
       while (e + 1 < m && !ok[e + 1] && base[e + 1] && stoneAt(X[e + 1], Z[e + 1]) && !tramWithin(X[e + 1], Z[e + 1], half + 1.2)) e++;
-      if (k > 0 && ok[k - 1] && e + 1 < m && ok[e + 1] && U[e] - U[k] <= 35) for (let q = (stats.stoneBridges++, k); q <= e; q++) { stone[q] = 1; ok[q] = 1; nOk++; nOpenL += openL[q]; nOpenR += openR[q]; stats.stoneBridged++; }
+      if (k > 0 && ok[k - 1] && e + 1 < m && ok[e + 1] && U[e] - U[k] <= 60) for (let q = (stats.stoneBridges++, k); q <= e; q++) { stone[q] = 1; ok[q] = 1; nOk++; nOpenL += openL[q]; nOpenR += openR[q]; stats.stoneBridged++; }
       k = e + 1;
     }
     // What carries wear. A station with a tram bed in it carries a ribbon on the tarmac beside the bed: the wider

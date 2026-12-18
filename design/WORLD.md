@@ -1778,18 +1778,19 @@ brighter than the city.
   - `milano-rim.bin`: 8,988 real houses within 650 to 1,100 m of the map's side as solids (outline, height, the
     roof colour of the paint under them), thinned out over their last 350 m so no line shows where they end.
   The map's own projection, so the map's streets run on into it without a break (seen with the air taken off,
-  straight down over each side and a corner). Past 12 km the older plain of fields by rule takes over. The blocks
+  straight down over the north side and the north-east corner; measured over all four sides the paint is within 0.04
+  of the city's brightness and 0.09 of its saturation). Past 12 km the older plain of fields by rule takes over. The blocks
   laid out by rule round the map are gone (`FAR.ring` 0). No aerial imagery anywhere.
 - **The air** (`src/render/edgeFog.ts`, `sky.ts`): a ground mist 12 m deep at 1/85 a metre and a haze of distance
   900 m deep that thickens away from the centre. Along the ground the mist closes a view in some 300 m; looked
-  down through it is an eighth, and its light is held to a third when seen from straight above, so it tints the
+  down through it is an eighth, and its light is held to a fifth when seen from straight above, so it tints the
   ground and does not whiten it. Its line comes into the map in bays, stands off the named places, and breaks
   into banks a kilometre out. The first version (`?v=classic`) keeps its old bank whole in `edgeFade.ts`: nothing
   is drawn past its map.
 - **A car driven out** goes on over bare ground: within 420 m of a camera under 130 m the paint gives way to earth
   (its streets a shade darker on it) and the houses round the map are not drawn. They stand in the mist ahead and
   to the sides as silhouettes.
-- **Night**: the painted streets carry lamps as points (one place in each 30 m square, lit where it falls on a
+- **Night**: the painted streets carry lamps as points (one place in each 20 m square, lit where it falls on a
   roadway), the houses round the map their lit rooms; the mist is a dark amber, an eighth of it from above.
 - **The camera** from above 900 m may lean out to 1.12 rad (was 0.95), so the horizon's haze comes into the frame.
 
@@ -1808,8 +1809,7 @@ Frame intervals at 1891 x 884, vsync, full quality held, one browser, other buil
 | Past the north side at car height | 142, 3.5 | 160, 3.9 |
 | his o2, o4 | 89, 10.2; 88, 10.4 | 90, 10.3; 90, 10.7 |
 
-The old haze read its plan (twelve stand-offs) at eight places on every ray that left the city; the mist's plan is
-read only on stretches under 100 m. Memory: three textures, about 110 MB on the card uncompressed (the near sheet
+The before column was taken under other builders' load and is not a fair pair. Memory: three textures, about 110 MB on the card uncompressed (the near sheet
 85 MB with its levels); downloads 3.6 MB together. Still owed: the sheets as compressed textures (KTX2, as the
 ground's are), and a half-size near sheet for weaker cards.
 
@@ -1818,6 +1818,6 @@ ground's are), and a half-size near sheet for weaker cards.
 - From a low City camera just past the map (under about 300 m, steep) the paint is 2.5 m a pixel and soft.
 - The houses round the map are flat-topped; the map's own have pitched roofs. From above the difference is small,
   from a roof at the map's side it shows.
-- The lite tier draws no far city, so its mist is kept closed from above (1/7 a metre): the old sheet in kind,
-  not seen this sitting. The painted ground alone would be cheap enough for it; owed.
+- The lite tier draws no far city, so it keeps the bank that stood there before (140 m deep, closed from above,
+  `setEdgeFogClosed`): the old sheet. The painted ground alone would be cheap enough for it; owed.
 - Not seen: `fog`, `blue`, `afternoon`.

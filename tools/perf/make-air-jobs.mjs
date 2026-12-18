@@ -27,6 +27,20 @@ for (const k of pick) view(k, V[k]);
 for (const k of night ? ['north-follow', 'north-past-150', 'north-roof', 'o1', 'o4'] : Object.keys(D)) view(k, D[k], false);
 if (!night) for (const k of ['h2700-oblique', 'h4000-steep', 'h5200-steep', 'owner-5200', 'side-north', 'over-north']) frames(k, V[k]);
 if (!night) for (const k of ['north-follow', 'north-past-150', 'o2', 'o4']) frames(k, D[k]);
+// (what the rig itself allows from its greatest distance: as steep and as leaning as it goes, on four bearings, and
+// steep from the limit of its roam past each side)
+if (process.env.AIR_RIG) {
+  for (const [k, az] of Object.entries({ north: -90, east: 0, south: 90, west: 180 })) { view(`max-lean-${k}`, { cam: [0, 0, 4200, 1.12, az] }); }
+  view('max-steep', { cam: [0, 0, 4200, 0.12, -90] });
+  for (const [k, c] of Object.entries({ north: [0, -2400], east: [2350, 0], south: [0, 2400], west: [-2350, 0] })) view(`roam-${k}`, { cam: [...c, 4200, 0.12, -90] });
+  view('low-past', { cam: [0, -2250, 160, 0.5, -90] });
+}
+// (the drive out of the north side by hand, from Drive's camera and from Follow's distance: the frames as shown and
+// the page's own frame intervals over 13 s)
+if (process.env.AIR_DRIVE) for (const [tag, cam] of [['drive', ''], ['follow', 'm.rig.frame(19, 1.33);']]) {
+  jobs.push({ name: `drive out ${tag}`, timeoutS: 60, clip: { seconds: 13.5, dir: `review/air/out-${prefix}-${tag}` }, expr: `(async () => { const m = __milano, w = m.world; let ok = null; for (let x = -1500; x <= 1500 && !ok; x += 50) { w.placeHero(x, -1985, 0, -1); const h = w.hero; if (h.y < -1950 && Math.abs(Math.sin(h.h) + 1) < 0.15) ok = [Math.round(h.x), Math.round(h.y)]; } m.hold(false); m.setMode('drive'); ${cam} await new Promise((r) => setTimeout(r, 2500)); window.dispatchEvent(new KeyboardEvent('keydown', { key: 'w', code: 'KeyW', bubbles: true })); window.__dts = []; let last = performance.now(); const t0 = last; const f = (t) => { __dts.push(t - last); last = t; if (t - t0 < 13000) requestAnimationFrame(f); }; requestAnimationFrame(f); return ok; })()` });
+  jobs.push({ name: `drive out ${tag} result`, expr: `(() => { window.dispatchEvent(new KeyboardEvent('keyup', { key: 'w', code: 'KeyW', bubbles: true })); const d = __dts.slice(1).sort((a, b) => a - b), q = (p) => +d[Math.floor(p * (d.length - 1))].toFixed(1); const r = __milano.rig; return { camAt: [Math.round(r.target.x), Math.round(r.target.z)], frames: d.length, medianMs: q(0.5), p95Ms: q(0.95), p99Ms: q(0.99), maxMs: q(1) }; })()` });
+}
 // (variants in one sitting: `vary` as name:mist:haze, each the mist's and the haze's extinction as a multiple of the built-in)
 for (const v of (process.env.AIR_VARY ?? '').split(',').filter(Boolean)) {
   const [vn, km, kh] = v.split(':');

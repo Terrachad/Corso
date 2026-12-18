@@ -7,7 +7,7 @@ import { N8AOPostPass } from 'n8ao';
 import { GpuTimer } from './gpuTimer';
 import { FrameStats } from './frameStats';
 import { EdgeFadeEffect } from './edgeFade';
-import { edgeFogColour } from './edgeFog';
+import { edgeFogColour, setEdgeFogClosed } from './edgeFog';
 import { GradeEffect, LOOKS, sunVector, type Look } from './looks';
 import { NEXT } from '../flags';
 import { skyMaterial, AirEffect, streetProbe } from './sky';
@@ -527,9 +527,9 @@ export class Stage {
       });
       return;
     }
-    // (the lite tier draws no far city: nothing goes on past its map, so its mist stays closed from above, as the
-    // bank before it was. The air pass holds it)
-    if (this.air) { this.air.uniforms.get('uFogK')!.value = 1 / 7; return; }
+    // (the lite tier draws no far city: nothing goes on past its map, so its mist is the bank that stood there before:
+    // 140 m deep and closed from above. The air pass holds it)
+    if (this.air) { setEdgeFogClosed(this.air.uniforms); return; }
     this.edge = new EdgeFadeEffect(this.camera, b, keep);
     this.edge.light(edgeFogColour(this.fogNow, new THREE.Color(this.look.haze).lerp(NIGHT_HAZE, this.uniforms.uNight.value as number), this.uniforms.uNight.value as number), this.sunDir);
     this.edgePass = new EffectPass(this.camera, this.edge);

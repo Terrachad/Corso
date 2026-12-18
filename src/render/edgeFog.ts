@@ -27,7 +27,8 @@ uniform vec3 uFogSun;      // the way to the sun
 uniform vec2 uFogKeep[12]; // the named places it stands off from (x, z)
 uniform float uFogKeepN;   // how many of them
 uniform float uFogHaze;    // the haze of distance: its extinction at the ground where it is whole (1/m)
-const float FOG_DEEP = 12.0, HAZE_DEEP = 900.0;
+uniform vec2 uFogBank;     // the mist's depth (m), and 1 where nothing is drawn past the map: no clear ground between banks, whole to the edge of sight
+const float HAZE_DEEP = 900.0;
 // metres past the rounded square that the map's sides touch at their middles (negative: inside)
 float fogPast(vec2 xz) {
   vec2 h = 0.5 * (uFogBox.zw - uFogBox.xy), q = abs(xz - 0.5 * (uFogBox.xy + uFogBox.zw)) / h;
@@ -46,7 +47,7 @@ float fogShare(vec2 xz, float past) {
   float wisp = sin(xz.x * 0.0113 + 1.7 * sin(xz.y * 0.0041)) * sin(xz.y * 0.0097 + 1.3 * sin(xz.x * 0.0052 + 2.0));
   float bank = smoothstep(-0.25, 0.55, sin(xz.x * 0.00113 + 2.1 + 1.4 * sin(xz.y * 0.00071)) * sin(xz.y * 0.00127 + 0.6 + 1.2 * sin(xz.x * 0.00083 + 1.0)));
   float outer = smoothstep(900.0, 2600.0, past);
-  e *= (1.0 + 0.22 * wisp) * mix(1.0, bank, outer) * (1.0 - smoothstep(4500.0, 9000.0, past));
+  e *= (1.0 + 0.22 * wisp) * mix(mix(1.0, bank, outer) * (1.0 - smoothstep(4500.0, 9000.0, past)), 1.0, uFogBank.y);
   return e * e;
 }
 // a layer \`deep\` metres deep along a stretch of ray from height ya to yb: its mean density there (1 at the ground)
@@ -72,8 +73,8 @@ vec2 edgeFog(vec3 cam, vec3 dir, float dist, float j) {
     vec2 at = cam.xz + dir.xz * mix(a, b, 0.25 + 0.5 * j);
     float past = fogPast(at), ya = cam.y + dir.y * a, yb = cam.y + dir.y * b;
     if (past > -800.0) {
-      // (the mist lies under 100 m: a stretch that passes above it reads no plan)
-      if (min(ya, yb) < 100.0) { float share = fogShare(at, past); if (share > 0.0) mist += share * fogColumn(ya, yb, FOG_DEEP) * (b - a); }
+      // (the mist lies under nine times its depth: a stretch that passes above it reads no plan)
+      if (min(ya, yb) < 9.0 * uFogBank.x) { float share = fogShare(at, past); if (share > 0.0) mist += share * fogColumn(ya, yb, uFogBank.x) * (b - a); }
       haze += smoothstep(-800.0, 9000.0, past) * fogColumn(ya, yb, HAZE_DEEP) * (b - a);
     }
     a = b;
@@ -86,7 +87,7 @@ vec2 edgeFog(vec3 cam, vec3 dir, float dist, float j) {
 // through, it tints the ground and does not whiten it
 vec3 edgeFogColour(vec3 dir, float lit) {
   float s = max(dot(dir, uFogSun), 0.0), s2 = s * s;
-  return uFogCol * lit * mix(vec3(0.94), vec3(1.5, 1.22, 0.9), s2 * s2) * mix(0.34, 1.0, smoothstep(-0.8, 0.02, dir.y));
+  return uFogCol * lit * mix(vec3(0.94), vec3(1.5, 1.22, 0.9), s2 * s2) * mix(0.22, 1.0, smoothstep(-0.8, 0.02, dir.y));
 }
 `;
 
@@ -106,6 +107,7 @@ export function edgeFogUniforms(bounds: [number, number, number, number] | null)
     ['uFogKeep', new THREE.Uniform(Array.from({ length: 12 }, () => new THREE.Vector2(1e7, 1e7)))],
     ['uFogKeepN', new THREE.Uniform(0)],
     ['uFogHaze', new THREE.Uniform(EDGE_HAZE_K)],
+    ['uFogBank', new THREE.Uniform(new THREE.Vector2(12, 0))],
   ];
 }
 
@@ -123,6 +125,14 @@ export function setEdgeFogKeep(u: Map<string, THREE.Uniform>, bounds: readonly n
   near.forEach((p, i) => slots[i].set(p[0], p[1]));
   u.get('uFogKeepN')!.value = near.length;
 }
+
+/** where nothing is drawn past the map (the lite tier): the bank as it was before the ground went on, 140 m deep and closed from above, whole to the edge of sight, and no haze of distance over it */
+export function setEdgeFogClosed(u: Map<string, THREE.Uniform>) {
+  u.get('uFogK')!.value = 1 / 45;
+  u.get('uFogHaze')!.value = 0;
+  (u.get('uFogBank')!.value as THREE.Vector2).set(140, 1);
+}
+
 
 /**
  * Its colour now: the look's golden light by day, brought to the brightness of its own haze (`haze`, linear), and a

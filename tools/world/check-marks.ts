@@ -302,12 +302,15 @@ for (const q of zebras) {
   const eR = endAt(1), eL = endAt(-1);
   if (h * 2 < 2.4) why.push('short');
   if (!eR || !eL) why.push('endOpen');
+  // (an end that stops at tram tracks running on beyond it: the zebra stops short in the middle of a track bed)
+  const atTrack = (sg: number) => { const t = trackNear(q.x + rx * (h + 1.0) * sg, q.z + rz * (h + 1.0) * sg, 1.6); return !!t && Math.abs(t.dir[0] * q.dx + t.dir[1] * q.dz) > 0.7; };
+  if (atTrack(1) || atTrack(-1)) why.push('endAtTrack');
   // (the old shader: its first bar always cut at the edge, the last one wherever the width falls)
   if (!(q.b[3] > 0)) why.push('cutBars');
   if (trackOwn && isReal) inc('zebraOverOwnTracksReal');
   if (setts > S.length * 0.05 && isReal) inc('zebraOnSettsReal');
   for (const w of why) inc(`zebra.${w}`);
-  const fragment = why.some((w) => w === 'short' || w === 'endOpen' || w === 'offRoad' || w === 'cutBars');
+  const fragment = why.some((w) => w === 'short' || w === 'endOpen' || w === 'endAtTrack' || w === 'offRoad' || w === 'cutBars');
   if (fragment) inc('zebra.FRAGMENT');
   if (why.includes('inBox')) inc('zebra.IN_BOX');
   if (why.some((w) => w.startsWith('onTracks') || w === 'onSettsNotReal')) inc('zebra.ON_TRACKS_OR_SETTS');

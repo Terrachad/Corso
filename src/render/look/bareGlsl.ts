@@ -557,7 +557,9 @@ export const GRAND_HALL_WALL = /* glsl */ `
  * through at night.
  */
 export const BRICK_HALL_WALL = /* glsl */ `
-      float yB = vFacade.y, topB = vFacade.z;
+      // (the hall's height to the millimetre, as the plain walls': a hall of exactly 4 m, or one whose windows just fit,
+      // read a hair over or under it pixel by pixel, and its windows came and went in patches)
+      float yB = vFacade.y, topB = floor(vFacade.z * 1000.0 + 0.5) / 1000.0;
       float aaB = max(aaW, 1e-4), farB = 1.0 - smoothstep(0.7, 2.0, aaW), keepB = 1.0 - smoothstep(0.05, 0.25, aaW);
       float crsB = floor(yB / 0.085), cyB = fract(yB / 0.085) * 0.085;
       float bxB = (um + crsB * 0.14) / 0.28, jxB = fract(bxB) * 0.28;

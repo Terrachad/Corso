@@ -2984,7 +2984,7 @@ build, nothing in `src/sim`.
   office of seven storeys and more (as before), every modern block, and every stadium building but a gate or lodge
   under 150 m2 and 15 m, which keeps its own roof (the Porta Trionfale). The Palazzina Appiani is a listed building
   and keeps its tiles. `ROOF_REV` 5.
-- **The stands.** A low stadium building's flat top is its tiers: steps of pale stone 0.8 m deep running along the
+- **The stands.** A low stadium building's flat top is its tiers, painted on the flat top, not modelled: steps of pale stone 0.8 m deep running along the
   edges it shows to open ground (the field), each corner's distance from them carried to the roofs' shader (a terrace
   whose seed is below zero), treads, risers in shade, slab joints, a line every third step further off; no stair
   housings or plant on a stadium's roof. A modern block's and a stadium's flat roofs are gravel, never the cotto
@@ -3002,9 +3002,10 @@ build, nothing in `src/sim`.
 - **The tags no rule read:** a parish's halls, a convent, a charity's or an order's house (institution); a kiosk or a
   café that is a pavilion of its own (store); a station building the railway's sites do not draw (Porta Genova's,
   institution); a bell tower or an old tower, `man_made=tower` (church: bare brick or stone); the Monumentale's
-  buildings (church); and a use that fills a building, a sports hall, a school, a clinic, a theatre, a hotel, a fire
-  station, when nothing else is mapped inside but shops, in a building that says nothing of itself (a gallery or a
-  hall only over 500 m2, a sports hall only up to 30 m: a tower of offices with a gym in it stays offices).
+  buildings (church); a building tagged as a nursery (school); and a use that fills a building, a theatre, a cinema,
+  a museum, a library, a school, a hospital, a hotel, a civic office, a pool or a sports hall up to 20 m, when nothing
+  else is mapped inside but shops, in a building that says nothing of itself. A clinic, a gallery, a gym, a club, a
+  hall for events or a charity's rooms is a tenant on a floor of a palazzo and leaves it a house.
 - **Matching:** a roof on posts or a raised piece mapped inside a building is no longer that building's own outline; a
   part's own use and name count for the part (the Torre dei Carceres).
 
@@ -3012,31 +3013,49 @@ build, nothing in `src/sim`.
 
 Every building whose own tags or mapped uses say it is no home, drawn as a house with shutters or balconies (style 0
 to 2 with no type), as `prep` draws it; a use inside counts only in a building not tagged as homes, and only where it
-is all that is mapped there (else it shares the building: justified). Main's map, OpenStreetMap alone:
+is all that is mapped there (else it shares the building: justified); a tenant's use (a clinic, a gym, a club, a hall,
+a nursery, a sports hall in a house over 20 m) is justified as a floor of it. It counts one way only: what the rules
+retype is checked by its own list (below) and by eye. Main's map, OpenStreetMap alone, the same tool both times (the
+before on b4e782d's uses):
 
 | | before (b4e782d) | after |
 |---|---|---|
-| no home, drawn as a house | 149 | 34 |
-| of them unjustified | 109 (39 kiosks, 18 clinics, 12 of the Monumentale, 11 arts centres, 10 community centres, 9 parishes, 9 being built, 8 towers, 8 theatres, 8 museums, sports halls, stations ...) | 0 |
+| no home, drawn as a house | 149 | 45 |
+| of them unjustified | 99 (39 kiosks, 12 of the Monumentale, 9 parishes, 9 being built, 8 towers, 8 theatres, 8 museums, sports halls and pools, schools, stations ...) | 0 |
 | Porta Nuova's polygons: houses / tiled roofs | 36 / 40 of 88 | 0 / 0 |
 | the Arena's ring: houses under tiles | 7 (bank, Carceri, towers, gate) | 0 (the gate keeps its tiles) |
 
-The 34 left are listed palazzi of offices or shops drawn as the palazzi they are (15), a use that shares its building
-(6), a congregation's rooms in an untagged house (3), a gallery or a hall on a floor of a house under 500 m2 (6), two
-bridges, a ruin and the Museo della Scienza's submarine mapped as buildings. On the try build's map (Google-derived,
-local) the same rules leave none to fix. 12,491 buildings: 37 stadium, 87 modern.
+The 45 left: a tenant on a floor of an untagged house (13); listed buildings drawn as the palazzi they are (16: 12
+tagged offices or shops, and four whose only mapped use is an events venue, a conference room, an arts centre or a
+place of worship); a use that shares its building with others (9); a congregation's rooms in an untagged house (3);
+two bridges, a ruin and the Museo della Scienza's submarine mapped as buildings. On a copy of the try build's map
+(Google-derived, local; uses from OpenStreetMap alone) the same rules leave none to fix. 12,491 buildings: 35
+stadium, 87 modern; 10 typed by the one use that fills them (five theatres, two museums, Istituto Marangoni, the
+Redentore's nursery school, Piscina Colonna, Hotel Fenice).
 
 ### Checks
 
 `npx tsc --noEmit` clean; the wall fragment compiles offline; the roofs baked again (11,560 roofs, the file read back
-corner for corner). Frames (untracked, `review/types/`), before (b4e782d) and after, on the laptop rigs: the Arena
-from above twice, from the park on its east straight and by the Carceri, from the field; Gae Aulenti from above
-twice, from Via Rosales and Via De Castillia; the Varesine and Palazzo Lombardia from above. Shaders that did not
-link: `[]` at the start and end of each sitting.
+corner for corner). Frames (untracked, `review/types/`, sheets `sheet-*.jpg`), before and after, on the laptop rigs, the before taken on
+this tip with b4e782d's uses (every change here keys on the two new types, so with the old uses the tip draws what
+b4e782d draws; a fresh checkout lacks the untracked `public/textures` and was not used):
+the Arena from above twice, from the park on its east straight and by the Carceri, from the field; Gae Aulenti from
+above twice, from Via Rosales and Via De Castillia; the Varesine and Palazzo Lombardia from above. On main's map the
+ring of podium houses in the owner's frame is already gone (the towers' own low parts, dropped by the map's Porta
+Nuova section), so the piazza itself does not change there; it is proven on b80658d's map, which still has them
+(UniCredit A, B and C's parts of 10 m, and the 5 m house in the drop-off loop): with the old uses and the new, from
+above and on the piazza (`sheet-gae-aulenti-b80658d.jpg`). The retyped kinds seen once each: the Monumentale, the
+Torre dei Gorani, a kiosk, Porta Genova's station, a block being built, Piscina Colonna, Gio Ponti's Montedoria
+(`sheet-retyped.jpg`). Shaders that did not link: `[]` at the start and end of each sitting.
+- **Not changed:** the lite tier draws a stadium as a plain wall and a modern block with the post-war bands, but its
+  roofs still follow the old `style`; the trees standing in the Arena's field are the map's (its pitch is not kept
+  clear of trees); fix-map's "Gae Aulenti podium modern" meets this at the map: a part given the modern flag (128)
+  draws as glass whatever its type, one left without it as a modern block.
 
 ### For the merge
 
-- `src/city/buildingsNext.ts`: the import of `flatByType`; `STANDS_TOP`; in `prep`, `oldType` (a listed modern block)
-  and `flatTop` (by `flatByType`); in the flat roof's branch, the stands' top and `typeOf(f, bi) !== FT.Sports` on the
-  roof dressing and the cotto choice. Nothing in the eave, cornice or gutter lines.
+- `src/city/buildingsNext.ts` (lines at the tip): 14 the import of `flatByType`; 41-42 `STANDS_TOP`; in `prep`
+  700-701 `oldType` (a listed modern block) and 732-735 `flatTop` (by `flatByType`); in the flat roof's branch
+  1943-1944 the cotto choice, 1946-1974 the stands' top, 1982 no roof dressing on a stadium. Nothing in the eave,
+  cornice or gutter lines.
 - The try build: `USES_AS=uses.json` with its own map and `data-raw/google`, then `npm run roofs` (`ROOF_REV` 5).

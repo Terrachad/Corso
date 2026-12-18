@@ -81,6 +81,8 @@ const chrome = spawn(CHROME, [
   // (a window covered by another is otherwise taken as hidden: its timers slow to one a second and a stepped proof
   // of 1,200 frames never ends. Uncovered, these change nothing)
   '--disable-backgrounding-occluded-windows', '--disable-background-timer-throttling', '--disable-renderer-backgrounding',
+  // (CORSO_MUTE=1: the page's sound runs and can be measured, the speakers stay silent)
+  ...(process.env.CORSO_MUTE ? ['--mute-audio'] : []),
 ], { stdio: 'ignore' });
 const results = { query, root: ROOT, started: new Date().toISOString(), headroomGB: head, jobs: [] };
 const finish = async (code) => {
@@ -133,8 +135,8 @@ const url = `http://localhost:${SITE}/?${query}`;
 log(`loading ${url}`);
 const t0 = Date.now();
 await cdp('Page.navigate', { url });
-const ev = async (expr, timeoutS = 120) => {
-  const r = await cdp('Runtime.evaluate', { expression: expr, awaitPromise: true, returnByValue: true }, false, timeoutS * 1000);
+const ev = async (expr, timeoutS = 120, gesture = false) => {
+  const r = await cdp('Runtime.evaluate', { expression: expr, awaitPromise: true, returnByValue: true, userGesture: gesture }, false, timeoutS * 1000);
   if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text);
   return r.result.value;
 };
@@ -211,7 +213,14 @@ for (const j of jobs) {
       writeFileSync(outFile, JSON.stringify(results, null, 2));
       continue;
     }
-    const value = j.expr ? await ev(j.expr, j.timeoutS ?? 120) : null;
+    // (a job with "size": "WxH" sets the window to that size first; "gesture": true runs its expression as a click
+    // of the user's would, so the page may start its sound)
+    if (j.size) {
+      const [w, h] = String(j.size).split('x').map(Number);
+      await cdp('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: false });
+      await sleep(700);
+    }
+    const value = j.expr ? await ev(j.expr, j.timeoutS ?? 120, !!j.gesture) : null;
     if (j.file) await picture(j.file);
     const frames = j.clip ? await clip(j.clip.seconds, j.clip.dir) : undefined;
     const vis = await ev('document.visibilityState');

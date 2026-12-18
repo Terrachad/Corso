@@ -326,13 +326,14 @@ export class CameraRig {
     this.dKick += (Math.max(-4, Math.min(6, ahead)) * T.kick - this.dKick) * (1 - Math.exp(-dt * 4));
     // (the lens widens with the speed, and toward top speed a good deal more: none of it under 60 km/h. That last part
     // stretches the street round the car, not the car: the camera comes in by as much, so the car keeps its size)
-    const fast = Math.min(1, Math.max(0, (this.chaseSpeed - 16.7) / 33.3)), wide = T.wide * fast * fast * (3 - 2 * fast);
     // (a window taller than wide, an upright phone: the lens keeps at least PORTRAIT_H degrees across and the camera
-    // stands back up to 30 % further, so the car takes a sixth of the width and the road ahead reads; a window wider
-    // than tall is framed as it always was)
-    const a = this.camera.aspect, upright = a < 1 ? Math.min(1, (1 - a) / 0.54) : 0;
+    // stands back up to 30 % further, so the car takes a fifth of the width and the road ahead reads; the speed's
+    // widening, up and down, shrinks with the width, as the lens is tall already. A window wider than tall is framed
+    // as it always was)
+    const a = this.camera.aspect, upright = a < 1 ? Math.min(1, (1 - a) / 0.54) : 0, narrow = Math.min(1, a);
     const across = a < 1 ? (2 * Math.atan(Math.tan((PORTRAIT_H * Math.PI) / 360) / a) * 180) / Math.PI : 0;
-    const lens0 = Math.max(this.lens, across) + Math.min(T.fovMax, this.chaseSpeed * T.fovPerMs) + this.dKick, fov = lens0 + wide;
+    const fast = Math.min(1, Math.max(0, (this.chaseSpeed - 16.7) / 33.3)), wide = T.wide * fast * fast * (3 - 2 * fast) * narrow;
+    const lens0 = Math.max(this.lens, across) + (Math.min(T.fovMax, this.chaseSpeed * T.fovPerMs) + this.dKick) * narrow, fov = lens0 + wide;
     const keep = Math.tan((lens0 * Math.PI) / 360) / Math.tan((fov * Math.PI) / 360);
     const s = this.chaseSpeed, dist = this.distance * this.driveScale * (1 + Math.min(0.35, s * 0.006)) * keep * (1 + 0.3 * upright);
     if (Math.abs(this.camera.fov - fov) > 0.02) { this.camera.fov = fov; this.camera.updateProjectionMatrix(); }

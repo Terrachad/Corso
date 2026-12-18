@@ -29,9 +29,28 @@ export class FarCity {
   paint = new THREE.Vector2(1, 1);
   private maps = { near: { value: null as THREE.Texture | null }, high: { value: null as THREE.Texture | null }, wide: { value: null as THREE.Texture | null }, on: { value: 0 } };
   counts: FarBuffers['counts'] | null = null;
+  private mat: THREE.Material;
+
+  /**
+   * A stand-in drawn as the far city will be (the same material, the same attributes and their sizes), for the
+   * program warmer (src/render/perf/warm.ts) to ask for its program while the buffers are still being built: the
+   * program then builds beside the rest of the load, not after it
+   */
+  standIn(): THREE.Mesh {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3));
+    g.setAttribute('color', new THREE.BufferAttribute(new Uint8Array(12), 4, true));
+    g.setAttribute('normal', new THREE.BufferAttribute(new Int8Array(12), 4, true));
+    g.setIndex(new THREE.BufferAttribute(new Uint32Array([0, 1, 2]), 1));
+    const m = new THREE.Mesh(g, this.mat);
+    m.frustumCulled = false; m.matrixAutoUpdate = false; m.renderOrder = 0.9;
+    return m;
+  }
 
   /** `sun`: the unit vector toward the sun, as the stage keeps it (the far city's shadows are laid along it) */
   constructor(scene: THREE.Scene, bounds: [number, number, number, number], private sun: THREE.Vector3, onReady?: () => void) {
+    // (the material is made now, before the buffers come: its program can be asked for on a stand-in meanwhile)
+    const material = this.mat = this.material(bounds);
     const worker = new Worker(new URL('./farCity.worker.ts', import.meta.url), { type: 'module' });
     worker.onmessage = (e: MessageEvent<FarBuffers>) => {
       worker.terminate();
@@ -41,7 +60,7 @@ export class FarCity {
       geo.setAttribute('normal', new THREE.BufferAttribute(f.normal, 4, true));
       geo.setIndex(new THREE.BufferAttribute(f.index, 1));
       this.counts = f.counts;
-      const mesh = this.mesh = new THREE.Mesh(geo, this.material(bounds));
+      const mesh = this.mesh = new THREE.Mesh(geo, material);
       mesh.name = 'far city';
       mesh.frustumCulled = false;
       mesh.matrixAutoUpdate = false;

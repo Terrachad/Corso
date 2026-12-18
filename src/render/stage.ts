@@ -521,24 +521,36 @@ export class Stage {
     if (this.far?.mesh) this.air?.setEdge(20000, 27000); else this.air?.setEdge(reach * 0.72, reach * 0.96);
   }
 
+  private mapSet = false;
+
+  /**
+   * (?v=next) the redesign: the far city goes on past the map, the fog bank between. Begun as soon as the map's
+   * bounds are known, well before the boot, so its worker and its program build beside the city's; setMapBounds
+   * begins it otherwise
+   */
+  startFar(b: [number, number, number, number]) {
+    if (this.far || !this.pano || !this.air) return;
+    this.far = new FarCity(this.scene, b, this.sunDir, () => {
+      this.skyU.uGroundAir.value = 1;
+      this.air!.setFar(atmosphereOf(this.lookName, this.look).high);
+      this.far!.setShade(this.sun, this.hemi, this.uniforms.uNight.value as number);
+      if (this.streamEdge) this.setStreamEdge(this.streamEdge);
+    });
+  }
+
+  /** (?v=next) a stand-in for the far city, to ask for its program before its buffers come (null without it) */
+  farStandIn() { return this.far && !this.far.mesh ? this.far.standIn() : null; }
+
   /** (?v=next) draws the sky after everything solid (true), so it is shaded only where it shows; or first, as it was */
   skyLast(on: boolean) { this.sky.renderOrder = on ? 1 : -10; }
 
   /** Dissolve the world where the mapped area ends (bounds in metres: minX, minZ, maxX, maxZ); `keep`: the named places (x, z) the haze stands off from. */
   setMapBounds(b: [number, number, number, number], keep: readonly (readonly [number, number])[] = []) {
-    if (this.edgePass || this.far) return;
+    if (this.edgePass || this.mapSet) return;
+    this.mapSet = true;
     // (the warm fog bank that hides where the map ends: ./edgeFog.ts, in the air pass or a pass of its own)
     this.air?.setEdgeFog(b, keep);
-    if (this.pano && this.air) {
-      // (the redesign: the far city goes on past the map, the fog bank between)
-      this.far = new FarCity(this.scene, b, this.sunDir, () => {
-        this.skyU.uGroundAir.value = 1;
-        this.air!.setFar(atmosphereOf(this.lookName, this.look).high);
-        this.far!.setShade(this.sun, this.hemi, this.uniforms.uNight.value as number);
-        if (this.streamEdge) this.setStreamEdge(this.streamEdge);
-      });
-      return;
-    }
+    if (this.pano && this.air) { this.startFar(b); return; }
     // (the lite tier, phones and weak cards: the painted ground alone goes on past its map, ./world/farGroundLite.ts,
     // and the scene's own fog takes it with distance: it draws without the air pass, so the mist is not on it)
     if (this.air) { this.farLite = new FarGroundLite(this.scene, b); return; }

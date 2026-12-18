@@ -209,6 +209,17 @@ let loadShown = 0;
 let gotMap!: (map: CityMap) => void;
 const mapIn = new Promise<CityMap>((r) => { gotMap = r; });
 const worldIn = mapIn.then(startWorld);
+// (the far city, src/render/world/farCity.ts, needs only the map's bounds: begun when the map is read, its worker
+// builds beside the city's, and its program, asked for on a stand-in, beside theirs. Begun at the boot, as it was,
+// its buffers came in after the other programs were ready and the load then waited 1.2-1.8 s more on its program.
+// ?farwarm=0 as before)
+const farEarly = (map: CityMap) => {
+  if (params.get('farwarm') === '0') return;
+  const [bx0, by0, bx1, by1] = map.meta.bounds.map((v) => v / 10);
+  stage.startFar([bx0, by0, bx1, by1]);
+  const s = warmer ? stage.farStandIn() : null;
+  if (s) warmer!.early([s], stage.scene, stage.camera).then((n) => mark('programs asked for: far city, early', `${n} new, ${programCount()}`));
+};
 const onWorker = (from: Worker, tag: string) => async (e: MessageEvent<WorkerMsg>) => {
   const m = e.data;
   // (the workers report side by side: the loader shows the furthest of them and never steps back)
@@ -216,7 +227,7 @@ const onWorker = (from: Worker, tag: string) => async (e: MessageEvent<WorkerMsg
   else if (m.type === 'part') mark(`worker${tag} part: ${m.name}`, `${m.ms} ms`);
   else if (m.type === 'error') { mark('worker failed', m.message); setLoad(`Could not load the map: ${m.message}`, 1); ui.loader.classList.add('failed'); }
   else if (m.type === 'detail') onDetail?.(m.mesh);
-  else if (m.type === 'map') { mark('map in'); gotMap(m.map); }
+  else if (m.type === 'map') { mark('map in'); gotMap(m.map); farEarly(m.map); }
   else {
     if (from !== worker || !nextCity) from.terminate();
     if (m.share) { mark(`worker${tag} done`); shares.push(m.build); if (shares.length < crew.length) return; }

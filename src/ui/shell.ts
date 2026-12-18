@@ -83,6 +83,9 @@ class Shell {
     this.brandHead();
     this.panels();
     this.history();
+    // (?phone=a, b or c: one of three menus to try on a phone, src/ui/phone-proto.ts; without it nothing of it loads)
+    const study = params.get('phone');
+    if (study && /^[abc]$/.test(study)) void import('./phone-proto').then((m) => m.study(study as 'a' | 'b' | 'c'));
   }
 
   /** the tab's icon, manifest, colour and description (the classic app's head is left as it was) */

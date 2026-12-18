@@ -1,0 +1,494 @@
+[
+ {
+  "name": "helper",
+  "expr": "(window.__ph = (k, ins, st, sub) => { const s = window.__study; if (s.kind !== k) s.use(k); const b = document.body.style; ['t','r','b','l'].forEach((e, i) => b.setProperty('--ph-in-' + e, ins[i] + 'px')); s.set(st, sub); return new Promise((res) => setTimeout(() => res(s.set(st, sub) + ' ' + k), 380)); }, typeof window.__study)"
+ },
+ {
+  "name": "title 390x844",
+  "expr": "__ph('a',[47, 0, 34, 0],'closed','')",
+  "file": "review/brand2/study/title-390x844.jpg",
+  "size": "390x844"
+ },
+ {
+  "name": "title 844x390",
+  "expr": "__ph('a',[0, 47, 21, 47],'closed','')",
+  "file": "review/brand2/study/title-844x390.jpg",
+  "size": "844x390"
+ },
+ {
+  "name": "title 360x780",
+  "expr": "__ph('a',[30, 0, 16, 0],'closed','')",
+  "file": "review/brand2/study/title-360x780.jpg",
+  "size": "360x780"
+ },
+ {
+  "name": "title 780x360",
+  "expr": "__ph('a',[0, 0, 16, 30],'closed','')",
+  "file": "review/brand2/study/title-780x360.jpg",
+  "size": "780x360"
+ },
+ {
+  "name": "ride along",
+  "expr": "(__study.set('closed'), document.querySelector('[data-go=autopilot]').click(), new Promise(r => setTimeout(() => r(__milano.world.mode), 3500)))"
+ },
+ {
+  "name": "a menu 0 closed  390x844",
+  "expr": "__ph('a',[47, 0, 34, 0],'closed','')",
+  "file": "review/brand2/study/a-m0-390x844.jpg",
+  "size": "390x844"
+ },
+ {
+  "name": "a menu 1 opening  390x844",
+  "expr": "__ph('a',[47, 0, 34, 0],'opening','')",
+  "file": "review/brand2/study/a-m1-390x844.jpg"
+ },
+ {
+  "name": "a menu 2 open  390x844",
+  "expr": "__ph('a',[47, 0, 34, 0],'open','')",
+  "file": "review/brand2/study/a-m2-390x844.jpg"
+ },
+ {
+  "name": "a menu 3 open where 390x844",
+  "expr": "__ph('a',[47, 0, 34, 0],'open','where')",
+  "file": "review/brand2/study/a-m3-390x844.jpg"
+ },
+ {
+  "name": "a menu 4 open view 390x844",
+  "expr": "__ph('a',[47, 0, 34, 0],'open','view')",
+  "file": "review/brand2/study/a-m4-390x844.jpg"
+ },
+ {
+  "name": "a menu 5 closing  390x844",
+  "expr": "__ph('a',[47, 0, 34, 0],'closing','')",
+  "file": "review/brand2/study/a-m5-390x844.jpg"
+ },
+ {
+  "name": "a rest 390x844",
+  "expr": "__ph('a',[47, 0, 34, 0],'closed','')"
+ },
+ {
+  "name": "b menu 0 closed  390x844",
+  "expr": "__ph('b',[47, 0, 34, 0],'closed','')",
+  "file": "review/brand2/study/b-m0-390x844.jpg"
+ },
+ {
+  "name": "b menu 1 opening  390x844",
+  "expr": "__ph('b',[47, 0, 34, 0],'opening','')",
+  "file": "review/brand2/study/b-m1-390x844.jpg"
+ },
+ {
+  "name": "b menu 2 open  390x844",
+  "expr": "__ph('b',[47, 0, 34, 0],'open','')",
+  "file": "review/brand2/study/b-m2-390x844.jpg"
+ },
+ {
+  "name": "b menu 3 open where 390x844",
+  "expr": "__ph('b',[47, 0, 34, 0],'open','where')",
+  "file": "review/brand2/study/b-m3-390x844.jpg"
+ },
+ {
+  "name": "b menu 4 open view 390x844",
+  "expr": "__ph('b',[47, 0, 34, 0],'open','view')",
+  "file": "review/brand2/study/b-m4-390x844.jpg"
+ },
+ {
+  "name": "b menu 5 closing  390x844",
+  "expr": "__ph('b',[47, 0, 34, 0],'closing','')",
+  "file": "review/brand2/study/b-m5-390x844.jpg"
+ },
+ {
+  "name": "b rest 390x844",
+  "expr": "__ph('b',[47, 0, 34, 0],'closed','')"
+ },
+ {
+  "name": "c menu 0 closed  390x844",
+  "expr": "__ph('c',[47, 0, 34, 0],'closed','')",
+  "file": "review/brand2/study/c-m0-390x844.jpg"
+ },
+ {
+  "name": "c menu 1 opening  390x844",
+  "expr": "__ph('c',[47, 0, 34, 0],'opening','')",
+  "file": "review/brand2/study/c-m1-390x844.jpg"
+ },
+ {
+  "name": "c menu 2 open  390x844",
+  "expr": "__ph('c',[47, 0, 34, 0],'open','')",
+  "file": "review/brand2/study/c-m2-390x844.jpg"
+ },
+ {
+  "name": "c menu 3 open where 390x844",
+  "expr": "__ph('c',[47, 0, 34, 0],'open','where')",
+  "file": "review/brand2/study/c-m3-390x844.jpg"
+ },
+ {
+  "name": "c menu 4 open view 390x844",
+  "expr": "__ph('c',[47, 0, 34, 0],'open','view')",
+  "file": "review/brand2/study/c-m4-390x844.jpg"
+ },
+ {
+  "name": "c menu 5 closing  390x844",
+  "expr": "__ph('c',[47, 0, 34, 0],'closing','')",
+  "file": "review/brand2/study/c-m5-390x844.jpg"
+ },
+ {
+  "name": "c rest 390x844",
+  "expr": "__ph('c',[47, 0, 34, 0],'closed','')"
+ },
+ {
+  "name": "a menu 0 closed  844x390",
+  "expr": "__ph('a',[0, 47, 21, 47],'closed','')",
+  "file": "review/brand2/study/a-m0-844x390.jpg",
+  "size": "844x390"
+ },
+ {
+  "name": "a menu 1 opening  844x390",
+  "expr": "__ph('a',[0, 47, 21, 47],'opening','')",
+  "file": "review/brand2/study/a-m1-844x390.jpg"
+ },
+ {
+  "name": "a menu 2 open  844x390",
+  "expr": "__ph('a',[0, 47, 21, 47],'open','')",
+  "file": "review/brand2/study/a-m2-844x390.jpg"
+ },
+ {
+  "name": "a menu 3 open where 844x390",
+  "expr": "__ph('a',[0, 47, 21, 47],'open','where')",
+  "file": "review/brand2/study/a-m3-844x390.jpg"
+ },
+ {
+  "name": "a menu 4 open view 844x390",
+  "expr": "__ph('a',[0, 47, 21, 47],'open','view')",
+  "file": "review/brand2/study/a-m4-844x390.jpg"
+ },
+ {
+  "name": "a menu 5 closing  844x390",
+  "expr": "__ph('a',[0, 47, 21, 47],'closing','')",
+  "file": "review/brand2/study/a-m5-844x390.jpg"
+ },
+ {
+  "name": "a rest 844x390",
+  "expr": "__ph('a',[0, 47, 21, 47],'closed','')"
+ },
+ {
+  "name": "b menu 0 closed  844x390",
+  "expr": "__ph('b',[0, 47, 21, 47],'closed','')",
+  "file": "review/brand2/study/b-m0-844x390.jpg"
+ },
+ {
+  "name": "b menu 1 opening  844x390",
+  "expr": "__ph('b',[0, 47, 21, 47],'opening','')",
+  "file": "review/brand2/study/b-m1-844x390.jpg"
+ },
+ {
+  "name": "b menu 2 open  844x390",
+  "expr": "__ph('b',[0, 47, 21, 47],'open','')",
+  "file": "review/brand2/study/b-m2-844x390.jpg"
+ },
+ {
+  "name": "b menu 3 open where 844x390",
+  "expr": "__ph('b',[0, 47, 21, 47],'open','where')",
+  "file": "review/brand2/study/b-m3-844x390.jpg"
+ },
+ {
+  "name": "b menu 4 open view 844x390",
+  "expr": "__ph('b',[0, 47, 21, 47],'open','view')",
+  "file": "review/brand2/study/b-m4-844x390.jpg"
+ },
+ {
+  "name": "b menu 5 closing  844x390",
+  "expr": "__ph('b',[0, 47, 21, 47],'closing','')",
+  "file": "review/brand2/study/b-m5-844x390.jpg"
+ },
+ {
+  "name": "b rest 844x390",
+  "expr": "__ph('b',[0, 47, 21, 47],'closed','')"
+ },
+ {
+  "name": "c menu 0 closed  844x390",
+  "expr": "__ph('c',[0, 47, 21, 47],'closed','')",
+  "file": "review/brand2/study/c-m0-844x390.jpg"
+ },
+ {
+  "name": "c menu 1 opening  844x390",
+  "expr": "__ph('c',[0, 47, 21, 47],'opening','')",
+  "file": "review/brand2/study/c-m1-844x390.jpg"
+ },
+ {
+  "name": "c menu 2 open  844x390",
+  "expr": "__ph('c',[0, 47, 21, 47],'open','')",
+  "file": "review/brand2/study/c-m2-844x390.jpg"
+ },
+ {
+  "name": "c menu 3 open where 844x390",
+  "expr": "__ph('c',[0, 47, 21, 47],'open','where')",
+  "file": "review/brand2/study/c-m3-844x390.jpg"
+ },
+ {
+  "name": "c menu 4 open view 844x390",
+  "expr": "__ph('c',[0, 47, 21, 47],'open','view')",
+  "file": "review/brand2/study/c-m4-844x390.jpg"
+ },
+ {
+  "name": "c menu 5 closing  844x390",
+  "expr": "__ph('c',[0, 47, 21, 47],'closing','')",
+  "file": "review/brand2/study/c-m5-844x390.jpg"
+ },
+ {
+  "name": "c rest 844x390",
+  "expr": "__ph('c',[0, 47, 21, 47],'closed','')"
+ },
+ {
+  "name": "a small closed  360x780",
+  "expr": "__ph('a',[30, 0, 16, 0],'closed','')",
+  "file": "review/brand2/study/a-m0-360x780.jpg",
+  "size": "360x780"
+ },
+ {
+  "name": "a small open  360x780",
+  "expr": "__ph('a',[30, 0, 16, 0],'open','')",
+  "file": "review/brand2/study/a-m2-360x780.jpg"
+ },
+ {
+  "name": "a small open where 360x780",
+  "expr": "__ph('a',[30, 0, 16, 0],'open','where')",
+  "file": "review/brand2/study/a-m3-360x780.jpg"
+ },
+ {
+  "name": "a rest 360x780",
+  "expr": "__ph('a',[30, 0, 16, 0],'closed','')"
+ },
+ {
+  "name": "b small closed  360x780",
+  "expr": "__ph('b',[30, 0, 16, 0],'closed','')",
+  "file": "review/brand2/study/b-m0-360x780.jpg"
+ },
+ {
+  "name": "b small open  360x780",
+  "expr": "__ph('b',[30, 0, 16, 0],'open','')",
+  "file": "review/brand2/study/b-m2-360x780.jpg"
+ },
+ {
+  "name": "b small open where 360x780",
+  "expr": "__ph('b',[30, 0, 16, 0],'open','where')",
+  "file": "review/brand2/study/b-m3-360x780.jpg"
+ },
+ {
+  "name": "b rest 360x780",
+  "expr": "__ph('b',[30, 0, 16, 0],'closed','')"
+ },
+ {
+  "name": "c small closed  360x780",
+  "expr": "__ph('c',[30, 0, 16, 0],'closed','')",
+  "file": "review/brand2/study/c-m0-360x780.jpg"
+ },
+ {
+  "name": "c small open  360x780",
+  "expr": "__ph('c',[30, 0, 16, 0],'open','')",
+  "file": "review/brand2/study/c-m2-360x780.jpg"
+ },
+ {
+  "name": "c small open where 360x780",
+  "expr": "__ph('c',[30, 0, 16, 0],'open','where')",
+  "file": "review/brand2/study/c-m3-360x780.jpg"
+ },
+ {
+  "name": "c rest 360x780",
+  "expr": "__ph('c',[30, 0, 16, 0],'closed','')"
+ },
+ {
+  "name": "a small closed  780x360",
+  "expr": "__ph('a',[0, 0, 16, 30],'closed','')",
+  "file": "review/brand2/study/a-m0-780x360.jpg",
+  "size": "780x360"
+ },
+ {
+  "name": "a small open  780x360",
+  "expr": "__ph('a',[0, 0, 16, 30],'open','')",
+  "file": "review/brand2/study/a-m2-780x360.jpg"
+ },
+ {
+  "name": "a small open where 780x360",
+  "expr": "__ph('a',[0, 0, 16, 30],'open','where')",
+  "file": "review/brand2/study/a-m3-780x360.jpg"
+ },
+ {
+  "name": "a rest 780x360",
+  "expr": "__ph('a',[0, 0, 16, 30],'closed','')"
+ },
+ {
+  "name": "b small closed  780x360",
+  "expr": "__ph('b',[0, 0, 16, 30],'closed','')",
+  "file": "review/brand2/study/b-m0-780x360.jpg"
+ },
+ {
+  "name": "b small open  780x360",
+  "expr": "__ph('b',[0, 0, 16, 30],'open','')",
+  "file": "review/brand2/study/b-m2-780x360.jpg"
+ },
+ {
+  "name": "b small open where 780x360",
+  "expr": "__ph('b',[0, 0, 16, 30],'open','where')",
+  "file": "review/brand2/study/b-m3-780x360.jpg"
+ },
+ {
+  "name": "b rest 780x360",
+  "expr": "__ph('b',[0, 0, 16, 30],'closed','')"
+ },
+ {
+  "name": "c small closed  780x360",
+  "expr": "__ph('c',[0, 0, 16, 30],'closed','')",
+  "file": "review/brand2/study/c-m0-780x360.jpg"
+ },
+ {
+  "name": "c small open  780x360",
+  "expr": "__ph('c',[0, 0, 16, 30],'open','')",
+  "file": "review/brand2/study/c-m2-780x360.jpg"
+ },
+ {
+  "name": "c small open where 780x360",
+  "expr": "__ph('c',[0, 0, 16, 30],'open','where')",
+  "file": "review/brand2/study/c-m3-780x360.jpg"
+ },
+ {
+  "name": "c rest 780x360",
+  "expr": "__ph('c',[0, 0, 16, 30],'closed','')"
+ },
+ {
+  "name": "take the wheel",
+  "expr": "(__ph('a',[0,47,21,47],'closed',''), document.querySelector('[data-ref=wheelBtn]').click(), new Promise(r => setTimeout(() => r(__milano.world.mode), 1500)))",
+  "size": "844x390"
+ },
+ {
+  "name": "a drive 844x390",
+  "expr": "__ph('a',[0, 47, 21, 47],'closed','')",
+  "file": "review/brand2/study/a-drive-844x390.jpg",
+  "keys": [
+   "hold:w:1300"
+  ]
+ },
+ {
+  "name": "a drive open 844x390",
+  "expr": "__ph('a',[0, 47, 21, 47],'open','')",
+  "file": "review/brand2/study/a-driveopen-844x390.jpg"
+ },
+ {
+  "name": "a drive shut 844x390",
+  "expr": "__ph('a',[0, 47, 21, 47],'closed','')"
+ },
+ {
+  "name": "b drive 844x390",
+  "expr": "__ph('b',[0, 47, 21, 47],'closed','')",
+  "file": "review/brand2/study/b-drive-844x390.jpg"
+ },
+ {
+  "name": "b drive open 844x390",
+  "expr": "__ph('b',[0, 47, 21, 47],'open','')",
+  "file": "review/brand2/study/b-driveopen-844x390.jpg"
+ },
+ {
+  "name": "b drive shut 844x390",
+  "expr": "__ph('b',[0, 47, 21, 47],'closed','')"
+ },
+ {
+  "name": "c drive 844x390",
+  "expr": "__ph('c',[0, 47, 21, 47],'closed','')",
+  "file": "review/brand2/study/c-drive-844x390.jpg"
+ },
+ {
+  "name": "c drive open 844x390",
+  "expr": "__ph('c',[0, 47, 21, 47],'open','')",
+  "file": "review/brand2/study/c-driveopen-844x390.jpg"
+ },
+ {
+  "name": "c drive shut 844x390",
+  "expr": "__ph('c',[0, 47, 21, 47],'closed','')"
+ },
+ {
+  "name": "a drive 390x844",
+  "expr": "__ph('a',[47, 0, 34, 0],'closed','')",
+  "file": "review/brand2/study/a-drive-390x844.jpg",
+  "size": "390x844",
+  "keys": [
+   "hold:w:1300"
+  ]
+ },
+ {
+  "name": "a drive open 390x844",
+  "expr": "__ph('a',[47, 0, 34, 0],'open','')",
+  "file": "review/brand2/study/a-driveopen-390x844.jpg"
+ },
+ {
+  "name": "a drive shut 390x844",
+  "expr": "__ph('a',[47, 0, 34, 0],'closed','')"
+ },
+ {
+  "name": "b drive 390x844",
+  "expr": "__ph('b',[47, 0, 34, 0],'closed','')",
+  "file": "review/brand2/study/b-drive-390x844.jpg"
+ },
+ {
+  "name": "b drive open 390x844",
+  "expr": "__ph('b',[47, 0, 34, 0],'open','')",
+  "file": "review/brand2/study/b-driveopen-390x844.jpg"
+ },
+ {
+  "name": "b drive shut 390x844",
+  "expr": "__ph('b',[47, 0, 34, 0],'closed','')"
+ },
+ {
+  "name": "c drive 390x844",
+  "expr": "__ph('c',[47, 0, 34, 0],'closed','')",
+  "file": "review/brand2/study/c-drive-390x844.jpg"
+ },
+ {
+  "name": "c drive open 390x844",
+  "expr": "__ph('c',[47, 0, 34, 0],'open','')",
+  "file": "review/brand2/study/c-driveopen-390x844.jpg"
+ },
+ {
+  "name": "c drive shut 390x844",
+  "expr": "__ph('c',[47, 0, 34, 0],'closed','')"
+ },
+ {
+  "name": "a drive 780x360",
+  "expr": "__ph('a',[0, 0, 16, 30],'closed','')",
+  "file": "review/brand2/study/a-drive-780x360.jpg",
+  "size": "780x360",
+  "keys": [
+   "hold:w:1300"
+  ]
+ },
+ {
+  "name": "b drive 780x360",
+  "expr": "__ph('b',[0, 0, 16, 30],'closed','')",
+  "file": "review/brand2/study/b-drive-780x360.jpg"
+ },
+ {
+  "name": "c drive 780x360",
+  "expr": "__ph('c',[0, 0, 16, 30],'closed','')",
+  "file": "review/brand2/study/c-drive-780x360.jpg"
+ },
+ {
+  "name": "a drive 360x780",
+  "expr": "__ph('a',[30, 0, 16, 0],'closed','')",
+  "file": "review/brand2/study/a-drive-360x780.jpg",
+  "size": "360x780",
+  "keys": [
+   "hold:w:1300"
+  ]
+ },
+ {
+  "name": "b drive 360x780",
+  "expr": "__ph('b',[30, 0, 16, 0],'closed','')",
+  "file": "review/brand2/study/b-drive-360x780.jpg"
+ },
+ {
+  "name": "c drive 360x780",
+  "expr": "__ph('c',[30, 0, 16, 0],'closed','')",
+  "file": "review/brand2/study/c-drive-360x780.jpg"
+ },
+ {
+  "name": "console errors",
+  "expr": "(window.__loadMarks||[]).filter(m=>/error|rejection/.test(m.stage)).map(m=>m.note)"
+ }
+]

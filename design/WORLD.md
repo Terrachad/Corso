@@ -1749,3 +1749,53 @@ on the PC through all of it: a reading, not a measurement.
 - The owner's o3 camera stands inside a row tree's crown (the tree is new with the pavement rules).
 - The basin drawn as flat teal water on Piazzale Cadorna; the Castello's flat brick roof; Cadorna's tower front.
 - Dormers, roof terraces and aerials; chimneys by kind.
+
+## Eighteenth sitting (2026-12-18): the street's own ground and fronts
+
+Branch `look`, on main 1b6c2e0 (the look is the app now; `?v=classic` is the first version). Render-side and the
+build worker only: no map build, nothing in `src/sim`. Judged on the fixed street cameras of
+`review/look/spec-s.mjs` (Via Manzoni from the chase camera, low and from the side; Piazzale Cadorna; the owner's o3
+and o5), under `sera`. The warmth is as it was.
+
+### The pavements' tops (`src/city/pavement.ts`, `src/render/cityNext.ts`)
+
+A top was one sheet of poured asphalt with world coordinates: nothing on it knew which way its street ran. Each
+top now carries a street frame: metres along its kerb and metres behind it.
+
+- **Runs.** The roadway's outline (the rings the kerb stones are laid along, `outlineRings`) is read as runs: a
+  stretch that keeps within 10 cm of one straight line. A run's frame is that line's, carried past both its ends,
+  so nothing laid in it is stretched or bent. 55,141 runs. Metres along are the kerb stones' own, less a whole
+  number of metres.
+- **Joints.** A top's triangles are first turned into ones that keep to their own neighbourhood (`squarer`:
+  Lawson's flips; earcut leaves fans of slivers as long as the street, and nothing can be cut cleanly out of
+  those). A triangle on one line of kerb is then cut along the joints between that line's runs, each the line
+  through the point where two runs meet that halves the angle between them; where two lines of kerb's grounds
+  meet (a corner cut square, the middle of an island) it is cut where the nearer kerb changes. Round a bend the
+  paving turns wedge by wedge, as stone is laid round one.
+- **Two takes that were dropped.** Metres along and behind carried at each point and blended across the triangles
+  sheared every course on the long slivers (a kerb that bows by a hand turned the courses aslant); halving
+  triangles until the blend held came to 2.2 to 3.7 million triangles and 20 to 80 s.
+- **Cost** (`tools/world/pave-report.ts`, node): the build 10.0 s against 10.9 to 12.1 s before, within the PC's
+  noise; the tops and faces 690,619 triangles against 512,225; 1,302,963 vertices against 856,215. The kerbs are
+  bit for bit what they were (the report prints a hash of each mesh).
+- **Stone** (kind 6): within 900 m of the Duomo, the map build's own old city, chosen run by run. Courses 70 cm
+  wide square to the kerb, each of slabs 1 to 1.7 m long, grey granite warmed by dust with one slab in three the
+  pink of Baveno, the joints a finger wide, each slab a little out of level.
+- **Asphalt** (kind 0), everywhere else: as before, and where it was cut and relaid a trench along the kerb
+  (4 to 10 m long, three in five of every 17 m) or across it (one in three of every 11 m), newer or older than its
+  ground, with a sealed edge. Away from any kerb (over 8 m) the older patches.
+- **Lids**: the roadway's photographed iron lids, square to the kerb, about one every 23 m.
+
+Not done: the stone strip at the wall's foot. A pavement is the roadway's outline moved out by 2.6 m, and its back
+edge is not where the houses stand; the strip belongs to the houses' own geometry (a band along each front that
+stands on a pavement).
+
+`tools/world/check-pavement.ts` passes on the meshes (no triangle without area, no top facing down; stone tops are
+now among the tops it reads). Its five ground hashes read as changed before this work too: they are of an older map.
+
+Frames: `review/look/sheet-step1-pavements.jpg` (the six street cameras, before and now) and
+`still-step1-pavement-low.jpg`. The page's own frames over 6 s at 1891 x 884, vsync, full quality, one browser,
+other builders' jobs running: Via Manzoni driving 102 a second (the card's share 9.6 ms), Cadorna at street level
+115 (8.5 ms), Cadorna from above 82 (10.2 ms); the sitting before, with the pavement's material not drawn, read
+119, 120 and 101 (8.0, 8.1, 9.8 ms), and the first slice 114, 117 and 93. A reading, not a measurement. The asphalt's
+trenches were not looked at from close by: the Cadorna cameras stand over the square's own paving.

@@ -395,10 +395,9 @@ function dropField(ends: number[], lines: (KerbLine | null)[] = []) {
 }
 
 /**
- * Splits at its middle every edge longer than `max` along which the height is not a plane (and any edge over
- * 2.4 m), the same on both sides of it, so the mesh stays closed.
+ * Splits at its middle every edge longer than `max` along which the height is not a plane and any edge over `cap` m, the same on both sides of it, so the mesh stays closed.
  */
-function refine(flat: number[], tri: number[], max: number, plane: (ax: number, az: number, bx: number, bz: number) => boolean) {
+function refine(flat: number[], tri: number[], max: number, plane: (ax: number, az: number, bx: number, bz: number) => boolean, cap: number) {
   const mids = new Map<number, number>();
   const mid = (a: number, b: number) => {
     const k = a < b ? a * 1048576 + b : b * 1048576 + a;
@@ -414,7 +413,7 @@ function refine(flat: number[], tri: number[], max: number, plane: (ax: number, 
     // (a triangle with no area has nothing to show, and splitting one never ends: its corners lie on one line)
     if (Math.abs((flat[b * 2] - flat[a * 2]) * (flat[c * 2 + 1] - flat[a * 2 + 1]) - (flat[b * 2 + 1] - flat[a * 2 + 1]) * (flat[c * 2] - flat[a * 2])) < 2e-4) continue;
     // (the longest edge that needs it: a rule of the edge alone, so both triangles on it agree)
-    const needs = (p: number, q: number, l2: number) => l2 > max * max && (l2 > 5.76 || !plane(flat[p * 2], flat[p * 2 + 1], flat[q * 2], flat[q * 2 + 1]));
+    const needs = (p: number, q: number, l2: number) => l2 > max * max && (l2 > cap * cap || !plane(flat[p * 2], flat[p * 2 + 1], flat[q * 2], flat[q * 2 + 1]));
     const nab = needs(a, b, ab) ? ab : 0, nbc = needs(b, c, bc) ? bc : 0, nca = needs(c, a, ca) ? ca : 0, m = Math.max(nab, nbc, nca);
     if (m === 0 || flat.length > limit) { out.push(a, b, c); continue; }
     if (m === nab) { const p = mid(a, b); todo.push(a, p, c, p, b, c); }
@@ -422,6 +421,214 @@ function refine(flat: number[], tri: number[], max: number, plane: (ax: number, 
     else { const p = mid(c, a); todo.push(a, b, p, p, b, c); }
   }
   return out;
+}
+
+/**
+ * A ring of the roadway's outline as the kerb follows it: its points (m), its place among its polygon's rings
+ * (0: the outer), and whether the length from point k to point j lies on a map tile's seam, where no kerb stands.
+ */
+interface Outline { r: Ring; li: number; seam: (k: number, j: number) => boolean }
+/** The roadway's outline ring by ring, without the scatters and jogs a kerb passes by: the kerb stones and the pavements' street frame are both laid along these. */
+function outlineRings(A: CityFile['asphalt']): Outline[] {
+  const Cc = A.coords, out: Outline[] = [];
+  for (let i = 0; i < A.rings.length; ) {
+    let st = A.rings[i];
+    const lens = [A.rings[i + 1], ...A.rings.slice(i + 3, i + 3 + A.rings[i + 2])];
+    i += 3 + A.rings[i + 2];
+    for (let li = 0; li < lens.length; li++) {
+      const len0 = lens[li], s0 = st;
+      const r: Ring = { x: [], z: [] };
+      // (which point of the outline each of the kerb's is)
+      const oi: number[] = [];
+      for (let k = 0; k < len0; k++) { r.x.push(Cc[(st + k) * 2] / 10); r.z.push(Cc[(st + k) * 2 + 1] / 10); oi.push(k); }
+      const seam = (k: number, j: number) => {
+        const a = (s0 + oi[k]) * 2, b = (s0 + oi[j]) * 2;
+        return (Cc[a] === Cc[b] && Cc[a] % 2500 === 0) || (Cc[a + 1] === Cc[b + 1] && Cc[a + 1] % 2500 === 0);
+      };
+      // The map's decimetre grid leaves the outline in places a scatter of points a few centimetres apart that
+      // turn back on themselves (at -168, 1305 nine within 40 cm): a point within 15 cm of the last one kept is
+      // passed by (never one on a tile's seam), and the kerb follows the line they make.
+      {
+        const onSeam = (k: number) => { const a = (s0 + oi[k]) * 2; return Cc[a] % 2500 === 0 || Cc[a + 1] % 2500 === 0; };
+        let last = 0;
+        for (let k = 1; k < r.x.length && r.x.length > 4; k++) {
+          if (!onSeam(k) && Math.hypot(r.x[k] - r.x[last], r.z[k] - r.z[last]) < 0.15) { r.x.splice(k, 1); r.z.splice(k, 1); oi.splice(k, 1); k--; }
+          else last = k;
+        }
+      }
+      // The outline is a union of road shapes and carries jogs where two of them meet: a step of a few
+      // centimetres taken in a length not much longer than the stone is deep. A kerb laid along one stands out as a
+      // barb each side of the line. The kerb passes them by (the roadway keeps them: nothing that is driven on moves).
+      for (let pass = 0; pass < 6; pass++) {
+        let cut = false;
+        for (let k = 0; k < r.x.length && r.x.length > 4; k++) {
+          const n = r.x.length, p = (k + n - 1) % n, q = (k + 1) % n;
+          const ax = r.x[k] - r.x[p], az = r.z[k] - r.z[p], bx = r.x[q] - r.x[k], bz = r.z[q] - r.z[k];
+          const la = Math.hypot(ax, az), lb = Math.hypot(bx, bz);
+          // (a point on a map tile's seam stays: the lengths along a seam carry no kerb, and must go on being told apart)
+          if (Math.min(la, lb) >= 0.45 || seam(p, k) || seam(k, q)) continue;
+          // (a tight turn, not a step of an arc; and the line moves less than 30 cm by leaving the point out)
+          if (la > 0 && lb > 0 && (ax * bx + az * bz) / (la * lb) > 0.35) continue;
+          const cx = r.x[q] - r.x[p], cz = r.z[q] - r.z[p], lc = Math.hypot(cx, cz);
+          const dev = lc > 1e-6 ? Math.abs(ax * cz - az * cx) / lc : la;
+          if (dev > 0.3) continue;
+          r.x.splice(k, 1); r.z.splice(k, 1); oi.splice(k, 1); k--; cut = true;
+        }
+        if (!cut) break;
+      }
+      out.push({ r, li, seam });
+      st += len0;
+    }
+  }
+  return out;
+}
+
+/**
+ * Turns a polygon's triangles (as earcut leaves them: fans of slivers as long as the street) into the ones that
+ * keep to their own neighbourhood, by flipping every inner edge whose two triangles would be squarer cut the other
+ * way (Lawson's flips: the result is the constrained Delaunay triangulation, the outline untouched). A triangle
+ * without area, three points of one straight kerb, is flipped away where its neighbour allows.
+ */
+function squarer(flat: number[], tri: number[]) {
+  const n = tri.length, he = new Int32Array(n).fill(-1), open = new Map<number, number>();
+  const nx = (e: number) => (e % 3 === 2 ? e - 2 : e + 1), pv = (e: number) => (e % 3 === 0 ? e + 2 : e - 1);
+  for (let e = 0; e < n; e++) {
+    const a = tri[e], b = tri[nx(e)], o = open.get(b * 4194304 + a);
+    if (o !== undefined) { he[e] = o; he[o] = e; open.delete(b * 4194304 + a); } else open.set(a * 4194304 + b, e);
+  }
+  const area = (a: number, b: number, c: number) => (flat[b * 2] - flat[a * 2]) * (flat[c * 2 + 1] - flat[a * 2 + 1]) - (flat[b * 2 + 1] - flat[a * 2 + 1]) * (flat[c * 2] - flat[a * 2]);
+  const todo: number[] = [];
+  for (let e = 0; e < n; e++) if (he[e] > e) todo.push(e);
+  for (let flips = 0; todo.length && flips < n * 12; ) {
+    const e = todo.pop()!, o = he[e];
+    if (o < 0) continue;
+    // the edge a to b, c across it on this side and d on the other
+    const a = tri[e], b = tri[nx(e)], c = tri[pv(e)], d = tri[pv(o)];
+    const t = area(a, b, c), w = t >= 0 ? 1 : -1;
+    // (cut from c to d instead, both halves must lie the way these do)
+    if (area(a, d, c) * w <= 1e-7 || area(d, b, c) * w <= 1e-7) continue;
+    if (Math.abs(t) > 1e-7 && Math.abs(area(b, a, d)) > 1e-7) {
+      const ax = flat[a * 2] - flat[d * 2], ay = flat[a * 2 + 1] - flat[d * 2 + 1], bx = flat[b * 2] - flat[d * 2], by = flat[b * 2 + 1] - flat[d * 2 + 1], cx = flat[c * 2] - flat[d * 2], cy = flat[c * 2 + 1] - flat[d * 2 + 1];
+      const al = ax * ax + ay * ay, bl = bx * bx + by * by, cl = cx * cx + cy * cy;
+      const inside = (ax * (by * cl - bl * cy) - ay * (bx * cl - bl * cx) + al * (bx * cy - by * cx)) * w;
+      if (inside <= 1e-9 * (al + bl + cl) * (al + bl + cl)) continue;
+    }
+    // this side becomes (a, d, c) and the other (b, c, d): the edge a to d comes over from the other side, b to c
+    // goes over to it, and the cut from d to c lies between them
+    const eb = nx(e), oa = nx(o), ha = he[oa], hb = he[eb];
+    const link = (x: number, y: number) => { he[x] = y; if (y >= 0) he[y] = x; };
+    tri[eb] = d; tri[oa] = c;
+    link(e, ha); link(o, hb); link(eb, oa);
+    flips++;
+    todo.push(e, pv(e), o, pv(o));
+  }
+  return tri;
+}
+
+/** how far from a kerb a pavement is still laid out against it, and how far a kerb may stray from a straight line and still be one run (m) */
+const FRAME_REACH = 8, RUN_STRAY = 0.1;
+/** the old city, where the pavements are stone: the Duomo and the reach round it (m), as the map build has it */
+const STONE_TOWN = [118, 647, 900];
+
+/**
+ * The street frame of the pavements' tops: at any point, the run of kerb it lies against, the metres along that
+ * run and the metres behind it, so paving can be laid in courses square to the kerb whichever way the street
+ * runs. A run is a stretch of the roadway's outline that keeps within 10 cm of one straight line, and its frame
+ * is that line's, carried on past both its ends: nothing in it is stretched or bent. Round a bend each length of
+ * kerb is a run of its own, and the paving turns as stone is laid round one, wedge by wedge, each wedge square to
+ * its own kerb and cut along a straight joint where it meets the next: the line through the point where two runs
+ * meet that halves the angle between them. Runs that follow one another along a kerb are a line of kerb (`line`).
+ * Metres along are the kerb stones' own, less a whole number of metres: a joint of the paving can meet a joint of
+ * the kerb.
+ */
+function streetFrame(outlines: Outline[]) {
+  // each length of kerb (start, direction, length, its run), hashed in 4 m cells; each run (start, direction, toward the pavement, metres along at its start)
+  const ax: number[] = [], az: number[] = [], dx: number[] = [], dz: number[] = [], sl: number[] = [], run: number[] = [];
+  const rx: number[] = [], rz: number[] = [], rdx: number[] = [], rdz: number[] = [], rs: number[] = [], ru: number[] = [], stone: boolean[] = [], line: number[] = [];
+  let lines = 0;
+  const cells = new Map<number, number[]>();
+  const cellOf = (i: number, j: number) => (i + 8192) * 16384 + (j + 8192);
+  for (const { r, li, seam } of outlines) {
+    const n = r.x.length;
+    if (n < 3) continue;
+    const sign = (signedArea(r) > 0 ? 1 : -1) * (li > 0 ? -1 : 1);
+    const len: number[] = [], ok: boolean[] = [], at: number[] = [];
+    let total = 0;
+    for (let k = 0; k < n; k++) {
+      const j = (k + 1) % n, l = Math.hypot(r.x[j] - r.x[k], r.z[j] - r.z[k]);
+      len.push(l); ok.push(l >= 0.02 && !seam(k, j)); at.push(total);
+      if (l >= 0.02) total += l;
+    }
+    for (let k = 0, joined = false; k < n; ) {
+      if (!ok[k]) { k++; joined = false; continue; }
+      // the run from point k: as many lengths as keep to the line from its first point to its last
+      let e = k + 1;
+      for (; e < n && ok[e]; e++) {
+        const cx = r.x[(e + 1) % n] - r.x[k], cz = r.z[(e + 1) % n] - r.z[k], cl = Math.hypot(cx, cz);
+        let stray = cl < 0.5;
+        for (let q = k + 1; q <= e && !stray; q++) stray = Math.abs((r.x[q] - r.x[k]) * cz - (r.z[q] - r.z[k]) * cx) > RUN_STRAY * cl || (r.x[q] - r.x[q - 1]) * cx + (r.z[q] - r.z[q - 1]) * cz <= 0;
+        if (stray) break;
+      }
+      const ex = r.x[e % n] - r.x[k], ez = r.z[e % n] - r.z[k], el = Math.hypot(ex, ez) || 1, id = rx.length;
+      rx.push(r.x[k]); rz.push(r.z[k]); rdx.push(ex / el); rdz.push(ez / el); rs.push(sign); ru.push(at[k] - Math.floor(at[k]));
+      if (!joined) lines++;
+      line.push(lines - 1);
+      joined = true;
+      stone.push(Math.hypot(r.x[k] + ex / 2 - STONE_TOWN[0], r.z[k] + ez / 2 - STONE_TOWN[1]) < STONE_TOWN[2]);
+      for (let q = k; q < e; q++) {
+        const j = (q + 1) % n, si = ax.length;
+        ax.push(r.x[q]); az.push(r.z[q]); dx.push((r.x[j] - r.x[q]) / len[q]); dz.push((r.z[j] - r.z[q]) / len[q]); sl.push(len[q]); run.push(id);
+        const seen = new Set<number>(), steps = Math.max(1, Math.ceil(len[q] / 2));
+        for (let t = 0; t <= steps; t++) {
+          const key = cellOf(Math.floor((r.x[q] + ((r.x[j] - r.x[q]) * t) / steps) / 4), Math.floor((r.z[q] + ((r.z[j] - r.z[q]) * t) / steps) / 4));
+          if (seen.has(key)) continue;
+          seen.add(key);
+          let c = cells.get(key);
+          if (!c) cells.set(key, (c = []));
+          c.push(si);
+        }
+      }
+      k = e;
+    }
+  }
+  return {
+    /** the run of kerb a point is laid out against: the nearest within reach, of one line of kerb if `only` names it (-1: none) */
+    runAt: (x: number, z: number, only = -1) => {
+      let best = -1, bd = FRAME_REACH;
+      const ci = Math.floor(x / 4), cj = Math.floor(z / 4);
+      for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) {
+        const c = cells.get(cellOf(ci + i, cj + j));
+        if (!c) continue;
+        for (const si of c) {
+          if (only >= 0 && line[run[si]] !== only) continue;
+          const px = x - ax[si], pz = z - az[si], t = Math.max(0, Math.min(sl[si], px * dx[si] + pz * dz[si]));
+          const d = Math.hypot(px - dx[si] * t, pz - dz[si] * t);
+          // (of two as near, the earlier: a point on the line between two runs' grounds is always given to the same one)
+          if (d < bd - 1e-9) { bd = d; best = si; }
+        }
+      }
+      return best < 0 ? -1 : run[best];
+    },
+    /** metres along the run's line and behind it (no run: 0 and -100) */
+    at: (l: number, x: number, z: number): [number, number] => {
+      if (l < 0) return [0, -100];
+      const px = x - rx[l], pz = z - rz[l];
+      return [ru[l] + px * rdx[l] + pz * rdz[l], rs[l] * (px * rdz[l] - pz * rdx[l])];
+    },
+    /** the line of kerb a run is of */
+    line: (l: number) => (l < 0 ? -1 : line[l]),
+    /** which side of the joint between a run and the next of its line a point lies on: under 0 the run's, over 0 the next's */
+    side: (l: number, x: number, z: number) => {
+      const j = l + 1;
+      // (the joint runs along the sum of the two runs' ways into the pavement; across it, the way the kerb goes)
+      let tx = rs[l] * rdx[l] + rs[j] * rdx[j], tz = rs[l] * rdz[l] + rs[j] * rdz[j];
+      if (Math.hypot(tx, tz) < 0.05) { tx = rdx[l]; tz = rdz[l]; } else if (tx * (rdx[l] + rdx[j]) + tz * (rdz[l] + rdz[j]) < 0) { tx = -tx; tz = -tz; }
+      return (x - rx[j]) * tx + (z - rz[j]) * tz;
+    },
+    /** is the run in the old city, where pavements are stone */
+    stone: (l: number) => l >= 0 && stone[l],
+    runs: () => rx.length,
+  };
 }
 
 /** tramLines: track centre polylines in metres [x0, z0, x1, z1, ...]; crossings: the zebra ends (RoadMarks.crossings) */
@@ -482,6 +689,7 @@ export function buildPavement(f: CityFile, tramLines: number[][], crossings: num
   const heightAt = (x: number, z: number) => KERB_H - (KERB_H - KERB_LOW) * field.drop(x, z);
 
   // ---- pavement: sidewalk − roadway − corridors
+  const outlines = outlineRings(f.asphalt);
   const pave = new Mesh();
   {
     const c1 = new C.Clipper();
@@ -498,6 +706,7 @@ export function buildPavement(f: CityFile, tramLines: number[][], crossings: num
     c2.Execute(C.ClipType.ctDifference, rings, C.PolyFillType.pftEvenOdd, C.PolyFillType.pftNonZero);
     const ex = exPolygons(rings);
     // the tops: level everywhere but in the ramps, which are cut out and meshed finely enough to carry the slope
+    const frame = streetFrame(outlines);
     const top = (poly: ExPoly, ramp: boolean) => {
       const flat: number[] = [], holes: number[] = [];
       const ringsOf = [poly.outer, ...poly.holes];
@@ -507,17 +716,93 @@ export function buildPavement(f: CityFile, tramLines: number[][], crossings: num
       }
       if (flat.length < 6) return;
       let tri: number[] = earcut(flat, holes, 2);
-      if (ramp) tri = refine(flat, tri, 0.5, field.plane);
-      const base = pave.p.n / 3;
-      for (let k = 0; k < flat.length; k += 2) pave.v(flat[k], ramp ? heightAt(flat[k], flat[k + 1]) : KERB_H, flat[k + 1], 0, 1, 0, flat[k], flat[k + 1], 0);
-      for (let k = 0; k < tri.length; k += 3) {
-        const t0 = tri[k], t1 = tri[k + 1], t2 = tri[k + 2];
+      tri = squarer(flat, tri);
+      if (ramp) tri = refine(flat, tri, 0.5, field.plane, 2.4);
+      // ---- the street frame: each point's run of kerb
+      const lab: number[] = [];
+      const labOf = (p: number) => lab[p] ?? (lab[p] = frame.runAt(flat[p * 2], flat[p * 2 + 1]));
+      const lineOf = (p: number) => frame.line(labOf(p));
+      // a point is written once for each run whose ground it stands on (kind 6: stone, in the old city)
+      const runs = frame.runs() + 1, written = new Map<number, number>();
+      const vert = (p: number, l: number) => {
+        const key = p * runs + l + 1;
+        let i = written.get(key);
+        if (i === undefined) {
+          const x = flat[p * 2], z = flat[p * 2 + 1], [u, w] = frame.at(l, x, z);
+          written.set(key, i = pave.v(x, ramp ? heightAt(x, z) : KERB_H, z, 0, 1, 0, u, w, frame.stone(l) ? 6 : 0));
+        }
+        return i;
+      };
+      const emit = (t0: number, t1: number, t2: number, l: number) => {
         const e1x = flat[t1 * 2] - flat[t0 * 2], e1z = flat[t1 * 2 + 1] - flat[t0 * 2 + 1];
         const e2x = flat[t2 * 2] - flat[t0 * 2], e2z = flat[t2 * 2 + 1] - flat[t0 * 2 + 1];
         const cross = e1z * e2x - e1x * e2z;
-        if (Math.abs(cross) < 1e-7) continue;
-        if (cross > 0) pave.idx.p3(base + t0, base + t1, base + t2); else pave.idx.p3(base + t0, base + t2, base + t1);
-      }
+        // (a sliver under 2 mm across or a square centimetre has nothing to show, and its rounding can turn it over)
+        if (Math.abs(cross) < 2e-4 || cross * cross < 4e-6 * Math.max(e1x * e1x + e1z * e1z, e2x * e2x + e2z * e2z, (e2x - e1x) ** 2 + (e2z - e1z) ** 2)) return;
+        if (cross > 0) pave.idx.p3(vert(t0, l), vert(t1, l), vert(t2, l)); else pave.idx.p3(vert(t0, l), vert(t2, l), vert(t1, l));
+      };
+      // A triangle on one line of kerb's ground is cut along the joints between that line's runs, in order: each
+      // piece is laid out against its own run. (A point where an edge meets a joint is found from the edge's lower
+      // point, so the triangle on the edge's other side finds the very same place and no gap opens.)
+      const along = (a: number, b: number, c: number, ln: number) => {
+        if (ln < 0) return emit(a, b, c, -1);
+        const of = (p: number) => { const l = labOf(p); return frame.line(l) === ln ? l : frame.runAt(flat[p * 2], flat[p * 2 + 1], ln); };
+        const ls = [of(a), of(b), of(c)].filter((l) => l >= 0);
+        if (!ls.length) return emit(a, b, c, -1);
+        const lo = Math.min(...ls), hi = Math.max(...ls);
+        let poly = [a, b, c];
+        for (let k = lo; k < hi && poly.length >= 3; k++) {
+          const sd = poly.map((p) => frame.side(k, flat[p * 2], flat[p * 2 + 1]));
+          const near: number[] = [], far: number[] = [];
+          for (let i = 0; i < poly.length; i++) {
+            const j = (i + 1) % poly.length, p = poly[i], q = poly[j];
+            (sd[i] < 0 ? near : far).push(p);
+            if (sd[i] < 0 === sd[j] < 0) continue;
+            const [g, h, sg, sh] = p < q ? [p, q, sd[i], sd[j]] : [q, p, sd[j], sd[i]], t = sg / (sg - sh), m = flat.length / 2;
+            flat.push(flat[g * 2] + (flat[h * 2] - flat[g * 2]) * t, flat[g * 2 + 1] + (flat[h * 2 + 1] - flat[g * 2 + 1]) * t);
+            near.push(m); far.push(m);
+          }
+          for (let i = 1; i + 1 < near.length; i++) emit(near[0], near[i], near[i + 1], k);
+          poly = far;
+        }
+        for (let i = 1; i + 1 < poly.length; i++) emit(poly[0], poly[i], poly[i + 1], hi);
+      };
+      // where two lines of kerb's grounds meet (a street corner cut square, the middle of an island), the triangles
+      // are cut along the line between them: the paving of one street butts against the next's along a straight joint
+      const cutAt = new Map<number, number>();
+      const cutOf = (p: number, q: number) => {
+        // (from the edge's lower point, so both triangles on the edge find the same place)
+        const a = Math.min(p, q), b = Math.max(p, q), key = a * 4194304 + b;
+        let m = cutAt.get(key);
+        if (m !== undefined) return m;
+        const la = lineOf(a);
+        let x0 = flat[a * 2], z0 = flat[a * 2 + 1], x1 = flat[b * 2], z1 = flat[b * 2 + 1];
+        for (let it = 0; it < 16 && (x1 - x0) ** 2 + (z1 - z0) ** 2 > 1e-4; it++) {
+          const mx = (x0 + x1) / 2, mz = (z0 + z1) / 2;
+          if (frame.line(frame.runAt(mx, mz)) === la) { x0 = mx; z0 = mz; } else { x1 = mx; z1 = mz; }
+        }
+        m = flat.length / 2;
+        flat.push((x0 + x1) / 2, (z0 + z1) / 2);
+        cutAt.set(key, m);
+        return m;
+      };
+      const lay = (a: number, b: number, c: number, depth: number) => {
+        const la = lineOf(a), lb = lineOf(b), lc = lineOf(c);
+        if (la === lb && lb === lc) return along(a, b, c, la);
+        if (la !== lb && lb !== lc && la !== lc) {
+          // (three lines' grounds meet in it: parted at its middle, twice at most)
+          if (depth >= 2) return along(a, b, c, la);
+          const g = flat.length / 2;
+          flat.push((flat[a * 2] + flat[b * 2] + flat[c * 2]) / 3, (flat[a * 2 + 1] + flat[b * 2 + 1] + flat[c * 2 + 1]) / 3);
+          lay(a, b, g, depth + 1); lay(b, c, g, depth + 1); lay(c, a, g, depth + 1);
+          return;
+        }
+        // (turned so that a and b stand on one line's ground and c on the other's)
+        if (lb === lc) [a, b, c] = [b, c, a]; else if (la === lc) [a, b, c] = [c, a, b];
+        const l1 = lineOf(a), l2 = lineOf(c), pbc = cutOf(b, c), pac = cutOf(a, c);
+        along(a, b, pbc, l1); along(a, pbc, pac, l1); along(pac, pbc, c, l2);
+      };
+      for (let k = 0; k < tri.length; k += 3) lay(tri[k], tri[k + 1], tri[k + 2], 0);
     };
     const zones = field.zones();
     if (zones.length) {
@@ -599,7 +884,6 @@ export function buildPavement(f: CityFile, tramLines: number[][], crossings: num
   const kerb = new Mesh();
   const gp = new F32(), ga = new U8(), gi = new U32();
   {
-    const A = f.asphalt, Cc = A.coords;
     // (winding by the face's own geometry: a triangle a, b, c must look along `want`)
     const P = kerb.p;
     const quadTo = (i0: number, i1: number, i2: number, i3: number, wx: number, wy: number, wz: number) => {
@@ -657,51 +941,8 @@ export function buildPavement(f: CityFile, tramLines: number[][], crossings: num
       }
       return o;
     };
-    for (let i = 0; i < A.rings.length; ) {
-      let st = A.rings[i];
-      const lens = [A.rings[i + 1], ...A.rings.slice(i + 3, i + 3 + A.rings[i + 2])];
-      i += 3 + A.rings[i + 2];
-      for (let li = 0; li < lens.length; li++) {
-        const len0 = lens[li];
-        const r: Ring = { x: [], z: [] };
-        // (which point of the outline each of the kerb's is)
-        const oi: number[] = [];
-        for (let k = 0; k < len0; k++) { r.x.push(Cc[(st + k) * 2] / 10); r.z.push(Cc[(st + k) * 2 + 1] / 10); oi.push(k); }
-        const seam = (k: number, j: number) => {
-          const a = (st + oi[k]) * 2, b = (st + oi[j]) * 2;
-          return (Cc[a] === Cc[b] && Cc[a] % 2500 === 0) || (Cc[a + 1] === Cc[b + 1] && Cc[a + 1] % 2500 === 0);
-        };
-        // The map's decimetre grid leaves the outline in places a scatter of points a few centimetres apart that
-        // turn back on themselves (at -168, 1305 nine within 40 cm): a point within 15 cm of the last one kept is
-        // passed by (never one on a tile's seam), and the kerb follows the line they make.
-        {
-          const onSeam = (k: number) => { const a = (st + oi[k]) * 2; return Cc[a] % 2500 === 0 || Cc[a + 1] % 2500 === 0; };
-          let last = 0;
-          for (let k = 1; k < r.x.length && r.x.length > 4; k++) {
-            if (!onSeam(k) && Math.hypot(r.x[k] - r.x[last], r.z[k] - r.z[last]) < 0.15) { r.x.splice(k, 1); r.z.splice(k, 1); oi.splice(k, 1); k--; }
-            else last = k;
-          }
-        }
-        // The outline is a union of road shapes and carries jogs where two of them meet: a step of a few
-        // centimetres taken in a length not much longer than the stone is deep. A kerb laid along one stands out as a
-        // barb each side of the line. The kerb passes them by (the roadway keeps them: nothing that is driven on moves).
-        for (let pass = 0; pass < 6; pass++) {
-          let cut = false;
-          for (let k = 0; k < r.x.length && r.x.length > 4; k++) {
-            const n = r.x.length, p = (k + n - 1) % n, q = (k + 1) % n;
-            const ax = r.x[k] - r.x[p], az = r.z[k] - r.z[p], bx = r.x[q] - r.x[k], bz = r.z[q] - r.z[k];
-            const la = Math.hypot(ax, az), lb = Math.hypot(bx, bz);
-            // (a point on a map tile's seam stays: the lengths along a seam carry no kerb, and must go on being told apart)
-            if (Math.min(la, lb) >= 0.45 || seam(p, k) || seam(k, q)) continue;
-            // (a tight turn, not a step of an arc; and the line moves less than 30 cm by leaving the point out)
-            if (la > 0 && lb > 0 && (ax * bx + az * bz) / (la * lb) > 0.35) continue;
-            const cx = r.x[q] - r.x[p], cz = r.z[q] - r.z[p], lc = Math.hypot(cx, cz);
-            const dev = lc > 1e-6 ? Math.abs(ax * cz - az * cx) / lc : la;
-            if (dev > 0.3) continue;
-            r.x.splice(k, 1); r.z.splice(k, 1); oi.splice(k, 1); k--; cut = true;
-          }
-          if (!cut) break;
-        }
+    for (const { r, li, seam } of outlines) {
+      {
         const len1 = r.x.length;
         let sign = signedArea(r) > 0 ? 1 : -1;
         if (li > 0) sign = -sign;
@@ -717,7 +958,7 @@ export function buildPavement(f: CityFile, tramLines: number[][], crossings: num
           for (let t = 0, ta = 0; t < ts.length; ta = ts[t++]) { d.x.push(r.x[k] + dx * ta); d.z.push(r.z[k] + dz * ta); skip.push(off); }
         }
         const n = d.x.length;
-        if (n < 3) { st += len0; continue; }
+        if (n < 3) continue;
         const lean = unfold(d, offsetRing(d, sign, KERB_LEAN), sign), arris = unfold(lean, offsetRing(d, sign, KERB_ARRIS), sign), back = unfold(arris, offsetRing(d, sign, KERB_W), sign), inner = offsetRing(d, sign, -0.5), gut = sw.gutter ? unfold(d, offsetRing(d, sign, -GUTTER_W), -sign) : null;
         // each length's normal toward the pavement, and at each point the one it shares with its neighbour on a curve
         const ex = new Float32Array(n), ez = new Float32Array(n), el = new Float32Array(n);
@@ -776,7 +1017,6 @@ export function buildPavement(f: CityFile, tramLines: number[][], crossings: num
             gi.quad(g, g + 1, g + 2, g + 3);
           }
         }
-        st += len0;
       }
     }
   }

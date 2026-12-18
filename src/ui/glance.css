@@ -1,8 +1,11 @@
-/* The network's view, small (src/ui/glance.ts), on the interface's own tokens (./next.css). On a phone held upright
-   it stands under the OSM line, above the column of view buttons; wider, beside the column of Where to and the
-   network card, below the line of help that Drive puts at the top. */
+/* The network's view, small (src/ui/glance.ts), on the interface's own tokens (./next.css). It stands at the right
+   edge on top of the network card (--card, its height, is kept by the glance), as wide as the card but never more
+   than a fifth of the window in from the edge, so it stays out of the picture's middle at any size. It steps aside
+   while the Where to list or the opened card needs the room, and a phone, or a window too short for the stack, has
+   none: there is no band outside the picture's middle for it. */
 .v-next .c-glance {
-  position: fixed; z-index: 5; top: 116px; right: var(--c-edge); width: 148px; cursor: pointer;
+  position: fixed; z-index: 5; right: var(--c-edge); bottom: calc(var(--c-edge) + 20px + var(--card, 164px) + 14px);
+  width: min(204px, calc(20vw - var(--c-edge) - 6px)); cursor: pointer;
   color: var(--c-film); text-shadow: var(--c-subtitle); --c-order: 5;
 }
 .v-next .c-glance-head {
@@ -42,9 +45,9 @@
 @media (prefers-reduced-motion: reduce) {
   .v-next.ready .c-glance { animation: c-fade var(--t-fade) var(--curve-fade) both !important; animation-duration: var(--t-fade) !important; }
 }
-@media (min-width: 761px) {
-  .v-next .c-glance { top: calc(var(--c-edge) + 140px); right: calc(var(--c-edge) + 264px); width: 132px; }
-}
-@media (min-width: 1181px) {
-  .v-next .c-glance { width: 200px; }
+.v-next .c-where.c-open ~ .c-glance,
+.v-next .c-where:hover ~ .c-glance,
+.v-next .c-where:has(:focus-visible) ~ .c-glance { visibility: hidden; }
+@media (max-width: 760px), (max-height: 599px) {
+  .v-next .c-glance { display: none; }
 }

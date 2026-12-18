@@ -1,9 +1,12 @@
-// The network's view, small, in a corner of the page: its seven rays, the cars it sees along them, the route it holds
-// and its two answers, live (./scope.ts). A tap opens the network card, as the Network button does on a phone.
+// The network's view, small, at the right edge on top of the network card: its seven rays, the cars it sees along
+// them, the route it holds and its two answers, live (./scope.ts). A tap opens the card. Where it stands, and where
+// it is left out: ./glance.css.
 import './glance.css';
 import type { Mode, World } from '../sim/world';
 import { Scope } from './scope';
 
+/** the windows that have no room for it outside the picture's middle (./glance.css) */
+const NO_ROOM = matchMedia('(max-width: 760px), (max-height: 599px)');
 const LABEL: Record<Mode, string> = { autopilot: 'The network\'s view', drive: 'The network, riding along', evolve: 'The leading network' };
 
 class Glance {
@@ -15,6 +18,8 @@ class Glance {
     this.scope = new Scope({ steer: q('[data-g=steer]'), pedal: q('[data-g=pedal]'), mine: q('[data-g=mine]') });
     q('.c-glance-scope').append(this.scope.svg);
     el.addEventListener('click', () => this.open());
+    // (it stands on the card, whose height is the card's own business)
+    new ResizeObserver(() => el.style.setProperty('--card', `${Math.round(refs.brain.getBoundingClientRect().height)}px`)).observe(refs.brain);
   }
 
   attach(world: World) {
@@ -24,7 +29,7 @@ class Glance {
   /** With the app's read-outs, a few times a second; not while the card it opens shows the whole network. */
   update() {
     const w = this.world;
-    if (!w || document.body.classList.contains('show-brain') || this.refs.brain.classList.contains('c-open')) return;
+    if (!w || NO_ROOM.matches || this.refs.brain.classList.contains('c-open')) return;
     this.scope.update(w.focus, w.mode === 'drive' ? w.manual.input : null);
   }
 
@@ -32,11 +37,9 @@ class Glance {
     this.el.querySelector('.c-glance-label')!.textContent = LABEL[m];
   }
 
-  /** the network card: by the Network button where the page has one (a phone), or the card itself */
+  /** the network card, opened as a click on it opens it */
   private open() {
-    const views = this.refs.overview.parentElement;
-    const button = [...(views?.children ?? [])].find((b) => (b as HTMLElement).textContent === 'Network' && !(b as HTMLElement).hidden) as HTMLElement | undefined;
-    (button ?? this.refs.brain).click();
+    this.refs.brain.click();
   }
 }
 

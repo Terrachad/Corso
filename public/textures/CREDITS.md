@@ -177,3 +177,4 @@ Made by `tools/look/build-textures.mjs` from the sets above; `look.json` names t
 ## The third street kit (2026-12-18)
 
 - `public/models/v2/street-kit3-motor.*` and `street-kit3-life.*`: scooters, motorbikes, bicycles, a bar's chair, tables and parasol, crates. Sketchfab models under CC BY 4.0, listed with their authors in `licenses/street-kit3.md`; built by `tools/blender/street_kit3.py` from `../corso-assets/street-kit3/src`.
+- `public/models/v2/street-kit4-motor.*` and `street-kit4-life.*`: the same Sketchfab sources as the third kit (CC BY 4.0, authors in `licenses/street-kit3.md`), built again by `tools/blender/street_kit4.py`; the hired bicycle is modelled in this project. `street-kit4-milano.*` (bin, post, concrete dome, drinking fountain, stop pole, shelter, hire stand and terminal, chalkboard, planter, bay tree, bench): modelled and textured in this project, `tools/blender/street_kit4_milano.py`, no outside source.

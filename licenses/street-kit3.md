@@ -29,3 +29,20 @@ colour; some stood on their side stands.
 | parasol | [White outdoor Umbrella](https://sketchfab.com/3d-models/white-outdoor-umbrella-d6c9705a4f8e421ea473196ab9910088) | [Ngo.Phuoc.Truong](https://sketchfab.com/Ngo.Phuoc.Truong) | CC BY 4.0 | 2026-12-18 |
 | crate | [IKEA Wooden Crate](https://sketchfab.com/3d-models/ikea-wooden-crate-4c5d81d4b18644df9f9f2959f198f186) | [szymon.burek](https://sketchfab.com/szymon.burek) | CC BY 4.0 | 2026-12-18 |
 | crate of fruit | [Fruit Crate](https://sketchfab.com/3d-models/fruit-crate-c26b14724fa7479f9e2dfb7a59ae9163) | [dgeraci](https://sketchfab.com/dgeraci) | CC BY 4.0 | 2026-12-18 |
+
+## The fourth pass (`public/models/v2/street-kit4-*`)
+
+`street-kit4-motor` and `street-kit4-life` are built again from the same sources (tools/blender/street_kit4.py):
+unwrapped into large charts, the paint worked out on the picture, tyres made rubber, the first bicycle's bright parts
+made black, steel and leather, and a far and a furthest copy made of each. The table above stands for them, with one
+change: the hired bicycle is no longer rummsfeld's city E-bike. It is modelled in this project (a step-through hire
+bicycle with white mudguards, wheel covers and a front carrier, no lettering), so that row applies to
+`street-kit3-life` only.
+
+`street-kit4-milano` (tools/blender/street_kit4_milano.py) is modelled and textured in this project from code, with
+no outside source: the litter bin, the cast-iron post, the concrete dome, the drinking fountain, the stop pole, the
+shelter, the hire-bicycle stand and its terminal, the chalkboard, the planter, the potted bay tree, the bench. Its
+boards carry rules in place of print and no operator's lettering or mark.
+
+Tool: the charts are cut by xatlas (Jonathan Young, MIT licence, https://github.com/jpcy/xatlas) through its Python
+binding (https://github.com/mworchel/xatlas-python, MIT).

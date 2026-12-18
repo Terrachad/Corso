@@ -78,13 +78,13 @@ export const typeOf = (f: CityFile, bi: number): number => f.buildings.use?.[bi 
 export const shopsOf = (f: CityFile, bi: number): number => f.buildings.use?.[bi * USE_STRIDE + 1] ?? -1;
 export const lookOf = (f: CityFile, bi: number): number => f.buildings.use?.[bi * USE_STRIDE + 2] ?? 0;
 
-type RGB = [number, number, number];
+export type RGB = [number, number, number];
 const hex = (h: number): RGB => [(h >> 16) & 255, (h >> 8) & 255, h & 255];
 // The walls each type is built of, all inside the city's warm range (sRGB). Stone here is Milan's: travertine and
 // the honey of Vicenza stone, the warm grey of ceppo, pink Baveno granite, never a cold grey.
-const TRAVERTINE = [0xe4d6b8, 0xdccba8, 0xe9dcc2, 0xd6c39e].map(hex);
+const TRAVERTINE = [0xdcc79c, 0xd6bf90, 0xe0cfa8, 0xcfb685].map(hex);
 const CEPPO = [0xb9ad98, 0xc4b8a2, 0xad9f8a, 0xcbbfa8].map(hex);
-const PALE_STONE = [0xe6dcc8, 0xded2ba, 0xece3d0].map(hex);
+const PALE_STONE = [0xdfd0ae, 0xd8c6a0, 0xe4d7b8].map(hex);
 const CLINKER = [0xa8603f, 0x9c5a40, 0xb26a48, 0x8f5238].map(hex);
 const SPANDREL = [0xc8b48c, 0xb7a685, 0xa9a48f, 0xcdbfa0, 0x9f8f72, 0xb99672].map(hex);
 const GLASS_FRAME = [0x7d766a, 0x8a8478, 0x6e685d, 0x93897a].map(hex);
@@ -92,6 +92,13 @@ const SCHOOL = [0xe6cf9a, 0xe2c68a, 0xead6a8, 0xdcbd84, 0xe4c894].map(hex);
 const HOSPITAL = [0xe8d9b4, 0xe2cfa4, 0xecdfc0, 0xddc698].map(hex);
 const WORKS = [0xc2a888, 0xb89a78, 0xa8603f, 0xcdb89a, 0x9c5a40, 0xb5a48c].map(hex);
 const HOTEL = [0xe6d2a8, 0xdcc08c, 0xe9dcc0, 0xd8b47c, 0xcf9f68].map(hex);
+
+// A church's walls: Lombard brick, or the stone and plaster of Milan's churches (ochre and honey plaster, Angera's
+// yellow stone, the warm grey of ceppo, a pale travertine); never white. One church and its parts share a variant.
+const CHURCH_BRICK = [0xa65c42, 0x9b5440, 0xb0664a, 0xa8603f].map(hex);
+const CHURCH_STONE = [0xdcc494, 0xd4b47c, 0xcdbb9c, 0xe0cda4, 0xc9a877, 0xd8c8a6, 0xdbb98a, 0xc4b496].map(hex);
+/** the variant of a church: the high four bits of its look (its name's, tools/world/build-uses.ts) */
+export const churchWall = (look: number): RGB => (lookFamily(look) === 3 ? CHURCH_BRICK[(look >> 4) % CHURCH_BRICK.length] : CHURCH_STONE[(look >> 4) % CHURCH_STONE.length]);
 
 /**
  * The wall colour a type gives a house that has none of its own (null: the house keeps the palette's). `r`: the

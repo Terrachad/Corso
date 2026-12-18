@@ -160,7 +160,11 @@ const groundOf = (h: House) => { for (const g of grounds) if (inRing(g.ring, h.a
 // ---- the rules
 const rand = (n: number) => { const s = Math.sin(n * 127.1 + 311.7) * 43758.5453; return s - Math.floor(s); };
 const NAME_BANK = /\b(banca|banco|credito|cassa di risparmio|mediobanca|unicredit|intesa|generali|assicurazioni|borsa|bank)\b/i;
+// Milan's churches of bare Lombard brick (the Romanesque basilicas and the brick Gothic and its revivals): by name,
+// since the map's tags give a material to three of them. The others are stone or plaster, or a stone front on brick.
+const NAME_BRICK = /basilica di sant.ambrogio|sant.eustorgio|san simpliciano|\bsan marco\b|santa maria del carmine|santa maria delle grazie$|san nazaro|san babila|san vincenzo in prato|san calimero|sant.eufemia|san sepolcro|santa maria incoronata|san pietro in gessate|santa maria della pace|chiesa di san celso|san bernardino alle monache|sacro cuore di ges|san gregorio magno|san cristoforo/i;
 const NAME_STORE = /\b(rinascente|coin|upim|oviesse|ovs|standa|esselunga|galleria|mercato|centro commerciale)\b/i;
+let brickChurches = 0;
 const census = new Array(TYPES).fill(0), why: Record<string, number> = {};
 const use: number[] = [];
 const typeAt: number[] = [];
@@ -223,7 +227,11 @@ for (const h of houses) {
   if (type === FT.Bank || type === FT.Civic || type === FT.School || type === FT.Hospital || type === FT.Institution || type === FT.Works || type === FT.Church) share = street >= 3 && type !== FT.Church ? Math.min(share, 0.35) : 0;
   if (type === FT.Store) share = 1;
   const shops = Math.round(share * 15);
-  const look = GOOGLE && fam >= 0 ? (fam + 1) | (baseDiffers ? 8 : 0) | (Math.max(0, Math.min(15, Math.round((glassShare / 100) * 15))) << 4) : 0;
+  let look = GOOGLE && fam >= 0 ? (fam + 1) | (baseDiffers ? 8 : 0) | (Math.max(0, Math.min(15, Math.round((glassShare / 100) * 15))) << 4) : 0;
+  // (a church's brick is known by its name or its tag, with or without a measured look: family 3)
+  // (and its variant of brick or stone by its name, so a church and its tower are of one stuff: the high four bits)
+  if (type === FT.Church) { let hn = 0x811c9dc5; for (const ch of name || String(o?.id ?? h.bi)) hn = Math.imul(hn ^ ch.charCodeAt(0), 0x01000193); look = (look & 15) | (((hn >>> 8) & 15) << 4); }
+  if (type === FT.Church) { const isBrick = /brick/.test(t['building:material'] ?? '') || NAME_BRICK.test(name); if (isBrick) { look = (look & ~7) | 4; brickChurches++; } }
   use.push(type, shops, look);
   typeAt.push(type);
   census[type]++;
@@ -239,6 +247,7 @@ console.log('type'.padEnd(26) + 'now'.padStart(7) + 'before'.padStart(8));
 for (let k = 0; k < TYPES; k++) console.log(TYPE_NAMES[k].padEnd(26) + String(census[k]).padStart(7) + String(k === 0 ? houses.length : 0).padStart(8));
 console.log(Object.entries(why).sort((a, b) => b[1] - a[1]).map(([k, v]) => `  ${v} ${k}`).join('\n'));
 const lv = new Array(16).fill(0); for (let i = 1; i < use.length; i += 3) lv[use[i]]++;
+console.log(`churches of brick: ${brickChurches}`);
 console.log('ground floors by share of shops (sixteenths):', lv.join(' '));
 
 if (process.env.PLACES) {

@@ -94,8 +94,8 @@ const ps = async (rig, script) => {
 };
 const field = (lines, key) => lines.find((l) => l === key || l.startsWith(`${key} `))?.slice(key.length + 1);
 
-// ---- one look at a laptop, and with `owner` an attempt at its lock (mkdir is the one step that cannot be split)
-const probeScript = (owner, minGB) => `
+// ---- one look at a laptop; with `inventory` (its lock taken) also its disk, its node and the objects it holds
+const probeScript = (inventory) => `
 $h = $env:USERPROFILE; $c = "$h\\corso-rig"; $l = "$h\\facet-rig\\rig.lock"
 $os = Get-CimInstance Win32_OperatingSystem
 'FREE ' + [math]::Round($os.FreeVirtualMemory/1MB,2)
@@ -103,27 +103,25 @@ $os = Get-CimInstance Win32_OperatingSystem
 if (Test-Path "$c\\.stopped") { 'STOPPED ' + ((Get-Content "$c\\.stopped" -Raw) -replace '\\s+',' ') }
 if (Test-Path $l) { 'OWNER ' + ((Get-Content "$l\\owner.txt" -Raw) -replace '\\s+',' ') }
 'RUNNER ' + @(Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object { $_.CommandLine -match 'rig-run\\.mjs' }).Count
-${owner ? `if ((Test-Path "$c\\.stopped") -or ($os.FreeVirtualMemory/1MB -lt ${minGB})) { exit }
-cmd /c mkdir "$l" 2>$null
-if ($LASTEXITCODE -ne 0) { 'BUSY'; exit }
-Set-Content -Path "$l\\owner.txt" -Value '${owner}' -Encoding ascii
-'TAKEN'
-New-Item -ItemType Directory -Force "$c\\.store","$c\\.runs","$c\\.bin","$c\\.incoming" | Out-Null
+${inventory ? `New-Item -ItemType Directory -Force "$c\\.store","$c\\.runs","$c\\.bin","$c\\.incoming" | Out-Null
 'CFREE ' + [math]::Round((Get-PSDrive C).Free/1GB,1)
 'NODE ' + (& node --version)
 Get-ChildItem "$c\\.store" -File | ForEach-Object { 'HAVE ' + $_.Name + ' ' + $_.Length }` : ''}`;
-const probe = async (rig, owner) => {
-  let r = await ps(rig, probeScript(owner, rig.minFreeGB));
+/** an attempt at the lock, the way the other project's jobs take it: mkdir is the one step that cannot be split, and
+ *  plain cmd keeps a poll every 15 to 20 s light on a laptop that is busy with someone else's job */
+const takeCmd = (owner) => `mkdir facet-rig\\rig.lock 2>nul && ((echo ${owner})>facet-rig\\rig.lock\\owner.txt & echo TAKEN) || (echo BUSY & type facet-rig\\rig.lock\\owner.txt 2>nul)`;
+const probe = async (rig, inventory = false) => {
+  let r = await ps(rig, probeScript(inventory));
   // (not answering at its address: DHCP may have moved it; its network name is tried, with the same pinned key)
   if (r.code === 255 && rig.netName && rig.target.endsWith(`@${rig.ip}`)) {
     const byName = { ...rig, target: `${rig.user}@${rig.netName}` };
-    const r2 = await ps(byName, probeScript(owner, rig.minFreeGB));
+    const r2 = await ps(byName, probeScript(inventory));
     if (r2.code !== 255) { log(`${rig.name}: not at its address, answering by its name ${rig.netName}`); rig.target = byName.target; r = r2; }
   }
   if (r.code === 255 || !field(r.lines, 'FREE')) return { down: true, why: (r.err || r.out).trim().split(/\r?\n/).pop() };
   return {
     free: Number(field(r.lines, 'FREE')), power: field(r.lines, 'POWER') === '1' ? 'battery' : 'mains', stopped: field(r.lines, 'STOPPED'),
-    owner: field(r.lines, 'OWNER'), runners: Number(field(r.lines, 'RUNNER') ?? 0), taken: r.lines.includes('TAKEN'), busy: r.lines.includes('BUSY'),
+    owner: field(r.lines, 'OWNER'), runners: Number(field(r.lines, 'RUNNER') ?? 0),
     cfree: Number(field(r.lines, 'CFREE')), node: field(r.lines, 'NODE'),
     have: new Map(r.lines.filter((l) => l.startsWith('HAVE ')).map((l) => { const [, h, n] = l.split(' '); return [h, Number(n)]; })),
   };
@@ -198,6 +196,13 @@ const commit = git(ROOT, 'rev-parse', '--short', 'HEAD').stdout.trim();
 const dirty = git(ROOT, 'status', '--porcelain', '--untracked-files=no').stdout.split('\n').filter(Boolean).length;
 log(`building ${WORKTREE} (${commit}${dirty ? `, ${dirty} files changed` : ''})`);
 mkdirSync(dirname(BUILD), { recursive: true });
+// (what runs that were stopped hard left behind: their build and pull folders, once their process is gone)
+for (const d of [dirname(BUILD), join(ROOT, 'review')]) {
+  for (const n of existsSync(d) ? readdirSync(d) : []) {
+    const pid = /^\.rig-(?:build-(\d+)|pull-[a-z0-9]+-(\d+))$/.exec(n);
+    if (pid && !pidAlive(Number(pid[1] ?? pid[2]))) rmSync(join(d, n), { recursive: true, force: true });
+  }
+}
 const tBuild = Date.now();
 const built = spawnSync(process.execPath, [SELF, '--build', ROOT, BUILD], { cwd: ROOT, stdio: ['ignore', 'inherit', 'inherit'] });
 const dropBuild = () => rmSync(BUILD, { recursive: true, force: true });
@@ -273,6 +278,7 @@ const firstInLine = (n) => {
   return live[0] === TICKET;
 };
 const tWait = Date.now();
+const skip = new Map(), skipWhy = new Map(), gone = new Set();
 let said = 0;
 const noted = new Set();
 const note = (key, msg) => { if (!noted.has(key)) { noted.add(key); log(msg); } };
@@ -282,27 +288,45 @@ for (;;) {
   touchTickets();
   for (const n of names) {
     const r = rigs[n];
+    if (gone.has(n)) { why.push(`${n} not available`); continue; }
+    if (skip.get(n) > Date.now()) { usable++; why.push(`${n}: ${skipWhy.get(n)}`); continue; }
     if (!firstInLine(n)) { usable++; why.push(`${n}: earlier Corso sittings first`); continue; }
     // (3 minutes after a Corso sitting gave this laptop back, the next one leaves it to the other project's waiters)
     let gap = Infinity;
     try { gap = Date.now() - statSync(join(MAIN, '.rig-queue', `${n}.released`)).mtimeMs; } catch {}
     if (gap < 180000) { usable++; why.push(`${n}: 3-minute gap after a Corso sitting`); continue; }
-    const p = await probe(r, ownerLine());
+    const q = await sh(r, takeCmd(ownerLine()));
     touchTickets();
-    if (p.down) { note(`down-${n}`, `${n}: NOT ANSWERING (${p.why}): asleep or off the network; tell the owner`); why.push(`${n} not answering`); continue; }
-    if (p.stopped) { note(`stop-${n}`, `${n}: Corso sittings are stopped there after a GPU timeout: ${p.stopped} (once it has been looked at: rig-bench.mjs clear-stop ${n})`); why.push(`${n} stopped`); continue; }
+    if (!/TAKEN|BUSY/.test(q.out)) {
+      // (no answer: the look tries its network name too; a laptop that answers there is tried again next round)
+      const p = await probe(r);
+      if (p.down) { gone.add(n); note(`down-${n}`, `${n}: NOT ANSWERING (${p.why}): asleep or off the network; tell the owner`); why.push(`${n} not answering`); continue; }
+      usable++; why.push(`${n} answering again`); continue;
+    }
     usable++;
-    if (p.taken) { rig = r; got = p; held = true; break; }
-    if (p.busy || p.owner) {
-      const stale = orphan(p);
+    if (q.out.includes('TAKEN')) {
+      held = true; rig = r;
+      const p = await probe(r, true);
+      const no = p.down ? `not answering after the lock was taken (${p.why})` : p.stopped ? `Corso sittings are stopped there after a GPU timeout: ${p.stopped} (once it has been looked at: rig-bench.mjs clear-stop ${n})` : p.free < r.minFreeGB ? `free memory ${p.free} GB < ${r.minFreeGB}` : null;
+      if (!no) { got = p; break; }
+      await ps(r, releaseScript(WHO));
+      held = false; rig = null;
+      if (p.stopped) { usable--; gone.add(n); note(`stop-${n}`, `${n}: ${no}`); }
+      else { skip.set(n, Date.now() + 120000); skipWhy.set(n, no); }
+      why.push(`${n}: ${no}`);
+      continue;
+    }
+    const owner = q.out.split(/\r?\n/).map((l) => l.trim()).find((l) => l && l !== 'BUSY') ?? '(no owner line)';
+    if (/ corso /.test(owner)) {
+      const stale = orphan(await probe(r));
       if (stale) { log(`${n}: a Corso lock left by a sitting that is gone: ${(await ps(r, releaseScript(stale))).lines.join(' ')}`); why.push(`${n} freed`); continue; }
-      why.push(`${n} busy: ${p.owner ?? '(no owner line)'}`);
-    } else why.push(`${n} free memory ${p.free} GB < ${r.minFreeGB}`);
+    }
+    why.push(`${n} busy: ${owner}`);
   }
   if (rig) { dropTickets(); break; }
   if (!usable) { console.error(`REFUSED: ${why.join('; ')}`); dropBuild(); process.exit(10); }
   if (Date.now() - said > 300000) { said = Date.now(); log(`waiting for a laptop: ${why.join('; ')}`); }
-  await sleep(30000 + Math.random() * 30000);
+  await sleep(15000 + Math.random() * 5000);
 }
 const lockWaitS = secs(tWait);
 log(`${rig.name}: lock taken after ${lockWaitS} s; free memory ${got.free} GB, ${got.power}, node ${got.node}, C: ${got.cfree} GB free`);

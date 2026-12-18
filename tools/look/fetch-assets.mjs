@@ -10,9 +10,10 @@ import { fileURLToPath } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '../..');
-const out = path.join(root, 'models/textures-src');
+// (TEXTURES_SRC: another folder for the sources; ASSETS: another list in assets.json's format)
+const out = process.env.TEXTURES_SRC ? path.resolve(process.env.TEXTURES_SRC) : path.join(root, 'models/textures-src');
 const UA = 'texture-fetch/1.0';
-const list = JSON.parse(fs.readFileSync(path.join(here, 'assets.json'), 'utf8'));
+const list = JSON.parse(fs.readFileSync(process.env.ASSETS ? path.resolve(process.env.ASSETS) : path.join(here, 'assets.json'), 'utf8'));
 const logFile = path.join(out, 'downloads.json');
 fs.mkdirSync(out, { recursive: true });
 const log = fs.existsSync(logFile) ? JSON.parse(fs.readFileSync(logFile, 'utf8')) : [];
@@ -47,7 +48,7 @@ function unzip(buf) {
 }
 
 const PH_MAPS = ['Diffuse', 'nor_gl', 'arm', 'Displacement'];
-for (const a of list.polyhaven) {
+for (const a of list.polyhaven ?? []) {
   const index = JSON.parse((await get(`https://api.polyhaven.com/files/${a.id}`)).toString('utf8'));
   for (const map of a.maps ?? PH_MAPS) {
     const f = index[map]?.[a.res]?.jpg ?? index[map]?.[a.res]?.png;
@@ -63,7 +64,7 @@ for (const a of list.polyhaven) {
     console.log(a.id, map, data.length);
   }
 }
-for (const a of list.ambientcg) {
+for (const a of list.ambientcg ?? []) {
   const url = `https://ambientcg.com/get?file=${a.id}_${a.res}.zip`;
   if (have.has(url)) continue;
   const zip = await get(url);

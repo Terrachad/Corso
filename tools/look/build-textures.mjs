@@ -29,8 +29,10 @@ const root = path.resolve(here, '../..');
 const TOOLS = process.env.LOOK_TOOLS ?? path.resolve(root, '../_milano-look-tools');
 const sharp = createRequire(path.join(TOOLS, 'package.json'))('sharp');
 const KTX = path.join(TOOLS, 'ktx/bin', process.platform === 'win32' ? 'ktx.exe' : 'ktx');
-const SRC = [path.join(root, 'models/textures-src'), path.join(root, 'public/textures')];
-const OUT = path.join(root, 'public/textures/look');
+// (TEXTURES_SRC: a further folder of downloaded sets, looked in first)
+const SRC = [...(process.env.TEXTURES_SRC ? [path.resolve(process.env.TEXTURES_SRC)] : []), path.join(root, 'models/textures-src'), path.join(root, 'public/textures')];
+const OUT = path.join(root, 'public/textures/look'), OUT_LOOK = OUT;
+const OUT_FACADE = path.join(root, 'public/textures/v2/facades');
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'look-tex-'));
 fs.mkdirSync(OUT, { recursive: true });
 
@@ -63,6 +65,18 @@ const BUILDING = [
   { name: 'wood', set: 'wood_shutter', m: 1.0 },
   { name: 'coppi', set: 'clay_roof_tiles_02', m: 2.5 },
   { name: 'coppi_old', set: 'roof_09', m: 4.0 },
+];
+// The typed fronts' stone, brick and cladding (src/city/facadeTypes.ts, src/render/look/typesGlsl.ts): an array of
+// their own, written only when asked for by name (`facade`) into public/textures/v2/facades with its own list
+// (facades.json there, src/render/look/facadeLayers.ts here). Sources: tools/look/facades.json.
+const FACADE = [
+  { name: 'travertine', set: 'Travertine009', m: 2.0, est: true, flat: true },
+  { name: 'limestone_slabs', set: 'marble_01', m: 1.5 },
+  // (the middle of a wall's picture, between its plinth and its cornice: twice as wide as high)
+  { name: 'ashlar', set: 'large_sandstone_blocks', m: 3.0, crop: [0, 0.2, 1, 0.5] },
+  { name: 'tiles', set: 'rectangular_facade_tiles', m: 2.0, flat: true },
+  { name: 'brick', set: 'church_bricks_02', m: 2.0, flat: true },
+  { name: 'panels', set: 'concrete_panels', m: 8.0 },
 ];
 // (crop: x, y, w, h as fractions of the source, for sheets that hold several pieces)
 const DECAL = [
@@ -195,7 +209,7 @@ function encode(inputs, out, { srgb, layers, levels, normal }) {
   return fs.statSync(out).size;
 }
 
-async function array(name, list, n, decal = false) {
+async function array(name, list, n, decal = false, OUT = OUT_LOOK) {
   const levels = Math.log2(n) + 1;
   const filesC = [], filesN = [], info = [];
   const mips = [];   // [layer][level]
@@ -258,6 +272,16 @@ async function grime(n) {
 
 const want = process.argv.slice(2);
 const on = (k) => !want.length || want.includes(k);
+if (want.includes('facade')) {
+  fs.mkdirSync(OUT_FACADE, { recursive: true });
+  const fm = await array('facade', FACADE, 1024, false, OUT_FACADE);
+  fs.writeFileSync(path.join(OUT_FACADE, 'facades.json'), JSON.stringify(fm, null, 1));
+  const row = (l) => `  { name: '${l.name}', metres: ${l.metres}, mean: [${l.mean.join(', ')}], rough: ${l.rough} },`;
+  fs.writeFileSync(path.join(root, 'src/render/look/facadeLayers.ts'), `// Written by tools/look/build-textures.mjs facade: the layers of the typed fronts' array, in file order.\nimport type { LayerInfo } from './lookLayers';\nexport const FACADE_LAYERS: LayerInfo[] = [\n${fm.layers.map(row).join('\n')}\n];\n`);
+  for (const [f, b] of Object.entries(fm.files)) console.log(f, (b / 1048576).toFixed(2), 'MB');
+  fs.rmSync(TMP, { recursive: true, force: true });
+  process.exit(0);
+}
 const manifestFile = path.join(OUT, 'look.json');
 const manifest = fs.existsSync(manifestFile) ? JSON.parse(fs.readFileSync(manifestFile, 'utf8')) : {};
 if (on('ground')) manifest.ground = await array('ground', GROUND, 1024);

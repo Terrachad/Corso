@@ -168,3 +168,35 @@ Made by `tools/look/build-textures.mjs` from the sets above; `look.json` names t
 
 - Downloaded but in no built file yet: `ManholeCover002` (a German gas cover, its lettering too large to pass), `ceramic_roof_01` (mossier than a Milan roof), `Leaking003`, `Leaking006`, `Leaking009` (spare streak and damp masks).
 - `ManholeCover001` and `ManholeCover008` are in the decal array and carry foundry lettering that is not Italian. From the driving camera a cover is some 40 pixels across and the letters are under one. A cover of our own replaces them if a close camera ever shows one.
+
+## Typed fronts: stone, brick and cladding (downloaded 2026-12-18)
+
+Six CC0 sets for the fronts of offices, banks, public buildings, stores and works (`tools/look/facades.json`,
+fetched by `tools/look/fetch-assets.mjs` into `corso-assets/facades-src/`, not shipped). Built from them:
+`public/textures/v2/facades/` (facades.json 0.00 MB, facade_c.ktx2 5.70 MB, facade_n.ktx2 4.24 MB), by `tools/look/build-textures.mjs facade`.
+
+| Set | Used for | File | Source URL | Licence | MB |
+|---|---|---|---|---|---|
+| [large_sandstone_blocks](https://polyhaven.com/a/large_sandstone_blocks) | facade: ashlar of a bank's or a public building's base | large_sandstone_blocks_diff_2k.jpg | https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/large_sandstone_blocks/large_sandstone_blocks_diff_2k.jpg | CC0 1.0 | 2.58 |
+| [large_sandstone_blocks](https://polyhaven.com/a/large_sandstone_blocks) | facade: ashlar of a bank's or a public building's base | large_sandstone_blocks_nor_gl_2k.jpg | https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/large_sandstone_blocks/large_sandstone_blocks_nor_gl_2k.jpg | CC0 1.0 | 2.40 |
+| [large_sandstone_blocks](https://polyhaven.com/a/large_sandstone_blocks) | facade: ashlar of a bank's or a public building's base | large_sandstone_blocks_arm_2k.jpg | https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/large_sandstone_blocks/large_sandstone_blocks_arm_2k.jpg | CC0 1.0 | 2.46 |
+| [large_sandstone_blocks](https://polyhaven.com/a/large_sandstone_blocks) | facade: ashlar of a bank's or a public building's base | large_sandstone_blocks_disp_2k.jpg | https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/large_sandstone_blocks/large_sandstone_blocks_disp_2k.jpg | CC0 1.0 | 0.56 |
+| [rectangular_facade_tiles](https://polyhaven.com/a/rectangular_facade_tiles) | facade: tile cladding of post-war offices | rectangular_facade_tiles_diff_2k.jpg | https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/rectangular_facade_tiles/rectangular_facade_tiles_diff_2k.jpg | CC0 1.0 | 2.18 |
+| [rectangular_facade_tiles](https://polyhaven.com/a/rectangular_facade_tiles) | facade: tile cladding of post-war offices | rectangular_facade_tiles_nor_gl_2k.jpg | https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/rectangular_facade_tiles/rectangular_facade_tiles_nor_gl_2k.jpg | CC0 1.0 | 3.42 |
+| [rectangular_facade_tiles](https://polyhaven.com/a/rectangular_facade_tiles) | facade: tile cladding of post-war offices | rectangular_facade_tiles_arm_2k.jpg | https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/rectangular_facade_tiles/rectangular_facade_tiles_arm_2k.jpg | CC0 1.0 | 1.70 |
+| [rectangular_facade_tiles](https://polyhaven.com/a/rectangular_facade_tiles) | facade: tile cladding of post-war offices | rectangular_facade_tiles_disp_2k.jpg | https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/rectangular_facade_tiles/rectangular_facade_tiles_disp_2k.jpg | CC0 1.0 | 0.98 |
+| [church_bricks_02](https://polyhaven.com/a/church_bricks_02) | facade: old Lombard brick of churches and works | church_bricks_02_nor_gl_2k.jpg | https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/church_bricks_02/church_bricks_02_nor_gl_2k.jpg | CC0 1.0 | 3.23 |
+| [church_bricks_02](https://polyhaven.com/a/church_bricks_02) | facade: old Lombard brick of churches and works | church_bricks_02_arm_2k.jpg | https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/church_bricks_02/church_bricks_02_arm_2k.jpg | CC0 1.0 | 0.90 |
+| [church_bricks_02](https://polyhaven.com/a/church_bricks_02) | facade: old Lombard brick of churches and works | church_bricks_02_disp_2k.jpg | https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/church_bricks_02/church_bricks_02_disp_2k.jpg | CC0 1.0 | 0.59 |
+| [concrete_panels](https://polyhaven.com/a/concrete_panels) | facade: panels of offices and stores | concrete_panels_diff_2k.jpg | https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/concrete_panels/concrete_panels_diff_2k.jpg | CC0 1.0 | 2.59 |
+| [concrete_panels](https://polyhaven.com/a/concrete_panels) | facade: panels of offices and stores | concrete_panels_nor_gl_2k.jpg | https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/concrete_panels/concrete_panels_nor_gl_2k.jpg | CC0 1.0 | 3.48 |
+| [concrete_panels](https://polyhaven.com/a/concrete_panels) | facade: panels of offices and stores | concrete_panels_arm_2k.jpg | https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/concrete_panels/concrete_panels_arm_2k.jpg | CC0 1.0 | 1.42 |
+| [concrete_panels](https://polyhaven.com/a/concrete_panels) | facade: panels of offices and stores | concrete_panels_disp_2k.jpg | https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/concrete_panels/concrete_panels_disp_2k.jpg | CC0 1.0 | 1.18 |
+| [marble_01](https://polyhaven.com/a/marble_01) | facade: polished stone of bases and halls | marble_01_diff_2k.jpg | https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/marble_01/marble_01_diff_2k.jpg | CC0 1.0 | 1.21 |
+| [marble_01](https://polyhaven.com/a/marble_01) | facade: polished stone of bases and halls | marble_01_nor_gl_2k.jpg | https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/marble_01/marble_01_nor_gl_2k.jpg | CC0 1.0 | 0.39 |
+| [marble_01](https://polyhaven.com/a/marble_01) | facade: polished stone of bases and halls | marble_01_arm_2k.jpg | https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/marble_01/marble_01_arm_2k.jpg | CC0 1.0 | 0.20 |
+| [marble_01](https://polyhaven.com/a/marble_01) | facade: polished stone of bases and halls | marble_01_disp_2k.jpg | https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/marble_01/marble_01_disp_2k.jpg | CC0 1.0 | 0.22 |
+| [Travertine009](https://ambientcg.com/a/Travertine009) | facade: travertine cladding of the 1930s public buildings and offices | AmbientOcclusion, Color, Displacement, NormalGL, Roughness | https://ambientcg.com/get?file=Travertine009_2K-JPG.zip | CC0 1.0 | 8.69 |
+| [church_bricks_02](https://polyhaven.com/a/church_bricks_02) | facade: old Lombard brick of churches and works | church_bricks_02_diff_png_2k.jpg | https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/church_bricks_02/church_bricks_02_diff_png_2k.jpg | CC0 1.0 | 2.64 |
+
+Total downloaded: 21 files, 43.04 MB (Poly Haven 20, ambientCG 1).

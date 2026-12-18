@@ -200,50 +200,88 @@ const clip = async (seconds, dir) => {
 // (the lock is checked before every job: a run that finds it taken from under it stops, rather than measure a
 // desktop another browser shares)
 const holds = () => spawnSync('bash', ['tools/perf/desk-lock.sh', 'holds', WHO], { cwd: ROOT }).status === 0;
-for (const j of jobs) {
-  if (!holds()) { results.error = `the desktop lock was lost before "${j.name}"`; log(`STOPPED: ${results.error}`); await finish(7); }
-  const s = Date.now();
+// (the desktop is the owner's: the bench window may be covered or minimised now and then, and a hidden page draws
+// no frames, so its jobs would wait out their time. Before every job a hidden window is brought back (restored and
+// fronted) and the job waits until the page is on screen; a job the window was hidden during is run once more)
+const visible = async () => { try { return (await ev('document.visibilityState', 5)) === 'visible'; } catch { return false; } };
+const refront = async () => {
   try {
-    // (a picture job without an expression: the window that many seconds after the page was ready)
-    if (j.shotAtS !== undefined && !j.expr) {
-      const wait = readyAt + j.shotAtS * 1000 - Date.now();
-      if (wait > 0) await sleep(wait);
-      await picture(j.file);
-      results.jobs.push({ name: j.name, atS: Math.round((Date.now() - readyAt) / 100) / 10, file: j.file });
-      log(`${j.name}: ${j.file}`);
-      continue;
+    const { windowId } = await cdp('Browser.getWindowForTarget', { targetId: page.id }, true);
+    await cdp('Browser.setWindowBounds', { windowId, bounds: { windowState: 'normal' } }, true);
+  } catch {}
+  try { await cdp('Page.bringToFront'); } catch {}
+};
+const onScreen = async (name) => {
+  if (await visible()) return true;
+  log(`${name}: the window is hidden, bringing it back`);
+  for (let i = 0; i < 120; i++) { await refront(); await sleep(5000); if (await visible()) { log(`${name}: on screen again`); await sleep(2000); return true; } }
+  return false;
+};
+// (the page counts the times it was hidden: a job that saw one is not a reading)
+await ev("window.__benchHides = 0, document.addEventListener('visibilitychange', () => { if (document.hidden) window.__benchHides++; }), true");
+const hides = async () => { try { return await ev('window.__benchHides', 5); } catch { return -1; } };
+// (CORSO_TEST_HIDE=<n>: the window is minimised as job n starts, to try the above)
+const TEST_HIDE = process.env.CORSO_TEST_HIDE === undefined ? -1 : Number(process.env.CORSO_TEST_HIDE);
+const minimise = async () => {
+  const { windowId } = await cdp('Browser.getWindowForTarget', { targetId: page.id }, true);
+  await cdp('Browser.setWindowBounds', { windowId, bounds: { windowState: 'minimized' } }, true);
+};
+const run = async (j, s) => {
+  // (a picture job without an expression: the window that many seconds after the page was ready)
+  if (j.shotAtS !== undefined && !j.expr) {
+    const wait = readyAt + j.shotAtS * 1000 - Date.now();
+    if (wait > 0) await sleep(wait);
+    await picture(j.file);
+    results.jobs.push({ name: j.name, atS: Math.round((Date.now() - readyAt) / 100) / 10, file: j.file });
+    log(`${j.name}: ${j.file}`);
+    return;
+  }
+  // (an allocation job: { name, expr, heap: true }: the engine's sampling heap profiler runs while the expression
+  // does, and what was allocated is listed by function, largest first. Diagnosis only: sampling slows the page a
+  // little, so no frame time from such a job is a reading)
+  if (j.heap) {
+    await cdp('HeapProfiler.enable');
+    await cdp('HeapProfiler.startSampling', { samplingInterval: 16384, includeObjectsCollectedByMajorGC: true, includeObjectsCollectedByMinorGC: true });
+    const value = await ev(j.expr, j.timeoutS ?? 120);
+    const { profile } = await cdp('HeapProfiler.stopSampling');
+    const by = new Map();
+    let total = 0;
+    const walk = (n, path) => {
+      const f = n.callFrame, at = `${f.functionName || '(anonymous)'} ${f.url.split('/').pop().split('?')[0]}:${f.lineNumber + 1}`;
+      if (n.selfSize) { total += n.selfSize; const e = by.get(at) ?? { bytes: 0, via: path }; e.bytes += n.selfSize; by.set(at, e); }
+      for (const c of n.children ?? []) walk(c, at);
+    };
+    walk(profile.head, '');
+    const top = [...by].sort((a, b) => b[1].bytes - a[1].bytes).slice(0, j.top ?? 40).map(([at, e]) => ({ at, kB: Math.round(e.bytes / 1024), via: e.via }));
+    results.jobs.push({ name: j.name, ms: Date.now() - s, totalMB: Math.round(total / 104857.6) / 10, top, value });
+    log(`${j.name}: ${Math.round(total / 1048576)} MB allocated`);
+    writeFileSync(outFile, JSON.stringify(results, null, 2));
+    return;
+  }
+  const value = j.expr ? await ev(j.expr, j.timeoutS ?? 120) : null;
+  if (j.file) await picture(j.file);
+  const frames = j.clip ? await clip(j.clip.seconds, j.clip.dir) : undefined;
+  const vis = await ev('document.visibilityState');
+  results.jobs.push({ name: j.name, ms: Date.now() - s, visibilityAfter: vis, value, ...(j.file && { file: j.file }), ...(j.clip && { frames }) });
+  log(`${j.name}: done in ${Math.round((Date.now() - s) / 1000)} s (${vis})`);
+};
+for (let n = 0; n < jobs.length; n++) {
+  const j = jobs[n];
+  for (let attempt = 0; attempt < 2; attempt++) {
+    if (!(await onScreen(j.name))) { results.jobs.push({ name: j.name, error: 'the window stayed hidden for 10 minutes' }); break; }
+    if (!holds()) { results.error = `the desktop lock was lost before "${j.name}"`; log(`STOPPED: ${results.error}`); await finish(7); }
+    const s = Date.now(), h0 = await hides();
+    if (n === TEST_HIDE && attempt === 0) { await minimise(); log(`${j.name}: (test) the window minimised`); }
+    try {
+      await run(j, s);
+      if (attempt === 0 && (await hides()) > h0) { results.jobs.pop(); log(`${j.name}: the window was hidden during it, again`); continue; }
+      break;
+    } catch (e) {
+      if (attempt === 0 && (await hides()) > h0) { log(`${j.name}: ERROR while the window was hidden (${e.message ?? e}), again`); continue; }
+      results.jobs.push({ name: j.name, ms: Date.now() - s, error: String(e.message ?? e) });
+      log(`${j.name}: ERROR ${e.message ?? e}`);
+      break;
     }
-    // (an allocation job: { name, expr, heap: true }: the engine's sampling heap profiler runs while the expression
-    // does, and what was allocated is listed by function, largest first. Diagnosis only: sampling slows the page a
-    // little, so no frame time from such a job is a reading)
-    if (j.heap) {
-      await cdp('HeapProfiler.enable');
-      await cdp('HeapProfiler.startSampling', { samplingInterval: 16384, includeObjectsCollectedByMajorGC: true, includeObjectsCollectedByMinorGC: true });
-      const value = await ev(j.expr, j.timeoutS ?? 120);
-      const { profile } = await cdp('HeapProfiler.stopSampling');
-      const by = new Map();
-      let total = 0;
-      const walk = (n, path) => {
-        const f = n.callFrame, at = `${f.functionName || '(anonymous)'} ${f.url.split('/').pop().split('?')[0]}:${f.lineNumber + 1}`;
-        if (n.selfSize) { total += n.selfSize; const e = by.get(at) ?? { bytes: 0, via: path }; e.bytes += n.selfSize; by.set(at, e); }
-        for (const c of n.children ?? []) walk(c, at);
-      };
-      walk(profile.head, '');
-      const top = [...by].sort((a, b) => b[1].bytes - a[1].bytes).slice(0, j.top ?? 40).map(([at, e]) => ({ at, kB: Math.round(e.bytes / 1024), via: e.via }));
-      results.jobs.push({ name: j.name, ms: Date.now() - s, totalMB: Math.round(total / 104857.6) / 10, top, value });
-      log(`${j.name}: ${Math.round(total / 1048576)} MB allocated`);
-      writeFileSync(outFile, JSON.stringify(results, null, 2));
-      continue;
-    }
-    const value = j.expr ? await ev(j.expr, j.timeoutS ?? 120) : null;
-    if (j.file) await picture(j.file);
-    const frames = j.clip ? await clip(j.clip.seconds, j.clip.dir) : undefined;
-    const vis = await ev('document.visibilityState');
-    results.jobs.push({ name: j.name, ms: Date.now() - s, visibilityAfter: vis, value, ...(j.file && { file: j.file }), ...(j.clip && { frames }) });
-    log(`${j.name}: done in ${Math.round((Date.now() - s) / 1000)} s (${vis})`);
-  } catch (e) {
-    results.jobs.push({ name: j.name, ms: Date.now() - s, error: String(e.message ?? e) });
-    log(`${j.name}: ERROR ${e.message ?? e}`);
   }
   writeFileSync(outFile, JSON.stringify(results, null, 2));
 }

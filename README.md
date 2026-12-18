@@ -113,9 +113,9 @@ The network in the app was evolved with the first 19 of those inputs (530 weight
 new inputs start with zero weights, so it drives exactly as it was trained, and evolution can carry on from it
 (`widen` in `src/sim/brain.ts`).
 
-![The network card open during a left turn on Piazzale Cadorna: 27 named inputs, the hidden layer, and the steer bar pushed left](.github/readme/network.jpg)
+![The network card open during a left turn on Piazzale Cadorna: 27 named inputs, the hidden layer, the strongest signals drawn bright, and the answers in words, Steering 37% left and Throttle 50%](.github/readme/network.jpg)
 
-*The network card open during a left turn on Piazzale Cadorna.*
+*The network card open during a left turn on Piazzale Cadorna, its answers in words: steering 37% left, throttle 50%.*
 
 ### Evolution and validation
 

@@ -538,8 +538,8 @@ const STONE_TOWN = [118, 647, 900];
  * kerb is a run of its own, and the paving turns as stone is laid round one, wedge by wedge, each wedge square to
  * its own kerb and cut along a straight joint where it meets the next: the line through the point where two runs
  * meet that halves the angle between them. Runs that follow one another along a kerb are a line of kerb (`line`).
- * Metres along are the kerb stones' own, less a whole number of metres: a joint of the paving can meet a joint of
- * the kerb.
+ * Metres along are the kerb stones' own, less a whole number of metres for each line of kerb: a joint of the paving
+ * can meet a joint of the kerb, and a course runs on through the joint between two runs.
  */
 function streetFrame(outlines: Outline[]) {
   // each length of kerb (start, direction, length, its run), hashed in 4 m cells; each run (start, direction, toward the pavement, metres along at its start)
@@ -559,7 +559,7 @@ function streetFrame(outlines: Outline[]) {
       len.push(l); ok.push(l >= 0.02 && !seam(k, j)); at.push(total);
       if (l >= 0.02) total += l;
     }
-    for (let k = 0, joined = false; k < n; ) {
+    for (let k = 0, joined = false, base = 0; k < n; ) {
       if (!ok[k]) { k++; joined = false; continue; }
       // the run from point k: as many lengths as keep to the line from its first point to its last
       let e = k + 1;
@@ -570,8 +570,10 @@ function streetFrame(outlines: Outline[]) {
         if (stray) break;
       }
       const ex = r.x[e % n] - r.x[k], ez = r.z[e % n] - r.z[k], el = Math.hypot(ex, ez) || 1, id = rx.length;
-      rx.push(r.x[k]); rz.push(r.z[k]); rdx.push(ex / el); rdz.push(ez / el); rs.push(sign); ru.push(at[k] - Math.floor(at[k]));
-      if (!joined) lines++;
+      rx.push(r.x[k]); rz.push(r.z[k]); rdx.push(ex / el); rdz.push(ez / el); rs.push(sign);
+      // (metres along run on through a line of kerb's joints: the courses of two runs meet at the kerb, and part only with depth)
+      if (!joined) { lines++; base = Math.floor(at[k]); }
+      ru.push(at[k] - base);
       line.push(lines - 1);
       joined = true;
       stone.push(Math.hypot(r.x[k] + ex / 2 - STONE_TOWN[0], r.z[k] + ez / 2 - STONE_TOWN[1]) < STONE_TOWN[2]);

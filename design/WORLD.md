@@ -2012,3 +2012,26 @@ Looked at again on his own view (the cameras of the first sheet were near it, no
   roof's part of `buildBuildingsNext` (from "---- roof" to the flat roofs' dressing), `Sites.foot`, `around`, `topAt`,
   `eaveEdges`, `eaveLine`, `prepOf`, the cornice's `o` per edge in the walls and the gutter in `buildDetail`;
   `build.worker.ts` where the roofs' file is fetched.
+
+### Handover (2026-12-18, end of the nineteenth sitting)
+
+The roofs are done to the count and the sheet; the try build's hold-back is the coordinator's to lift (preview 0909b9d:
+`roofs: on2('roofs')` in lookKit, the `lw=roofs` test in loadEarly; on this branch the roofs are already the
+default), with `npm run roofs` run in that checkout, or its page works every roof out (about 6 s more to ready).
+
+The order since, by the owner's word through the coordinator: no facade work here any more (materials, building
+types, the Google look classes, lit windows and shopfronts are the `facades` branch's); the kerb's LINE is the
+`streets` branch's. Left for this branch, nothing of it begun:
+
+1. **How kerbs and pavements look**: granite kerbs with a true height, bevel, joints and wear, corners, dropped kerbs
+   at crossings; the empty tree pit of `6-kerb-pit.webp` (pits are dressed per tree foot in
+   `src/render/world/treePits.ts`: a pit without its tree means the tree was dropped after its foot was listed) and
+   the post lying by the kerb in `5-tram-street.webp` (a tram street toward Corso Italia: not found yet).
+2. **The street kit**, downloads allowed, credits kept: scooters and motorbikes in rows, bicycles and BikeMi racks,
+   café tables, chairs and umbrellas, planters, bins, bollards, kiosks, ATM shelters and stop poles, signs, lamp
+   types, A-frame signs, crates; with LODs, instanced, placed by rule from the map's shops, amenities and stops. No
+   people. The coordinator wants to know where the café tables stand.
+3. The pavements' close proofs (corners, islands, trenches, lids) last.
+
+Frames go to the laptops (`node ../milano-drive/tools/rig/rig-bench.mjs any "" <jobs> <out>`; both sittings here
+waited 30 minutes and more for a free one), timings stay on the desktop's bench.

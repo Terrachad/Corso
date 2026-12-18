@@ -1,6 +1,7 @@
 import { LOOK_GLSL } from './lookGlsl';
 import { LOOK } from './lookKit';
 import { BARE_PARS, BARE_WALL, TOWER_WALL, STATION_WALL, GRAND_HALL_WALL, BRICK_HALL_WALL } from './bareGlsl';
+import { TYPES_PARS, TYPED_HEAD, TYPED_OPENING, TYPED_BODY, TYPED_BASE } from './typesGlsl';
 
 /**
  * The house fronts of the look work (?lw=walls): the wall shader of src/render/facadeMaterial.ts written again on
@@ -59,6 +60,7 @@ export const WALLS_PARS = /* glsl */ `
     return 1.0 - smoothstep(jw - aa, jw + aa, min(jy, jx));
   }
   ${LOOK.blind ? BARE_PARS : ''}
+  ${TYPES_PARS}
 `;
 
 export const WALLS_COLOR = /* glsl */ `#include <color_fragment>
@@ -106,7 +108,9 @@ export const WALLS_COLOR = /* glsl */ `#include <color_fragment>
     float runs = 0.0;                              // how much dirt rain has carried down to this point
     if (kind < 2.5${LOOK.blind ? ' && vFac2.w > -0.5' : ''}) {
       float top = vFacade.z, y = vFacade.y;
-      float salt = floor(floor(vFac2.x + 0.5) / 64.0);
+      // (above the row and the wall's salt the attribute carries what the house is: src/city/facadeTypes.ts)
+      float fx0 = floor(vFac2.x + 0.5);
+      float salt = mod(floor(fx0 / 64.0), 64.0);${TYPED_HEAD}
       // (the ground floor's height and the bay's width to the millimetre, as the worker wrote them: read straight off
       // the interpolated attribute, a ground floor of exactly 3 m came out a hair over or under it pixel by pixel, and
       // the bay was a shop in one pixel and a barred window in the next: a fine speckle over every such shopfront)
@@ -128,11 +132,12 @@ export const WALLS_COLOR = /* glsl */ `#include <color_fragment>
       vec4 K = floor(texelFetch(uBays, kq, 0) * 255.0 + 0.5);
       vec4 C = floor(texelFetch(uBays, ivec2(kq.x, int(mod(seedRow + 13.0 + s * 7.0, 64.0))), 0) * 255.0 + 0.5);
       float okind = 0.0, hw = 0.0, y0 = 0.0, y1 = 0.0, dep = 0.0, closed = 0.0;
-      if (bayW >= 2.0) {
+      if (bayW >= 2.0 && typed) {${TYPED_OPENING}
+      } else if (bayW >= 2.0) {
         if (s < 0.5) {
           if (H >= 2.6) {
             if (K.b < 36.0) { okind = 4.0; hw = min(1.05, bayW * 0.5 - 0.4); y0 = 0.03; y1 = min(H - 0.55, 3.3); dep = 0.45; }
-            else if (K.b < 190.0 && H >= 3.0) { okind = 3.0; hw = bayW * 0.5 - 0.4; y0 = 0.14; y1 = H - 0.95; dep = 0.32; closed = step(C.r, 55.5); }
+            else if (K.b < shopLim && H >= 3.0) { okind = 3.0; hw = bayW * 0.5 - 0.4; y0 = 0.14; y1 = H - 0.95; dep = 0.32; closed = step(C.r, 55.5); }
             else { okind = 5.0; hw = 0.5; y0 = 1.25; y1 = min(H - 0.6, 2.85); dep = 0.22; }
           }
         } else if (kind > 1.5) {
@@ -144,7 +149,9 @@ export const WALLS_COLOR = /* glsl */ `#include <color_fragment>
           okind = 1.0 + bal; hw = bayW < 2.6 ? 0.5 : 0.58; y0 = mix(0.95, 0.1, bal); y1 = min(H - 0.5, 2.75); dep = 0.22; closed = step(C.r, 79.5);
         }
       }
-      bool palazzo = kind < 1.5;
+      bool palazzo = typed ? TE.x > 0.5 : kind < 1.5;
+      // what shuts a window (1 louvred shutters, 2 a blind) and the base (0 by the style, 1 rusticated through two storeys, 2 slabs, 3 none)
+      float shut = typed ? TD.z : (kind < 1.5 ? 1.0 : 2.0), baseM = typed ? TD.x : 0.0;
       // shutters: Milan's greens, browns and greys by house, each leaf faded a little differently
       vec3 shutterCol = kind < 0.5 ? mix(vec3(0.05, 0.105, 0.065), vec3(0.1, 0.16, 0.105), K.r / 255.0) : mix(vec3(0.115, 0.085, 0.06), vec3(0.17, 0.15, 0.13), K.r / 255.0);
       shutterCol = mix(shutterCol, vec3(lumw(shutterCol) * 1.7 + 0.02), age * 0.5);
@@ -158,10 +165,14 @@ export const WALLS_COLOR = /* glsl */ `#include <color_fragment>
       float pale = 1.0 - 0.5 * smoothstep(0.22, 0.55, lumw(tint));
       wallCol = mix(wallCol, wallCol * 0.76 + dirt * 0.05, blot * (0.15 + 0.45 * age) * pale);
       vec3 trim = palazzo ? stone : tint * 1.08 * mix(1.0, grain, 0.6);
+${TYPED_BODY}
 
       // ---- the wall around the openings
-      if (s < 0.5 && floors > 0.5) {
-        if (palazzo) {
+      if ((s < 0.5 || (baseM > 0.5 && baseM < 1.5 && s < 1.5)) && floors > 0.5) {
+        if (baseM > 2.5) {
+          // (no base of its own: the wall runs to the ground)
+        } else if (baseM > 1.5) {${TYPED_BASE}
+        } else if (palazzo) {
           // rusticated base: courses 46 cm high, the joint a channel 3 cm wide and 3.5 cm deep. A house has
           // blocks, breaking joint, or plain bands (bugnato liscio)
           float bands = step(0.55, fract(house * 17.0));
@@ -218,7 +229,7 @@ export const WALLS_COLOR = /* glsl */ `#include <color_fragment>
 
       if (okind > 0.5) {
         // stone surround (palazzi) or a rendered band (post-war): it stands 3 cm proud, shows its edge and throws a line of shadow
-        float band = okind > 3.5 ? 0.0 : okind > 2.5 ? 0.1 : palazzo ? 0.13 : 0.06;
+        float band = okind > 3.5 ? 0.0 : okind > 2.5 ? 0.1 : palazzo ? 0.13 : typed && TC.w > 1.5 ? 0.035 : 0.06;
         vec2 bc = vec2(0.0, (y0 + y1) * 0.5), bh = vec2(hw + band, (y1 - y0) * 0.5 + band);
         float proud = 0.03 * (1.0 - smoothstep(0.02, 0.08, aa));
         float inFace = inRect(P - dxy * proud, bc, bh, aa), inFoot = inRect(P, bc, bh, aa);
@@ -229,7 +240,7 @@ export const WALLS_COLOR = /* glsl */ `#include <color_fragment>
         wallN = mix(wallN, vec3(pl.normal.xy * 0.4, 1.0), inS);
         // shutters folded back against the wall, each side of an open window: a leaf 4 cm thick
         float sw = min(hw, bayW * 0.5 - hw - 0.1);
-        if (palazzo && okind < 2.5 && closed < 0.5 && sw > 0.25) {
+        if (palazzo && shut > 0.5 && shut < 1.5 && okind < 2.5 && closed < 0.5 && sw > 0.25) {
           float sx = hw + 0.035 + sw * 0.5;
           vec2 sc = vec2(sx, (y0 + y1) * 0.5), sh = vec2(sw * 0.5, (y1 - y0) * 0.5);
           float thick = 0.04 * (1.0 - smoothstep(0.02, 0.08, aa));
@@ -307,6 +318,8 @@ export const WALLS_COLOR = /* glsl */ `#include <color_fragment>
       // ---- the opening itself
       vec2 oc = vec2(0.0, (y0 + y1) * 0.5), oh = vec2(hw, (y1 - y0) * 0.5);
       cov = okind > 0.5 ? inRect(P, oc, oh, aa) : 0.0;
+      // (a round head: the opening's top is a half circle on its full width)
+      if (typed && okind < 2.5 && (TC.z > 1.5 || (TC.z > 0.5 && s < 1.5)) && P.y > y1 - hw) cov *= clamp(0.5 - (length(P - vec2(0.0, y1 - hw)) - hw) / max(aa, 1e-4), 0.0, 1.0);
       if (cov > 0.0) {
         if (closed > 0.5 && okind < 2.5) dep = 0.06;
         // (far away the box flattens: its sides are below a pixel, and parallax would only add noise)
@@ -335,7 +348,7 @@ export const WALLS_COLOR = /* glsl */ `#include <color_fragment>
           float edge = min(oh.x - abs(g.x), oh.y - abs(g.y));
           float ao = 0.5 + 0.5 * smoothstep(0.0, 0.25, edge);
           if (okind < 2.5 && closed > 0.5) {
-            if (palazzo) {
+            if (shut < 1.5) {
               // closed persiane: two leaves, louvred, a rail across the middle of each
               float ny;
               float lv = slats(R.y, dv.y, aaY, ny);
@@ -382,12 +395,13 @@ export const WALLS_COLOR = /* glsl */ `#include <color_fragment>
             bool shop = okind > 2.5 && okind < 3.5;
             float fr = shop ? 0.07 : 0.055;
             float yT = shop ? 2.25 - oh.y : oh.y - 0.55;
-            float pFace = paneMask(g, oh, fr, aa, shop, yT);
-            float pBack = paneMask(g + dv * 0.03, oh, fr, aa, shop, yT);
+            bool grid = typed && !shop && TC.w > 0.5;
+            float pFace = grid ? paneGrid(g, oh, fr, aa, TC.w) : paneMask(g, oh, fr, aa, shop, yT);
+            float pBack = grid ? paneGrid(g + dv * 0.03, oh, fr, aa, TC.w) : paneMask(g + dv * 0.03, oh, fr, aa, shop, yT);
             float glass = pFace * pBack;
             // a stall riser under a shop window
-            float riser = shop ? (1.0 - smoothstep(0.42, 0.42 + aa, R.y - y0)) * step(oh.x * 0.36, abs(g.x)) : 0.0;
-            vec3 frameCol = shop ? vec3(0.05, 0.055, 0.05) : palazzo ? mix(vec3(0.5, 0.45, 0.37), vec3(0.2, 0.13, 0.08), step(200.0, K.a)) : vec3(0.26, 0.25, 0.24);
+            float riser = shop && osub < 0.5 ? (1.0 - smoothstep(0.42, 0.42 + aa, R.y - y0)) * step(oh.x * 0.36, abs(g.x)) : 0.0;
+            vec3 frameCol = shop ? vec3(0.05, 0.055, 0.05) : grid ? (palazzo ? vec3(0.6, 0.57, 0.5) : mix(vec3(0.1, 0.095, 0.09), vec3(0.3, 0.27, 0.22), step(0.5, fract(house * 37.0)))) : palazzo ? mix(vec3(0.5, 0.45, 0.37), vec3(0.2, 0.13, 0.08), step(200.0, K.a)) : vec3(0.26, 0.25, 0.24);
             frameCol = mix(frameCol, trim * 0.7, riser) * mix(0.55, 1.0, 1.0 - pFace * (1.0 - pBack));
             glass *= 1.0 - riser;
             // the room: follow the ray on to its walls
@@ -412,7 +426,7 @@ export const WALLS_COLOR = /* glsl */ `#include <color_fragment>
               float cone = 1.0 - smoothstep(-0.06, 0.06, abs(lampAt.x) - 0.38 * max(drop - 0.22, 0.0));
               lit = 0.18 + cone * (0.5 + 2.2 * exp(-drop * 0.9)) * step(0.22, drop);
               room = paint * 0.8;
-              if (shop) {
+              if (shop && osub < 0.5) {
                 // shelving along the back wall: uprights, boards 40 cm apart, and on each board the stock of one
                 // trade standing side by side, each thing its own height, in that trade's two colours
                 float keepS = 1.0 - smoothstep(0.018, 0.05, aa);
@@ -435,7 +449,7 @@ export const WALLS_COLOR = /* glsl */ `#include <color_fragment>
               if (rd.y > 0.0) room = shop ? vec3(0.62) + 5.0 * smoothstep(0.2, 0.08, length((fract(vec2(hp.x / 1.5, hp.z / 1.7)) - 0.5) * vec2(1.5, 1.7))) : vec3(0.8);
               else { room = shop ? vec3(0.34, 0.32, 0.3) * (0.8 + 0.2 * step(0.5, fract(hp.x * 1.6 + 0.5 * floor(hp.z * 1.6)))) : vec3(0.3, 0.22, 0.15); lit = 0.2 + 1.3 * exp(-dot(lampAt, lampAt) / 0.3); }
             } else { room = paint * 0.62; lit = 0.25 + 0.9 * exp(-pow(lampAt.y / (0.2 + 0.42 * (H - hp.y)), 2.0)) * exp(-(H - hp.y) * 0.5); }
-            if (shop) {
+            if (shop && osub < 0.5) {
               float tc = rd.z > 0.0 ? 1.1 : 1e6;
               vec3 cpnt = ro + rd * tc;
               // (at night its front is in its own shade, its top under the lamps: a dark shape against the lit wall)
@@ -456,7 +470,11 @@ export const WALLS_COLOR = /* glsl */ `#include <color_fragment>
             cloth = mix(cloth, mix(vec3(0.7, 0.66, 0.56), vec3(0.42, 0.46, 0.4), step(0.5, h1)) * (0.95 + 0.05 * (1.0 - smoothstep(0.007, 0.018, aa)) * sign(fract(g.y / 0.05) - 0.5) * clamp(min(abs(fract(g.y / 0.05) - 0.5), 0.5 - abs(fract(g.y / 0.05) - 0.5)) * 0.05 / max(aa, 1e-4), 0.0, 1.0)), blind);
             float hung = clamp(max(max(lace * 0.8, drape), blind), 0.0, 1.0) * (1.0 - smoothstep(0.1, 0.4, aa) * 0.5);
             // by day a room is far darker than the street; a shop has its lights on; at night some rooms are lit
-            float litRoom = step(0.55, hash12(vec2(bay, s) + seedRow * 1.7));
+            // which rooms are lit after dark: a share by what the house is, each room keeping its own hours (it
+            // changes its mind every two to six minutes, never two together, the lamp coming up over a few seconds)
+            float hRoom = hash12(vec2(bay, s) + seedRow * 1.7), perR = 120.0 + 240.0 * hash12(vec2(s, bay) + seedRow * 0.37);
+            float turnR = uTime / perR + hRoom * 7.0, litShare = typed ? TD.w : 0.45;
+            float litRoom = mix(step(hash12(vec2(hRoom * 91.0, floor(turnR) - 1.0)), litShare), step(hash12(vec2(hRoom * 91.0, floor(turnR))), litShare), smoothstep(0.0, 3.0, fract(turnR) * perR));
             float day = shop ? 0.5 : 0.12;
             float lamp = shop ? 0.42 : litRoom * (0.9 + 0.8 * h2);    // (a shop's light is laid by its lamps above: evenly lit, the pane is a white sheet)
             // (at night a shop is a warm room under its lamps, not a grey sheet: lamp-white of about 2800 K, and the

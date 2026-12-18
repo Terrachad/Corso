@@ -11,7 +11,8 @@ import { planeRoof, regionPieces, roofRegion, RS, type HipRoof, type Path } from
 import type { CityFile } from './data';
 import { replacedBuildings, sempioneSites, PAVILION_ROOF, type Sempione } from './landmarkSites';
 import { F32, U8, U32, rand, hex, offsetRing, signedArea, ringsTangle, pushUp, type Ring } from './geomUtil';
-import { BAY, planFacade, wallSalt, openingAt, AWNINGS, type FacadePlan } from './facadeRules';
+import { BAY, planFacade, wallSalt, openingAt, AWNINGS, TYPE_RULES, type FacadePlan } from './facadeRules';
+import { FT, typeOf, shopsOf, lookOf, typeWall } from './facadeTypes';
 import { passageFloors, passageShape, passageHeight, wallRuns, passagePieces, PASSAGE_SHADE, SURROUND } from './passages';
 import { pavedKiosks, ISLAND_TOP } from './placement';
 import { slabStructures, emitSlab, SLAB, RAISED, COL_R, type SlabLook, type Structure, type Profile } from './canopies';
@@ -99,6 +100,10 @@ interface Prep {
   stationRow: number;
   /** a hall of exposed brick with tall windows under a flat roof (src/city/stationSites.ts, the Triennale's pieces) */
   brick: boolean;
+  /** what the house is (src/city/facadeTypes.ts; 0 where its front keeps the style's own rules), whether its relief is
+   *  a palazzo's (courses, hoods, brackets), and the type and the ground floor's shops as the wall's attribute carries
+   *  them above the table's row and the wall's salt */
+  type: number; classic: boolean; hi: number;
 }
 
 interface Site { start: number; outerLen: number; holeLens: number[]; bi: number }
@@ -662,7 +667,9 @@ class Sites {
     // (the map gives a fortress's stone towers a grey: those are dressed stone, not brick)
     const greyFort = fortress && B.wall[bi] >= 0 && hex(B.wall[bi])[0] < hex(B.wall[bi])[2] * 1.4;
     // (a modern office, flag 128 from the map, has the towers' glass walls whatever its height)
-    const tall = !historic && kind !== 1 && (kind === 3 || h > 45 || (flags & 128) !== 0);
+    // (what the house is used for, src/city/facadeTypes.ts: a glass block has the towers' walls whatever its height)
+    const use = typeOf(this.f, bi), look = lookOf(this.f, bi);
+    const tall = !historic && kind !== 1 && (kind === 3 || h > 45 || (flags & 128) !== 0 || (use === FT.Glass && h - mh >= 9));
     const taggedPart = (flags & 16) !== 0;
     const spire = kind === 1 && taggedPart && area < 45 && h > 14;
     const sacred = kind === 1 || B.wall[bi] === 0xece6dc;
@@ -674,6 +681,10 @@ class Sites {
     else if (tall) wall = MODERN[Math.floor(r * MODERN.length)];
     else if (kind === 1) wall = LANDMARK_WALL;
     else wall = WALLS[Math.floor(r * WALLS.length)];
+    // (a type built of stone or panels is that stone whatever plaster the map gives the house; the others take their
+    // type's walls only where the map gives none)
+    const typed = !historic && !tall && kind !== 1 && !spire && B.wall[bi] !== 0xece6dc ? typeWall(use, r, look) : null;
+    if (typed && (B.wall[bi] < 0 || (TYPE_RULES[use]?.body ?? 0) > 0)) wall = typed;
     const isPart = mh > 0;
     // sheds, kiosks and garden walls carry no storeys
     const low = h - mh < 4.5;
@@ -699,9 +710,11 @@ class Sites {
     const castello = fortress && !low && this.castle.some((q) => this.within(q, rings[0].x[0], rings[0].z[0], 45));
     const corniceH = station === 1 || brick || tall || h < 6 ? 0 : castello ? CORBEL_H : CORNICE_H;
     const wallTop = h - corniceH;
+    const plan = planFacade(bi, style, wallTop - mh, isPart, historic ? 0 : use, shopsOf(this.f, bi));
     return {
       bi, h, mh, kind, flags, wall, style, rings, signs, corniceH, wallTop,
-      plan: planFacade(bi, style, wallTop - mh, isPart), tall, sacred, isPart, spire, canopy: kind === 5,
+      type: plan.type, classic: plan.type ? TYPE_RULES[plan.type]!.classic : style < 2, hi: style < 3 ? 4096 * plan.type + 65536 * (shopsOf(this.f, bi) + 1) : 0,
+      plan, tall, sacred, isPart, spire, canopy: kind === 5,
       // (a church given a red wall by the map is brick like a fortress)
       crenel: castello,
       station, stationRow: stn ? stn.row : -1, cathedral, monument, sempione: sem, brick,
@@ -1288,7 +1301,7 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK, op
           else {
             const bays = Math.max(1, Math.round(len / BAY));
             const against = P.isPart ? 0 : S.against(P, ax, az, bx, bz, nx, nz), blind = against > 0;
-            g0 = plan.seedRow + 64 * wallSalt(bi, ri, k); g1 = P.brick ? -3 : P.station ? -P.station : P.sempione?.kind === 'pavilion' ? -2 : plan.floors; g2 = runs ? runs[k] : plan.groundH;
+            g0 = P.hi + plan.seedRow + 64 * wallSalt(bi, ri, k); g1 = P.brick ? -3 : P.station ? -P.station : P.sempione?.kind === 'pavilion' ? -2 : plan.floors; g2 = runs ? runs[k] : plan.groundH;
             g3 = blind ? -(Math.min(2047, Math.max(1, Math.round(len * 8))) + 2048 * Math.min(1023, Math.round(against * 4))) : len / bays;
             const far = blind ? len : bays;
             openWall(ax, az, dx, dz, len, nx, nz, mouths, forward ? 0 : far, forward ? far : 0, plan.top, style);
@@ -1320,7 +1333,7 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK, op
           // hall's wall carries, in place of the ground floor's height, what the shader takes from its own measure
           // along the wall to measure along the straight run it is part of, from the run's middle; on the front, past
           // 100,000, along the front from the portico's middle)
-          g0 = plan.seedRow + 64 * wallSalt(bi, ri, k); g1 = P.brick ? -3 : P.station ? -P.station : P.sempione?.kind === 'pavilion' ? -2 : plan.floors; g2 = runs ? runs[k] : plan.groundH;
+          g0 = P.hi + plan.seedRow + 64 * wallSalt(bi, ri, k); g1 = P.brick ? -3 : P.station ? -P.station : P.sempione?.kind === 'pavilion' ? -2 : plan.floors; g2 = runs ? runs[k] : plan.groundH;
           // (an edge of the front: its normal the front's, on a line within 12 m of it: its middle block stands proud)
           if (gf && gf.bi === bi && ri === 0 && nx * gf.n[0] + nz * gf.n[1] > 0.98 && Math.abs((ax - gf.a[0]) * gf.n[0] + (az - gf.a[1]) * gf.n[1]) < 12) {
             g2 = 100000 + (ax * nz - az * nx) - (ax * gf.n[1] - az * gf.n[0] - gf.pm);
@@ -1330,7 +1343,7 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK, op
           if (bow) {
             // (a facet of a bow window: the run's bays, its salt, and the normals of its joints)
             const bw = bow.total / bow.bays;
-            g0 = plan.seedRow + 64 * wallSalt(bi, ri, bow.first); g3 = bw;
+            g0 = P.hi + plan.seedRow + 64 * wallSalt(bi, ri, bow.first); g3 = bw;
             const xa = forward ? bow.s0 / bw : (bow.total - bow.s0) / bw, xb = forward ? bow.s1 / bw : (bow.total - bow.s1) / bw;
             const na: [number, number, number] = [bow.nrm[0], 0, bow.nrm[1]], nb: [number, number, number] = [bow.nrm[2], 0, bow.nrm[3]];
             const ids = [v(ax, mh, az, na[0], 0, na[2], wall, xa, 0, plan.top, style), v(bx, mh, bz, nb[0], 0, nb[2], wall, xb, 0, plan.top, style),
@@ -2050,7 +2063,9 @@ export function buildDetail(f: CityFile, key: string, opts: { roofs?: boolean } 
       continue;
     }
     const top = wallTop - mh;
-    const trim: [number, number, number] = style === 2 ? [Math.min(255, wall[0] * 1.06), Math.min(255, wall[1] * 1.06), Math.min(255, wall[2] * 1.06)] : STONE;
+    // (a typed front, src/city/facadeTypes.ts: its relief is a palazzo's or a plain front's by its type, not by its style)
+    const classic = P.classic, postwar = P.type ? !classic : style === 2;
+    const trim: [number, number, number] = postwar ? [Math.min(255, wall[0] * 1.06), Math.min(255, wall[1] * 1.06), Math.min(255, wall[2] * 1.06)] : STONE;
     // (a passage's mouths: no relief of a storey under the passage's height in them, src/city/passages.ts)
     const floors = mh === 0 ? passageFloors(f).get(bi) : undefined;
     const pass = floors ? passageShape(floors, rings) : null;
@@ -2076,7 +2091,7 @@ export function buildDetail(f: CityFile, key: string, opts: { roofs?: boolean } 
         const inMouth = (u0: number, u1: number, y0: number) => y0 < passH && mouthsU.some(([m0, m1]) => u1 > m0 - 0.1 && u0 < m1 + 0.1);
 
         // ---- along the whole wall: courses, the bed mould and modillions under the cornice, the gutter
-        if (style < 2 && plan.floors >= 1 && plan.groundH > 0 && plan.groundH < top - 1) {
+        if (classic && plan.floors >= 1 && plan.groundH > 0 && plan.groundH < top - 1) {
           // (a course lower than the top of a passage's surround stops at its mouths, one higher runs on over them; and
           // where a mouth reaches the wall's end the course ends with it: it ran on 0.1 m past the end, and over a mouth
           // that turns a corner the two ends hung in the air under the house, as small posts, Via Anselmo Ronchetti)
@@ -2098,7 +2113,7 @@ export function buildDetail(f: CityFile, key: string, opts: { roofs?: boolean } 
         }
         if (corniceH > 0) {
           box(-0.1, len + 0.1, top - 0.36, top - 0.22, 0, 0.1, STONE);
-          if (style < 2) {
+          if (classic) {
             const m = Math.max(1, Math.round(len / 0.95));
             for (let q = 0; q < m; q++) {
               const u = ((q + 0.5) / m) * len;
@@ -2137,18 +2152,18 @@ export function buildDetail(f: CityFile, key: string, opts: { roofs?: boolean } 
             if (inMouth(uc - bayW / 2, uc + bayW / 2, fy)) continue;
             if (o.kind === 1 || o.kind === 5) {
               box(uc - o.hw - 0.16, uc + o.hw + 0.16, fy + o.y0 - 0.08, fy + o.y0, 0, 0.11, trim);
-              if (style < 2 && s === 1) box(uc - o.hw - 0.24, uc + o.hw + 0.24, fy + o.y1 + 0.2, fy + o.y1 + 0.3, 0, 0.13, STONE);
+              if (classic && s === 1 && TYPE_RULES[P.type]?.arch !== 1) box(uc - o.hw - 0.24, uc + o.hw + 0.24, fy + o.y1 + 0.2, fy + o.y1 + 0.3, 0, 0.13, STONE);
             } else if (o.kind === 2) {
               const w = o.hw + 0.5;
               // slab, two brackets, railing
-              box(uc - w, uc + w, fy - 0.1, fy + 0.07, 0, 0.9, style === 2 ? trim : STONE);
-              if (style < 2) {
+              box(uc - w, uc + w, fy - 0.1, fy + 0.07, 0, 0.9, postwar ? trim : STONE);
+              if (classic) {
                 box(uc - o.hw - 0.36, uc - o.hw - 0.22, fy - 0.42, fy - 0.1, 0, 0.5, STONE_DARK);
                 box(uc + o.hw + 0.22, uc + o.hw + 0.36, fy - 0.42, fy - 0.1, 0, 0.5, STONE_DARK);
                 if (s === 1) box(uc - o.hw - 0.24, uc + o.hw + 0.24, fy + o.y1 + 0.2, fy + o.y1 + 0.3, 0, 0.13, STONE);
               }
               const r0 = fy + 0.07, r1 = fy + 1.07, e = 0.86, rw = w - 0.04;
-              if (style === 2 && o.k[0] < 128) {
+              if (postwar && o.k[0] < 128) {
                 // post-war: a rendered parapet
                 box(uc - w, uc + w, r0, r1 - 0.1, 0.8, 0.9, wall, DK.Plaster, 0.9, 0, false);
                 box(uc - w, uc - w + 0.1, r0, r1 - 0.1, 0, 0.8, wall, DK.Plaster);
@@ -2158,6 +2173,16 @@ export function buildDetail(f: CityFile, key: string, opts: { roofs?: boolean } 
                 face([[uc - rw, r0, e], [uc + rw, r0, e], [uc + rw, r1, e], [uc - rw, r1, e]], [0, 0, 1], IRON, DK.Railing, 0.5, 0.6, [[0, 0], [span, 0], [span, 1], [0, 1]], true);
                 face([[uc - rw, r0, 0], [uc - rw, r0, e], [uc - rw, r1, e], [uc - rw, r1, 0]], [-1, 0, 0], IRON, DK.Railing, 0.5, 0.6, [[0, 0], [e, 0], [e, 1], [0, 1]], true);
                 face([[uc + rw, r0, 0], [uc + rw, r0, e], [uc + rw, r1, e], [uc + rw, r1, 0]], [1, 0, 0], IRON, DK.Railing, 0.5, 0.6, [[0, 0], [e, 0], [e, 1], [0, 1]], true);
+              }
+            } else if (o.kind === 3 && o.sub) {
+              // a hall's or a store's glass has no name over each bay; over a hotel's way in, a canopy: a slab of dark
+              // metal 2.4 m out on two rods, its name on its front edge
+              if (o.sub === 2 && P.type === FT.Hotel) {
+                const cy = fy + o.y1 + 0.22, cw = o.hw + 0.7, row = o.c[2] & 31;
+                box(uc - cw, uc + cw, cy, cy + 0.16, 0, 2.4, [38, 34, 30], DK.Metal, 0.4, 0.7);
+                box(uc - cw, uc + cw, cy + 0.16, cy + 0.5, 2.3, 2.4, [38, 34, 30], DK.Metal, 0.4, 0.7);
+                face([[uc - cw + 0.1, cy + 0.18, 2.402], [uc + cw - 0.1, cy + 0.18, 2.402], [uc + cw - 0.1, cy + 0.48, 2.402], [uc - cw + 0.1, cy + 0.48, 2.402]], [0, 0, 1], [236, 222, 190], DK.Sign, 0.6, 0,
+                  [[0, row], [1, row], [1, row + 1], [0, row + 1]]);
               }
             } else if (o.kind === 3) {
               // fascia with the shop's name, and for some an awning over the window

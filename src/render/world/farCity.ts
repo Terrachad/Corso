@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { FarCity as FarBuffers } from './farCityBuild';
 import { FAR } from './farCityBuild';
+import { USES_FILE } from '../../flags';
 
 const ONE = new THREE.Vector3(1, 1, 1);
 /** how far past the map's edge the ground is plain, under the fog bank (m): a car driven out finds open ground for well
@@ -44,7 +45,7 @@ export class FarCity {
       onReady?.();
     };
     worker.onerror = (e) => console.warn('far city not built', e.message);
-    worker.postMessage({ url: new URL('data/milano.json', document.baseURI).href });
+    worker.postMessage({ url: new URL('data/milano.json', document.baseURI).href, uses: USES_FILE });
   }
 
   /**

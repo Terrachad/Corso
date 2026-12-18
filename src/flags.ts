@@ -11,3 +11,9 @@ export function lookSwitch(key: string) {
   const named = [...asked].some((k) => !k.startsWith('-') && k !== 'hotb');
   return NEXT && !asked.has('none') && !asked.has('-' + key) && (asked.has('all') || !named || asked.has(key));
 }
+
+/**
+ * The file of the buildings' uses the workers read beside the map (src/city/facadeTypes.ts): none with ?lw=-types
+ * or without the redesign; ?uses=<name> names another file there (a build with measured looks kept on this PC).
+ */
+export const USES_FILE: string | null = lookSwitch('types') ? ((/^[a-z0-9-]+$/.exec(new URLSearchParams(location.search).get('uses') ?? '') ?? ['uses'])[0] + '.json') : null;

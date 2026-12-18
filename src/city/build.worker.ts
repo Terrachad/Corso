@@ -20,6 +20,7 @@ import { Decks, deckTop, deckStructure, withDecks, type DeckStructure } from './
 import { byCentroid, byOverlap, slabEnd, type Tiles } from './tiles';
 import { slabStructures, emitSlab, SLAB, type Profile } from './canopies';
 import { canopyProfiles } from './stationSites';
+import { attachUses } from './facadeTypes';
 
 export interface BuildingChunk {
   position: Float32Array;
@@ -1064,7 +1065,7 @@ let kept: CityFile | null = null;
 export type BuildShare = 'buildings' | 'ground' | 'pavement' | 'trees';
 /** the houses were built with the ridged roofs: their relief keeps the same eaves */
 let keptRoofs = false;
-self.onmessage = async (e: MessageEvent<{ url?: string; next?: boolean; detail?: string; chunk?: number; world?: string[]; only?: BuildShare; tile?: number; roofs?: boolean }>) => {
+self.onmessage = async (e: MessageEvent<{ url?: string; next?: boolean; detail?: string; chunk?: number; world?: string[]; only?: BuildShare; tile?: number; roofs?: boolean; uses?: string | null }>) => {
   if (e.data.detail !== undefined) {
     if (!kept) return;
     const mesh = buildDetail(kept, e.data.detail, { roofs: keptRoofs });
@@ -1085,6 +1086,7 @@ self.onmessage = async (e: MessageEvent<{ url?: string; next?: boolean; detail?:
     const res = await fetch(e.data.url!);
     if (!res.ok) throw new Error(`Map data failed to load (${res.status})`);
     const f: CityFile = await res.json();
+    await attachUses(f, e.data.url!, e.data.uses);
     part('map fetched and parsed');
     // (the page takes these from this message and adds them to the build: they are not sent twice)
     if (does('buildings')) {

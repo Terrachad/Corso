@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { NEXT } from '../../flags';
 import { trackPending } from '../textures';
 import { GROUND_LAYERS, BUILDING_LAYERS, type LayerInfo } from './lookLayers';
+import { FACADE_LAYERS } from './facadeLayers';
 
 /**
  * The look work's switches and its shared textures (?v=next only; the classic app never reads them).
@@ -22,6 +23,8 @@ const on = (k: string) => NEXT && !asked.has('none') && !asked.has('-' + k) && (
 const on2 = (k: string) => NEXT && !asked.has('none') && asked.has(k);
 export const LOOK = {
   values: on('values'), hot: on('hot') || on2('hotb'), hotb: on2('hotb'), setts: on('setts'), tarmac: on('tarmac'), paving: on('paving'), stone: on('stone'), park: on('park'), decals: on('decals'), walls: on('walls'), roofs: on('roofs'), trees: on('trees'),
+  // (what each building is, src/city/facadeTypes.ts: read by the workers through src/flags.ts, USES_FILE; here for the list)
+  types: on('types'),
   // (walls without openings are part of the wall shader: nothing without it)
   blind: on('blind') && on('walls'),
 };
@@ -54,6 +57,8 @@ export const LOOK_TEX = {
   buildingC: { value: stand(meansC(BUILDING_LAYERS), true) as THREE.Texture }, buildingN: { value: stand(meansN(BUILDING_LAYERS), false) as THREE.Texture },
   decalC: { value: stand([[0, 0, 0, 0]], true) as THREE.Texture }, decalN: { value: stand([[128, 128, 200, 0]], false) as THREE.Texture },
   grime: { value: stand2D() as THREE.Texture },
+  // (the typed fronts' stone, brick and cladding: src/render/look/typesGlsl.ts)
+  facadeC: { value: stand(meansC(FACADE_LAYERS), true) as THREE.Texture }, facadeN: { value: stand(meansN(FACADE_LAYERS), false) as THREE.Texture },
 };
 let started = false;
 /** Starts the load once (no-op unless a switch needs the arrays). */
@@ -67,6 +72,7 @@ export function lookTextures(renderer: THREE.WebGLRenderer) {
     put(LOOK_TEX.buildingC, t.building.c); put(LOOK_TEX.buildingN, t.building.n);
     put(LOOK_TEX.decalC, t.decal.c); put(LOOK_TEX.decalN, t.decal.n);
     put(LOOK_TEX.grime, t.grime);
+    if (t.facade) { put(LOOK_TEX.facadeC, t.facade.c); put(LOOK_TEX.facadeN, t.facade.n); }
   }).catch((e) => console.warn('look textures not loaded', e)));
   return LOOK_TEX;
 }

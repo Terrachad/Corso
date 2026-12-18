@@ -98,6 +98,7 @@ export function facadeMaterial(u: Uniforms, inp: FacadeInputs) {
     s.uniforms.uFocus = u.uFocus;
     s.uniforms.uCut = u.uCut;
     s.uniforms.uSunDir = inp.sunDir;
+    if (LOOK.walls) { s.uniforms.uTime = u.uTime; s.uniforms.uFacC = LOOK_TEX.facadeC; s.uniforms.uFacN = LOOK_TEX.facadeN; }
     s.uniforms.uStreamFade = STREAM_FADE.uniform;
     s.uniforms.uBays = { value: bayTexture() };
     // (a roof sees the whole sky, as the street does: in the shade it takes the street's share of the sky's light and

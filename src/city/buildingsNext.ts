@@ -11,8 +11,8 @@ import { planeRoof, regionPieces, roofRegion, RS, type HipRoof, type Path } from
 import type { CityFile } from './data';
 import { replacedBuildings, sempioneSites, PAVILION_ROOF, type Sempione } from './landmarkSites';
 import { F32, U8, U32, rand, hex, offsetRing, signedArea, ringsTangle, pushUp, type Ring } from './geomUtil';
-import { BAY, planFacade, wallSalt, openingAt, AWNINGS, TYPE_RULES, type FacadePlan } from './facadeRules';
-import { FT, typeOf, shopsOf, lookOf, typeWall } from './facadeTypes';
+import { BAY, planFacade, wallSalt, openingAt, AWNINGS, TYPE_RULES, storeysOf, FLAT_OFFICE_STOREYS, type FacadePlan } from './facadeRules';
+import { FT, typeOf, shopsOf, lookOf, lookFamily, typeWall, churchWall, brickTone } from './facadeTypes';
 import { passageFloors, passageShape, passageHeight, wallRuns, passagePieces, PASSAGE_SHADE, SURROUND } from './passages';
 import { pavedKiosks, ISLAND_TOP } from './placement';
 import { slabStructures, emitSlab, SLAB, RAISED, COL_R, type SlabLook, type Structure, type Profile } from './canopies';
@@ -110,6 +110,8 @@ interface Prep {
   /** a church whose walls take windows, a portal and a rose (src/render/look/typesGlsl.ts, CHURCH_WALL); the edge of
    *  its outline that is its front (-1: none found) */
   church: boolean; churchFront: number;
+  /** an office block that ends in a parapet and a flat roof; a typed front whose eave is plain */
+  flatTop: boolean; plainEave: boolean;
 }
 
 interface Site { start: number; outerLen: number; holeLens: number[]; bi: number }
@@ -678,7 +680,9 @@ class Sites {
     const tall = !historic && kind !== 1 && (kind === 3 || h > 45 || (flags & 128) !== 0 || (use === FT.Glass && h - mh >= 9));
     const taggedPart = (flags & 16) !== 0;
     const spire = kind === 1 && taggedPart && area < 45 && h > 14;
-    const sacred = kind === 1 || B.wall[bi] === 0xece6dc;
+    // (a church by its tags that the map draws as a plain building is a church all the same: seven of them stood as
+    // flats over shops, Santa Maria della Passione and San Fedele among them)
+    const sacred = kind === 1 || B.wall[bi] === 0xece6dc || (use === FT.Church && !fortress && !tall);
     let wall: [number, number, number];
     if (B.wall[bi] === 0xece6dc || spire) wall = LANDMARK_WALL;
     else if (greyFort) wall = FORT_STONE;
@@ -689,8 +693,16 @@ class Sites {
     else wall = WALLS[Math.floor(r * WALLS.length)];
     // (a type built of stone or panels is that stone whatever plaster the map gives the house; the others take their
     // type's walls only where the map gives none)
-    const typed = !historic && !tall && kind !== 1 && !spire && B.wall[bi] !== 0xece6dc ? typeWall(use, r, look) : null;
-    if (typed && (B.wall[bi] < 0 || (TYPE_RULES[use]?.body ?? 0) > 0)) wall = typed;
+    // (a historic palazzo that is a bank, a public building, a museum, a school or a hotel is drawn as one, in the
+    // map's own colour: 37 of them stood as flats with shutters over shops. One that is offices stays a palazzo.)
+    const oldType = historic && !fortress && !!TYPE_RULES[use]?.classic;
+    const typed = (!historic || oldType) && !tall && kind !== 1 && !spire && B.wall[bi] !== 0xece6dc ? typeWall(use, r, look) : null;
+    if (typed && (B.wall[bi] < 0 || (!historic && (TYPE_RULES[use]?.body ?? 0) > 0))) wall = typed;
+    // (a church the uses know as brick, Milan's basilicas, is brick whatever pale stone the map's default gives it)
+    // and one of stone or plaster takes Milan's warm ones where the map gives it no colour (the default was a white
+    // no church here is); its bell tower is of the same stuff
+    const mapBrick = B.wall[bi] >= 0 && brickTone(hex(B.wall[bi]));
+    if (use === FT.Church && B.wall[bi] !== 0xece6dc && !cathedral && !tall && (lookFamily(look) === 3 || mapBrick || B.wall[bi] < 0) && !fortress) wall = churchWall(look, lookFamily(look) === 3 || mapBrick);
     const isPart = mh > 0;
     // sheds, kiosks and garden walls carry no storeys
     const low = h - mh < 4.5;
@@ -714,14 +726,19 @@ class Sites {
     // (the Castello's own walls end in a corbel table and merlons: its brick curtain walls and its two round towers of
     // grey stone, which stood as pale silos under a cone)
     const castello = fortress && !low && this.castle.some((q) => this.within(q, rings[0].x[0], rings[0].z[0], 45));
-    const corniceH = station === 1 || brick || tall || h < 6 ? 0 : castello ? CORBEL_H : CORNICE_H;
+    // (the roof by what the house is: an office block of seven storeys and more ends in a parapet round a flat roof,
+    // as the glass blocks do; every other typed building keeps a pitched roof of tiles, whatever the map says of it)
+    const flatTop = style < 3 && !historic && !isPart && (use === FT.OfficeGrid || use === FT.OfficeRibbon) && storeysOf(use, h - mh) >= FLAT_OFFICE_STOREYS;
+    const corniceH = station === 1 || brick || tall || flatTop || h < 6 ? 0 : castello ? CORBEL_H : CORNICE_H;
     const wallTop = h - corniceH;
-    const church = style === 30 && sacred && kind === 1 && !cathedral && !spire && !monument && !sem && !fortress && wallTop - mh >= 7.5 && use === FT.Church;
-    const plan = planFacade(bi, style, wallTop - mh, isPart, historic ? 0 : use, shopsOf(this.f, bi));
+    const church = style === 30 && sacred && !cathedral && !spire && !monument && !sem && !fortress && wallTop - mh >= 7.5 && use === FT.Church;
+    const plan = planFacade(bi, style, wallTop - mh, isPart, historic && !oldType ? 0 : use, shopsOf(this.f, bi));
     return {
       bi, h, mh, kind, flags, wall, style, rings, signs, corniceH, wallTop,
       type: plan.type, classic: plan.type ? TYPE_RULES[plan.type]!.classic : style < 2, hi: style < 3 ? 4096 * plan.type + 65536 * (shopsOf(this.f, bi) + 1) : 0,
       plan, tall, sacred, isPart, spire, canopy: kind === 5,
+      // (a front of panels, cladding or ribbons ends in a plain eave of its own stuff, not a stone cornice on a bed mould)
+      flatTop, plainEave: plan.type > 0 && !TYPE_RULES[plan.type]!.classic,
       // (a church given a red wall by the map is brick like a fortress)
       crenel: castello,
       station, stationRow: stn ? stn.row : -1, cathedral, monument, sempione: sem, brick,
@@ -741,16 +758,17 @@ class Sites {
     let best = -1, bs = 0.5;
     for (let k = 0; k < n; k++) {
       const j = (k + 1) % n, ax = r.x[k], az = r.z[k], dx = r.x[j] - ax, dz = r.z[j] - az, len = Math.hypot(dx, dz);
-      if (len < 7 || len > 36) continue;
+      if (len < 5.5 || len > 36) continue;
       const nx = (sign * dz) / len, nz = (-sign * dx) / len;
       let probes = 0, built = 0, squared = 0;
-      for (const t of [0.25, 0.5, 0.75]) for (const d of [4, 10, 18]) {
+      for (const t of [0.25, 0.5, 0.75]) for (const d of [4, 10, 18, 28, 40]) {
         const x = ax + dx * t + nx * d, z = az + dz * t + nz * d;
         probes++;
         if (this.standing(x, z, bi) === 2) built++; else if (this.square(x, z)) squared++;
       }
       if (built * 3 > probes) continue;
-      const score = (2 * squared + (probes - built)) / probes + (len <= longest * 0.7 ? 0.6 : 0);
+      // (of two open ends the wider, up to a nave's 14 m, and the one that looks west: a church's apse is to the east)
+      const score = (2 * squared + (probes - built)) / probes + (len <= longest * 0.7 ? 0.6 : 0) + 0.3 * Math.min(1, len / 14) + 0.35 * Math.max(0, -nx);
       if (score > bs) { bs = score; best = k; }
     }
     return best;
@@ -783,6 +801,15 @@ export function shedStructure(f: CityFile, bi: number): Structure | null {
 
 let sites: Sites | null = null;
 const sitesOf = (f: CityFile) => (sites ??= new Sites(f));
+/** Review helper: every building as its front is drawn (the cameras of a proof, the counts of a type). */
+export function frontsCensus(f: CityFile) {
+  const S = sitesOf(f), out: { bi: number; use: number; type: number; style: number; h: number; mh: number; tall: boolean; flat: boolean; flatTop: boolean; plainEave: boolean; church: boolean; churchFront: number; bare: number; wall: [number, number, number]; ring: Ring }[] = [];
+  for (const site of S.list) {
+    const P = S.prepOf(site);
+    if (P) out.push({ bi: P.bi, use: typeOf(f, P.bi), type: P.type, style: P.style, h: P.h, mh: P.mh, tall: P.tall, flat: (P.flags & 64) !== 0, flatTop: P.flatTop, plainEave: P.plainEave, church: P.church, churchFront: P.churchFront, bare: P.bare, wall: P.wall, ring: P.rings[0] });
+  }
+  return out;
+}
 const cellIndex = new Map<string, Site[]>();
 
 /**
@@ -984,6 +1011,8 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK, op
     // is the pavilion's, drawn below)
     if (!P || P.sempione?.kind === 'statue' || P.sempione?.kind === 'plinth') continue;
     const { bi, h, mh, rings, signs, wall, style, corniceH, wallTop, plan } = P;
+    // (a plain eave: the slab's edge, a shade under the wall's own colour)
+    const eaveBand: [number, number, number] = [wall[0] * 0.86, wall[1] * 0.85, wall[2] * 0.83];
     const x0 = rings[0].x[0], z0 = rings[0].z[0];
     const hole = kiosks.get(bi);
     // (a station with a name carries its lettering in the relief, and nothing else)
@@ -1401,7 +1430,7 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK, op
           const o = eaveOut ? eaveOut[k] : eave;
           const cax = ax + nx * o, caz = az + nz * o, cbx = bx + nx * o, cbz = bz + nz * o;
           // (the Castello's is the corbel table its merlons stand on, in the wall's own brick)
-          quad([[cax, wallTop, caz], [cbx, wallTop, cbz], [cbx, h, cbz], [cax, h, caz]], [nx, 0, nz], P.crenel ? wall : STONE,
+          quad([[cax, wallTop, caz], [cbx, wallTop, cbz], [cbx, h, cbz], [cax, h, caz]], [nx, 0, nz], P.crenel ? wall : P.plainEave ? eaveBand : STONE,
             [[along, 0, 0], [along + len, 0, 0], [along + len, corniceH, 0], [along, corniceH, 0]], 30);
           if (o > 0) quad([[ax, wallTop, az], [bx, wallTop, bz], [cbx, wallTop, cbz], [cax, wallTop, caz]], [0, -1, 0], P.crenel ? [wall[0] * 0.6, wall[1] * 0.6, wall[2] * 0.6] : STONE_DARK,
             [[along, 0, 0], [along + len, 0, 0], [along + len, o, 0], [along, o, 0]], 30);
@@ -1691,7 +1720,7 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK, op
     // (a plain front that carries a part of its own on its top, a lantern on a pavilion, keeps the flat roof the part stands on)
     const me = S.foot(bi);
     const carries = !!opts.roofs && styleOld === 2 && !!me && S.around(bi, 0).some((b) => { const o = S.foot(b)!; return o.mh >= h - 0.05 && o.mh <= h + 0.5 && o.x0 >= me.x0 && o.x1 <= me.x1 && o.z0 >= me.z0 && o.z1 <= me.z1; });
-    const wantPitch = !carries && !P.sempione && !P.monument && !P.cathedral && !(P.crenel && P.bare === 4) && !P.tall && !P.isPart && !(P.flags & 64) && h >= (opts.roofs ? 2.8 : 6) && (opts.roofs || styleOld !== 2) && !(P.sacred && h > 30) && thickness > 2.2 && (opts.roofs || rand(bi + 41) < 0.92);
+    const wantPitch = !carries && !P.sempione && !P.monument && !P.cathedral && !(P.crenel && P.bare === 4) && !P.tall && !P.flatTop && !P.isPart && !((P.flags & 64) && !P.type) && h >= (opts.roofs ? 2.8 : 6) && (opts.roofs || styleOld !== 2) && !(P.sacred && h > 30) && thickness > 2.2 && (opts.roofs || rand(bi + 41) < 0.92);
     const overhang = corniceH > 0 ? EAVE : 0;
     // ---- with the ridged roofs: the plan this roof may cover. Its own outline, less a taller building the map draws
     // through it (of two as tall, the first keeps the ground), and its eave's overhang only over open air
@@ -2170,7 +2199,7 @@ export function buildDetail(f: CityFile, key: string, opts: { roofs?: boolean } 
           }
         }
         if (corniceH > 0) {
-          box(-0.1, len + 0.1, top - 0.36, top - 0.22, 0, 0.1, STONE);
+          if (!P.plainEave) box(-0.1, len + 0.1, top - 0.36, top - 0.22, 0, 0.1, STONE);
           if (classic) {
             const m = Math.max(1, Math.round(len / 0.95));
             for (let q = 0; q < m; q++) {

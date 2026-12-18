@@ -280,8 +280,9 @@ export const BARE_WALL = /* glsl */ `
         wallCol = mix(wallCol, wallCol * vec3(1.22, 1.16, 1.05) + 0.014, relaid * 0.6);
         wallCol = mix(wallCol, wallCol * vec3(0.72, 0.68, 0.7), smoothstep(0.6, 0.75, rnoise(wp * vec2(0.11, 0.06) + 31.0)) * 0.6);
         // a tall wall stands on a battered foot that ends in a stone cordon: below it the brick is darker and damp
+        // (a fortress's: a church's wall rises plain from its plinth, and the cordon read as a pale stripe across it)
         float cordon = 0.0;
-        if (topB > 11.0) {
+        if (topB > 11.0 && !church) {
           float hC = min(6.4, topB * 0.33) + 0.6 * fract(hs * 43.0);
           float inC = 1.0 - smoothstep(0.17 - aaW, 0.17 + aaW, abs(yB - hC));
           cordon = inC;
@@ -399,7 +400,7 @@ export const TOWER_WALL = /* glsl */ `
       // offices lit at night: whole storeys, and panes here and there
       float litT = max(step(0.88, hT3) * step(0.3, hT1), step(0.9, hT2));
       // (tube light or lamp light, storey by storey; kept under the street's own windows so no tower is a lantern)
-      openEmit = mix(vec3(1.0, 0.8, 0.52), vec3(0.94, 0.9, 0.76), step(0.5, fract(hT3 * 7.3))) * (0.1 + 0.12 * hT1) * litT * uNight * (1.0 - 0.6 * shade);
+      openEmit = mix(vec3(1.0, 0.48, 0.16), vec3(1.0, 0.58, 0.26), step(0.5, fract(hT3 * 7.3))) * (0.1 + 0.16 * hT1) * litT * uNight * (1.0 - 0.6 * shade);
       // (seen from far a storey is under a pixel: the wall is its mean, six tenths glass)
       cov = mix(0.6 * (1.0 - parapet), glassT, keepF);
 `;

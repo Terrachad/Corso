@@ -3,8 +3,8 @@ import type { CityFile } from '../../city/data';
 import { rand, F32, U8, U32 } from '../../city/geomUtil';
 import { replacedBuildings, sempioneSites, PAVILION_ROOF } from '../../city/landmarkSites';
 import { passageFloors, inPassage, type PassageFloor } from '../../city/passages';
-import { FT, typeOf, lookOf, typeWall } from '../../city/facadeTypes';
-import { TYPE_RULES } from '../../city/facadeRules';
+import { FT, typeOf, lookOf, lookFamily, typeWall, churchWall, brickTone } from '../../city/facadeTypes';
+import { TYPE_RULES, storeysOf, FLAT_OFFICE_STOREYS } from '../../city/facadeRules';
 
 // The far city (?v=next): what stands where the detailed city is not held, in one buffer.
 //  - Every mapped building again as a plain prism in its own wall and roof colour, drawn a little inside the
@@ -195,13 +195,17 @@ export function buildFarCity(f: CityFile, rim?: ArrayBuffer): FarCity {
     const use = typeOf(f, bi);
     const tall = kind !== 4 && kind !== 1 && (kind === 3 || h > 45 || (B.kind[bi] & 128) !== 0 || (use === FT.Glass && h - mh >= 9));
     const typed = kind !== 4 && kind !== 1 && !tall && B.wall[bi] !== 0xece6dc ? typeWall(use, r, lookOf(f, bi)) : null;
-    const wc = typed && (B.wall[bi] < 0 || (TYPE_RULES[use]?.body ?? 0) > 0) ? typed : B.wall[bi] === 0xece6dc ? LANDMARK_WALL : kind === 4 ? BRICK[Math.floor(r * BRICK.length)] : B.wall[bi] >= 0 ? hex(B.wall[bi])
+    const wc = typed && (B.wall[bi] < 0 || (TYPE_RULES[use]?.body ?? 0) > 0) ? typed : use === FT.Church && B.wall[bi] !== 0xece6dc && !tall && !(kind === 4 && h > 30) && (lookFamily(lookOf(f, bi)) === 3 || B.wall[bi] < 0 || brickTone(hex(B.wall[bi]))) ? churchWall(lookOf(f, bi), lookFamily(lookOf(f, bi)) === 3 || (B.wall[bi] >= 0 && brickTone(hex(B.wall[bi])))) : B.wall[bi] === 0xece6dc ? LANDMARK_WALL : kind === 4 ? BRICK[Math.floor(r * BRICK.length)] : B.wall[bi] >= 0 ? hex(B.wall[bi])
       : tall ? MODERN[Math.floor(r * MODERN.length)].map((v) => Math.min(255, v * 1.12)) : kind === 1 ? LANDMARK_WALL : WALLS[Math.floor(r * WALLS.length)];
     // (the roof as the city's worker colours it, which never reads the map's roof colour: tiles, but gravel or metal
     // on towers, parts, post-war fronts and the tall sacred ones. A prism in the map's own pale roof stood white
     // until its cell arrived and then turned to tiles)
     const sacred = kind === 1 || B.wall[bi] === 0xece6dc, postwar = !sacred && kind !== 4 && !tall && rand(bi + 77) < 0.16;
-    const rc = tall || mh > 0 || postwar || (sacred && h > 30) ? FLAT_ROOFS[Math.floor(rand(bi + 9) * FLAT_ROOFS.length)] : TERRACOTTA[Math.floor(rand(bi * 5 + 3) * TERRACOTTA.length)];
+    // (and by what the house is, as the worker roofs it: an office block of seven storeys and more is flat, every
+    // other typed building tiled)
+    const flatOffice = kind !== 4 && mh === 0 && (use === FT.OfficeGrid || use === FT.OfficeRibbon) && storeysOf(use, h - mh) >= FLAT_OFFICE_STOREYS;
+    const typedTiles = !!TYPE_RULES[use] && kind !== 4 && !flatOffice;
+    const rc = tall || mh > 0 || (postwar && !typedTiles) || flatOffice || (sacred && h > 30) ? FLAT_ROOFS[Math.floor(rand(bi + 9) * FLAT_ROOFS.length)] : TERRACOTTA[Math.floor(rand(bi * 5 + 3) * TERRACOTTA.length)];
     const top = h - DROP, base = mh > 0 ? mh + 0.3 : 0;
     // (a house a street runs through: over the passage its prism stands no lower than the passage's top can be, its
     // ground storey or the storey that clears what is tagged, src/city/passages.ts passageHeight)

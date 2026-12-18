@@ -40,6 +40,7 @@ import { RAY_ANGLES, RAY_LEN, Fate, SENSORS } from './sim/agent';
 import type { Route } from './sim/route';
 import { buildHud, fmtDistance } from './ui/hud';
 import { NetworkView } from './ui/networkView';
+import { LAMPS } from './render/facadeMaterial';
 import { streetLamps, Headlights } from './render/nightLights';
 import { StreetFurniture } from './render/streetFurniture';
 import { InstanceCuller } from './render/instanceCuller';
@@ -948,6 +949,7 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
   ui.home.addEventListener('click', (e) => { e.preventDefault(); ui.follow.click(); });
   // (?night: the piece opens at night and stays there: for review frames and the live harness)
   let nightGoal = params.has('night') ? 1 : 0, night = nightGoal;
+  LAMPS.value = nightGoal;
   ui.night.addEventListener('click', () => {
     nightGoal = nightGoal ? 0 : 1;
     setPressed(ui.night, !!nightGoal);
@@ -1635,6 +1637,8 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
     }
     knocked.update(dt);
     night += (nightGoal - night) * Math.min(1, dt * (reduceMotion ? 20 : 1.8));
+    // (the rooms' lamps follow the night on a slower clock: on one after another through nine seconds of dusk, out in two)
+    LAMPS.value = reduceMotion ? nightGoal : Math.max(0, Math.min(1, LAMPS.value + (nightGoal ? dt / 9 : -dt / 2)));
     // (the street's reflections are taken again once the night, or the day, has fully come: a capture from before it lit the street with the other's light)
     if (night !== nightGoal && Math.abs(night - nightGoal) < 0.002) { night = nightGoal; probe.force = true; }
     if (starting) markOnce('frame: first simulated', `${perf.simMs.toFixed(0)} ms`);
@@ -1667,7 +1671,7 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
     const p = drawCars(1);
     for (let i = 0; i < 30; i++) rig.update(1 / 30, p.x, p.z, p.h);
     // the same frame the running app draws (a still doesn't wait for the night blend)
-    night = nightGoal;
+    night = nightGoal; LAMPS.value = nightGoal;
     present(p, 1 / 60);
     updateHud();
     net.draw(world.focus.brain);

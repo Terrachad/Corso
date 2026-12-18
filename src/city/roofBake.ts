@@ -9,16 +9,20 @@
 // own origin (normals in 1/16384), padded to a whole word.
 import type { CityFile } from './data';
 import type { HipRoof } from './roofs';
+import { USE_STRIDE } from './facadeTypes';
 
 /** raised by hand whenever the roofs' rules change (src/city/roofs.ts, the roof's part of buildingsNext.ts) */
-export const ROOF_REV = 3;
+export const ROOF_REV = 4;
 const MAGIC = 0x46524f43;
 
-/** the key of a map's roofs: its buildings as the roofs read them, the roofs' own measures and their revision */
+/** the key of a map's roofs: its buildings as the roofs read them (what each is used for with them, where the uses
+ *  are attached: a type decides between tiles and a flat top), the roofs' own measures and their revision */
 export function roofKey(f: CityFile, measures: number[]): number {
   let h = 0x811c9dc5;
   const B = f.buildings;
-  for (const a of [B.coords, B.rings, B.height, B.minHeight, B.kind, measures.map((v) => Math.round(v * 1000)), [ROOF_REV]]) {
+  // (the types alone: the shops' share and the measured look change no roof)
+  const types = B.use ? B.use.filter((_v, i) => i % USE_STRIDE === 0) : [];
+  for (const a of [B.coords, B.rings, B.height, B.minHeight, B.kind, types, measures.map((v) => Math.round(v * 1000)), [ROOF_REV]]) {
     for (let i = 0; i < a.length; i++) { h ^= a[i] & 0xffff; h = Math.imul(h, 0x01000193); h ^= (a[i] >> 16) & 0xffff; h = Math.imul(h, 0x01000193); }
   }
   return h >>> 0;

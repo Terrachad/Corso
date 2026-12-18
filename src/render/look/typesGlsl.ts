@@ -130,6 +130,9 @@ export const TYPED_BODY = /* glsl */ `
         }
         LookSample fp = fRead(fuv, lay, gdx * fsc, gdy * fsc);
         vec3 frel = clamp(fp.color / FMEAN[fl], 0.4, 1.9);
+        // (the concrete panels' picture is a patchwork of stained and clean ones: on a whole wall it read as a quilt, so
+        // two thirds of its play is taken out and the panels' own joints and ribs are left)
+        if (lay == ${LAYER.panels}) frel = mix(vec3(1.0), frel, 0.34);
         // (brick and tile keep their own play of colour, stone takes the wall's and keeps its figure)
         float own = lay >= ${LAYER.tiles} && lay <= ${LAYER.brick} ? 0.85 : lay == ${LAYER.ashlar} ? 0.2 : 0.6;
         wallCol = tint * mix(vec3(lumw(frel)), frel, own);
@@ -154,43 +157,88 @@ export const TYPED_BASE = /* glsl */ `
 
 /**
  * A church's walls (a bare wall of brick or stone, bareGlsl.ts, whose third number says it is a church's: the wall's
- * start along the outline over 100000, over 200000 on its front). Along every wall of 5 m and more, round-headed
- * windows high up, about 5 m apart, each in a stone surround with its glass set 0.35 m back, leaded, dim colour in
- * it, lit faintly from inside at night. On the front a portal (doors of dark wood under a stone tympanum, in a
- * surround) and over it a rose: a stone ring, twelve spokes and a hub. No shutters, no storeys.
- * Reads the bare wall's values (bareLen, um, aaW, dxy, sunSlope, sunUp, stone, tint, dirt); writes wallCol and the
- * opening's values.
+ * start along the outline over 100000, over 200000 on its front). Every wall stands on a stone plinth under a band
+ * at the eave, and one of 5 m and more between flat strips (lesene) a bay apart. The band: on brick the Lombard one, a row of
+ * small hanging arches with pale plaster in them under a saw-tooth course; on stone a plain entablature. In each
+ * bay a tall round-headed window in a stone surround, its leaded glass 0.35 m back, dim colour in it, lit from
+ * inside at night. On the front a portal (doors of dark wood under a stone tympanum, in a deep surround) between
+ * two strips, and over it a rose: a stone ring, twelve spokes and a hub. No shutters, no storeys.
+ * Reads the bare wall's values (bareLen, bareMat, um, aaW, dxy, sunSlope, sunUp, stone, tint, dirt); writes wallCol,
+ * wallSun and the opening's values.
  */
 export const CHURCH_WALL = /* glsl */ `
-        bool cFront = vFac2.z > 150000.0;
+        bool cFront = vFac2.z > 150000.0, cBrick = bareMat < 1.5;
         float cLen = bareLen, cTop = vFacade.z, cy = vFacade.y;
         float cu = abs(vFacade.x - (vFac2.z - (cFront ? 200000.0 : 100000.0)));
-        vec3 cStone = mix(stone, tint, 0.2) * 1.08;
-        float keepC = 1.0 - smoothstep(0.1, 0.4, aaW);
+        vec3 cStone = cBrick ? mix(stone, vec3(0.78, 0.7, 0.56), 0.55) * 1.05 : mix(stone, tint, 0.35) * 1.1;
+        float keepC = 1.0 - smoothstep(0.1, 0.4, aaW), keepL = 1.0 - smoothstep(0.25, 0.9, aaW);
         vec2 dvC = dxy * (1.0 - smoothstep(0.12, 0.4, aaW));
-        if (cTop >= 7.5 && cLen >= 5.0) {
-          // ---- the windows (on the front only either side of the portal, where the wall is wide)
+        if (cTop >= 7.5 && cLen >= 1.2) {
+          // (a wall under 5 m, a jog of the outline, carries the plinth and the band alone)
+          bool cWide = cLen >= 5.0;
           float nW = max(1.0, floor(cLen / 5.2 + 0.5)), spW = cLen / nW;
           vec2 Pw = vec2((fract(cu / spW) - 0.5) * spW, cy);
-          float wy0 = max(3.4, cTop * 0.46), wy1 = min(cTop - 1.5, wy0 + max(2.4, cTop * 0.28));
-          vec2 wc = vec2(0.0, (wy0 + wy1) * 0.5), wh = vec2(0.55, (wy1 - wy0) * 0.5);
-          bool sideW = wy1 - wy0 > 1.8 && !(cFront && abs(cu - cLen * 0.5) < max(4.0, cLen * 0.22));
-          // ---- the portal and the rose
-          float pw = clamp(cLen * 0.1, 1.05, 2.1), ph = clamp(cTop * 0.3, 3.3, 6.5);
-          float rr = clamp(min(cLen * 0.13, cTop * 0.11), 0.9, 2.6), ry = min(cTop - rr - 1.3, ph + 1.5 + rr + cTop * 0.1);
           vec2 Pf = vec2(cu - cLen * 0.5, cy);
-          bool grand = cFront && cTop >= 9.0 && cLen >= 7.0;
+          // (the band at the eave is a storey's worth on a tall nave: its measures grow with the wall)
+          float ks = clamp(cTop / 13.0, 1.0, 1.8), bandY = cTop - 1.3 * ks;
+          // ---- the portal and the rose (their sizes first: the strips stand clear of them)
+          float pw = clamp(cLen * 0.13, 1.15, 2.3), ph = clamp(cTop * 0.3, 3.6, 6.5);
+          float rr = clamp(min(cLen * 0.19, cTop * 0.13), 1.0, 3.2), ry = min(bandY - rr - 0.9, ph + 1.6 + rr + cTop * 0.1);
+          bool grand = cFront && cTop >= 9.0 && cLen >= 5.5;
+          // ---- the strips: at each bay's edge along a side, at the ends of a front and either side of its portal;
+          // they stand 0.18 m out, so each throws a line of shade
+          float lesAt = cFront ? max(pw + 0.95, cLen * 0.24) : 0.0;
+          float suS = cu + sunSlope.x * 0.18;
+          float dL = cFront ? min(min(cu, cLen - cu), cLen >= 10.5 ? abs(abs(Pf.x) - lesAt) : 1e3) : spW * 0.5 - abs(Pw.x);
+          float dS = cFront ? min(min(suS, cLen - suS), cLen >= 10.5 ? abs(abs(suS - cLen * 0.5) - lesAt) : 1e3) : spW * 0.5 - abs((fract(suS / spW) - 0.5) * spW);
+          float lesW = (cFront ? 0.4 : 0.34) * min(ks, 1.4);
+          float les = cWide ? (1.0 - smoothstep(lesW - aaW, lesW + aaW, dL)) * step(cy, bandY) * keepL : 0.0;
+          float lesS = cWide ? (1.0 - smoothstep(lesW - aaW, lesW + aaW, dS)) * step(cy, bandY) * keepL : 0.0;
+          wallSun *= 1.0 - (1.0 - les) * lesS * 0.9;
+          wallCol *= 1.0 + 0.12 * les;
+          // ---- the plinth
+          float plinth = 1.0 - smoothstep(0.85 - aaW, 0.85 + aaW, cy);
+          wallCol = mix(wallCol, cStone * 0.74 * (0.9 + 0.1 * rnoise(vec2(cu * 1.3, cy * 4.0))), plinth);
+          wallSun *= 1.0 - (1.0 - plinth) * (1.0 - smoothstep(0.85, 0.85 + 0.08 * max(sunSlope.y, 0.0) + aaW, cy)) * 0.7;
+          // ---- the band at the eave
+          float by = (cy - bandY) / ks;
+          if (by > 0.0) {
+            if (cBrick) {
+              // hanging arches 0.62 m apart, pale plaster in each; over them brick set on edge as a saw-tooth, and a course
+              float ax = (fract(cu / (0.62 * ks)) - 0.5) * 0.62;
+              float inA = by < 0.3 ? step(abs(ax), 0.2) : step(length(vec2(ax, by - 0.3)), 0.2);
+              inA *= step(0.06, by) * step(by, 0.52);
+              float shadeA = by < 0.3 ? 0.0 : smoothstep(0.08, 0.2, length(vec2(ax, by - 0.3)));       // the arch's own head shades its plaster
+              vec3 plaster = cStone * (0.86 - 0.3 * shadeA);
+              float arches = step(0.0, by) * step(by, 0.56);
+              wallCol = mix(wallCol, mix(mix(wallCol, plaster, inA), mix(wallCol, plaster, 0.42), 1.0 - keepC), arches);
+              float teeth = step(0.6, by) * step(by, 0.8);
+              wallCol *= 1.0 - teeth * mix(0.24, 0.5 * step(0.5, fract(cu / (0.26 * ks) + 0.5 * step(0.7, by))), keepC);
+              wallCol *= 1.0 + 0.08 * step(0.84, by);
+              wallSun *= 1.0 - step(0.56, by) * step(by, 0.6) * 0.6;
+            } else {
+              // an architrave, a plain frieze, a cornice that shades it
+              float lineA = 1.0 - smoothstep(0.0, 0.03 + aaW, abs(by - 0.04)), lineB = 1.0 - smoothstep(0.0, 0.03 + aaW, abs(by - 0.3));
+              wallCol = mix(wallCol * 1.05, wallCol * 0.6, max(lineA, lineB) * keepL);
+              wallCol *= 1.0 + 0.06 * step(0.95, by);
+              wallSun *= 1.0 - smoothstep(0.95 - 0.3 * max(sunSlope.y, 0.0) - aaW, 0.95 - 0.3 * max(sunSlope.y, 0.0), by) * step(by, 0.95) * 0.8;
+            }
+          }
+          // ---- the windows (on the front only either side of the portal, where the wall is wide)
+          float wy0 = max(3.6, cTop * 0.4), wy1 = min(bandY - 1.0, wy0 + max(2.8, cTop * 0.34));
+          vec2 wc = vec2(0.0, (wy0 + wy1) * 0.5), wh = vec2(cBrick ? 0.6 : 0.72, (wy1 - wy0) * 0.5);
+          bool sideW = cWide && wy1 - wy0 > 1.8 && spW > 2.6 && !(cFront && (abs(Pf.x) < max(lesAt + 0.5, cLen * 0.22) || cLen < 10.5));
           vec2 oc = wc, oh = wh, Po = Pw;
-          float dep = 0.35, band = 0.16;
-          bool portal = grand && abs(Pf.x) < pw + 0.5 && cy < ph + 0.5;
-          if (portal) { oc = vec2(0.0, ph * 0.5); oh = vec2(pw, ph * 0.5); Po = Pf; dep = 0.6; band = 0.34; }
+          float dep = 0.35, band = 0.18;
+          bool portal = grand && abs(Pf.x) < pw + 0.6 && cy < ph + 0.6;
+          if (portal) { oc = vec2(0.0, ph * 0.5); oh = vec2(pw, ph * 0.5); Po = Pf; dep = 0.7; band = 0.4; }
           if (portal || sideW) {
             // a round head on the opening and on its surround
             vec2 hc = vec2(oc.x, oc.y + oh.y - oh.x);
             float inO = inRect(Po, oc, oh, aaW) * (Po.y > hc.y ? clamp(0.5 - (length(Po - hc) - oh.x) / max(aaW, 1e-4), 0.0, 1.0) : 1.0);
             float inB = inRect(Po, oc, oh + band, aaW) * (Po.y > hc.y ? clamp(0.5 - (length(Po - hc) - oh.x - band) / max(aaW, 1e-4), 0.0, 1.0) : 1.0);
             wallCol = mix(wallCol, cStone * (0.9 + 0.1 * rnoise(Po * 6.0)), inB);
-            wallSun *= 1.0 - (1.0 - inB) * inRect(Po + sunSlope * 0.04, oc, oh + band, aaW) * 0.6;
+            wallSun = mix(wallSun, 1.0, inB) * (1.0 - (1.0 - inB) * inRect(Po + sunSlope * 0.05, oc, oh + band, aaW) * 0.6);
             if (inO > 0.0) {
               vec4 bs = boxSeen(Po, oc, oh, dep, dvC);
               vec2 g = bs.zw - oc;
@@ -201,7 +249,7 @@ export const CHURCH_WALL = /* glsl */ `
                 float tymp = step(oh.y - oh.x, g.y);
                 float board = 1.0 - 0.25 * (1.0 - smoothstep(0.0, 0.012 + aaW, abs(fract(g.x / 0.22) - 0.5) * 0.22)) * keepC;
                 float gap = 1.0 - smoothstep(0.0, 0.015 + aaW, abs(g.x));
-                vec3 wood = vec3(0.1, 0.058, 0.03) * board * (1.0 - 0.7 * gap) * (0.85 + 0.3 * rnoise(vec2(g.x * 3.0, g.y * 40.0)));
+                vec3 wood = vec3(0.13, 0.07, 0.035) * board * (1.0 - 0.7 * gap) * (0.85 + 0.3 * rnoise(vec2(g.x * 3.0, g.y * 40.0)));
                 openCol = mix(wood, cStone * 0.82, tymp) * (0.55 + 0.45 * smoothstep(0.0, 0.5, min(oh.x - abs(g.x), oh.y - abs(g.y))));
                 openRough = mix(0.5, 0.8, tymp);
               } else {
@@ -211,17 +259,19 @@ export const CHURCH_WALL = /* glsl */ `
                 vec3 hue = mix(vec3(0.5, 0.42, 0.25), mix(vec3(0.55, 0.16, 0.1), vec3(0.12, 0.2, 0.45), step(0.5, hash12(pane + 3.0))), step(0.72, hash12(pane)));
                 openCol = mix(hue * 0.07, vec3(0.02), lead);
                 openRough = 0.25; openMetal = 0.6 * (1.0 - lead);
-                openEmit = hue * vec3(1.0, 0.8, 0.55) * 0.22 * uNight * (1.0 - lead);
+                // (candles and a few lamps behind coloured glass: the glass's own colour, drawn toward amber; a church in three is dark)
+                openEmit = mix(hue, vec3(1.0, 0.45, 0.12), 0.72) * 0.26 * uNight * (1.0 - lead) * step(0.3, fract(house * 7.3));
               }
               openSun = sunUp * inRect(bs.zw + sunSlope * bs.y, oc, oh, aaW + 0.02);
             }
           }
-          if (grand && ry - rr > ph + 0.9) {
+          if (grand && ry - rr > ph + 1.0) {
             vec2 q = Pf - vec2(0.0, ry);
             float rad = length(q);
-            float ring = clamp(0.5 - (rad - rr - 0.24) / max(aaW, 1e-4), 0.0, 1.0);
+            float ring = clamp(0.5 - (rad - rr - 0.3) / max(aaW, 1e-4), 0.0, 1.0);
             float inR = clamp(0.5 - (rad - rr) / max(aaW, 1e-4), 0.0, 1.0);
             wallCol = mix(wallCol, cStone * (0.92 + 0.08 * rnoise(q * 5.0)), ring);
+            wallSun = mix(wallSun, 1.0, ring);
             if (inR > 0.0) {
               // tracery: twelve spokes from a hub, a ring half way out; glass between, 0.3 m back
               vec2 qb = q + dvC * 0.3;
@@ -233,9 +283,10 @@ export const CHURCH_WALL = /* glsl */ `
               cov = max(cov, inR);
               openCol = mix(mix(hue * 0.08, cStone * 0.8, trac), cStone * 0.5, lip);
               openRough = mix(0.25, 0.8, max(trac, lip)); openMetal = 0.6 * (1.0 - max(trac, lip));
-              openEmit = hue * vec3(1.0, 0.8, 0.55) * 0.3 * uNight * (1.0 - max(trac, lip));
+              openEmit = mix(hue, vec3(1.0, 0.45, 0.12), 0.6) * 0.32 * uNight * (1.0 - max(trac, lip)) * step(0.3, fract(house * 7.3));
               openSun = sunUp * (1.0 - lip);
             }
           }
         }`;
+
 

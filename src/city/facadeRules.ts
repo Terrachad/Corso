@@ -105,6 +105,16 @@ export function planFacade(bi: number, style: number, wallHeight: number, floati
   return { style, top, groundH, floors, floorH, seedRow: (bi * 37 + 11) & (TABLE - 1), type: R ? type : 0, shopLim: style < 3 ? shopLimit(shops) : 190 };
 }
 
+/** the storeys of a typed front on a wall of this height, the ground floor counted (0: the type has no storeys of its own) */
+export function storeysOf(type: number, wallHeight: number): number {
+  if (!TYPE_RULES[type]) return 0;
+  const p = planFacade(0, 2, wallHeight, false, type);
+  return p.floors + (p.floors > 0 && p.groundH > 0 ? 1 : 0);
+}
+/** an office block of this many storeys and more ends in a parapet and a flat roof, as a glass block does; every
+ *  other typed building keeps its tiles (src/city/buildingsNext.ts `prep`, the far city, the roofs' bake) */
+export const FLAT_OFFICE_STOREYS = 7;
+
 export const wallSalt = (bi: number, ring: number, edge: number) => (bi * 7 + ring * 29 + edge * 17) & (TABLE - 1);
 
 /** kind: 0 nothing, 1 window, 2 window on a balcony, 3 shopfront, 4 street door (portone), 5 ground-floor window with a grille */

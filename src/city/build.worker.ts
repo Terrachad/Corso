@@ -20,7 +20,8 @@ import { Decks, deckTop, deckStructure, withDecks, type DeckStructure } from './
 import { byCentroid, byOverlap, slabEnd, type Tiles } from './tiles';
 import { slabStructures, emitSlab, SLAB, type Profile } from './canopies';
 import { canopyProfiles } from './stationSites';
-import { attachUses } from './facadeTypes';
+import { attachUses, FT, typeOf, lookOf, lookFamily, typeWall, churchWall, brickTone } from './facadeTypes';
+import { TYPE_RULES } from './facadeRules';
 
 export interface BuildingChunk {
   position: Float32Array;
@@ -275,10 +276,21 @@ function buildBuildings(f: CityFile): { chunks: BuildingChunk[]; tris: number; p
     else if (tall) wall = MODERN[Math.floor(r * MODERN.length)];
     else if (kind === 1) wall = LANDMARK_WALL;
     else wall = WALLS[Math.floor(r * WALLS.length)];
+    // (what the house is, src/city/facadeTypes.ts: its type's wall as the redesign's builder gives it, and a church's
+    // brick or warm stone, so the lite tier shows at least what stuff a building is of)
+    const use = typeOf(f, bi), look = lookOf(f, bi);
+    const typedWall = !historic && !tall && kind !== 1 && !spireLike && B.wall[bi] !== 0xece6dc ? typeWall(use, r, look) : null;
+    if (typedWall && (B.wall[bi] < 0 || (TYPE_RULES[use]?.body ?? 0) > 0)) wall = typedWall;
+    const mapBrick = B.wall[bi] >= 0 && brickTone(hex(B.wall[bi]));
+    if (use === FT.Church && kind === 1 && !spireLike && B.wall[bi] !== 0xece6dc && (lookFamily(look) === 3 || mapBrick || B.wall[bi] < 0)) wall = churchWall(look, lookFamily(look) === 3 || mapBrick);
     // facade style: 0 green shutters, 1 brown shutters + balconies, 2 post-war ribbons, 3 curtain wall
     const sacred = kind === 1 || B.wall[bi] === 0xece6dc;
     // castles: bare brick (style 30 keeps the vertex colour, no apartment windows)
     const style = sacred || historic ? 30 : tall ? 3 : rand(bi + 77) < 0.16 ? 2 : rand(bi + 5) < 0.5 ? 0 : 1;
+    // (of these older fronts the post-war one, bands of glass without shutters, stands for an office and a store, and
+    // the curtain wall for a glass block; the other types keep the palazzo's front in their own wall: as bands a
+    // school, a bank and a public building all read as one office. The roof still follows `style`.)
+    const frontStyle = style < 3 && use === FT.Glass && h - mh >= 9 ? 3 : style < 2 && (use === FT.OfficeGrid || use === FT.OfficeRibbon || use === FT.Store) ? 2 : style;
 
     const x0 = C[start * 2] / 10, z0 = C[start * 2 + 1] / 10;
     const key = `${Math.floor(x0 / CHUNK)},${Math.floor(z0 / CHUNK)}`;
@@ -370,10 +382,10 @@ function buildBuildings(f: CityFile): { chunks: BuildingChunk[]; tris: number; p
           for (const [s0, s1, open] of wallRuns(len, mouths)) {
             const t0 = s0 / len, t1 = s1 / len, y0 = open ? passH : mh, u0 = ua + (ub - ua) * t0, u1 = ua + (ub - ua) * t1;
             quad([[ax + dx * t0, y0, az + dz * t0], [ax + dx * t1, y0, az + dz * t1], [ax + dx * t1, wallTop, az + dz * t1], [ax + dx * t0, wallTop, az + dz * t0]], [nx, 0, nz], wall,
-              [[u0, y0, h], [u1, y0, h], [u1, wallTop, h], [u0, wallTop, h]], style);
+              [[u0, y0, h], [u1, y0, h], [u1, wallTop, h], [u0, wallTop, h]], frontStyle);
           }
         } else quad([[ax, mh, az], [bx, mh, bz], [bx, wallTop, bz], [ax, wallTop, az]], [nx, 0, nz], wall,
-          [[ua, mh, h], [ub, mh, h], [ub, wallTop, h], [ua, wallTop, h]], style);
+          [[ua, mh, h], [ub, mh, h], [ub, wallTop, h], [ua, wallTop, h]], frontStyle);
         if (corniceH > 0) {
           // stone cornice: overhanging band with a soffit, catches the low sun beautifully
           const o = 0.38;

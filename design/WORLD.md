@@ -1822,6 +1822,26 @@ ground's are), and a half-size near sheet for weaker cards.
   `setEdgeFogClosed`): the old sheet. The painted ground alone would be cheap enough for it; owed.
 - Not seen: `fog`, `blue`, `afternoon`.
 
+### The rule since (18 December, the owner: "We still expose boundary, we dont need to do it, darsena example")
+
+No view the app allows shows where the modelled city ends, except far off and under haze.
+
+- **The camera** (`src/render/cameraRig.ts`, `limits`): the greatest distance is 3,000 m (was 4,200). Up to 1,100 m
+  a view may look almost straight down (0.18 rad); from there to 3,000 m it must lean, to 0.62. Its target stays
+  inside the map: 200 m in up to 1,100 m, 950 m in at 3,000 m, and further in the steeper it looks (0.55 of its
+  distance less 150 m when looking straight down). The target is eased to its limit each frame, so a view dragged or
+  zoomed past it glides back; nothing stops dead. `EDGE_ROAM` is 0. Chase cameras under 60 m are not held.
+- **The houses round the map** now reach 1,400 to 1,900 m from its side (18,607 of 70 m2 and more), each clay roof
+  sloping up from its sides at 26 degrees to a level top, so the modelled city passes into them roof for roof.
+- **The haze of distance** is three times thicker from 0.9 to 2.1 km past the map: the ground that is paint alone
+  lies under it.
+- **The lite tier** (phones, weak cards) has the painted ground too (`src/render/world/farGroundLite.ts`): one ring,
+  two reads a pixel, half-size sheets (about 27 MB on the card), under the scene's own fog. It draws without the
+  air pass, so it has neither the mist nor the houses round the map.
+- Proof: `tools/perf/make-edge-jobs.mjs` asks the City camera for the worst it could do over every side and corner
+  and the Darsena, lets the rig settle, and returns the map's sides as they fall on the screen;
+  `review/air/mark-edge.py` draws them on each frame.
+
 ### Handover (2026-12-18, after the first report)
 
 Seen on the code as it stands or within two small edits of it (frames in `review/air/`, untracked): every City

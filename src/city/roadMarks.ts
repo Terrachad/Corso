@@ -615,6 +615,17 @@ export function buildRoadMarks(f: CityFile, ground: GroundBuffers, tramLines: nu
     const seen = new Set<number>();
     for (let d = 0; d <= len + 4; d += 4) { const t = Math.min(1, d / len), key = tk(ax + (bx - ax) * t, az + (bz - az) * t); if (seen.has(key)) continue; seen.add(key); let c = TPG.get(key); if (!c) TPG.set(key, (c = [])); c.push(s0); }
   }
+  /** a track running with the traffic (within 45 degrees) passes within r of (x, y): beyond a zebra's end, the zebra
+   *  would stop short in the middle of a track bed */
+  const trackAlong = (x: number, y: number, dx: number, dy: number, r: number) => {
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const s0 of TPG.get(tk(x + i * 8, y + j * 8)) ?? []) {
+      const ax = TP[s0 * 4], az = TP[s0 * 4 + 1], ex = TP[s0 * 4 + 2] - ax, ez = TP[s0 * 4 + 3] - az, l2 = ex * ex + ez * ez;
+      if (Math.abs(ex * dx + ez * dy) < 0.7 * Math.sqrt(l2)) continue;
+      const t = Math.max(0, Math.min(1, ((x - ax) * ex + (y - az) * ez) / l2));
+      if (Math.hypot(ax + ex * t - x, az + ez * t - y) < r) return true;
+    }
+    return false;
+  };
   /**
    * The tracks a zebra's line crosses (centre x, y; across r = (-dy, dx), from -hw to hw): each as its offset across at
    * the line and how fast that offset changes along the traffic. Null when a track crosses the footprint more than 25
@@ -726,6 +737,8 @@ export function buildRoadMarks(f: CityFile, ground: GroundBuffers, tramLines: nu
       if (rectInBox(cx, cy, dx, dy, hw, hl + 0.3, own)) { fail('box'); continue; }
       const tracks = tracksAcross(cx, cy, dx, dy, hw, hl);
       if (!tracks) { fail('track'); continue; }
+      // (no end stops short of a track bed running on beyond it)
+      if (trackAlong(cx + rx * (hw + 1.0), cy + ry * (hw + 1.0), dx, dy, 1.6) || trackAlong(cx - rx * (hw + 1.0), cy - ry * (hw + 1.0), dx, dy, 1.6)) { fail('trackEnd'); continue; }
       // (one crossing over two carriageways is one zebra: the second node finds the first's footprint)
       const p = rect(cx, cy, dx, dy, hw, -hl, hl);
       const near = feetNear(cx, cy);

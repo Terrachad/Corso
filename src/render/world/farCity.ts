@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { FarCity as FarBuffers } from './farCityBuild';
 import { FAR } from './farCityBuild';
+import { USES_FILE } from '../../flags';
 
 const ONE = new THREE.Vector3(1, 1, 1);
 /** greater Milan's ground as paint (tools/world/bake-outskirts.py, from OpenStreetMap): how far each sheet reaches from the map's centre (m) */
@@ -50,7 +51,7 @@ export class FarCity {
       onReady?.();
     };
     worker.onerror = (e) => console.warn('far city not built', e.message);
-    worker.postMessage({ url: new URL('data/milano.json', document.baseURI).href, rim: new URL('textures/v2/outskirts/milano-rim.bin', document.baseURI).href });
+    worker.postMessage({ url: new URL('data/milano.json', document.baseURI).href, rim: new URL('textures/v2/outskirts/milano-rim.bin', document.baseURI).href, uses: USES_FILE });
     const loader = new THREE.TextureLoader();
     let came = 0;
     const sheet = (file: string, slot: { value: THREE.Texture | null }, colour: boolean) => loader.load(new URL(`textures/v2/outskirts/${file}`, document.baseURI).href, (t) => {

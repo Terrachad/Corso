@@ -1,0 +1,19 @@
+Textures of the typed fronts (stone, brick, cladding)
+======================================================
+
+Shipped: public/textures/v2/facades/facade_c.ktx2, facade_n.ktx2 (six layers: travertine, limestone slabs, ashlar,
+facade tiles, old brick, concrete panels), built by tools/look/build-textures.mjs facade from the sets below.
+
+All sets are CC0 1.0 Universal (public domain dedication). No credit is required; listed so each can be traced.
+None is a scan of a building or a landmark: each is a tiling photograph of a material.
+
+- large_sandstone_blocks (Poly Haven, CC0 1.0): https://polyhaven.com/a/large_sandstone_blocks , facade: ashlar of a bank's or a public building's base
+- rectangular_facade_tiles (Poly Haven, CC0 1.0): https://polyhaven.com/a/rectangular_facade_tiles , facade: tile cladding of post-war offices
+- church_bricks_02 (Poly Haven, CC0 1.0): https://polyhaven.com/a/church_bricks_02 , facade: old Lombard brick of churches and works
+- concrete_panels (Poly Haven, CC0 1.0): https://polyhaven.com/a/concrete_panels , facade: panels of offices and stores
+- marble_01 (Poly Haven, CC0 1.0): https://polyhaven.com/a/marble_01 , facade: polished stone of bases and halls
+- Travertine009 (ambientCG, CC0 1.0): https://ambientcg.com/a/Travertine009 , facade: travertine cladding of the 1930s public buildings and offices
+
+Poly Haven licence: https://polyhaven.com/license
+ambientCG licence: https://docs.ambientcg.com/license/
+Every file with its URL and size: public/textures/CREDITS.md, "Typed fronts".

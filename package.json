@@ -10,6 +10,7 @@
     "preview": "vite preview",
     "map": "node tools/build-map.mjs",
     "roofs": "tsx tools/world/bake-roofs.ts",
+    "uses": "tsx tools/world/build-uses.ts",
     "train": "tsx tools/train.ts",
     "train:full": "node tools/train-full.mjs",
     "train:pause": "node tools/train-ctl.mjs pause",

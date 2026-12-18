@@ -34,17 +34,75 @@ export interface FacadePlan {
   floorH: number;
   /** row of the table this building reads */
   seedRow: number;
+  /** what the building is (src/city/facadeTypes.ts, FT; 0: a house, by `style` alone) */
+  type: number;
+  /** a ground-floor bay whose byte is under this (and not a street door's) is a shop: 190 where nothing is known */
+  shopLim: number;
 }
 
-export function planFacade(bi: number, style: number, wallHeight: number, floating: boolean): FacadePlan {
+/**
+ * What a type's front holds, storey by storey: the numbers `openingAt` and the wall shader's copy
+ * (src/render/look/typesGlsl.ts, written out from this table) both read.
+ */
+export interface TypeRule {
+  /** stone trim as a palazzo's: courses between the storeys, hoods, a frieze under the cornice */
+  classic: boolean;
+  /** an upper window: half the pier left between two (m), its greatest half width, its sill and head over the floor, its reveal */
+  pier: number; hwMax: number; y0: number; headGap: number; y1Max: number; dep: number;
+  /** a bay of the first storey whose byte is under this has a balcony (half as many higher up; 0: none) */
+  balcony: number;
+  /** a window whose byte is under this is shut; behind 0 nothing, 1 louvred shutters, 2 a blind */
+  closed: number; shut: number;
+  /** a bay whose byte is under this has a window at all (256: every bay) */
+  open: number;
+  /** round heads: 0 none, 1 on the first storey, 2 on every storey */
+  arch: number;
+  /** the glazing: 0 two leaves under a transom, 1 a grid of panes, 2 a ribbon (uprights only), 3 one pane */
+  mull: number;
+  /** the ground floor: 0 by the bay's byte (door, shop, barred window), 1 display windows in every bay, 2 a portal
+   *  and barred windows, 3 roller doors and a high window, 4 a glazed hall */
+  ground: number;
+  /** the base: 0 as the style's, 1 rusticated through two storeys, 2 polished stone slabs, 3 none */
+  base: number;
+  /** the wall above it: 0 render, 1 stone cladding, 2 brick or concrete panels, 3 panels a storey high */
+  body: number;
+  /** the ground floor's height: this share of the wall's, at most `groundMax`; an upper storey's height */
+  groundK: number; groundMax: number; floorH: number;
+  /** the share of its rooms lit after dark */
+  lit: number;
+}
+const rule = (classic: boolean, pier: number, hwMax: number, y0: number, headGap: number, y1Max: number, dep: number, balcony: number, closed: number, shut: number, open: number, arch: number, mull: number,
+  ground: number, base: number, body: number, groundK: number, groundMax: number, floorH: number, lit: number): TypeRule =>
+  ({ classic, pier, hwMax, y0, headGap, y1Max, dep, balcony, closed, shut, open, arch, mull, ground, base, body, groundK, groundMax, floorH, lit });
+/** by FT (src/city/facadeTypes.ts); null: the type has no rule of its own here (a house, a glass block, a church) */
+export const TYPE_RULES: (TypeRule | null)[] = [
+  null,
+  /* office, stone grid */ rule(false, 0.5, 1.3, 0.9, 0.5, 2.7, 0.3, 0, 70, 2, 256, 0, 1, 4, 2, 1, 0.3, 5.0, 3.5, 0.24),
+  /* office, ribbon     */ rule(false, 0.09, 9, 0.95, 0.55, 2.6, 0.12, 0, 90, 2, 256, 0, 2, 4, 2, 3, 0.3, 4.6, 3.4, 0.28),
+  null,
+  /* civic              */ rule(true, 0.8, 0.8, 0.5, 0.45, 3.6, 0.45, 0, 0, 0, 256, 0, 1, 2, 2, 1, 0.32, 5.6, 4.2, 0.1),
+  /* bank               */ rule(true, 0.75, 0.85, 0.7, 0.5, 3.2, 0.4, 0, 0, 0, 256, 1, 0, 2, 1, 1, 0.32, 5.4, 4.0, 0.08),
+  /* institution        */ rule(true, 0.8, 0.7, 0.8, 0.5, 3.0, 0.3, 24, 0, 0, 256, 0, 0, 2, 0, 0, 0.32, 5.0, 3.8, 0.12),
+  /* school             */ rule(true, 0.55, 1.15, 1.0, 0.45, 3.0, 0.24, 0, 0, 0, 256, 0, 1, 2, 0, 0, 0.3, 4.6, 4.0, 0.04),
+  /* hospital           */ rule(true, 0.6, 1.0, 1.0, 0.45, 2.9, 0.24, 0, 80, 2, 256, 0, 1, 2, 0, 0, 0.3, 4.6, 3.8, 0.3),
+  /* store              */ rule(false, 0.5, 1.0, 1.0, 0.6, 2.3, 0.2, 0, 0, 0, 110, 0, 3, 1, 2, 1, 0.42, 7.5, 3.6, 0.14),
+  /* hotel              */ rule(true, 0.45, 0.6, 0.95, 0.5, 2.75, 0.22, 150, 36, 1, 256, 0, 0, 4, 0, 0, 0.3, 4.8, 3.3, 0.5),
+  /* works              */ rule(false, 0.6, 1.2, 1.7, 0.45, 2.6, 0.12, 0, 0, 0, 150, 0, 1, 3, 3, 2, 0.34, 4.6, 3.6, 0.05),
+  null,
+];
+/** the shop limit of a ground floor's share of shops in fifteenths (-1: not known) */
+export const shopLimit = (shops: number) => (shops < 0 ? 190 : 36 + Math.round((shops * 214) / 15));
+
+export function planFacade(bi: number, style: number, wallHeight: number, floating: boolean, type = 0, shops = -1): FacadePlan {
   const top = Math.max(0.5, wallHeight);
+  const R = style < 3 ? TYPE_RULES[type] : null;
   let groundH = 0;
-  if (!floating && style < 3) groundH = top >= 6.5 ? Math.min(4.6, Math.max(3.0, top * 0.3)) : top;
+  if (!floating && style < 3) groundH = top >= 6.5 ? Math.min(R ? R.groundMax : 4.6, Math.max(3.0, top * (R ? R.groundK : 0.3))) : top;
   const rest = top - groundH;
-  const floors = rest > 2.2 ? Math.max(1, Math.round(rest / 3.25)) : 0;
+  const floors = rest > 2.2 ? Math.max(1, Math.round(rest / (R ? R.floorH : 3.25))) : 0;
   if (floors === 0) groundH = top;
   const floorH = floors > 0 ? rest / floors : 0;
-  return { style, top, groundH, floors, floorH, seedRow: (bi * 37 + 11) & (TABLE - 1) };
+  return { style, top, groundH, floors, floorH, seedRow: (bi * 37 + 11) & (TABLE - 1), type: R ? type : 0, shopLim: style < 3 ? shopLimit(shops) : 190 };
 }
 
 export const wallSalt = (bi: number, ring: number, edge: number) => (bi * 7 + ring * 29 + edge * 17) & (TABLE - 1);
@@ -61,9 +119,32 @@ export interface Opening {
   /** table bytes of this bay and storey, for colours */
   c: [number, number, number, number];
   k: [number, number, number, number];
+  /** a shopfront that is no shop: 1 the glass of a hall or a display (no name over it, no stock on shelves), 2 the
+   *  way in through it, 3 a workshop's roller door */
+  sub?: number;
 }
 
 const NONE: Opening = { kind: 0, hw: 0, y0: 0, y1: 0, depth: 0, closed: false, awning: false, c: [0, 0, 0, 0], k: [0, 0, 0, 0] };
+
+/** a typed front's bay (TYPE_RULES): the shader's copy is TYPED_OPENING in src/render/look/typesGlsl.ts */
+function typedOpening(p: FacadePlan, R: TypeRule, bayW: number, s: number, k: [number, number, number, number], c: [number, number, number, number]): Opening {
+  if (s === 0) {
+    const H = p.groundH;
+    if (H < 2.6) return NONE;
+    const door: Opening = { kind: 4, hw: Math.min(1.3, bayW / 2 - 0.4), y0: 0.03, y1: Math.min(H - 0.5, 3.8), depth: 0.5, closed: false, awning: false, c, k };
+    const shop: Opening = { kind: 3, hw: bayW / 2 - 0.4, y0: 0.14, y1: H - 0.95, depth: 0.32, closed: c[0] < 56, awning: k[3] < 90, c, k };
+    const glass: Opening = { kind: 3, hw: bayW / 2 - 0.22, y0: 0.1, y1: H - 0.75, depth: 0.32, closed: false, awning: false, c, k, sub: 1 };
+    if (R.ground === 1) return k[2] < 30 ? { ...glass, y0: 0.03, sub: 2 } : glass;
+    if (R.ground === 2) return k[2] < 30 ? door : k[2] < p.shopLim && H >= 3.0 ? shop : { kind: 5, hw: 0.55, y0: 1.3, y1: Math.min(H - 0.6, 3.1), depth: 0.3, closed: false, awning: false, c, k };
+    if (R.ground === 3) return k[2] < 100 ? { kind: 3, hw: bayW / 2 - 0.25, y0: 0.03, y1: Math.min(H - 0.5, 3.6), depth: 0.2, closed: true, awning: false, c, k, sub: 3 }
+      : k[2] < 130 ? { ...door, hw: Math.min(1.05, bayW / 2 - 0.4), y1: Math.min(H - 0.55, 3.3), depth: 0.45 } : { kind: 5, hw: 0.7, y0: 1.9, y1: Math.min(H - 0.5, 2.7), depth: 0.15, closed: false, awning: false, c, k };
+    if (R.ground === 4) return k[2] < 30 ? { ...glass, hw: Math.min(1.25, bayW / 2 - 0.4), y0: 0.03, y1: Math.min(H - 0.6, 3.2), sub: 2 } : k[2] < p.shopLim && H >= 3.0 ? shop : glass;
+    return k[2] < 36 ? { ...door, hw: Math.min(1.05, bayW / 2 - 0.4), y1: Math.min(H - 0.55, 3.3), depth: 0.45 } : k[2] < p.shopLim && H >= 3.0 ? shop : { kind: 5, hw: 0.5, y0: 1.25, y1: Math.min(H - 0.6, 2.85), depth: 0.22, closed: false, awning: false, c, k };
+  }
+  if (k[0] >= R.open) return NONE;
+  const balcony = k[1] < (s === 1 ? R.balcony : R.balcony >> 1);
+  return { kind: balcony ? 2 : 1, hw: Math.min(bayW / 2 - R.pier, R.hwMax), y0: balcony ? 0.1 : R.y0, y1: Math.min(p.floorH - R.headGap, R.y1Max), depth: R.dep, closed: c[0] < R.closed, awning: false, c, k };
+}
 
 /**
  * What bay `bay` of storey `s` (0 = ground floor) holds. `salt` is the wall's own offset into the table.
@@ -77,11 +158,13 @@ export function openingAt(p: FacadePlan, bayW: number, bay: number, salt: number
   const ci = (((p.seedRow + 13 + s * 7) & (TABLE - 1)) * TABLE + col) * 4;
   const k: [number, number, number, number] = [T[ki], T[ki + 1], T[ki + 2], T[ki + 3]];
   const c: [number, number, number, number] = [T[ci], T[ci + 1], T[ci + 2], T[ci + 3]];
+  const R = TYPE_RULES[p.type];
+  if (R) return typedOpening(p, R, bayW, s, k, c);
   if (s === 0) {
     const H = p.groundH;
     if (H < 2.6) return NONE;
     if (k[2] < 36) return { kind: 4, hw: Math.min(1.05, bayW / 2 - 0.4), y0: 0.03, y1: Math.min(H - 0.55, 3.3), depth: 0.45, closed: false, awning: false, c, k };
-    if (k[2] < 190 && H >= 3.0) return { kind: 3, hw: bayW / 2 - 0.4, y0: 0.14, y1: H - 0.95, depth: 0.32, closed: c[0] < 56, awning: k[3] < 90, c, k };
+    if (k[2] < p.shopLim && H >= 3.0) return { kind: 3, hw: bayW / 2 - 0.4, y0: 0.14, y1: H - 0.95, depth: 0.32, closed: c[0] < 56, awning: k[3] < 90, c, k };
     return { kind: 5, hw: 0.5, y0: 1.25, y1: Math.min(H - 0.6, 2.85), depth: 0.22, closed: false, awning: false, c, k };
   }
   const H = p.floorH;

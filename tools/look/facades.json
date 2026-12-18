@@ -1,0 +1,40 @@
+{
+  "note": "CC0 material sets for the typed fronts (src/city/facadeTypes.ts): stone, brick and cladding. Same format as assets.json; fetched into corso-assets/facades-src (ASSETS=tools/look/facades.json TEXTURES_SRC=<dir> node tools/look/fetch-assets.mjs).",
+  "polyhaven": [
+    {
+      "id": "large_sandstone_blocks",
+      "res": "2k",
+      "use": "facade: ashlar of a bank's or a public building's base"
+    },
+    {
+      "id": "rectangular_facade_tiles",
+      "res": "2k",
+      "use": "facade: tile cladding of post-war offices"
+    },
+    {
+      "id": "church_bricks_02",
+      "res": "2k",
+      "use": "facade: old Lombard brick of churches and works",
+      "maps": [
+        "diff_png"
+      ]
+    },
+    {
+      "id": "concrete_panels",
+      "res": "2k",
+      "use": "facade: panels of offices and stores"
+    },
+    {
+      "id": "marble_01",
+      "res": "2k",
+      "use": "facade: polished stone of bases and halls"
+    }
+  ],
+  "ambientcg": [
+    {
+      "id": "Travertine009",
+      "res": "2K-JPG",
+      "use": "facade: travertine cladding of the 1930s public buildings and offices"
+    }
+  ]
+}

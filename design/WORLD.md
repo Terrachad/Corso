@@ -2168,8 +2168,9 @@ then make the kit the default again. **The first half is done; the kit is still 
   found by hue (or by material) and baked near white with the mask's blue, so the app colours each copy as before.
   Packed with gltfpack (meshopt): 1.58 MB and 0.73 MB of mesh, 3.4 MB of pictures.
 - **Left as they were:** the second kit's BikeMi post, furled parasol, vase, planter, pavement board, stop pole,
-  bench and drinking fountain, and all of the first kit (bins, bollards, kiosk, shelter, racks). No better source
-  was found for Milan's own pieces; they want modelling by hand. A second chair (a woven bistro chair) came apart
+  bench and drinking fountain, and all of the first kit (bins, bollards, kiosk, shelter, racks). Milan's own
+  pieces want modelling by hand. For the board, the planters and the vases Poly Haven has CC0 models (a standing
+  chalkboard, planter boxes, clay pots) that were listed and **not tried**; each wants checking that it is no scan. A second chair (a woven bistro chair) came apart
   in the build and was left out.
 
 ### In the page (`src/render/models/streetKit.ts`, `streetScene.ts`, `main.ts`)
@@ -2207,6 +2208,15 @@ still nearly bare** (one bicycle, one board): the rule for narrow pavements foun
    share it.
 4. **Milan's own pieces by hand:** the grey-green bin, bollards, the edicola, the vedovella, the shelter and the
    stop pole, the BikeMi post, a square bar parasol, a second chair.
-5. **Finish:** the two old Vespas' paint mask is patchy where their pictures carry highlights (pale blots from
-   3 m); the hire bicycle's frame takes the yellow only in part; the far copies were judged in Blender only.
-6. The audit (`__milano.audit`) does not read the third kit's copies (`sceneLod[i].all()` has them).
+5. **Finish, as the model sheet shows it:** the two old Vespas' paint mask is patchy over the body (pale blots from
+   3 m); the classic motorbike's tyres carry pale patches; the first bicycle keeps its source's green, orange and
+   blue parts and reads as a toy beside the others; the hire bicycle is another operator's e-bike, not a BikeMi, and
+   takes the yellow only in part. The far copies are specks in the 30 m tiles and were not judged from the follow
+   camera, where they are most of what is seen (it sits 19 m back, the full models reach 24 m).
+6. **The kits' material on these models:** it takes a baked metalness of 0.17 to 0.66 for paint on iron and lifts
+   it (tuned for the first kit). The third kit's engines, forks and chrome fall in that band; the model sheets are
+   Blender's and do not show it. One frame of the page from 3 m is owed before the look is claimed.
+7. **In motion, not seen:** the change of level at 24 m has no fade and no band of its own to stop it flickering;
+   the third kit's copies are not tested against what is in sight, as the culler's are.
+8. `public/textures/CREDITS.md` is in the shared store, outside git: its new section is there only.
+9. The audit (`__milano.audit`) does not read the third kit's copies (`sceneLod[i].all()` has them).

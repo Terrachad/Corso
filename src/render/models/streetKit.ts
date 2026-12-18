@@ -265,7 +265,10 @@ export class LodBatch implements KitSink {
         m.name = `${name}-${part}-${level}`;
         m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(Math.min(n, cap) * 3), 3);
         m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.instanceColor.setUsage(THREE.DynamicDrawUsage);
-        m.count = 0; m.visible = false; m.frustumCulled = false; m.castShadow = true; m.receiveShadow = true;
+        // (one copy stands in until the first sorting, so the mesh, the pictures and the program reach the card while the
+        // page is still loading and not at the first row the car drives up to)
+        m.setMatrixAt(0, new THREE.Matrix4().fromArray(l.mats, 0)); m.instanceColor.setXYZ(0, 0, l.tints[0], 0);
+        m.count = 1; m.frustumCulled = false; m.castShadow = true; m.receiveShadow = true;
         this.group.add(m);
         return m;
       };

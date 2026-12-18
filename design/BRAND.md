@@ -1,8 +1,20 @@
-# Corso: brand and interface
+# Corso: brand and interface (notes)
 
-The guidelines, written as checks: each passes or fails by what is on screen or in the code. The bar is the
-standard every project is held to (`F:\Porfolio-projects\design-language\STANDARD.md`): function first, then the
-design. Everything described is behind `?v=next`; the classic app keeps its own markup and stylesheet.
+**Status, 18 December 2026: notes only, none of it in the app.** The owner turned down every change to the
+interface he saw: the minimap ("horrible"), two phone layouts and their menus, three menu studies, and the title
+with its choice between driving and Autopilot ("it sucks"). His ruling: main's interface (as at 1b6c2e0) is the
+base on every screen, phones and desktop. The app now runs that interface, with two things kept from this work:
+
+- **the network's view, live, in a corner** (`src/ui/scope.ts`, `src/ui/glance.ts`): its seven rays, the cars it
+  sees, the route it holds, its steering and pedal; "The leading network" in Evolve. The owner: "The network anim
+  was nice". A tap opens main's network card.
+- **the loader's kerb line never stands its dot on an empty path** (`src/ui/kerb.ts`), which would stop the page
+  for a visitor who asks for reduced motion.
+
+Owner rules recorded on the way, still in force: no map in the interface, ever (§7); phones keep main's layout with
+the column of buttons down the right edge, the four boxed Left, Brake, Go, Right and the big speed figure; no
+title or choice screen before the drive. What follows is the redesign as it was written, kept as notes for any
+proposal put to him later; it is not a description of the app.
 
 ## 1. The concept
 

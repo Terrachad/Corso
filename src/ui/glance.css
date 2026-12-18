@@ -1,0 +1,50 @@
+/* The network's view, small (src/ui/glance.ts), on the interface's own tokens (./next.css). On a phone held upright
+   it stands under the OSM line, above the column of view buttons; wider, beside the column of Where to and the
+   network card, below the line of help that Drive puts at the top. */
+.v-next .c-glance {
+  position: fixed; z-index: 5; top: 116px; right: var(--c-edge); width: 148px; cursor: pointer;
+  color: var(--c-film); text-shadow: var(--c-subtitle); --c-order: 5;
+}
+.v-next .c-glance-head {
+  display: flex; align-items: baseline; gap: 8px; width: 100%; padding: 0; border: 0; background: none; cursor: inherit;
+  color: inherit; font: 500 var(--s-label)/1.3 var(--f-sans); text-shadow: inherit; text-align: left;
+}
+.v-next .c-glance-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.v-next .c-glance-more { margin-left: auto; font-weight: 400; color: var(--c-film-2); box-shadow: 0 var(--c-kerb) 0 var(--c-film-rule); }
+.v-next .c-glance-scope { margin-top: 4px; }
+.v-next .c-glance .c-scope-svg {
+  display: block; width: 100%; height: auto; overflow: visible;
+  filter: drop-shadow(0 0 1px rgba(var(--c-shade), 0.9)) drop-shadow(0 1px 4px rgba(var(--c-shade), 0.6));
+}
+.v-next .c-glance .sc-bed { stroke: var(--c-film); stroke-opacity: 0.22; stroke-width: 1; fill: none; }
+.v-next .c-glance .sc-arc { stroke: var(--c-film); stroke-opacity: 0.3; stroke-width: 1; fill: none; }
+.v-next .c-glance .sc-ray { stroke: var(--c-film); stroke-width: 1.5; stroke-linecap: round; }
+.v-next .c-glance .sc-hit { fill: var(--c-signal); }
+.v-next .c-glance .sc-car { fill: none; stroke: var(--c-film); stroke-width: 1.5; }
+.v-next .c-glance .sc-route { fill: none; stroke: var(--c-signal); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.v-next .c-glance .sc-steer { stroke: var(--c-signal); stroke-width: 3; stroke-linecap: round; }
+.v-next .c-glance .sc-mine { stroke: var(--c-film); stroke-width: 3; stroke-linecap: round; }
+.v-next .c-glance .sc-pedal-bed { fill: var(--c-film); fill-opacity: 0.18; }
+.v-next .c-glance .sc-pedal-zero { stroke: var(--c-film); stroke-opacity: 0.5; stroke-width: 1; }
+.v-next .c-glance .sc-pedal { fill: var(--c-signal); }
+.v-next .c-glance .sc-mine-pedal { fill: var(--c-film); }
+.v-next .c-glance .sc-car-dot { fill: var(--c-signal); stroke: rgba(var(--c-shade), 0.5); stroke-width: 1; }
+.v-next .c-glance-read { margin: 3px 0 0; font: 500 var(--s-label)/1.3 var(--f-sans); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.v-next .c-glance-read span { display: block; }
+.v-next .c-glance-mine { display: none; font-weight: 400; color: var(--c-film-2); }
+.v-next[data-mode='drive'] .c-glance-mine { display: block; }
+/* (the card it opens shows the whole network: the glance steps aside meanwhile) */
+.v-next.show-brain .c-glance,
+.v-next:has(.c-net.c-open) .c-glance { display: none; }
+/* it arrives with the rest of the interface, in the network card's place in the order */
+.v-next:not(.ready) .c-glance { opacity: 0; }
+.v-next.ready .c-glance { animation: c-arrive var(--t-arrive) var(--curve-arrive) both; animation-delay: calc(var(--t-wait) + var(--c-order) * var(--t-step)); }
+@media (prefers-reduced-motion: reduce) {
+  .v-next.ready .c-glance { animation: c-fade var(--t-fade) var(--curve-fade) both !important; animation-duration: var(--t-fade) !important; }
+}
+@media (min-width: 761px) {
+  .v-next .c-glance { top: calc(var(--c-edge) + 140px); right: calc(var(--c-edge) + 264px); width: 132px; }
+}
+@media (min-width: 1181px) {
+  .v-next .c-glance { width: 200px; }
+}

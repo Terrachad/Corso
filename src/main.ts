@@ -33,7 +33,7 @@ import { Brain, useInputs } from './sim/brain';
 import { RAY_ANGLES, RAY_LEN, Fate, SENSORS } from './sim/agent';
 import type { Route } from './sim/route';
 import { buildHud, fmtDistance } from './ui/hud';
-import { shell } from './ui/shell';
+import { glance } from './ui/glance';
 import { NetworkView } from './ui/networkView';
 import { streetLamps, Headlights } from './render/nightLights';
 import { StreetFurniture } from './render/streetFurniture';
@@ -196,7 +196,7 @@ const onWorker = (from: Worker, tag: string) => async (e: MessageEvent<WorkerMsg
   else if (m.type === 'part') mark(`worker${tag} part: ${m.name}`, `${m.ms} ms`);
   else if (m.type === 'error') { mark('worker failed', m.message); setLoad(`Could not load the map: ${m.message}`, 1); ui.loader.classList.add('failed'); }
   else if (m.type === 'detail') onDetail?.(m.mesh);
-  else if (m.type === 'map') { mark('map in'); gotMap(m.map); shell?.map(m.map, [HERO_START[0], HERO_START[1]], stage.phone); }
+  else if (m.type === 'map') { mark('map in'); gotMap(m.map); }
   else {
     if (from !== worker || !nextCity) from.terminate();
     if (m.share) { mark(`worker${tag} done`); shares.push(m.build); if (shares.length < 3) return; }
@@ -599,7 +599,7 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
     markStops();
   };
   world.on(onWorld);
-  shell?.attach({ world, rig, landmarks, chase: CHASE, setMode: (m) => setMode(m), caption: (t, s, w) => caption(t, s, w), toggleSound: () => toggleSound(), soundOn: () => !soundMuted });
+  glance?.attach(world);
 
   function markStops() {
     for (const [label, b] of stopButtons) b.setAttribute('aria-current', String(world.mode !== 'evolve' && world.destination?.label === label));
@@ -810,7 +810,7 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
       ui.speedSeg.querySelectorAll('button').forEach((b) => setPressed(b, b.dataset.speed === '1'));
     }
     markStops();
-    shell?.modeChanged(m);
+    glance?.modeChanged(m);
   }
   ui.modes.addEventListener('click', (e) => {
     const b = (e.target as HTMLElement).closest('button');
@@ -1199,7 +1199,7 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
       ui.evoClock.textContent = `${Math.floor(world.evoElapsed)} of ${Math.floor(world.evoTimeLimit)} s`;
       drawChart();
     }
-    shell?.update();
+    glance?.update();
     if (!ui.perf.hidden) ui.perf.textContent = `GPU ${stage.gpu.ms.toFixed(1)} ms · sim ${perf.simMs.toFixed(1)} ms · ${fps.toFixed(0)} fps · ${stage.pixelRatio.toFixed(2)}× · Q${stage.qualityLevel}`;
   }
 
@@ -1336,7 +1336,6 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
   const revealUi = () => setTimeout(() => {
     if (params.has('cam') || params.has('still')) ui.loader.style.display = 'none';
     ui.loader.classList.add('done');
-    shell?.reveal();
     document.body.classList.add('ready');
     { const lt = longTasks(0); mark('ready', `${programCount()}; long tasks ${lt.n}, over 200 ms ${lt.over200}, worst ${lt.worst} ms, sum ${lt.sum} ms`); }
     if (pilot.source === 'none') caption('No trained network found', 'Use Evolve to train one', true);
@@ -1524,7 +1523,6 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
       beacon.place(currentRoute.x[e], currentRoute.y[e]);
     }
 
-    shell?.frame(dt, pose);
     if (rig.drive && world.mode === 'drive') {
       const k = world.manual.car;
       rig.updateDrive(dt, pose.x, pose.z, pose.h, k.vx, k.vy, k.reversing, k.ax, world.manual.hit + world.manual.jolt);

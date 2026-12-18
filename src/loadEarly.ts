@@ -7,11 +7,8 @@ import type { BuildShare, WorkerMsg } from './city/build.worker';
 import { NEXT } from './flags';
 import { CULL } from './render/cullFlags';
 import { mark } from './loadMarks';
-import { paintLoader } from './ui/loader';
 
 const params = new URLSearchParams(location.search);
-// (?v=next: the loader is on screen from this script on, while the app's own code still loads: src/ui/loader.ts)
-if (NEXT) paintLoader();
 
 /** A build worker whose messages wait for the app: `take` hands them over, those said so far first. */
 export interface BuildCrewMember { worker: Worker; only?: BuildShare; take(f: (e: MessageEvent<WorkerMsg>) => void): void }

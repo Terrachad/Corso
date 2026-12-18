@@ -6,9 +6,9 @@
 Central Milan rebuilt in the browser from OpenStreetMap, with a car driven through it by a small neural network
 trained by neuro-evolution.
 
-![The title over the live city: the word Corso across the street on Bastioni di Porta Volta in the low afternoon sun, the car beside it, and the three choices Autopilot, Drive and Evolve](.github/readme/opening.jpg)
+![The first frame after the loader: the car on Bastioni di Porta Volta in the low afternoon sun, with its speed, street, destination and the live network on screen](.github/readme/opening.jpg)
 
-*The title, over the live city on Bastioni di Porta Volta. Enter rides along; W takes the wheel.*
+*The first frame after the loader, on Bastioni di Porta Volta.*
 
 Corso builds about 3.9 × 4 km of the city, from the Darsena to Stazione Centrale, out of OpenStreetMap data: 12,461
 buildings, 5,483 streets with their widths, one-way rules and turn bans, the tram lines, and the traffic lights,
@@ -21,9 +21,8 @@ route ahead, the next stop line and a radar for the cars around it. It is not a 
 straight roads and sometimes stalls, and when it crashes or runs a red light the app says so and counts it.
 
 Autopilot sends it to any of 18 places, or to any street you click. Evolve breeds a population of 100 networks in
-your browser, from random weights or from the trained one, and lets you hand the wheel to the best of them. Enter
-passes the wheel between you and the network wherever the car is; while you drive, the network rides along and its
-view shows what it would do. There is no server: the city, the
+your browser, from random weights or from the trained one, and lets you hand the wheel to the best of them. Drive
+gives you the wheel while the network rides along and shows what it would do. There is no server: the city, the
 traffic and the network run on the visitor's machine.
 
 <img src=".github/readme/drive.gif" width="100%" alt="Seven seconds of Autopilot on Corso Magenta: the car speeds up along the tram tracks under the overhead wires, the orange planned line ahead of it">
@@ -106,15 +105,15 @@ stop at red lights. On a desktop the app runs 130 cars within 540 m of the netwo
 The network is fully connected, with 27 inputs, 24 hidden units and 2 outputs, all tanh: 722 weights. It reads seven
 distance rays, the same rays again for cars only, its speed, the route ahead, its lane offset, the next stop line
 and the braking it would need, radar readings of the cars ahead and in its path, the next bend and a crossing
-hazard; the whole network, below, names all 27. It outputs steering and throttle, which brakes when negative.
+hazard; the network card below names all 27. It outputs steering and throttle, which brakes when negative.
 
 The network in the app was evolved with the first 19 of those inputs (530 weights). It is widened as it loads: the
 new inputs start with zero weights, so it drives exactly as it was trained, and evolution can carry on from it
 (`widen` in `src/sim/brain.ts`).
 
-![The whole network opened beside the drive on Bastioni di Porta Volta: 27 named inputs, the hidden layer, and the steering and throttle outputs](.github/readme/network.jpg)
+![The network card open during a left turn on Piazzale Cadorna: 27 named inputs, the hidden layer, and the steer bar pushed left](.github/readme/network.jpg)
 
-*The whole network, opened on Bastioni di Porta Volta.*
+*The network card open during a left turn on Piazzale Cadorna.*
 
 ### Evolution and validation
 

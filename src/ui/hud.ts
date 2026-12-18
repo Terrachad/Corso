@@ -1,18 +1,13 @@
 // Markup for the interface. app (main.ts) owns behaviour; this file only builds DOM and returns refs.
 import { NEXT } from '../flags';
-import { nextMarkup } from './hudNext';
-import { paintLoader } from './loader';
-import { createShell } from './shell';
+import { nextMarkup, wireNext } from './hudNext';
+import { createGlance } from './glance';
 
 export function buildHud(root: HTMLElement) {
-  if (NEXT) {
-    // (the loader was painted by the page's first script, src/loadEarly.ts; it is kept as it stands)
-    paintLoader(root);
-    root.insertAdjacentHTML('beforeend', nextMarkup());
-  } else root.innerHTML = classicMarkup();
+  root.innerHTML = NEXT ? nextMarkup() : classicMarkup();
   const refs: Record<string, HTMLElement> = {};
   root.querySelectorAll<HTMLElement>('[data-ref]').forEach((n) => { refs[n.dataset.ref!] = n; });
-  if (NEXT) createShell(refs);
+  if (NEXT) { wireNext(refs); createGlance(root, refs); }
   return refs;
 }
 

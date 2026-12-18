@@ -1,8 +1,0 @@
-[
- { "name": "the drive as it was, upright", "waitS": 3, "expr": "__milano.world.mode", "file": "review/brand2/current/390x844-autopilot.jpg" },
- { "name": "its network toggle", "expr": "([...document.querySelectorAll('.c-views button')].find(b => /Network/.test(b.textContent))?.click(), new Promise(r => setTimeout(() => r(document.body.classList.contains('show-brain')), 900)))", "file": "review/brand2/current/390x844-network.jpg" },
- { "name": "drive as it was, upright", "expr": "([...document.querySelectorAll('.c-views button')].find(b => /Network/.test(b.textContent))?.click(), document.querySelector('[data-mode=drive]').click(), new Promise(r => setTimeout(() => r(__milano.world.mode), 2500)))", "file": "review/brand2/current/390x844-drive.jpg" },
- { "name": "small", "size": "360x780", "expr": "(document.querySelector('[data-mode=autopilot]').click(), new Promise(r => setTimeout(() => r(__milano.world.mode), 2500)))", "file": "review/brand2/current/360x780-autopilot.jpg" },
- { "name": "turned", "size": "844x390", "waitS": 1, "expr": "__milano.world.mode", "file": "review/brand2/current/844x390-autopilot.jpg" },
- { "name": "drive, turned", "expr": "(document.querySelector('[data-mode=drive]').click(), new Promise(r => setTimeout(() => r(__milano.world.mode), 2500)))", "file": "review/brand2/current/844x390-drive.jpg" }
-]

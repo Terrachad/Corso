@@ -95,7 +95,7 @@ export function streetScene(st: Streets, raster: Raster, kit: Kit2Batches, data:
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1), sc = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
   const SOFT = new Set([2, 4]);
   /** a part of `r` m set at (x, z), its length toward (dx, dz); `paved`: not on a lawn. False where it may not stand. */
-  const put = (batch: keyof Kit2Batches, part: string, x: number, z: number, dx: number, dz: number, r: number, tint?: number, paved = true, scale = 1) => {
+  const put = (batch: 'motor' | 'bikes' | 'cafe' | 'street', part: string, x: number, z: number, dx: number, dz: number, r: number, tint?: number, paved = true, scale = 1) => {
     if (!offRoad(raster, x, z, r) || walls.inside(x, z) || walls.dist(x, z, r + 0.2) < Math.min(r, 0.3) || clash(x, z, r) || (paved ? SOFT.has(o.surfAt(x, z)) : o.surfAt(x, z) === 4)) { stats.refused++; return false; }
     claim(x, z, r);
     kit[batch].add(part, m4.compose(p.set(x, KIT_Y, z), q.setFromAxisAngle(up, Math.atan2(-dz, dx)), scale === 1 ? one : sc.set(scale, scale, scale)), tint);
@@ -108,6 +108,9 @@ export function streetScene(st: Streets, raster: Raster, kit: Kit2Batches, data:
   const SCOOTERS = [0xe6e2d8, 0xe6e2d8, 0x1d1f22, 0x1d1f22, 0x8f1d1d, 0x8fb7c9, 0x9bbfa8, 0xd9b53a, 0x6f7479, 0x1f2f55, 0xc9c4b8], MOTOS = [0x17181a, 0x17181a, 0x8f1d1d, 0x6f7479, 0x1f3a6b, 0xd3651f, 0xdad7cf], BIKES = [0x1c1d1f, 0x1c1d1f, 0x25324d, 0x6b2227, 0xdcd6c4, 0x2f4d3a, 0x8fb7c9, 0x8a8d90];
   const BIKEMI = kitTint(0xf2c200), BIKEMI_RED = kitTint(0xc0281f), PRODUCE = [0xe07a1f, 0xc62f24, 0x7fa832, 0xe0b82a, 0xb8322c];
 
+  // (the third kit's models of each: more of today's scooters than of the old Vespas, as on the street)
+  const SCOOTER = ['scooter_d', 'scooter_d', 'scooter_c', 'scooter_c', 'scooter_d', 'scooter_a', 'scooter_b'], MOTO = ['moto_a', 'moto_b', 'moto_a', 'moto_c', 'moto_e', 'moto_b'], BICYCLE = ['bicycle_a', 'bicycle_b', 'bicycle_c', 'bicycle_b'];
+  const of = (list: string[], h: number) => list[Math.floor(h * list.length) % list.length];
   const scooterRow = (f: Front, at: number, n: number, seed: number, back = 1.15) => {
     // (set at an angle to the kerb, all one way, tails to the road)
     const lean = (rnd(seed, 3) < 0.5 ? 1 : -1) * (0.3 + 0.35 * rnd(seed, 4));
@@ -117,7 +120,7 @@ export function streetScene(st: Streets, raster: Raster, kit: Kit2Batches, data:
       const [dx, dz] = turn(f.nx, f.nz, lean + (rnd(seed, 60 + k) - 0.5) * 0.16);
       const x = f.kx + f.ux * along + f.nx * (back + (rnd(seed, 80 + k) - 0.5) * 0.12), z = f.kz + f.uz * along + f.nz * (back + (rnd(seed, 80 + k) - 0.5) * 0.12);
       // (a disc of 0.4 m a machine: they stand closer than their length)
-      if (put('motor', moto ? 'moto' : 'scooter', x, z, dx, dz, 0.4, pick(moto ? MOTOS : SCOOTERS, rnd(seed, 100 + k)))) moto ? stats.motos++ : stats.scooters++;
+      if (put('motor', of(moto ? MOTO : SCOOTER, rnd(seed, 120 + k)), x, z, dx, dz, 0.4, pick(moto ? MOTOS : SCOOTERS, rnd(seed, 100 + k)))) moto ? stats.motos++ : stats.scooters++;
     }
   };
   const bikeRow = (f: Front, at: number, n: number, seed: number, back = 1.05, tintOf?: (k: number) => number) => {
@@ -125,7 +128,7 @@ export function streetScene(st: Streets, raster: Raster, kit: Kit2Batches, data:
       if (!tintOf && rnd(seed, 20 + k) < 0.2) continue;
       const along = at + (k - (n - 1) / 2) * 0.66, s = k % 2 ? 1 : -1;
       const [dx, dz] = turn(f.nx * s, f.nz * s, (rnd(seed, 60 + k) - 0.5) * 0.3);
-      if (put('bikes', 'bicycle', f.kx + f.ux * along + f.nx * back, f.kz + f.uz * along + f.nz * back, dx, dz, 0.32, tintOf ? tintOf(k) : pick(BIKES, rnd(seed, 100 + k)))) stats.bicycles++;
+      if (put('bikes', of(BICYCLE, rnd(seed, 120 + k)), f.kx + f.ux * along + f.nx * back, f.kz + f.uz * along + f.nz * back, dx, dz, 0.32, tintOf ? tintOf(k) : pick(BIKES, rnd(seed, 100 + k)))) stats.bicycles++;
     }
   };
 
@@ -139,7 +142,7 @@ export function streetScene(st: Streets, raster: Raster, kit: Kit2Batches, data:
       const along = (k - (n - 1) / 2) * 0.8, x = f.kx + f.ux * along + f.nx * 0.55, z = f.kz + f.uz * along + f.nz * 0.55;
       if (!put('bikes', 'dock', x, z, f.ux, f.uz, 0.3, BIKEMI)) continue;
       stats.docks++;
-      if (rnd(i, 30 + k) < 0.66 && put('bikes', 'bicycle', x + f.nx * 0.95, z + f.nz * 0.95, -f.nx, -f.nz, 0.32, rnd(i, 50 + k) < 0.12 ? BIKEMI_RED : BIKEMI)) stats.bicycles++;
+      if (rnd(i, 30 + k) < 0.66 && put('bikes', 'bikemi', x + f.nx * 0.95, z + f.nz * 0.95, -f.nx, -f.nz, 0.32, rnd(i, 50 + k) < 0.12 ? BIKEMI_RED : BIKEMI)) stats.bicycles++;
     }
   }
   for (let i = 0; i + 2 < D.bikeStands.length; i += 3) {
@@ -156,7 +159,7 @@ export function streetScene(st: Streets, raster: Raster, kit: Kit2Batches, data:
     const f = frontAt(D.food[i] / 10, D.food[i + 1] / 10, 26);
     if (!f || !f.wall || f.depth < 2.0) continue;
     const shade = f.depth >= 3.8 && rnd(i, 2) < 0.7, wd = shade ? 1.5 : f.depth < 2.6 ? 0.55 : 0.75;
-    const cloth = pick(CLOTH, rnd(i, 3)), seat = pick(SEATS, rnd(i, 4));
+    const cloth = pick(CLOTH, rnd(i, 3)), seat = pick(SEATS, rnd(i, 4)), chair = 'chair_a', table = rnd(i, 32) < 0.5 ? 'table_a' : 'table_b';
     const rows = f.depth >= 5.6 ? 2 : 1, n = f.depth >= 4 ? 3 + Math.floor(rnd(i, 5) * 2) : 2 + Math.floor(rnd(i, 5) * 2);
     let sets = 0;
     for (let r = 0; r < rows; r++) for (let k = 0; k < n; k++) {
@@ -164,15 +167,15 @@ export function streetScene(st: Streets, raster: Raster, kit: Kit2Batches, data:
       // (walking room along the kerb)
       if (back - 0.5 < (f.depth < 2.6 ? 0.9 : 1.1)) continue;
       const x = f.kx + f.ux * along + f.nx * back, z = f.kz + f.uz * along + f.nz * back;
-      if (!put('cafe', 'table', x, z, f.ux, f.uz, 0.34)) continue;
+      if (!put('cafe', table, x, z, f.ux, f.uz, 0.34)) continue;
       sets++; stats.tables++;
       for (const s of [1, -1]) {
         const a = (rnd(i, 200 + k * 2 + r * 20 + s) - 0.5) * 0.5, [dx, dz] = turn(-f.ux * s, -f.uz * s, a);
-        if (put('cafe', 'chair', x + f.ux * s * 0.56, z + f.uz * s * 0.56, dx, dz, 0.2, seat)) stats.chairs++;
+        if (put('cafe', chair, x + f.ux * s * 0.62, z + f.uz * s * 0.62, dx, dz, 0.2, seat)) stats.chairs++;
       }
       // (the parasol's foot on the kerb's side of the table, its cloth over the table and clear of the wall)
       if (shade && put('cafe', rnd(i, 400 + k) < 0.85 ? 'parasol' : 'parasol_shut', x - f.nx * 0.66, z - f.nz * 0.66, f.ux, f.uz, 0.26, cloth)) stats.parasols++;
-      else if (rnd(i, 300 + k + r * 9) < 0.35 && put('cafe', 'chair', x - f.nx * 0.56, z - f.nz * 0.56, f.nx, f.nz, 0.2, seat)) stats.chairs++;
+      else if (rnd(i, 300 + k + r * 9) < 0.35 && put('cafe', chair, x - f.nx * 0.62, z - f.nz * 0.62, f.nx, f.nz, 0.2, seat)) stats.chairs++;
     }
     if (!sets) continue;
     stats.terraces++;
@@ -191,9 +194,9 @@ export function streetScene(st: Streets, raster: Raster, kit: Kit2Batches, data:
     const f = frontAt(D.shops[i] / 10, D.shops[i + 1] / 10, 26);
     if (!f || !f.wall || f.depth < 2.2) continue;
     const at = (along: number, wd: number): [number, number] => [f.kx + f.ux * along + f.nx * (f.depth - wd), f.kz + f.uz * along + f.nz * (f.depth - wd)];
-    if (trade === 1) { const [x, z] = at(1.3, 0.5); if (put('street', 'crates', x, z, f.ux, f.uz, 0.75, pick(PRODUCE, h))) stats.crates++; const [x2, z2] = at(-1.6, 0.5); if (h < 0.5 && put('street', 'crates', x2, z2, -f.ux, -f.uz, 0.75, pick(PRODUCE, rnd(i, 12)))) stats.crates++; }
+    if (trade === 1) { const [x, z] = at(1.3, 0.5); if (put('street', 'crate_fruit', x, z, f.ux, f.uz, 0.4, pick(PRODUCE, h))) stats.crates++; if (put('street', 'crate', x + f.ux * 0.62, z + f.uz * 0.62, f.ux, f.uz, 0.4)) stats.crates++; const [x2, z2] = at(-1.6, 0.5); if (h < 0.5 && put('street', 'crate_fruit', x2, z2, -f.ux, -f.uz, 0.4, pick(PRODUCE, rnd(i, 12)))) stats.crates++; }
     else if (trade === 2) { for (let k = 0; k < 4; k++) { const [x, z] = at((k - 1.5) * 0.85 + (k > 1 ? 1.2 : -1.2), 0.5); if (put('street', 'vase', x, z, f.ux, f.uz, 0.34, undefined, true, 0.7 + 0.3 * rnd(i, 13 + k))) stats.vases++; } }
-    else if (trade === 6) { for (let k = 0; k < 3; k++) { const [x, z] = at(1.2 + k * 0.5, 0.55 + k * 0.12); if (put('bikes', 'bicycle', x, z, f.ux, f.uz, 0.3, pick(BIKES, rnd(i, 14 + k)))) stats.bicycles++; } }
+    else if (trade === 6) { for (let k = 0; k < 3; k++) { const [x, z] = at(1.2 + k * 0.5, 0.55 + k * 0.12); if (put('bikes', of(BICYCLE, rnd(i, 34 + k)), x, z, f.ux, f.uz, 0.3, pick(BIKES, rnd(i, 14 + k)))) stats.bicycles++; } }
     else if (trade === 7) { if (f.depth >= 3) scooterRow(f, 0, 4, 11000 + i, f.depth - 1.2); }
     else if (h < 0.18) { const [x, z] = at(1.4, 0.6); if (put('street', 'aframe', x, z, f.ux, f.uz, 0.4)) stats.boards++; }
     else for (const s of [1, -1]) { const [x, z] = at(s * 1.1, 0.5); if (put('street', 'vase', x, z, f.ux, f.uz, 0.34, undefined, true, 0.85)) stats.vases++; }
@@ -218,28 +221,32 @@ export function streetScene(st: Streets, raster: Raster, kit: Kit2Batches, data:
     const f = frontAt(B[i] / 10, B[i + 1] / 10, 12);
     if (f) pole(f.kx + f.ux * 3.2 + f.nx * 0.5, f.kz + f.uz * 3.2 + f.nz * 0.5);
   }
-  // ---- from the streets alone: every 22 m or so of a street's side, a row of scooters on a wide pavement, a chained
-  // bicycle or two on a middling one, a bicycle or a scooter stood along the wall of a narrow one
+  // ---- from the streets alone: every 15 m or so of a street's side. On a wide pavement a row of scooters and
+  // motorbikes set at an angle, tails to the road; on a middling one two or three stood in line along the kerb, or
+  // bicycles chained there; on a narrow one (the old centre's are under 1.5 m) a bicycle leant on the wall
   for (let s = 0; s < st.segA.length; s++) {
     const road = st.segRoad[s];
     if (st.roadTunnel[road] || st.roadDeck?.[road]) continue;
     const a = st.segA[s], b = st.segB[s], ax = st.x[a], az = st.y[a], dx = st.x[b] - ax, dz = st.y[b] - az, len = Math.hypot(dx, dz);
-    // (a bend is drawn in short lengths: one of 12 m and more has its slot, a long one a slot every 22 m)
-    if (len < 12) continue;
-    for (const side of [1, -1]) for (let m = 0, slots = Math.max(1, Math.floor(len / 22)); m < slots; m++) {
+    // (a bend is drawn in short lengths: one of 10 m and more has its slot, a long one a slot every 15 m)
+    if (len < 10) continue;
+    for (const side of [1, -1]) for (let m = 0, slots = Math.max(1, Math.floor(len / 15)); m < slots; m++) {
       const id = s * 16 + m * 2 + (side > 0 ? 1 : 0), h = rnd(id, 5);
-      if (h > 0.8) continue;
+      if (h > 0.86) continue;
       const t = (len * (m + 0.25 + 0.5 * rnd(id, 9))) / slots, cx = ax + (dx / len) * t, cz = az + (dz / len) * t;
       const f = frontAt(cx + (-dz / len) * side * 0.5, cz + (dx / len) * side * 0.5, 2);
       if (!f) continue;
-      if (h < 0.42 && f.depth >= 3.4) scooterRow(f, 0, 3 + Math.floor(rnd(id, 13) * 6), 13000 + id);
-      else if (f.depth >= 2.4) for (let k = 0, n = 1 + Math.floor(rnd(id, 15) * 3); k < n; k++) {
-        const u = rnd(id, 17) < 0.5 ? 1 : -1;
-        if (put('bikes', 'bicycle', f.kx + f.ux * k * 1.9 + f.nx * 0.42, f.kz + f.uz * k * 1.9 + f.nz * 0.42, f.ux * u, f.uz * u, 0.3, pick(BIKES, rnd(id, 19 + k)))) stats.bicycles++;
-      } else if (f.wall && f.depth >= 1.5 && h < 0.55) {
-        const u = rnd(id, 17) < 0.5 ? 1 : -1, x = f.kx + f.nx * (f.depth - 0.42), z = f.kz + f.nz * (f.depth - 0.42);
-        if (rnd(id, 21) < 0.6) { if (put('bikes', 'bicycle', x, z, f.ux * u, f.uz * u, 0.3, pick(BIKES, rnd(id, 23)))) stats.bicycles++; }
-        else if (put('motor', 'scooter', x - f.nx * 0.1, z - f.nz * 0.1, f.ux * u, f.uz * u, 0.4, pick(SCOOTERS, rnd(id, 25)))) stats.scooters++;
+      const u = rnd(id, 17) < 0.5 ? 1 : -1;
+      if (h < 0.5 && f.depth >= 3.4) scooterRow(f, 0, 4 + Math.floor(rnd(id, 13) * 8), 13000 + id);
+      else if (h < 0.4 && f.depth >= 2.3) for (let k = 0, n = 2 + Math.floor(rnd(id, 15) * 3); k < n; k++) {
+        const moto = rnd(id, 40 + k) < 0.25;
+        if (put('motor', of(moto ? MOTO : SCOOTER, rnd(id, 50 + k)), f.kx + f.ux * k * 2.05 * u + f.nx * 0.5, f.kz + f.uz * k * 2.05 * u + f.nz * 0.5, f.ux * u, f.uz * u, 0.4, pick(moto ? MOTOS : SCOOTERS, rnd(id, 60 + k)))) moto ? stats.motos++ : stats.scooters++;
+      } else if (f.depth >= 2.3) for (let k = 0, n = 1 + Math.floor(rnd(id, 15) * 3); k < n; k++) {
+        if (put('bikes', of(BICYCLE, rnd(id, 29 + k)), f.kx + f.ux * k * 1.9 + f.nx * 0.42, f.kz + f.uz * k * 1.9 + f.nz * 0.42, f.ux * u, f.uz * u, 0.3, pick(BIKES, rnd(id, 19 + k)))) stats.bicycles++;
+      } else if (f.wall && f.depth >= 0.95 && h < 0.6) {
+        const wd = f.depth >= 1.5 ? 0.42 : 0.36, x = f.kx + f.nx * (f.depth - wd), z = f.kz + f.nz * (f.depth - wd);
+        if (f.depth < 1.5 || rnd(id, 21) < 0.6) { if (put('bikes', of(BICYCLE, rnd(id, 27)), x, z, f.ux * u, f.uz * u, 0.3, pick(BIKES, rnd(id, 23)))) stats.bicycles++; }
+        else if (put('motor', of(SCOOTER, rnd(id, 27)), x - f.nx * 0.1, z - f.nz * 0.1, f.ux * u, f.uz * u, 0.4, pick(SCOOTERS, rnd(id, 25)))) stats.scooters++;
       }
     }
   }

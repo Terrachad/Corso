@@ -3430,7 +3430,14 @@ console.log({
   landmarks: landmarks.map((l) => l[0] + ' ' + (l[1] / 10).toFixed(0) + ',' + (l[2] / 10).toFixed(0)).join(' | '),
 });
 
+// ---------- what each building of this map is used for (tools/world/build-uses.ts; USES=0: not now), then ----------
 // ---------- the roofs of this map, worked out once and kept beside it (tools/world/bake-roofs.ts; ROOFS=0: not now) ----------
+// (the uses first: a roof follows what its house is, and the uses' key is this map's outlines)
+if (process.env.USES !== '0') {
+  const { spawnSync } = await import('node:child_process');
+  const used = spawnSync(process.execPath, ['node_modules/tsx/dist/cli.mjs', 'tools/world/build-uses.ts'], { stdio: 'inherit', env: { ...process.env, MAP_FILE: OUT } });
+  if (used.status !== 0) { console.error('the uses were not written: every front is a house until `npm run uses` succeeds'); process.exitCode = 1; }
+}
 if (process.env.ROOFS !== '0') {
   const { spawnSync } = await import('node:child_process');
   const baked = spawnSync(process.execPath, ['node_modules/tsx/dist/cli.mjs', 'tools/world/bake-roofs.ts'], { stdio: 'inherit', env: { ...process.env, MAP_FILE: OUT } });

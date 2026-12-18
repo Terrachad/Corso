@@ -8,16 +8,19 @@ import { Fate } from './agent';
 import { overlapDepth, outlineLength, outlineWidth } from './outline';
 import { PARKED_IDS } from './parking';
 import { Car, PRESETS, type CarInput, type CarSpec } from './carPhysics';
-import { DriveGround } from './driveGround';
+import { DriveGround, type DeckGround } from './driveGround';
+import { LEVEL, LOW_DECK } from './decks';
 import type { PolySet } from './surface';
 
 /** the fixed step (s) */
 export const DRIVE_STEP = 1 / 240;
-/** a wall query: the distance from (x, y) to the nearest wall (negative inside a building) and the way out of it */
-export type Walls = (x: number, y: number, out: { d: number; nx: number; ny: number }) => void;
+/** a wall query: the distance from (x, y) to the nearest wall (negative inside a building) and the way out of it, for
+ *  a car standing on a road `z` m up (a deck's: what stands under it is not in its way) */
+export type Walls = (x: number, y: number, out: { d: number; nx: number; ny: number }, z?: number) => void;
 /** the houses' walls near a point: each wall segment (ax, ay)-(bx, by) within about r of (x, y), once, with its unit
- *  normal out of its house (src/city/placement.ts Footprints.segmentsNear) */
-export type WallSegments = (x: number, y: number, r: number, fn: (ax: number, ay: number, bx: number, by: number, nx: number, ny: number) => void) => void;
+ *  normal out of its house (src/city/placement.ts Footprints.segmentsNear), and a deck's railings, fascia and banks
+ *  (src/city/decks.ts DeckSolids), standing at the height of a car on a road `z` m up */
+export type WallSegments = (x: number, y: number, r: number, fn: (ax: number, ay: number, bx: number, by: number, nx: number, ny: number) => void, z?: number) => void;
 /** the posts near a point (lamp posts, poles, tree trunks, bollards): each a circle (x, y, radius) standing from height
  *  `pz` for `ph` metres; `mass` (kg) for one the car knocks over (a bin, a bollard, a sign), 0 for one it stops on;
  *  `id` its number. src/sim/drivePosts.ts */
@@ -114,9 +117,11 @@ export class HandDrive {
   private tmp = { d: 0, nx: 0, ny: 0 };
   private v3 = { x: 0, y: 0, z: 0 };
 
-  /** The ground from the map's street asphalt (the road raster keeps real kerbs only), and the walls' query. */
-  useGround(asphalt: PolySet, road: Road, walls: Walls | null, segs: WallSegments | null = null, posts: Posts | null = null) {
+  /** The ground from the map's street asphalt (the road raster keeps real kerbs only) and its decks (null: the road's
+   *  height along the route, as before), and the walls' query. */
+  useGround(asphalt: PolySet, road: Road, walls: Walls | null, segs: WallSegments | null = null, posts: Posts | null = null, decks: DeckGround | null = null) {
     this.ground ??= new DriveGround(asphalt, (x, y) => road.isRoad(x, y) && !road.isUnder(x, y));
+    this.ground.decks = decks;
     this.walls = walls; this.segs = segs; this.posts = posts;
     this.gone.clear();
   }
@@ -127,6 +132,8 @@ export class HandDrive {
   /** Takes the agent's car as it is (entering Drive, a new start), standing on its road. */
   take(a: Driven, clock: number) {
     const c = a.car, z = this.baseZ(a);
+    // (the road it stands on: its route's height there, a deck's where the network's car was up on one)
+    if (this.ground) this.ground.level = z;
     const h = c.h, ox = c.x, oy = c.y;
     // (the agent's car stands at the drawn car's origin: the centre of mass is cgx along and cgz up from it)
     this.car.place(ox + Math.cos(h) * this.car.cgx, oy + Math.sin(h) * this.car.cgx, h, z, Math.max(-5, Math.min(40, c.v)));
@@ -190,13 +197,26 @@ export class HandDrive {
   private seat(a: Driven) {
     const g = this.ground;
     if (!g) return;
-    g.base = this.baseZ(a); g.flat = !!a.under || (a.lvl ?? 0) >= 3;
+    this.road(a, g);
     const out = this.gh, k = this.car, fx = Math.cos(k.heading), fy = Math.sin(k.heading);
     k.seat((x, y, r, w) => { g.wheel(x, y, fx, fy, r, w, out); return out.h; });
   }
 
   /** the road's height under the agent (a deck, a ramp) */
   private baseZ(a: Driven) { const r = a.route; return r && a.progress !== undefined ? r.zAt(Math.max(0, Math.min(r.length, a.progress))) : 0; }
+  /** The ground's road under the car: with the decks known, the street's (a tunnel's along the route) and a deck's
+   *  wherever the car is on one, its route's or not; without, the route's height and no kerbs on a deck, as before. */
+  private road(a: Driven, g: DriveGround) {
+    if (g.decks) { g.base = a.under ? this.baseZ(a) : 0; g.flat = !!a.under; return; }
+    g.base = this.baseZ(a); g.flat = !!a.under || (a.lvl ?? 0) >= 3;
+  }
+  /** the level the car you drive meets others on (src/sim/decks.ts LEVEL): with the decks known, by where it is */
+  private levelOf(a: Driven) {
+    const g = this.ground;
+    if (!g?.decks || a.under) return a.lvl ?? (a.under ? 1 : 0);
+    const h = g.deckAt(this.car.px, this.car.py);
+    return h < 0 ? LEVEL.street : h >= LOW_DECK ? LEVEL.deck : LEVEL.ramp;
+  }
 
   /** Drives `dt` seconds (with the frame) in fixed steps, and writes the car back into the agent's. */
   drive(dt: number, a: Driven, road: Road, others: Others) {
@@ -213,7 +233,7 @@ export class HandDrive {
       return;
     }
     const g = this.ground;
-    if (g) { g.base = this.baseZ(a); g.flat = !!a.under || (a.lvl ?? 0) >= 3; }
+    if (g) this.road(a, g);
     this.hit = 0; this.jolt = 0;
     this.clearEvents();
     this.acc += Math.min(dt, 0.25);
@@ -224,6 +244,8 @@ export class HandDrive {
       this.stepHook?.(this.steps * DRIVE_STEP);
       this.steps++;
       const x0 = this.car.px, y0 = this.car.py;
+      // (the road it stands on now: the deck's top where it is up on one)
+      if (g?.decks) g.level = g.roadAt(x0, y0);
       this.car.step(DRIVE_STEP, this.input, ground);
       this.jolt = Math.max(this.jolt, Math.max(0, Math.abs(this.car.az) - 2.5) * 0.1);
       this.kerbs();
@@ -310,16 +332,20 @@ export class HandDrive {
     const ox = k.px + fx * (bodyX - k.cgx), oy = k.py + fy * (bodyX - k.cgx), cz = k.pz;
     const C = this.corners(ox, oy, fx, fy, hl, hw, 0);
     this.nc = 0;
-    // ---- the houses: each wall segment near as a solid's face (one-sided: the house behind it), corners included
-    if (this.segs) this.segs(ox, oy, hl + 0.8, (ax, ay, bx, by, nx, ny) => this.wall(C, ox, oy, fx, fy, hl, hw, cz, ax, ay, bx, by, nx, ny));
+    // ---- the houses: each wall segment near as a solid's face (one-sided: the house behind it), corners included, at
+    // the height of the road the car is on (a deck's railings with them)
+    const z = this.ground?.decks ? this.ground.level : 0;
+    if (this.segs) this.segs(ox, oy, hl + 0.8, (ax, ay, bx, by, nx, ny) => this.wall(C, ox, oy, fx, fy, hl, hw, cz, ax, ay, bx, by, nx, ny), z);
     // (the middle of the body in a house, as after a jump: out of it the shortest way)
     if (this.walls) {
       const t = this.tmp;
-      this.walls(ox, oy, t);
+      this.walls(ox, oy, t, z);
       if (t.d < -0.3 && (t.nx || t.ny)) this.add('wall', ox, oy, cz, t.nx, t.ny, 0, -t.d, 0, 0);
     }
-    // ---- the edge of a deck or a tunnel's road: a parapet (the street's kerbs are the ground's)
-    if (a.under || (a.lvl ?? 0) >= 3) {
+    // ---- the edge of a tunnel's road, or a deck's where the decks' own railings are not known: a parapet (the
+    // street's kerbs are the ground's)
+    const lvl = this.levelOf(a);
+    if (a.under || (!this.ground?.decks && (a.lvl ?? 0) >= 3)) {
       for (const [l, w] of OUTLINE) {
         const px = ox + fx * hl * l - fy * hw * w, py = oy + fy * hl * l + fx * hw * w;
         if (road.isRoadOn(px, py, a.on)) continue;
@@ -328,7 +354,7 @@ export class HandDrive {
       }
     }
     // ---- other bodies: the two boxes' least axis of separation, and every corner of either inside the other
-    others.level = others.underAt ? (a.lvl ?? (a.under ? 1 : 0)) : null;
+    others.level = others.underAt ? lvl : null;
     this.others!.clear();
     others.near(ox, oy, 8, (b) => {
       if (b.id === a.id) return;

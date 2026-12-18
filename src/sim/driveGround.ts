@@ -8,6 +8,13 @@ import type { Ground } from './carPhysics';
 /** the pavement over the roadway (m): the drawn kerb's height */
 export const KERB_H = 0.15;
 const CELL = 8;
+/** a deck's top is the ground of a tyre over it from this much below the road the car stands on to this much above it
+ *  (m): a ramp's climb over a tyre's reach is a tenth of that, a deck over the street (4 m and more) is far out of it */
+const DECK_DOWN = 1.2, DECK_UP = 0.6;
+
+/** the raised roads (src/city/decks.ts): whether (x, y) is on a deck's top (its carriageway or the slab beside it), and
+ *  the height of that top there (m) */
+export interface DeckGround { on(x: number, y: number): boolean; height(x: number, y: number): number }
 
 export class DriveGround implements Ground {
   /** edges ax, ay, bx, by and the unit normal pointing out of the asphalt onto the pavement, six numbers each */
@@ -21,6 +28,21 @@ export class DriveGround implements Ground {
   beyond: [number, number, number, number] | null = null;
   /** no kerbs (in a tunnel, on a deck): the ground is the road's height everywhere */
   flat = false;
+  /** the decks (null: none, the road's height is `base`): a tyre over a deck's top within reach of `level` reads the
+   *  deck's height, so the car you drive climbs a ramp, crosses the deck and comes down wherever it goes, its route or
+   *  not; a deck far over the street (the car under it) or far under the car is not its ground */
+  decks: DeckGround | null = null;
+  /** the height of the road the car stands on (m): set by the world before each step */
+  level = 0;
+  /** the deck's top at (x, y) where it is the car's ground (its height, m), or -1 */
+  deckAt(x: number, y: number) {
+    const D = this.decks;
+    if (!D || !D.on(x, y)) return -1;
+    const h = Math.max(0, D.height(x, y));
+    return h >= this.level - DECK_DOWN && h <= this.level + DECK_UP ? h : -1;
+  }
+  /** the height of the road at (x, y) for the car standing at `level`: a deck's top, or the street's (its base) */
+  roadAt(x: number, y: number) { const d = this.deckAt(x, y); return d >= 0 ? Math.max(d, this.base) : this.base; }
 
   /** `isRoad`: the road raster, to keep only edges with roadway on one side and none on the other (overlapping
    *  polygons draw no kerb between them) */
@@ -100,6 +122,20 @@ export class DriveGround implements Ground {
   wheel(x: number, y: number, fx: number, fy: number, r: number, w: number, out: { h: number; nx: number; ny: number }) {
     out.nx = 0; out.ny = 0;
     if (this.flat) { out.h = this.base; return; }
+    // (on a deck's top: its height, and no kerb of the street's; where it comes down to the street, the higher of the two)
+    const deck = this.deckAt(x, y);
+    if (deck >= 0) {
+      if (deck > KERB_H * 2) { out.h = deck; return; }
+      this.street(x, y, fx, fy, r, w, out);
+      if (deck > out.h) { out.h = deck; out.nx = 0; out.ny = 0; }
+      return;
+    }
+    this.street(x, y, fx, fy, r, w, out);
+  }
+
+  /** the street's ground for a tyre: the roadway, the pavement a kerb higher, the kerb's arris between */
+  private street(x: number, y: number, fx: number, fy: number, r: number, w: number, out: { h: number; nx: number; ny: number }) {
+    out.nx = 0; out.ny = 0;
     const B = this.beyond;
     if (B) {
       const e = Math.max(B[0] - x, x - B[2], B[1] - y, y - B[3]);

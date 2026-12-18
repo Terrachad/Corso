@@ -53,7 +53,7 @@ import { LOOKS } from './render/looks';
 import { tramOverhead } from './render/tramWires';
 import { avenueTrees, AvenueRows, treeFeet } from './render/avenueTrees';
 import { Footprints, placementRaster, type Crown } from './city/placement';
-import { Decks, withDecks } from './city/decks';
+import { Decks, withDecks, deckGround, DeckSolids } from './city/decks';
 import { ON_STREET } from './sim/surface';
 import { auditPlacements } from './render/world/placementAudit';
 import { dressPits } from './render/world/treePits';
@@ -846,15 +846,24 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
   }
   /** when the keys and the pad were last used (the later one drives) */
   let keyAt = 0, padAt = -1;
-  // the car you drive: its ground (the street's kerbs from the asphalt's outline) and the houses' walls, at a car's
-  // height (Footprints.wallDist: negative inside one)
+  // the car you drive: its ground (the street's kerbs from the asphalt's outline, the decks' tops) and the houses'
+  // walls, at a car's height over the road it stands on (Footprints.wallDist: negative inside one). The houses alone:
+  // the placers' set holds the decks as slabs from the ground (withDecks), which walled a ramp off from the car on it;
+  // the car meets a deck's railings, fascia and banks as they are built (DeckSolids)
   const wallOut = { dx: 0, dz: 0, k: -1 };
-  const walls = (x: number, y: number, out: { d: number; nx: number; ny: number }) => {
-    out.d = houses.wallDist(x, y, 1.2, 0.1, 1.6, wallOut); out.nx = wallOut.dx; out.ny = wallOut.dz;
+  let driveHouses: Footprints | null = null;
+  const driveSolids = build.deckSolids?.length ? new DeckSolids(build.deckSolids) : null;
+  const walls = (x: number, y: number, out: { d: number; nx: number; ny: number }, z = 0) => {
+    driveHouses ??= new Footprints(build.houses);
+    out.d = driveHouses.wallDist(x, y, 1.2, z + 0.1, z + 1.6, wallOut); out.nx = wallOut.dx; out.ny = wallOut.dz;
   };
-  /** the houses' walls near the car you drive, each a segment with its normal out of the house: the body meets them
-   *  as solids, their corners included (src/sim/handling.ts) */
-  const wallSegs = (x: number, y: number, r: number, fn: (ax: number, ay: number, bx: number, by: number, nx: number, ny: number) => void) => houses.segmentsNear(x, y, r, 0.1, 1.6, fn);
+  /** the houses' walls near the car you drive, each a segment with its normal out of the house, and the decks': the
+   *  body meets them as solids, their corners included (src/sim/handling.ts) */
+  const wallSegs = (x: number, y: number, r: number, fn: (ax: number, ay: number, bx: number, by: number, nx: number, ny: number) => void, z = 0) => {
+    driveHouses ??= new Footprints(build.houses);
+    driveHouses.segmentsNear(x, y, r, z + 0.1, z + 1.6, fn);
+    driveSolids?.near(x, y, r + 0.5, z + 0.1, z + 1.6, fn);
+  };
   const DRIVE_KEYS = new Set(['w', 'a', 's', 'd', ' ', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright']);
   /** the sound of the car you drive and the tuning panel: loaded on entering Drive (?tune=1 for the panel) */
   let sound: import('./render/driveAudio').DriveAudio | null = null;
@@ -892,7 +901,7 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
     // into Drive, your car takes the network's over as it is going; out of it, the network's car takes yours back
     // where it is, at a speed it knows (no reverse, nothing past its top) and with its wheel within its own lock
     if (m === 'drive' && prev !== 'drive') {
-      world.manual.useGround(build.asphalt, world.surface, walls, wallSegs, drivePosts.near);
+      world.manual.useGround(build.asphalt, world.surface, walls, wallSegs, drivePosts.near, deckGround(build.graph, build.asphalt.deck, build.asphalt.deckSide));
       // (past the map's edge the car you drive goes on over the plain ground under the fog)
       if (world.manual.ground) world.manual.ground.beyond = build.meta.bounds.map((v) => v / 10) as [number, number, number, number];
       world.manual.take(world.hero, world.time);

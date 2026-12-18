@@ -81,6 +81,8 @@ export interface CityBuild {
   deckLamps?: Float32Array;
   /** lights under the decks, for the lamps' light field (src/city/decks.ts): x, z */
   deckSoffit?: Float32Array;
+  /** the decks' structure as the car you drive meets it (src/city/decks.ts DeckSolids): walls ax, az, bx, bz, lo, hi, nx, nz */
+  deckSolids?: Float32Array;
   /** the decks' top, at their heights, for the street's material (as the ground's buffers: x, y, z; colour; surface) */
   deckTop?: { position: Float32Array; index: Uint32Array; color: Uint8Array; surf: Uint8Array };
   /** ?v=next only: every wall drawn from the ground up (ax, az, bx, bz, top in metres): what hides the city behind it */
@@ -1235,14 +1237,15 @@ self.onmessage = async (e: MessageEvent<{ url?: string; next?: boolean; detail?:
             }
             return true;
           };
-          const { stats: ds, lamps: deckLamps, soffit, ...decks } = deckStructure(f.asphalt.deck, new Decks(f.graph), deck, clear, f.asphalt.deckSide, f.asphalt.deckBays, f.asphalt.deckZebras);
+          const { stats: ds, lamps: deckLamps, soffit, solids, ...decks } = deckStructure(f.asphalt.deck, new Decks(f.graph), deck, clear, f.asphalt.deckSide, f.asphalt.deckBays, f.asphalt.deckZebras);
           build.deckLamps = deckLamps;
           build.deckSoffit = soffit;
-          transfer.push(deckLamps.buffer, soffit.buffer);
+          build.deckSolids = solids;
+          transfer.push(deckLamps.buffer, soffit.buffer, solids.buffer);
           // (the carriageway in the street's dark asphalt, the car park in a lighter grey, the footways in the pavement's
-          // stone, the cycle track a light strip beside the carriageway, as in the aerial reference)
+          // stone, the cycle track a light strip beside the carriageway, as in the aerial reference, a verge the parks' grass)
           const n = deck.position.length / 3, color = new Uint8Array(n * 3), surf = new Uint8Array(n);
-          const COL = [G.asphalt, CAR_PARK, G.sidewalk, CYCLE_TRACK], SURFS = [1, 1, 3, 0];
+          const COL = [G.asphalt, CAR_PARK, G.sidewalk, CYCLE_TRACK, G.park], SURFS = [1, 1, 3, 0, 2];
           for (let k = 0; k < n; k++) { color.set(COL[deck.kind[k]], k * 3); surf[k] = SURFS[deck.kind[k]]; }
           build.decks = decks;
           build.deckTop = { position: deck.position, index: deck.index, color, surf };

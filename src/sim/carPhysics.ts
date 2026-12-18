@@ -422,6 +422,49 @@ export class Car {
     this.matrix();
   }
 
+  /**
+   * Lays the car where it stands on the ground under its wheels: `ground(x, y, r, w)` the ground's height under a
+   * wheel's contact (a kerb's edge, a ramp). Its heading and speeds kept, its body tilted with the plane that fits the
+   * four wheels best (a kerb under one side leans it as the kerb does), its centre of mass at its height over that
+   * plane, and each spring as long as its own wheel's ground leaves it, so nothing starts squeezed into a kerb or a
+   * pavement and kicks the car over. Flat ground at the height place() was given leaves it as place() set it.
+   */
+  seat(ground: (x: number, y: number, r: number, w: number) => number) {
+    const W = this.wheels, h = this.heading, ch = Math.cos(h), sh = Math.sin(h);
+    // the ground under each wheel (in the car's yaw frame: x along it, y to its left), and the plane through them
+    const z = [0, 0, 0, 0];
+    let n = 0, sx = 0, sy = 0, sz = 0, sxx = 0, syy = 0, sxy = 0, sxz = 0, syz = 0;
+    for (let i = 0; i < 4; i++) {
+      const w = W[i];
+      z[i] = ground(this.px + ch * w.hx - sh * w.hy, this.py + sh * w.hx + ch * w.hy, w.r, this.spec.tyreW);
+      n++; sx += w.hx; sy += w.hy; sz += z[i]; sxx += w.hx * w.hx; syy += w.hy * w.hy; sxy += w.hx * w.hy; sxz += w.hx * z[i]; syz += w.hy * z[i];
+    }
+    // (least squares: z = a + b x + c y; the wheels sit on a rectangle, so it is solved as three by three)
+    const m = [n, sx, sy, sx, sxx, sxy, sy, sxy, syy], v = [sz, sxz, syz];
+    const det = (q: number[]) => q[0] * (q[4] * q[8] - q[5] * q[7]) - q[1] * (q[3] * q[8] - q[5] * q[6]) + q[2] * (q[3] * q[7] - q[4] * q[6]);
+    const d = det(m);
+    if (!(Math.abs(d) > 1e-9)) return;
+    const col = (j: number) => m.map((e, k) => (k % 3 === j ? v[Math.floor(k / 3)] : e));
+    const a0 = det(col(0)) / d, b = clamp(det(col(1)) / d, -0.35, 0.35), c = clamp(det(col(2)) / d, -0.35, 0.35);
+    if (Math.abs(b) < 0.004 && Math.abs(c) < 0.004 && Math.abs(a0 - (this.pz - this.cgz)) < 0.005 && Math.max(...z.map((q, i) => Math.abs(q - a0 - b * W[i].hx - c * W[i].hy))) < 0.01) return;
+    // the body: along the plane, its up the plane's normal (a tilt, then the heading)
+    const xl = Math.hypot(1, b), X = [1 / xl, 0, b / xl];
+    const zl = Math.hypot(b, c, 1), Z = [-b / zl, -c / zl, 1 / zl];
+    const Y = [Z[1] * X[2] - Z[2] * X[1], Z[2] * X[0] - Z[0] * X[2], Z[0] * X[1] - Z[1] * X[0]];
+    const tw = Math.sqrt(Math.max(1e-9, 1 + X[0] + Y[1] + Z[2])) / 2;
+    const tx = (Y[2] - Z[1]) / (4 * tw), ty = (Z[0] - X[2]) / (4 * tw), tz = (X[1] - Y[0]) / (4 * tw);
+    const hw = Math.cos(h / 2), hz = Math.sin(h / 2);
+    this.qw = hw * tw - hz * tz; this.qx = hw * tx - hz * ty; this.qy = hw * ty + hz * tx; this.qz = hw * tz + hz * tw;
+    this.pz = a0 + this.cgz * Z[2];
+    this.matrix();
+    // each spring as its wheel's ground leaves it
+    const R = this.R;
+    for (let i = 0; i < 4; i++) {
+      const w = W[i], az = this.pz + R[6] * w.hx + R[7] * w.hy + R[8] * w.hz;
+      w.len = w.lenPrev = clamp((az - z[i]) / Math.max(0.3, R[8]) - w.r, LEN0 - this.spec.travelUp, LEN0 + this.spec.travelDown);
+    }
+  }
+
   /** the engine's torque at full throttle (Nm) */
   private torqueAt(rpm: number) {
     const T = this.spec.torque, f = clamp(rpm / 1000, 0, T.length - 1), i = Math.min(T.length - 2, Math.floor(f));

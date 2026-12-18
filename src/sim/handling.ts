@@ -119,6 +119,7 @@ export class HandDrive {
     const h = c.h, ox = c.x, oy = c.y;
     // (the agent's car stands at the drawn car's origin: the centre of mass is cgx along and cgz up from it)
     this.car.place(ox + Math.cos(h) * this.car.cgx, oy + Math.sin(h) * this.car.cgx, h, z, Math.max(-5, Math.min(40, c.v)));
+    this.seat(a);
     this.clock = clock; this.acc = 0;
     this.snap(this.cur); this.prev.set(this.cur); this.alpha = 1;
     this.wx = c.x; this.wy = c.y; this.wh = c.h;
@@ -167,10 +168,20 @@ export class HandDrive {
   /** After the car was set down by hand (a review helper): no jump drawn from where it stood, and the agent's car
    *  moved with it (so the next frame does not take it back from the agent) */
   settle(a: Driven) {
+    if (this.car.R[8] > 0.8) this.seat(a);
     this.snap(this.cur); this.prev.set(this.cur); this.alpha = 1; this.acc = 0;
     this.write(a.car); this.wx = a.car.x; this.wy = a.car.y; this.wh = a.car.h;
     this.lost = null; this.lostT = 0; this.roofT = 0;
     this.keep(this.car.R[8] > 0.85 ? this.car.pz - this.car.cgz : this.good[3]);
+  }
+
+  /** a car set down (a start, a review helper): laid on the ground's own shape under its wheels (Car.seat) */
+  private seat(a: Driven) {
+    const g = this.ground;
+    if (!g) return;
+    g.base = this.baseZ(a); g.flat = !!a.under || (a.lvl ?? 0) >= 3;
+    const out = this.gh, k = this.car, fx = Math.cos(k.heading), fy = Math.sin(k.heading);
+    k.seat((x, y, r, w) => { g.wheel(x, y, fx, fy, r, w, out); return out.h; });
   }
 
   /** the road's height under the agent (a deck, a ramp) */

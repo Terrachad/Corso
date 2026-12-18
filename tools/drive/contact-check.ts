@@ -22,7 +22,7 @@ function walls(rings: number[][][]): { segs: WallSegments; inside: (x: number, y
 const road = { isRoadOn: () => true, isRoad: (x: number, y: number) => Math.abs(x) < 500 && Math.abs(y) < 500, isUnder: () => false, isDeck: () => false };
 class Bodies { level: number | null = null; underAt = null; list: any[] = []; near(_x: number, _y: number, _r: number, fn: (b: any) => void) { for (const b of this.list) fn(b); } }
 
-interface Case { name: string; x: number; y: number; h: number; kmh: number; secs: number; gas?: number; brake?: number; steer?: number; rev?: boolean; houses?: number[][][]; posts?: number[][]; parked?: { x: number; y: number; h: number }[]; roof?: boolean; poison?: (k: any) => void }
+interface Case { name: string; x: number; y: number; h: number; kmh: number; secs: number; gas?: number; brake?: number; steer?: number; rev?: boolean; houses?: number[][][]; posts?: number[][]; parked?: { x: number; y: number; h: number }[]; roof?: boolean; poison?: (k: any) => void; kerbAt?: number }
 const energy = (k: any) => { const s = k.spec, R = k.R; const bx = R[0] * k.wx + R[3] * k.wy + R[6] * k.wz, by = R[1] * k.wx + R[4] * k.wy + R[7] * k.wz, bz = R[2] * k.wx + R[5] * k.wy + R[8] * k.wz; return 0.5 * s.mass * (k.vx ** 2 + k.vy ** 2 + k.vz ** 2) + 0.5 * (s.ixx * bx * bx + s.iyy * by * by + s.izz * bz * bz) + s.mass * 9.81 * k.pz; };
 
 function run(c: Case) {
@@ -30,7 +30,11 @@ function run(c: Case) {
   hand.setSpec(PRESETS[0], 0);
   const W = c.houses ? walls(c.houses) : null;
   const P: Posts | null = c.posts ? (x, y, r, fn) => { c.posts!.forEach((p, i) => { if (Math.hypot(p[0] - x, p[1] - y) < r + p[2]) fn(p[0], p[1], p[2], p[3] ?? 0, p[4] ?? 3, 0, p[5] ?? 0, i); }); } : null;
-  hand.useGround({ coords: [-5000, -5000, 5000, -5000, 5000, 5000, -5000, 5000], rings: [0, 4, 0] } as any, road as any, null, W?.segs ?? null, P);
+  // (kerbAt: the roadway ends at x = kerbAt, a pavement beyond it, its kerb's edge along y)
+  const kx = c.kerbAt;
+  const asphalt = kx === undefined ? { coords: [-5000, -5000, 5000, -5000, 5000, 5000, -5000, 5000], rings: [0, 4, 0] } : { coords: [-5000, -5000, kx * 10, -5000, kx * 10, 5000, -5000, 5000], rings: [0, 4, 0] };
+  const ground = kx === undefined ? road : { ...road, isRoad: (x: number, y: number) => x < kx && x > -500 && Math.abs(y) < 500 };
+  hand.useGround(asphalt as any, ground as any, null, W?.segs ?? null, P);
   const others = new Bodies();
   others.list = (c.parked ?? []).map((p, i) => ({ id: 8_000_000 + i, x: p.x, y: p.y, h: p.h, v: 0 }));
   const a: any = { car: new Vehicle(), id: -1, on: 0, fate: Fate.Driving, under: false, lvl: 0, route: null, progress: 0 };
@@ -133,6 +137,12 @@ for (const kmh of [10, 30, 50, 80, 120]) {
 {
   const o = run({ name: '', x: 0, y: 0, h: 0, kmh: 40, secs: 1.2, posts: [[8, 0, 0.3, -6, 4]] });
   check('passing over a tree under the deck', !o.nan && o.hits === 0 && o.x > 10, `went on to x ${o.x.toFixed(2)}, hits ${o.hits}`);
+}
+// set down flat across a kerb, along it (one side's wheels on the pavement) and across it (the front's), standing and
+// rolling: laid on the ground's own shape, so it settles on its springs and never kicks over
+for (const [name, x, h, kmh] of [['along a kerb, standing', 0, Math.PI / 2, 0], ['along a kerb at 20 km/h', 0, Math.PI / 2, 20], ['across a kerb, standing', 0.4, 0, 0], ['across a kerb at 15 km/h', 0.4, 0, 15]] as [string, number, number, number][]) {
+  const o = run({ name, x, y: 0, h, kmh, secs: 2, kerbAt: 0 });
+  check(`set down ${name}`, !o.nan && o.minR8 > 0.97 && o.lost.length === 0, `least upright ${o.minR8.toFixed(3)} (${((Math.acos(Math.min(1, o.minR8)) * 180) / Math.PI).toFixed(1)} deg)`);
 }
 // on its roof: no blow-up, stood back up
 {

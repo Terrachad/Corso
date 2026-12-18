@@ -40,8 +40,9 @@ export interface PaveSwitches {
 }
 export function pavementSwitches(list: string[]): PaveSwitches {
   // (the gutter's row stays behind its switch: it does not read from the car at 1:1, design/WORLD.md, sixth sitting)
-  // (the drops are built unless `nodrops`: with ramps meshed at 1.6 m they add some 4 s to this worker under node)
-  return { drops: !list.includes('nodrops'), gutter: list.includes('gutter') };
+  // (the drops are built only with `drops` until they are cheap: meshed at 1.6 m they add some 4 s to this worker
+  // under node and 0.9 million triangles)
+  return { drops: list.includes('drops'), gutter: list.includes('gutter') };
 }
 
 function paths(coords: number[], rings: number[]): Pt[][] {

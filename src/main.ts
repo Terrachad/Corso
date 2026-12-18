@@ -143,8 +143,8 @@ const brainPromise = awaited('brain', fetch(new URL(`brains/${previewBrain ?? 'm
 const carsPromise = awaited('cars', loadCarModels(new URL('models/cars.glb', document.baseURI).href).catch(() => 0));
 const furniturePromise = awaited('furniture', loadCarModels(new URL('models/furniture.glb', document.baseURI).href).catch(() => 0));
 // (?v=next) Milan's street furniture on one atlas; without it (?kit=0, or its files missing) the older props stand in
-// (the second kit and the map's bars, shops and stands: what stands on the pavements, ?scene=0 leaves them bare)
-const scenePromise = NEXT && params.get('kit') !== '0' && params.get('scene') !== '0'
+// (the second kit and the map's bars, shops and stands: held back until its models are good enough, ?scene=1 shows it)
+const scenePromise = NEXT && params.get('kit') !== '0' && params.get('scene') === '1'
   ? Promise.all([loadKit(new URL('models/v2/', document.baseURI).href, 'street-kit2'), fetch(new URL('data/street.json', document.baseURI).href).then((r) => (r.ok ? (r.json() as Promise<StreetData>) : null)).catch(() => null)])
   : null;
 const kitPromise = NEXT && params.get('kit') !== '0' ? awaited('street kit', loadStreetKit(new URL('models/', document.baseURI).href)) : null;

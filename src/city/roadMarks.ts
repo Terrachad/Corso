@@ -205,7 +205,7 @@ export function buildRoadMarks(f: CityFile, ground: GroundBuffers, tramLines: nu
   // ---- the centrelines of every street that carries a strip (its own carriageway), hashed: a strip ends halfway to
   // the centreline of another laid alongside it, so that two carriageways drawn in one surface never paint over each
   // other (a divided road, a service road beside a viale)
-  const CL: number[] = [], clRoad: number[] = [], clHalf: number[] = [], clName: number[] = [];
+  const CL: number[] = [], clRoad: number[] = [], clHalf: number[] = [];
   const CG = new Map<number, number[]>();
   const ck = (x: number, y: number) => (Math.floor(x / 20) + 2000) * 4000 + Math.floor(y / 20) + 2000;
   for (let i = 0, r = 0; i < R.length; r++) {
@@ -215,7 +215,7 @@ export function buildRoadMarks(f: CityFile, ground: GroundBuffers, tramLines: nu
       const ax = N[a * 2] / 10, az = N[a * 2 + 1] / 10, bx = N[b * 2] / 10, bz = N[b * 2 + 1] / 10, l = Math.hypot(bx - ax, bz - az);
       if (l < 0.05) continue;
       const s0 = CL.length / 4;
-      CL.push(ax, az, bx, bz); clRoad.push(r); clHalf.push(R[i + 1] / 20); clName.push(R[i + 3]);
+      CL.push(ax, az, bx, bz); clRoad.push(r); clHalf.push(R[i + 1] / 20);
       const seen = new Set<number>();
       for (let d = 0; d <= l + 20; d += 10) { const t = Math.min(1, d / l), key = ck(ax + (bx - ax) * t, az + (bz - az) * t); if (seen.has(key)) continue; seen.add(key); let c = CG.get(key); if (!c) CG.set(key, (c = [])); c.push(s0); }
     }
@@ -509,15 +509,26 @@ export function buildRoadMarks(f: CityFile, ground: GroundBuffers, tramLines: nu
     for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const s0 of CG.get(ck(x + i * 20, y + j * 20)) ?? []) out.add(s0);
     return out;
   };
-  /** (x, y) lies over the carriageway of a street other than `own` that meets it at more than 30 degrees: inside a
-   *  junction box (its nominal half width, less 30 cm). The same street under another way of the map (its name), kinked
-   *  at a node, is not another street */
-  const roadName = new Map<number, number>();
-  for (let i = 0, r = 0; i < R.length; r++) { roadName.set(r, R[i + 3]); i += 5 + R[i + 4]; }
+  // (one street: the ways of the map joined end to end at a node no other way meets, as `walk` follows them; a
+  // street kinked there is not a junction)
+  const chain: number[] = [];
+  {
+    const ends = new Map<number, number[]>();
+    for (let i = 0, r = 0; i < R.length; r++) {
+      const n = R[i + 4];
+      chain.push(r);
+      for (const e of [R[i + 5], R[i + 4 + n]]) if (nb[e]?.length === 2) { const l = ends.get(e) ?? []; l.push(r); ends.set(e, l); }
+      i += 5 + n;
+    }
+    const root = (r: number): number => (chain[r] === r ? r : (chain[r] = root(chain[r])));
+    for (const l of ends.values()) if (l.length === 2) chain[root(l[0])] = root(l[1]);
+    for (let r = 0; r < chain.length; r++) root(r);
+  }
   /** a rectangle (centre, axis along the traffic, half-width across, half-length along) reaches into a junction box:
-   *  the capsule of another street's carriageway (each centreline piece and its half width) meets it */
+   *  the capsule of another street's carriageway (each centreline piece and its half width, less 30 cm, meeting it at
+   *  more than 30 degrees) meets it */
   const rectInBox = (x: number, y: number, dx: number, dy: number, hw: number, hl: number, own: number) => {
-    const name = roadName.get(own) ?? -1, rx = -dy, ry = dx;
+    const rx = -dy, ry = dx, mine = chain[own] ?? -1;
     // (in the rectangle's own frame: a along the traffic, c across)
     const loc = (px: number, py: number): [number, number] => [(px - x) * dx + (py - y) * dy, (px - x) * rx + (py - y) * ry];
     const ptRect = (a: number, c: number) => Math.hypot(Math.max(0, Math.abs(a) - hl), Math.max(0, Math.abs(c) - hw));
@@ -529,7 +540,7 @@ export function buildRoadMarks(f: CityFile, ground: GroundBuffers, tramLines: nu
     for (const [px, py] of [[x, y], [x + rx * hw, y + ry * hw], [x - rx * hw, y - ry * hw]]) for (const s0 of clNear(px, py)) {
       if (seen.has(s0)) continue;
       seen.add(s0);
-      if (clRoad[s0] === own || (name >= 0 && clName[s0] === name)) continue;
+      if (clRoad[s0] === own || chain[clRoad[s0]] === mine) continue;
       const ex = CL[s0 * 4 + 2] - CL[s0 * 4], ez = CL[s0 * 4 + 3] - CL[s0 * 4 + 1], el = Math.hypot(ex, ez);
       if (Math.abs((ex * dx + ez * dy) / el) > 0.866) continue;
       const h = clHalf[s0] - 0.3;
@@ -638,8 +649,9 @@ export function buildRoadMarks(f: CityFile, ground: GroundBuffers, tramLines: nu
       const r0 = (nominal / 2) * 1.5 + 1.5;
       let k = kerb(x, y, sx, sy, r0 + 0.3);
       if (k <= r0) return k;
-      const [reach, edge] = reachEdge(x, y, sx, sy, dx, dy, nominal, 39);
-      if (reach > r0) { k = kerb(x, y, sx, sy, Math.min(40, reach + 0.3)); if (k <= reach) return k; }
+      k = kerb(x, y, sx, sy, 40);
+      const [reach, edge] = reachEdge(x, y, sx, sy, dx, dy, nominal, Math.min(k, 39));
+      if (k < 40 && k <= reach) return k;
       if (edge < k && kerbNear(x + sx * edge, y + sy * edge, 1.6) < 1.5) { capped++; return edge; }
       return -1;
     };

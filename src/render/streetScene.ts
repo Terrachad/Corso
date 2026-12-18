@@ -32,7 +32,8 @@ export interface StreetData { food: number[]; shops: number[]; bikeStands: numbe
  */
 export function streetScene(st: Streets, raster: Raster, kit: Kit2Batches, data: StreetData, o: { walls: Float32Array; surfAt: (x: number, z: number) => number; trunks?: number[]; taken?: number[]; busStops?: ArrayLike<number>; crossings?: ArrayLike<number> }) {
   const walls = wallIndex(o.walls);
-  const stats = { terraces: 0, tables: 0, chairs: 0, parasols: 0, vases: 0, boards: 0, crates: 0, scooters: 0, motos: 0, bicycles: 0, docks: 0, benches: 0, fountains: 0, poles: 0, planters: 0, onRoad: 0, refused: 0 };
+  const stats = { terraces: 0, tables: 0, chairs: 0, parasols: 0, vases: 0, boards: 0, crates: 0, scooters: 0, motos: 0, bicycles: 0, docks: 0, benches: 0, fountains: 0, poles: 0, planters: 0, onRoad: 0, refused: 0, ms: 0 };
+  const began = performance.now();
   const rnd = (a: number, b: number) => { let x = Math.imul((a | 0) * 374761393 + (b | 0) * 668265263, 1274126177); x ^= x >>> 15; x = Math.imul(x, 2246822519); x ^= x >>> 13; return ((x >>> 0) % 100003) / 100003; };
 
   // ---- what is already there: discs (x, z, r) in 4 m cells
@@ -58,7 +59,8 @@ export function streetScene(st: Streets, raster: Raster, kit: Kit2Batches, data:
   const sk = (i: number, j: number) => (i + 4096) * 8192 + (j + 4096);
   for (let s = 0; s < st.segA.length; s++) {
     const road = st.segRoad[s];
-    if (st.roadClass[road] > 5 || st.roadTunnel[road] || st.roadDeck?.[road]) continue;
+    // (every class: the old centre's limited streets, Corso di Porta Ticinese among them, are the map's class 6)
+    if (st.roadTunnel[road] || st.roadDeck?.[road]) continue;
     const a = st.segA[s], b = st.segB[s];
     const i0 = Math.floor(Math.min(st.x[a], st.x[b]) / 32), i1 = Math.floor(Math.max(st.x[a], st.x[b]) / 32), j0 = Math.floor(Math.min(st.y[a], st.y[b]) / 32), j1 = Math.floor(Math.max(st.y[a], st.y[b]) / 32);
     for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) { const k = sk(i, j); let l = segCells.get(k); if (!l) segCells.set(k, (l = [])); l.push(s); }
@@ -84,7 +86,8 @@ export function streetScene(st: Streets, raster: Raster, kit: Kit2Batches, data:
     let depth = 12, wall = false;
     for (let d = 0.25; d <= 12; d += 0.25) {
       const px = cx + nx * (kerb + d), pz = cz + nz * (kerb + d);
-      if (walls.inside(px, pz)) { depth = d - 0.25; wall = true; break; }
+      // (a wall within a step: the inside test reads every wall of its row of the city, 48 times a front)
+      if (walls.dist(px, pz, 0.26) < 0.26) { depth = d - 0.25; wall = true; break; }
       if (d > 0.5 && raster.isRoad(px, pz)) { depth = d - 0.25; break; }
     }
     return { kx: cx + nx * kerb, kz: cz + nz * kerb, ux, uz, nx, nz, depth, wall, t: bt * len, len };
@@ -215,17 +218,18 @@ export function streetScene(st: Streets, raster: Raster, kit: Kit2Batches, data:
     const f = frontAt(B[i] / 10, B[i + 1] / 10, 12);
     if (f) pole(f.kx + f.ux * 3.2 + f.nx * 0.5, f.kz + f.uz * 3.2 + f.nz * 0.5);
   }
-  // ---- from the streets alone: every 40 m or so of a street's side, a row of scooters on a wide pavement, a chained
+  // ---- from the streets alone: every 22 m or so of a street's side, a row of scooters on a wide pavement, a chained
   // bicycle or two on a middling one, a bicycle or a scooter stood along the wall of a narrow one
   for (let s = 0; s < st.segA.length; s++) {
     const road = st.segRoad[s];
-    if (st.roadClass[road] > 5 || st.roadTunnel[road] || st.roadDeck?.[road]) continue;
+    if (st.roadTunnel[road] || st.roadDeck?.[road]) continue;
     const a = st.segA[s], b = st.segB[s], ax = st.x[a], az = st.y[a], dx = st.x[b] - ax, dz = st.y[b] - az, len = Math.hypot(dx, dz);
-    if (len < 26) continue;
-    for (const side of [1, -1]) for (let m = 0, slots = Math.max(1, Math.floor((len - 16) / 40)); m < slots; m++) {
+    // (a bend is drawn in short lengths: one of 12 m and more has its slot, a long one a slot every 22 m)
+    if (len < 12) continue;
+    for (const side of [1, -1]) for (let m = 0, slots = Math.max(1, Math.floor(len / 22)); m < slots; m++) {
       const id = s * 16 + m * 2 + (side > 0 ? 1 : 0), h = rnd(id, 5);
       if (h > 0.8) continue;
-      const t = 10 + ((len - 20) * (m + 0.25 + 0.5 * rnd(id, 9))) / slots, cx = ax + (dx / len) * t, cz = az + (dz / len) * t;
+      const t = (len * (m + 0.25 + 0.5 * rnd(id, 9))) / slots, cx = ax + (dx / len) * t, cz = az + (dz / len) * t;
       const f = frontAt(cx + (-dz / len) * side * 0.5, cz + (dx / len) * side * 0.5, 2);
       if (!f) continue;
       if (h < 0.42 && f.depth >= 3.4) scooterRow(f, 0, 3 + Math.floor(rnd(id, 13) * 6), 13000 + id);
@@ -239,5 +243,6 @@ export function streetScene(st: Streets, raster: Raster, kit: Kit2Batches, data:
       }
     }
   }
+  stats.ms = Math.round(performance.now() - began);
   return stats;
 }

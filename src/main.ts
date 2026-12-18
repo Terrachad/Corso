@@ -171,6 +171,10 @@ if (nextCity) lookTextures(stage.renderer);
 // browser beside the page, src/render/perf/warm.ts; no frame is drawn behind the loader until they are ready.
 // The full-screen passes' programs are asked for now, while the worker builds the city. ?warm=0: as it was)
 const warmer = nextCity && params.get('warm') !== '0' ? new ProgramWarmer(stage.renderer, () => stage.post.inputBuffer) : null;
+// (each program's build, timed from when it is first seen to when it is first found built: __programTimes(); watched
+// every 50 ms for the load's first minute)
+if (warmer) { const watch = setInterval(() => warmer.pending(), 50); setTimeout(() => clearInterval(watch), 60000); }
+(window as any).__programTimes = () => warmer?.report() ?? null;
 warmer?.passes(stage.post.passes as any).then((n) => mark('programs asked for: full-screen passes', `${n} new, ${programCount()}`));
 // (the house fronts' program takes the browser about six seconds to build, longer than anything else: it is asked
 // for now, on a stand-in drawn as a house block is, with a material from the same function; the city's own finds it

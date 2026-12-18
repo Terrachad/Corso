@@ -26,7 +26,7 @@ const LAYER = 30;
 /** the side a shadow pass draws a material's faces with (three's PCF shadow maps) */
 const SHADOW_SIDE: Record<number, THREE.Side> = { [THREE.FrontSide]: THREE.BackSide, [THREE.BackSide]: THREE.FrontSide, [THREE.DoubleSide]: THREE.DoubleSide };
 
-type Program = { isReady(): boolean; name: string };
+type Program = { isReady(): boolean; name: string; cacheKey?: string };
 type PassLike = { scene?: THREE.Scene | null; camera?: THREE.Camera | null; screen?: THREE.Mesh | null; renderToScreen?: boolean; effects?: unknown[] };
 
 export class ProgramWarmer {
@@ -50,9 +50,19 @@ export class ProgramWarmer {
   /** Programs the renderer holds that are still being built. */
   pending(): number {
     let n = 0;
-    for (const p of (this.renderer.info.programs ?? []) as unknown as Program[]) if (!p.isReady()) n++;
+    const now = Math.round(performance.now());
+    for (const p of (this.renderer.info.programs ?? []) as unknown as Program[]) {
+      // (when each program was first seen and first found built: window.__programTimes, for the load's report)
+      let t = this.times.get(p);
+      if (!t) this.times.set(p, (t = { name: `${p.name}|${String(p.cacheKey ?? '').split(',').pop()!.slice(0, 48)}`, asked: now, built: -1 }));
+      if (t.built < 0 && p.isReady()) t.built = now;
+      if (t.built < 0) n++;
+    }
     return n;
   }
+  /** each program's name, when it was first seen and when first found built (ms since the page began; -1: not yet) */
+  private times = new Map<Program, { name: string; asked: number; built: number }>();
+  report() { return [...this.times.values()].map((t) => ({ ...t, ms: t.built < 0 ? -1 : t.built - t.asked })).sort((a, b) => b.built - a.built); }
 
   /**
    * Asks for the programs of everything in `scene`, hidden or not: as the scene pass draws it (into the post

@@ -91,9 +91,12 @@ export interface HipRoof {
   top: number;
   /** built with gables, or with every edge an eave */
   gabled: boolean;
+  /** the pitch it was built to (rise per metre of run), and the level top left in its middle (m2) */
+  pitch: number;
+  terrace: number;
   /** the planes the slopes lie in: the way in from the eave (x, z), where it stands (the plane rises from the line
    *  n . p = c, metres), and what it rises from: 0 an edge of the house, 1 an eave carried on past a gable, 2 the turn
-   *  of an inward corner */
+   *  of an inward corner; 0 as well for an edge of the calmer outline that lies along the house's own */
   planes: number[];
 }
 
@@ -141,19 +144,44 @@ const toPath = (p: number[]): Path => { const o: Path = []; for (let i = 0; i < 
  */
 /** how often a roof failed its look-over, by what failed (a roof with gables is then built hipped, a hipped one left flat) */
 export const roofFallbacks: Record<string, number> = {};
-export function planeRoof(region: Path[], gable: (ax: number, ay: number, bx: number, by: number, nx: number, ny: number) => boolean, pitch: number, maxRun: number, hipped = false): HipRoof | null {
+export function planeRoof(region: Path[], gable: (ax: number, ay: number, bx: number, by: number, nx: number, ny: number) => boolean, pitch: number, maxRun: number, hipped = false, smooth = 0): HipRoof | null {
   const R = maxRun * RS;
-  const ex = exOf(C.ClipType.ctUnion, region, null);
-  if (!ex.length) return null;
+  const whole = exOf(C.ClipType.ctUnion, region, null);
+  if (!whole.length) return null;
   let regionArea = 0, anyGable = false;
-  for (const e of ex) { regionArea += Math.abs(areaOf(e.outer)); for (const h of e.holes) regionArea -= Math.abs(areaOf(h)); }
+  for (const e of whole) { regionArea += Math.abs(areaOf(e.outer)); for (const h of e.holes) regionArea -= Math.abs(areaOf(h)); }
+  // ---- the outline the roof is built to: the house's own with its jogs taken out (`smooth`: half the width of what
+  // goes). A bump or a wing narrower than that is left off and keeps a level ledge at the eave; a notch as narrow is
+  // roofed across, the roof's edge standing above it on its own wall. Each jog was a hip, a valley or a gablet of
+  // its own, and from above a block of the old city was all of them
+  let ex = whole, outline = whole, ledges: Ex[] = [];
+  if (smooth > 0) {
+    const turned: Path[] = [];
+    for (const e of whole) { turned.push(turnedLeft(e.outer)); for (const h of e.holes) turned.push(turnedRight(h)); }
+    const moved = (p: Path[], by: number) => { const off = new C.ClipperOffset(4, 0.25), out: Path[] = []; off.AddPaths(p, C.JoinType.jtMiter, C.EndType.etClosedPolygon); off.Execute(out, by); return out; };
+    const drawnIn = moved(turned, -smooth * RS);
+    // (3 mm proud of the walls it follows, so the house's own edge is the roof's wherever nothing was taken out)
+    const calm = drawnIn.length ? moved(moved(drawnIn, 2 * smooth * RS), -smooth * RS + 3) : [];
+    if (calm.length) {
+      const core = exOf(C.ClipType.ctIntersection, turned, calm, NONZERO, NONZERO);
+      let coreArea = 0;
+      for (const e of core) { coreArea += Math.abs(areaOf(e.outer)); for (const h of e.holes) coreArea -= Math.abs(areaOf(h)); }
+      if (coreArea > 0.6 * regionArea) {
+        ex = core;
+        outline = exOf(C.ClipType.ctUnion, calm, null, EVEN, NONZERO);
+        const corePaths: Path[] = [];
+        for (const e of core) { corePaths.push(turnedLeft(e.outer)); for (const h of e.holes) corePaths.push(turnedRight(h)); }
+        ledges = exOf(C.ClipType.ctDifference, turned, corePaths, NONZERO, NONZERO).filter((e) => Math.abs(areaOf(e.outer)) > 400);
+      }
+    }
+  }
   // ---- the gables. A roof with gables is the roof of a wider outline, cut back to the house: past each run of
   // gable walls the eaves either side of it are carried straight on, so their slopes run through the gable unbroken
-  let src = ex;
+  let src = outline;
   if (!hipped) {
     const D = R + RS, more: Path[] = [];
     let free = 0;
-    for (const e of ex) [e.outer, ...e.holes].forEach((p, ri) => {
+    for (const e of outline) [e.outer, ...e.holes].forEach((p, ri) => {
       const n = p.length, s = (areaOf(p) >= 0 ? 1 : -1) * (ri ? -1 : 1);
       const ux: number[] = [], uy: number[] = [], nx: number[] = [], ny: number[] = [], len: number[] = [], is: boolean[] = [];
       for (let k = 0; k < n; k++) {
@@ -200,7 +228,7 @@ export function planeRoof(region: Path[], gable: (ax: number, ay: number, bx: nu
     if (free < 2 * RS) return null;
     if (more.length) {
       const own: Path[] = [];
-      for (const e of ex) { own.push(turnedLeft(e.outer)); for (const h of e.holes) own.push(turnedRight(h)); }
+      for (const e of outline) { own.push(turnedLeft(e.outer)); for (const h of e.holes) own.push(turnedRight(h)); }
       const wide = (C.Clipper.SimplifyPolygons(more, NONZERO) as Path[]).map(turnedLeft);
       const c = new C.Clipper(), tree = new C.PolyTree();
       c.AddPaths(own, C.PolyType.ptSubject, true);
@@ -214,6 +242,9 @@ export function planeRoof(region: Path[], gable: (ax: number, ay: number, bx: nu
     allRings.push(r);
     for (let k = 0, n = r.length; k < n; k++) { const q = r[(k + 1) % n]; edgesOf.push(r[k].X, r[k].Y, q.X, q.Y); }
   }
+  // (the house's own walls, whatever the roof's outline left off)
+  const wallsOf: number[] = [];
+  for (const e of whole) for (const r of [e.outer, ...e.holes]) for (let k = 0, n = r.length; k < n; k++) { const q = r[(k + 1) % n]; wallsOf.push(r[k].X, r[k].Y, q.X, q.Y); }
   // ---- the eaves' planes and the ground each holds over
   const feats: Feature[] = [];
   const feature = (nx: number, ny: number, ax: number, ay: number, dom: number[], from: number) => {
@@ -270,13 +301,13 @@ export function planeRoof(region: Path[], gable: (ax: number, ay: number, bx: nu
           end(a, nx[k] * co - ny[k] * si, nx[k] * si + ny[k] * co, b.X, b.Y);
         }
         // (an edge of the house itself, or one the wider outline added)
-        let from = src === ex ? 0 : 1;
+        let from = src === whole ? 0 : 1 as number;
         if (from) {
           const mx = (a.X + b.X) / 2, my = (a.Y + b.Y) / 2;
-          for (let i = 0; i < edgesOf.length && from; i += 4) {
-            const ex2 = edgesOf[i + 2] - edgesOf[i], ey2 = edgesOf[i + 3] - edgesOf[i + 1], l = Math.hypot(ex2, ey2) || 1;
+          for (let i = 0; i < wallsOf.length && from; i += 4) {
+            const edgesOf = wallsOf, ex2 = edgesOf[i + 2] - edgesOf[i], ey2 = edgesOf[i + 3] - edgesOf[i + 1], l = Math.hypot(ex2, ey2) || 1;
             // (the house's edge lies along this one: both its ends within 2 cm of this one's line, and they overlap)
-            if (Math.abs((edgesOf[i] - a.X) * nx[k] + (edgesOf[i + 1] - a.Y) * ny[k]) > 20 || Math.abs((edgesOf[i + 2] - a.X) * nx[k] + (edgesOf[i + 3] - a.Y) * ny[k]) > 20) continue;
+            if (Math.abs((edgesOf[i] - a.X) * nx[k] + (edgesOf[i + 1] - a.Y) * ny[k]) > 12 || Math.abs((edgesOf[i + 2] - a.X) * nx[k] + (edgesOf[i + 3] - a.Y) * ny[k]) > 12) continue;
             const u = ((mx - edgesOf[i]) * ex2 + (my - edgesOf[i + 1]) * ey2) / (l * l);
             if (u > -0.001 && u < 1.001) from = 0;
           }
@@ -429,6 +460,13 @@ export function planeRoof(region: Path[], gable: (ax: number, ay: number, bx: nu
     }
   }
 
+  // ---- the ledges: what of the house the calmer outline left off, level at the eave
+  const LEDGE: Feature = { nx: 0, ny: 0, c: 0, dom: [], x0: 0, x1: 0, y0: 0, y1: 0, from: 3 };
+  if (ledges.length) {
+    const g: Group = { f: LEDGE, rings: [] };
+    for (const e of ledges) for (const r of [turnedLeft(e.outer), ...e.holes.map(turnedRight)]) { const o: number[] = []; for (const q of r) o.push(q.X, q.Y); g.rings.push(o); }
+    groups.push(g);
+  }
   // ---- one corner for every place: corners within 3 mm are one, and a corner lying on another face's edge is put into it
   const vx: number[] = [], vy: number[] = [], cells = new Map<number, number[]>();
   const CELL = 64;
@@ -461,7 +499,7 @@ export function planeRoof(region: Path[], gable: (ax: number, ay: number, bx: nu
   type Side = { a: number; b: number; f: Feature | null; lx: number; ly: number };
   const edges = new Map<number, Side[]>();
   const tri: number[] = [];
-  let laid = 0, top = 0;
+  let laid = 0, top = 0, terrace = 0, filledTwice = false;
   const loops: { f: Feature | null; rings: number[][] }[] = [];
   for (const r of ringed) {
     // -- the face's own edges, each with the face on its left; an edge two of its pieces share is no edge of the face
@@ -509,12 +547,21 @@ export function planeRoof(region: Path[], gable: (ax: number, ay: number, bx: nu
     for (const [start, l0] of from) {
       while (l0.length) {
         const ring = [start];
-        let at = l0.pop()!;
+        let at = l0.pop()!, prev = start;
         for (let guard = 0; at !== start && guard < 100000; guard++) {
           ring.push(at);
           const l = from.get(at);
           if (!l || !l.length) { ring.length = 0; break; }
-          at = l.pop()!;
+          // (where the face touches itself at a corner, the edge that turns furthest to the left: the face lies to
+          // the left, so each part of it is walked round on its own and no ring crosses itself)
+          let pick = l.length - 1;
+          if (l.length > 1) {
+            const ix = vx[at] - vx[prev], iy = vy[at] - vy[prev];
+            let best = -Infinity;
+            for (let q = 0; q < l.length; q++) { const ox2 = vx[l[q]] - vx[at], oy2 = vy[l[q]] - vy[at], turn = Math.atan2(ix * oy2 - iy * ox2, ix * ox2 + iy * oy2); if (turn > best) { best = turn; pick = q; } }
+          }
+          prev = at;
+          at = l.splice(pick, 1)[0];
         }
         if (ring.length >= 3) rings.push(ring);
       }
@@ -530,7 +577,8 @@ export function planeRoof(region: Path[], gable: (ax: number, ay: number, bx: nu
   }
   for (const r of loops) {
     r.rings = r.rings.map((ring) => ring.filter((i) => turns[i])).filter((ring) => ring.length >= 3);
-    for (const ring of r.rings) for (const i of ring) rise[i] = Math.min(rise[i], riseOf(r.f, i));
+    // (a ledge lies under the faces it meets, not in them: it takes no part in their corners' heights)
+    if (r.f !== LEDGE) for (const ring of r.rings) for (const i of ring) rise[i] = Math.min(rise[i], riseOf(r.f, i));
   }
   for (const r of loops) {
     const areas = r.rings.map((ring) => { let a = 0; for (let k = 0, n = ring.length; k < n; k++) { const j = (k + 1) % n; a += vx[ring[k]] * vy[ring[j]] - vx[ring[j]] * vy[ring[k]]; } return a; });
@@ -553,6 +601,7 @@ export function planeRoof(region: Path[], gable: (ax: number, ay: number, bx: nu
       if (best < 0 && outers.length) best = outers[0];
       if (best >= 0) { let l = holesOf.get(best); if (!l) holesOf.set(best, (l = [])); l.push(i); }
     }
+    const lay: { coords: number[]; holes: number[]; id: number[]; want: number }[] = [];
     for (const o of outers) {
       const coords: number[] = [], holes: number[] = [], id: number[] = [];
       [o, ...(holesOf.get(o) ?? [])].forEach((ri, n) => {
@@ -568,20 +617,44 @@ export function planeRoof(region: Path[], gable: (ax: number, ay: number, bx: nu
           l.push({ a, b, f: r.f, lx: -(vy[b] - vy[a]), ly: vx[b] - vx[a] });
         }
       });
+      lay.push({ coords, holes, id, want: (areas[o] + (holesOf.get(o) ?? []).reduce((n, i) => n + areas[i], 0)) / 2 });
+    }
+    // (the triangles of each ring: they must come to the ring's own area. A ring that touches itself can be filled
+    // twice over; the roof is then not kept)
+    const put = (coords: number[], holes: number[], id: number[], out: number[]) => {
       const idx = earcut(coords, holes, 2);
+      let sum = 0;
       for (let k = 0; k < idx.length; k += 3) {
         const a = id[idx[k]], b = id[idx[k + 1]], c = id[idx[k + 2]];
         const a2 = Math.abs((vx[b] - vx[a]) * (vy[c] - vy[a]) - (vy[b] - vy[a]) * (vx[c] - vx[a]));
-        if (a2 < 40) continue;
-        laid += a2 / 2;
-        tri.push(vx[a] / RS, rise[a], vy[a] / RS, vx[b] / RS, rise[b], vy[b] / RS, vx[c] / RS, rise[c], vy[c] / RS);
-        top = Math.max(top, rise[a], rise[b], rise[c]);
+        sum += a2 / 2;
+        if (a2 >= 40) out.push(a, b, c);
       }
+      return sum;
+    };
+    let got: number[] = [], sound = true;
+    for (const l of lay) { const sum = put(l.coords, l.holes, l.id, got); if (Math.abs(sum - l.want) > Math.max(200, 1e-4 * l.want)) sound = false; }
+    if (!sound) filledTwice = true;
+    for (let k = 0; k < got.length; k += 3) {
+      const a = got[k], b = got[k + 1], c = got[k + 2];
+      const a2 = Math.abs((vx[b] - vx[a]) * (vy[c] - vy[a]) - (vy[b] - vy[a]) * (vx[c] - vx[a]));
+      laid += a2 / 2;
+      if (!r.f) terrace += a2 / 2;
+      if (r.f === LEDGE) { tri.push(vx[a] / RS, 0, vy[a] / RS, vx[b] / RS, 0, vy[b] / RS, vx[c] / RS, 0, vy[c] / RS); continue; }
+      tri.push(vx[a] / RS, rise[a], vy[a] / RS, vx[b] / RS, rise[b], vy[b] / RS, vx[c] / RS, rise[c], vy[c] / RS);
+      top = Math.max(top, rise[a], rise[b], rise[c]);
     }
   }
   // ---- looked over: the faces cover the plan once, and no two meet at different heights
-  // (why a roof was built again, counted for tools/world/roof-report.ts)
-  const again = (why = 'the plan not covered once') => { const k = (hipped ? 'hipped, ' : 'gabled, ') + why; roofFallbacks[k] = (roofFallbacks[k] ?? 0) + 1; return anyGable && !hipped ? planeRoof(region, gable, pitch, maxRun, true) : null; };
+  // (a roof that fails with gables is built again with every edge an eave; one that fails so on the calmer outline
+  // is built on the house's own; why, counted for tools/world/roof-report.ts)
+  const again = (why = 'the plan not covered once') => {
+    const k = (hipped ? 'hipped, ' : 'gabled, ') + (smooth ? '' : 'on its own outline, ') + why;
+    roofFallbacks[k] = (roofFallbacks[k] ?? 0) + 1;
+    if (anyGable && !hipped) return planeRoof(region, gable, pitch, maxRun, true, smooth);
+    return smooth ? planeRoof(region, gable, pitch, maxRun, false, 0) : null;
+  };
+  if (filledTwice) return again('a face filled twice');
   if (!tri.length || Math.abs(laid - regionArea) > 0.003 * regionArea + 0.03 * RS * RS) return again();
   const walls: number[] = [], ridges: number[] = [];
   const onEdge = new Set<number>();
@@ -599,6 +672,12 @@ export function planeRoof(region: Path[], gable: (ax: number, ay: number, bx: nu
     if (l.length !== 2) return again('an edge of ' + l.length + ' faces');
     const [p, q] = l;
     if (p.f === q.f) continue;
+    if (p.f === LEDGE || q.f === LEDGE) {
+      // (a ledge under a face that stands above the eave there: the roof's edge on its own wall)
+      const up = p.f === LEDGE ? q : p, ra = riseOf(up.f, a), rb = riseOf(up.f, b), ll = Math.hypot(up.lx, up.ly) || 1;
+      if (Math.max(ra, rb) > 0.03) walls.push(vx[a] / RS, ra, vy[a] / RS, vx[b] / RS, rb, vy[b] / RS, -up.lx / ll, -up.ly / ll);
+      continue;
+    }
     if (Math.abs(riseOf(p.f, a) - riseOf(q.f, a)) > 0.03 || Math.abs(riseOf(p.f, b) - riseOf(q.f, b)) > 0.03) return again('a step between faces');
     // (a ridge or a hip: the two slopes part by 50 degrees and more in plan, and each is the lower on its own side)
     const pnx = p.f ? p.f.nx : 0, pny = p.f ? p.f.ny : 0, qnx = q.f ? q.f.nx : 0, qny = q.f ? q.f.ny : 0;
@@ -642,6 +721,6 @@ export function planeRoof(region: Path[], gable: (ax: number, ay: number, bx: nu
     caps.push(cx, cy, cz, bx, by, bz, ridges[k + 2], ridges[k + 3], ridges[k + 4]);
   }
   const planes: number[] = [];
-  for (const r of loops) if (r.f) planes.push(r.f.nx, r.f.ny, r.f.c / RS, r.f.from);
-  return { tri, walls, ridges: caps, top, gabled: anyGable && !hipped, planes };
+  for (const r of loops) if (r.f && r.f !== LEDGE) planes.push(r.f.nx, r.f.ny, r.f.c / RS, r.f.from);
+  return { tri, walls, ridges: caps, top, gabled: anyGable && !hipped, planes, pitch, terrace: terrace / (RS * RS) };
 }

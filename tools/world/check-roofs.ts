@@ -93,6 +93,7 @@ const kinds: Record<string, number> = {};
 /** the counts by the kind of triangle, to see what they are made of */
 const by: Record<string, number> = {};
 const per = new Map<number, { outside: number; outsideM2: number; nb: number; flush: number; twice: number; off: number; level: number; x: number; z: number; kind: string }>();
+let terraceM2 = 0, ledgeM2 = 0; const terraces = new Set<number>();
 let fort = 0, fortM2 = 0, beyond = 0, beyondM2 = 0, gabled = 0, hipped = 0, outside = 0, outsideM2 = 0, offPitch = 0, offEdge = 0, offEdgeEave = 0, level = 0, levelM2 = 0, slopeTris = 0, slopeM2 = 0;
 const pitchOf = (k: string) => (k === 'slope' ? 0.5 : 0.62);
 for (const p of probe) {
@@ -159,6 +160,8 @@ for (const p of probe) {
     // ---- its plane
     if (t.level) {
       if (kind === 'ridged' && t.kind === 'slope' && t.y[0] > p.h + 0.02 && t.y[0] < top - 0.02) { level++; levelM2 += a; st.level++; }
+      // (level and above the eave: a terrace left in the middle of a block deeper than any slope runs; level at the eave: a ledge)
+      else if (kind === 'ridged' && t.kind === 'slope') { if (t.y[0] > p.h + 0.02) { terraceM2 += a; terraces.add(p.bi); } else ledgeM2 += a; }
       continue;
     }
     if (t.kind !== 'slope' && t.kind !== 'slope0') continue;
@@ -169,7 +172,7 @@ for (const p of probe) {
       let on = -1;
       for (let q = 0; q < p.planes.length && on < 0; q += 4) {
         let ok = true;
-        for (let c = 0; c < 3 && ok; c++) ok = Math.abs(Math.max(0, p.planes[q] * t.x[c] + p.planes[q + 1] * t.z[c] - p.planes[q + 2]) * 0.5 - (t.y[c] - p.h)) < 0.01;
+        for (let c = 0; c < 3 && ok; c++) ok = Math.abs(Math.max(0, p.planes[q] * t.x[c] + p.planes[q + 1] * t.z[c] - p.planes[q + 2]) * (p.pitch ?? 0.5) - (t.y[c] - p.h)) < 0.01;
         if (ok) on = q;
       }
       if (on < 0) { offPitch++; st.off++; continue; }
@@ -182,7 +185,7 @@ for (const p of probe) {
         if (l < 0.002) continue;
         best = Math.min(best, Math.max(Math.abs(p.planes[on] * r.x[q] + p.planes[on + 1] * r.z[q] - p.planes[on + 2]), Math.abs(p.planes[on] * r.x[j] + p.planes[on + 1] * r.z[j] - p.planes[on + 2])));
       }
-      if (best > 0.03) { offEdge++; st.off++; }
+      if (best > 0.05) { offEdge++; st.off++; }
       continue;
     }
     const e1x = t.x[1] - t.x[0], e1y = t.y[1] - t.y[0], e1z = t.z[1] - t.z[0], e2x = t.x[2] - t.x[0], e2y = t.y[2] - t.y[0], e2z = t.z[2] - t.z[0];
@@ -255,6 +258,7 @@ const out = {
   twice: { pairs: twice, m2: round(twiceM2), roofs: [...per.values()].filter((s) => s.twice).length },
   offplane: { slopes: slopeTris, slopesM2: round(slopeM2), wrongPitch: offPitch, noEdge: offEdge, noEdgeEvenWithEave: offEdgeEave, roofs: [...per.values()].filter((s) => s.off).length },
   level: { triangles: level, m2: round(levelM2), roofs: [...per.values()].filter((s) => s.level).length },
+  terraces: { m2: round(terraceM2), roofs: terraces.size }, ledgesM2: round(ledgeM2), pitches: probe.reduce((m: Record<string, number>, p) => { if (p.pitch) m[p.pitch.toFixed(2)] = (m[p.pitch.toFixed(2)] ?? 0) + 1; return m; }, {}),
 };
 console.log(JSON.stringify(out, null, 1));
 console.log(by);

@@ -4,14 +4,14 @@
 // which costs its build some seconds.
 //
 // The file, in little-endian words: 'CORF', the key, the count of roofs; then for each roof its building's index, the
-// counts of triangles, walls and ridges, its highest rise (cm) and whether it has gables, each a 32-bit integer
+// counts of triangles, walls and ridges, its highest rise (cm), whether it has gables, its pitch (in 1/10000) and its level top (in 1/100 m2), each a 32-bit integer
 // (triangles -1: the house keeps a flat roof); then its numbers as 16-bit integers, in centimetres from the roof's
 // own origin (normals in 1/16384), padded to a whole word.
 import type { CityFile } from './data';
 import type { HipRoof } from './roofs';
 
 /** raised by hand whenever the roofs' rules change (src/city/roofs.ts, the roof's part of buildingsNext.ts) */
-export const ROOF_REV = 1;
+export const ROOF_REV = 2;
 const MAGIC = 0x46524f43;
 
 /** the key of a map's roofs: its buildings as the roofs read them, the roofs' own measures and their revision */
@@ -42,8 +42,8 @@ export function packRoofs(key: number, roofs: Map<number, HipRoof | null>): Arra
   for (const [bi, r] of roofs) {
     const w = r ? words(r) : null;
     if (r && !w) continue;
-    parts.push({ head: r ? [bi, r.tri.length / 9, r.walls.length / 8, r.ridges.length / 9, Math.round(r.top * 100), r.gabled ? 1 : 0] : [bi, -1, 0, 0, 0, 0], w });
-    bytes += 24 + (w ? Math.ceil(w.length / 2) * 4 : 0);
+    parts.push({ head: r ? [bi, r.tri.length / 9, r.walls.length / 8, r.ridges.length / 9, Math.round(r.top * 100), r.gabled ? 1 : 0, Math.round(r.pitch * 10000), Math.round(r.terrace * 100)] : [bi, -1, 0, 0, 0, 0, 0, 0], w });
+    bytes += 32 + (w ? Math.ceil(w.length / 2) * 4 : 0);
   }
   const buf = new ArrayBuffer(bytes), d = new DataView(buf);
   d.setUint32(0, MAGIC, true); d.setUint32(4, key, true); d.setUint32(8, parts.length, true);
@@ -63,8 +63,8 @@ export function unpackRoofs(buf: ArrayBuffer, key: number): Map<number, HipRoof 
   const out = new Map<number, HipRoof | null>();
   let at = 12;
   for (let i = 0, n = d.getUint32(8, true); i < n; i++) {
-    const bi = d.getInt32(at, true), nt = d.getInt32(at + 4, true), nw = d.getInt32(at + 8, true), nr = d.getInt32(at + 12, true), top = d.getInt32(at + 16, true) / 100, gabled = d.getInt32(at + 20, true) === 1;
-    at += 24;
+    const bi = d.getInt32(at, true), nt = d.getInt32(at + 4, true), nw = d.getInt32(at + 8, true), nr = d.getInt32(at + 12, true), top = d.getInt32(at + 16, true) / 100, gabled = d.getInt32(at + 20, true) === 1, pitch = d.getInt32(at + 24, true) / 10000, terrace = d.getInt32(at + 28, true) / 100;
+    at += 32;
     if (nt < 0) { out.set(bi, null); continue; }
     const len = nt * 9 + nw * 8 + nr * 9, w = new Int16Array(buf, at, len);
     at += Math.ceil(len / 2) * 4;
@@ -73,7 +73,7 @@ export function unpackRoofs(buf: ArrayBuffer, key: number): Map<number, HipRoof 
     for (let q = 0; q < tri.length; q++) tri[q] = w[k++] / 100;
     for (let q = 0; q < walls.length; q++) walls[q] = q % 8 < 6 ? w[k++] / 100 : w[k++] / 16384;
     for (let q = 0; q < ridges.length; q++) ridges[q] = q % 9 < 6 ? w[k++] / 100 : w[k++] / 16384;
-    out.set(bi, { tri, walls, ridges, top, gabled, planes: [] });
+    out.set(bi, { tri, walls, ridges, top, gabled, planes: [], pitch, terrace });
   }
   return out;
 }

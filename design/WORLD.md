@@ -2035,3 +2035,153 @@ types, the Google look classes, lit windows and shopfronts are the `facades` bra
 
 Frames go to the laptops (`node ../milano-drive/tools/rig/rig-bench.mjs any "" <jobs> <out>`; both sittings here
 waited 30 minutes and more for a free one), timings stay on the desktop's bench.
+
+## Twentieth sitting (2026-12-18): the fronts by what the building is
+
+Branch `facades`, cut from `look` at 0faa4ff and merged with it again at 1005e87. The owner: "a lot of building ate non
+residential but still render like residental apartments, do a proper job". Until now every building with bays was a
+palazzo with shutters or a post-war front, by a random number; an office, a bank, a school and a garage were all
+flats over shops. No map build; nothing in `src/sim`.
+
+### What a building is (`tools/fetch-uses.mjs`, `tools/world/build-uses.ts`, `src/city/facadeTypes.ts`)
+
+- **Sources.** The map's extract holds the buildings' own tags but none of the points mapped inside them (one
+  `amenity` among 5,955 tagged nodes), and 4,138 buildings are `building=yes`. `tools/fetch-uses.mjs` fetches
+  those points from OpenStreetMap into `data-raw/uses.json` (tracked): 9,011 uses (3,982 shops, 3,789 amenities, 686
+  offices, 372 of tourism) and 162 grounds of schools, universities, hospitals, barracks and works.
+- **The bake.** `npm run uses` writes `public/data/uses.json` beside the map: per building its type, the share of its
+  ground floor that is shops (sixteenths) and a measured look (0 on main). A building is matched to its tags by
+  place, not by number, so any map is served (cut, joined or added buildings: what has no tags and nothing mapped
+  inside it is a house). The file carries a key of the map's outlines; beside another map it is ignored with a
+  warning. **To run after every map build**, as `npm run roofs`.
+- **With the measured looks** (`data-raw/google/buildings.json` present, `GOOGLE` unset) the bake writes
+  `public/data/uses-google.json` instead (git-ignored, this PC only): the family decides glass blocks, ribbon or
+  grid offices, brick, and the stone of a front. The page reads it with `?uses=uses-google`; for the try build copy it
+  over `uses.json` on the local-only branch, built against that branch's map (`MAP_FILE=`).
+- **Order of the rules.** What the builder already draws its own way keeps it (stations, roofs on posts, kiosks,
+  towers, fortresses, monuments, anything under 4.5 m). Then the building's own tags; then the grounds it stands in;
+  then what is mapped inside it (a hotel, a department store, a school, a bank that fills it); then offices (tagged,
+  or a plain building in a business district, or measured as glass). The rest are houses.
+- **The ground floor** is its own axis: the share of shop bays follows the street uses mapped at the house's doors
+  (a point within 6 m of its wall), and where none are, how busy the street is within about 75 m (6%, 16% or 30%).
+  It was six bays in ten everywhere.
+
+### The census (12,512 buildings; before: every one a house)
+
+| type | OpenStreetMap alone (main) | with the measured looks (local) |
+|---|---|---|
+| house | 10,997 | 10,938 |
+| office, stone grid | 347 | 342 |
+| office, ribbon windows | 195 | 178 |
+| glass block | 8 | 89 |
+| civic, travertine | 133 | 133 |
+| bank | 48 | 48 |
+| institution | 91 | 91 |
+| school | 130 | 130 |
+| hospital | 59 | 59 |
+| store | 72 | 72 |
+| hotel | 148 | 148 |
+| works and garages | 128 | 128 |
+| church | 156 | 156 |
+
+1,515 buildings (12%) are no longer drawn as flats; among the houses 675 are the special or low ones. Ground floors
+by share of shops: 737 with none, 2,694 at 6%, 3,005 at 16%, 3,627 at 30%, 2,449 by their own mapped shops.
+
+### The types (`src/city/facadeRules.ts` `TYPE_RULES`, `src/render/look/typesGlsl.ts`)
+
+One table of numbers per type, read by the geometry worker (`openingAt`, the relief) and written out into the wall
+shader, so a bay holds the same thing in both. The type rides in the wall's attribute above the table's row and the
+wall's salt (`fac2.x`: 4096 times the type, 65536 times the shops): no new attribute, no draw call, one program.
+`style` is untouched: it still decides roof, cornice and passages.
+
+- **Office, stone grid** (1930s to 60s): large square windows in a grid of panes, blinds part way down, cladding in
+  travertine slabs or limestone, clinker tile where the wall is red; a base of polished dark slabs; a glazed hall or
+  shops on the ground floor.
+- **Office, ribbon windows** (1950s to 70s): bands of glass between spandrel panels a half bay wide, uprights only.
+- **Glass block**: the towers' curtain wall at any height from 9 m (the builder's `tall`).
+- **Civic** (1920s to 40s): travertine, tall narrow openings 0.45 m deep, a portal, barred windows below.
+- **Bank**: rusticated through two storeys, round-headed windows on the first, ashlar above, grilles, no shops.
+- **Institution**: a palazzo's stone trim, tall windows, no shutters.
+- **School, hospital**: pale yellow render over a banded base, large windows in grids; a hospital's with blinds.
+- **Store**: display glass through a ground floor of up to 7.5 m in every bay, stone above with windows in four bays
+  of ten.
+- **Hotel**: a palazzo with balconies on most bays, a glazed hall, and over its way in a canopy of dark metal with
+  its name (relief).
+- **Works and garages**: wide roller doors (the photographed shutters), a strip of high windows, old brick or ribbed
+  concrete panels.
+- **Church**: on the bare brick or stone, round-headed leaded windows about 5 m apart, and on the front (the short
+  open end that faces a square most) a portal under a tympanum and a rose. 
+- **Lit windows**: a share of rooms by type (a hotel's half, an office's quarter, a school's few), each room on its
+  own hours: it changes every two to six minutes, never two together, over three seconds. Shops and halls are lit.
+- A balcony's and a hood's shadow follow the type's own rules.
+
+### Materials (`tools/look/facades.json`, `build-textures.mjs facade`)
+
+Six CC0 sets (Poly Haven, ambientCG; 21 files, 43 MB, in `corso-assets/facades-src/`): travertine, limestone slabs,
+ashlar, facade tiles, old brick, concrete panels. Packed as one array of 1024 px with its mips,
+`public/textures/v2/facades/facade_c.ktx2` and `facade_n.ktx2` (6.0 and 4.4 MB), each layer bound to the wall's own
+colour as the renders are, so warmth stays the palette's: `typeWall` gives travertine, honey stone, warm ceppo grey,
+clinker; nothing cold. Credits: `licenses/facade-textures.txt`, `public/textures/CREDITS.md`.
+
+### Shared lines changed (for the merge)
+
+- `src/city/buildingsNext.ts`: `Prep` (four fields), `prep` (the use, `tall` for a glass block, the typed wall
+  colour, the plan, `church`), a new method `churchFront`, `P.hi +` in the three places a wall with bays writes
+  `g0`, one line where a plain wall writes `g2` for a church, and in `buildDetail` `classic`/`postwar` for
+  `style < 2`/`style === 2` in the courses, modillions, hoods, brackets and balconies, plus the hotel's canopy. The
+  roofs' part, the cornice offset and the gutter are not touched.
+- `src/city/build.worker.ts` (3 lines), `src/render/world/farCity.ts`, `farCity.worker.ts`, `farCityBuild.ts` (the
+  prisms take the same typed wall colour), `src/loadEarly.ts` (1), `src/flags.ts` (`USES_FILE`), `src/city/data.ts`
+  (`buildings.use`), `src/render/look/lookKit.ts` (`types`, the facade slots), `lookTextures.ts` (the v2 array),
+  `src/render/facadeMaterial.ts` (two uniforms), `tools/look/fetch-assets.mjs` and `build-textures.mjs` (a source
+  folder and the `facade` array, only when named).
+- `?lw=-types`: every front a house again, the ground floors' shops as before.
+
+### Not done, and for others
+
+- **Roofs and cornices by type** (the art lead's): a ribbon office, a store and a workshop keep the cornice and the
+  tiled roof their `style` gives them. They want a parapet and a flat roof; `P.type` and `P.classic` say which.
+  A glass block is already `tall`, so it takes the flat roof now: with a baked `roofs.bin` the bake must see the
+  uses too (`tools/world/bake-roofs.ts` reads the map alone).
+- **Post-war houses** are still one in six by chance; the measured family and glass share could pick them, which
+  changes roofs too.
+- **Dusk** has no state of its own: the app's night is on or off, so the proofs are day and night.
+- Offices in old palazzi are houses by design; `building=yes` without anything mapped inside stays a house.
+
+### Frames and cost
+
+Eight places, each from its street and from above, by day and by night, with the types and with `?lw=-types` from the
+same build (four sittings on the laptops, the plain address, `sera`): `review/facades/sheet-street-day.jpg`,
+`sheet-above-day.jpg`, `sheet-street-night.jpg`, `sheet-above-night.jpg` (untracked; before on the left). Corso
+Vittorio Emanuele (a store), Piazza Cordusio (a bank), Piazza San Babila (a stone office), Corso Buenos Aires and
+Piazza della Repubblica (hotels), Brera (a school), Via Melchiorre Gioia (a ribbon office), the Policlinico (a
+hospital). The cameras are picked in node from the map and the uses (`review/facades/cams.ts`): a typed building's
+longest open front, seen along its street. Shaders that did not link, at the start and the end of every sitting: `[]`
+(four laptop sittings, four desktop runs). Offline, the wall's fragment compiles under glslang
+(`_milano-look-tools/glsl/check-facades.mts`). Not in the frames, made after the last build was taken: a hall's lamps
+a third lower (they burnt out white at night) and the ashlar's own contrast lower (a bank's upper wall read blotched).
+
+The desktop, 1891 x 884, vsync, full quality (4), pixel ratio 1, the page's own frames over 6 s, two runs each way
+under one hold of the lock (frames a second; the card's ms). Taken before the brick test was tightened, when most
+ochre houses read the brick layer as well: an upper bound.
+
+| | with the types | `?lw=-types` |
+|---|---|---|
+| Via Manzoni, driving | 105 and 105 (8.6, 8.6 ms; p95 18.1) | 110 and 111 (8.5, 8.7 ms; p95 12.2) |
+| Piazzale Cadorna, street | 111 and 111 (8.7, 8.7) | 112 and 112 (8.7, 8.8) |
+| Cadorna from above | 84 and 84 (11.3, 11.0) | 84 and 83 (11.4, 12.1) |
+| Piazza Cordusio, street | 136 and 138 (6.7, 6.7) | 141 and 141 (6.7, 6.5) |
+| Piazza San Babila, street | 111 and 106 (8.8, 8.8) | 110 and 111 (8.9, 8.8) |
+| Via Melchiorre Gioia, street | 142 and 142 (6.8, 6.4) | 142 and 141 (6.4, 6.3) |
+| Cordusio from above | 83 and 83 (11.9, 11.5) | 83 and 83 (11.7, 11.8) |
+| the page ready | 40.3 and 42.4 s | 44.3 and 42.7 s |
+
+The card's time is the same within the runs' spread; Via Manzoni driving lost 5 frames a second and its p95 rose
+from 12 to 18 ms in both runs, not attributed. Download: 10.4 MB for the array, 0.2 MB for the uses.
+
+### Handover
+
+- Next: the bank's upper wall and the ribbon office's yellow by eye on a fresh sheet; a second look at the night's
+  white in lit panes (houses too); Via Manzoni's p95 with the brick test as it is now.
+- Tools (untracked, `review/facades/`): `cams.ts` (the cameras), `jobs.mjs <tag> <look>` (the jobs, with the
+  shaders' list first and last), `smoke.ts [uses file]` (the houses built in node).

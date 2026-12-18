@@ -476,7 +476,8 @@ ${TYPED_BODY}
             float turnR = uTime / perR + hRoom * 7.0, litShare = typed ? TD.w : 0.45;
             float litRoom = mix(step(hash12(vec2(hRoom * 91.0, floor(turnR) - 1.0)), litShare), step(hash12(vec2(hRoom * 91.0, floor(turnR))), litShare), smoothstep(0.0, 3.0, fract(turnR) * perR));
             float day = shop ? 0.5 : 0.12;
-            float lamp = shop ? 0.42 : litRoom * (0.9 + 0.8 * h2);    // (a shop's light is laid by its lamps above: evenly lit, the pane is a white sheet)
+            // (a hall's or a store's glass is a whole wall of light: a third less, or it burns out white; an office's lamps are fewer too)
+            float lamp = shop ? (osub > 0.5 ? 0.27 : 0.42) : litRoom * (0.9 + 0.8 * h2) * (typed ? 0.7 : 1.0);    // (a shop's light is laid by its lamps above: evenly lit, the pane is a white sheet)
             // (at night a shop is a warm room under its lamps, not a grey sheet: lamp-white of about 2800 K, and the
             // depth of the room kept, since its lamps light the back as much as the front)
             if (shop) fall = mix(fall, exp(-tr * 0.06), uNight);

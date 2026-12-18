@@ -131,7 +131,7 @@ export const TYPED_BODY = /* glsl */ `
         LookSample fp = fRead(fuv, lay, gdx * fsc, gdy * fsc);
         vec3 frel = clamp(fp.color / FMEAN[fl], 0.4, 1.9);
         // (brick and tile keep their own play of colour, stone takes the wall's and keeps its figure)
-        float own = lay >= ${LAYER.tiles} && lay <= ${LAYER.brick} ? 0.85 : lay == ${LAYER.ashlar} ? 0.35 : 0.6;
+        float own = lay >= ${LAYER.tiles} && lay <= ${LAYER.brick} ? 0.85 : lay == ${LAYER.ashlar} ? 0.2 : 0.6;
         wallCol = tint * mix(vec3(lumw(frel)), frel, own);
         wallCol = mix(wallCol, wallCol * 0.84 + dirt * 0.03, blot * (0.1 + 0.3 * age) * pale);
         wallCol = mix(wallCol, wallCol * 0.5, jointS * 0.8);

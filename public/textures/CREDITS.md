@@ -200,3 +200,8 @@ fetched by `tools/look/fetch-assets.mjs` into `corso-assets/facades-src/`, not s
 | [church_bricks_02](https://polyhaven.com/a/church_bricks_02) | facade: old Lombard brick of churches and works | church_bricks_02_diff_png_2k.jpg | https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/church_bricks_02/church_bricks_02_diff_png_2k.jpg | CC0 1.0 | 2.64 |
 
 Total downloaded: 21 files, 43.04 MB (Poly Haven 20, ambientCG 1).
+
+## The street kit (2026-12-18)
+
+- `public/models/v2/street-kit2.glb` with `street-kit2.base/.fx/.mask.webp` (0.85 MB in all): scooter, motorbike, bicycle, BikeMi post, bistro table and chair, parasols, vase, planter, pavement board, crates, stop pole, bench, drinking fountain. Modelled and baked here from code (`tools/blender/street_kit2.py`, through `tools/blender/furniture.py --kit2`); nothing downloaded, no photographs.
+- `public/data/street.json` (bars, shops, stands, benches, fountains and stops inside the map's box): © OpenStreetMap contributors, ODbL 1.0, fetched by `tools/fetch-street.mjs` from the Overpass API.

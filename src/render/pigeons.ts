@@ -23,6 +23,8 @@ export const FLOCK_SITES: [string, number, number, number][] = [
 const BIRDS = 24, REACH = 260, STARTLE = 17;
 /** the paving's height (src/city/pavement.ts KERB_H) */
 const GROUND = 0.15;
+/** a loop's point and 5 m about it, for the houses' test */
+const AROUND = [[0, 0], [5, 0], [-5, 0], [0, 5], [0, -5], [3.5, 3.5], [-3.5, 3.5], [3.5, -3.5], [-3.5, -3.5]];
 const hash = (n: number) => { n = Math.imul(n ^ (n >>> 15), 0x2c1b3c6d); n = Math.imul(n ^ (n >>> 12), 0x297a2d39); return ((n ^ (n >>> 15)) >>> 0) / 4294967296; };
 const smooth = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
@@ -104,7 +106,7 @@ export class Pigeons {
       // (a site the map has since built over or paved as roadway is dropped)
       if (home.length / 2 < want * 0.6) continue;
       // the ways a flock may fly its loop (sixteen headings, either hand) without passing through a house: the
-      // loop and a few metres either side of it, at every eighth of the way round; a tighter loop on a small square
+      // loop and 5 m about it (the flock's spread), every 1/32 of the way round; a tighter loop on a small square
       const ways: number[] = [];
       let R = 0;
       for (const extra of [12, 8, 5]) {
@@ -112,9 +114,9 @@ export class Pigeons {
         for (let w = 0; w < 32; w++) {
           const th = ((w >> 1) * Math.PI) / 8, ax = Math.cos(th), az = Math.sin(th), turn = w & 1 ? 1 : -1, nx = -az * turn, nz = ax * turn;
           let clear = true;
-          for (let k = 1; k < 16 && clear; k++) {
-            const a = (k * Math.PI) / 8, gx = x + ax * R * Math.sin(a) + nx * R * (1 - Math.cos(a)), gz = z + az * R * Math.sin(a) + nz * R * (1 - Math.cos(a));
-            for (const [ox, oz] of [[0, 0], [3, 0], [-3, 0], [0, 3], [0, -3]]) if (ground.occupied?.(gx + ox, gz + oz)) { clear = false; break; }
+          for (let k = 1; k < 32 && clear; k++) {
+            const a = (k * Math.PI) / 16, gx = x + ax * R * Math.sin(a) + nx * R * (1 - Math.cos(a)), gz = z + az * R * Math.sin(a) + nz * R * (1 - Math.cos(a));
+            for (const [ox, oz] of AROUND) if (ground.occupied?.(gx + ox, gz + oz)) { clear = false; break; }
           }
           if (clear) ways.push(w);
         }

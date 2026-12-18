@@ -13,6 +13,8 @@ import { F32, U8, U32, offsetRing, signedArea, type Ring } from './geomUtil';
 import { Surface } from '../sim/surface';
 
 export const KERB_H = 0.15;
+/** the longest edge left in a ramp down to a crossing (m) */
+const RAMP_STEP = 1.6;
 const KERB_W = 0.3;
 /** a dropped kerb's upstand at a crossing, the lean of a stone's face, where its top begins, and the round of its arris (m) */
 const KERB_LOW = 0.04, KERB_LEAN = 0.01, KERB_ARRIS = 0.035, KERB_ROUND = 0.028;
@@ -25,7 +27,7 @@ const GUTTER_W = 0.3, GUTTER_V = 0.64;
 
 export interface PaveBuffers { position: Float32Array; normal: Float32Array; uv: Float32Array; kind: Uint8Array; index: Uint32Array }
 export interface GutterBuffers { position: Float32Array; alpha: Uint8Array; index: Uint32Array }
-export interface Pavement { pave: PaveBuffers; kerb: PaveBuffers; bed: PaveBuffers; gutter: GutterBuffers; stats: { paveTris: number; kerbTris: number } }
+export interface Pavement { pave: PaveBuffers; kerb: PaveBuffers; bed: PaveBuffers; gutter: GutterBuffers; stats: { paveTris: number; kerbTris: number; kerbSpikes: number } }
 
 type Pt = { X: number; Y: number };
 
@@ -37,8 +39,9 @@ export interface PaveSwitches {
   gutter: boolean;
 }
 export function pavementSwitches(list: string[]): PaveSwitches {
-  // (both behind their switches: the drops wait for the coordinator's word on their cost; the gutter's row does not
-  // read from the car at 1:1, design/WORLD.md, sixth sitting)
+  // (the gutter's row stays behind its switch: it does not read from the car at 1:1, design/WORLD.md, sixth sitting)
+  // (the drops are built only with `drops` until they are cheap: meshed at 1.6 m they add some 4 s to this worker
+  // under node and 0.9 million triangles)
   return { drops: list.includes('drops'), gutter: list.includes('gutter') };
 }
 
@@ -719,7 +722,7 @@ export function buildPavement(f: CityFile, tramLines: number[][], crossings: num
       if (flat.length < 6) return;
       let tri: number[] = earcut(flat, holes, 2);
       tri = squarer(flat, tri);
-      if (ramp) tri = refine(flat, tri, 0.5, field.plane, 2.4);
+      if (ramp) tri = refine(flat, tri, RAMP_STEP, field.plane, 2.4);
       // ---- the street frame: each point's run of kerb
       const lab: number[] = [];
       const labOf = (p: number) => lab[p] ?? (lab[p] = frame.runAt(flat[p * 2], flat[p * 2 + 1]));
@@ -884,6 +887,7 @@ export function buildPavement(f: CityFile, tramLines: number[][], crossings: num
   // centimetre, an arris rounded over three, a level top 30 cm deep. Along a curve the stones turn smoothly (the
   // normals are shared from one length to the next); at a crossing the whole stone sinks to 4 cm.
   const kerb = new Mesh();
+  let kerbSpikes = 0;
   const gp = new F32(), ga = new U8(), gi = new U32();
   {
     // (winding by the face's own geometry: a triangle a, b, c must look along `want`)
@@ -961,7 +965,16 @@ export function buildPavement(f: CityFile, tramLines: number[][], crossings: num
         }
         const n = d.x.length;
         if (n < 3) continue;
-        const lean = unfold(d, offsetRing(d, sign, KERB_LEAN), sign), arris = unfold(lean, offsetRing(d, sign, KERB_ARRIS), sign), back = unfold(arris, offsetRing(d, sign, KERB_W), sign), inner = offsetRing(d, sign, -0.5), gut = sw.gutter ? unfold(d, offsetRing(d, sign, -GUTTER_W), -sign) : null;
+        const rawBack = offsetRing(d, sign, KERB_W);
+        // (at a sharp turn of the outline the mitre carried the stone's back up to 0.86 m into the pavement: a pale
+        // bar lying on the paving at a kink, like a post fallen over. The back keeps within a stone's depth and a third.)
+        let spikes = 0;
+        for (let q = 0; q < n; q++) {
+          const bx = rawBack.x[q] - d.x[q], bz = rawBack.z[q] - d.z[q], bl = Math.hypot(bx, bz);
+          if (bl > KERB_W * 1.34) { rawBack.x[q] = d.x[q] + (bx / bl) * KERB_W * 1.34; rawBack.z[q] = d.z[q] + (bz / bl) * KERB_W * 1.34; spikes++; }
+        }
+        kerbSpikes += spikes;
+        const lean = unfold(d, offsetRing(d, sign, KERB_LEAN), sign), arris = unfold(lean, offsetRing(d, sign, KERB_ARRIS), sign), back = unfold(arris, rawBack, sign), inner = offsetRing(d, sign, -0.5), gut = sw.gutter ? unfold(d, offsetRing(d, sign, -GUTTER_W), -sign) : null;
         // each length's normal toward the pavement, and at each point the one it shares with its neighbour on a curve
         const ex = new Float32Array(n), ez = new Float32Array(n), el = new Float32Array(n);
         for (let k = 0; k < n; k++) {
@@ -1025,7 +1038,7 @@ export function buildPavement(f: CityFile, tramLines: number[][], crossings: num
   const pv = pave.out(), kb = kerb.out();
   const flat = trackBed(tramLines).mesh;
   squareBands(f, flat, onTrack);
-  return { pave: pv, kerb: kb, bed: flat.out(), gutter: { position: gp.out(), alpha: ga.out(), index: gi.out() }, stats: { paveTris: pv.index.length / 3, kerbTris: kb.index.length / 3 } };
+  return { pave: pv, kerb: kb, bed: flat.out(), gutter: { position: gp.out(), alpha: ga.out(), index: gi.out() }, stats: { paveTris: pv.index.length / 3, kerbTris: kb.index.length / 3, kerbSpikes } };
 }
 
 /** a square's stone band: its width (m), and how near the roadway an edge may run and still take one (there the kerb is) */

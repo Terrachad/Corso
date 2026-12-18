@@ -34,7 +34,10 @@ const WALLS = [0xd8b26a, 0xe1c287, 0xcf9f68, 0xe6d7ba, 0xdcc49c, 0xd39c7e, 0xc88
 const MODERN = [0xc9cdcf, 0xb8bec2, 0xd6d4ce, 0xa9b1b8, 0xcfc9bf].map(hex);
 const TERRACOTTA = [0xb4603f, 0xa85a3c, 0xbd6c48, 0x9e5540, 0xae6a4e, 0x93574a, 0xb87a5c, 0xa04a32, 0x8f6152, 0xc27a55].map(hex);
 const BRICK = [0xa65c42, 0x9b5440, 0xb0664a].map(hex);
-const FLAT_ROOFS = [0x8f8a82, 0x9b968d, 0x86827c, 0xa39d92].map(hex);
+// (a flat roof is a warm terrace, never a cream or white slab: river gravel gone tawny, or square cotto paving, whose
+// red the roofs' shader reads as tiles laid as a floor, src/render/look/wallsGlsl.ts; a tower's is gravel)
+const FLAT_ROOFS = [0x8c7358, 0x96795a, 0x846a50, 0x9a7f62].map(hex);
+const COTTO_ROOFS = [0xa8603f, 0x9c5a3c, 0xb06a45, 0xa4654a].map(hex);
 const LANDMARK_WALL = hex(0xeee7da);
 const STONE: [number, number, number] = [214, 205, 190];
 /** the grey serizzo of a fortress's round towers */
@@ -1680,11 +1683,15 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK, op
     }
     mark('none');
     const styleOld = P.sacred || P.kind === 4 ? 30 : P.tall ? 3 : rand(bi + 77) < 0.16 ? 2 : 0;
-    // (with the ridged roofs a modern front keeps a flat roof only on a compact house without a courtyard, and no
-    // house is flat by chance: one roof in four was a pale slab)
+    // (with the ridged roofs a plain modern front is roofed in tiles like its neighbours, and no house is flat by
+    // chance: one roof in four was a pale slab. Flat stay the towers and the glass offices, a building's parts and
+    // what the map gives as flat)
     // (flag 64: the map says the roof is flat: OSM's roof:shape, or a large block of offices, shops or transport, or a
     // station hall of unknown height, tools/build-map.mjs; Porta Garibaldi's read as houses with tiles)
-    const wantPitch = !P.sempione && !P.monument && !P.cathedral && !(P.crenel && P.bare === 4) && !P.tall && !P.isPart && !(P.flags & 64) && h >= (opts.roofs ? 2.8 : 6) && (opts.roofs ? styleOld !== 2 || rings.length > 1 || area > 1200 : styleOld !== 2) && !(P.sacred && h > 30) && thickness > 2.2 && (opts.roofs || rand(bi + 41) < 0.92);
+    // (a plain front that carries a part of its own on its top, a lantern on a pavilion, keeps the flat roof the part stands on)
+    const me = S.foot(bi);
+    const carries = !!opts.roofs && styleOld === 2 && !!me && S.around(bi, 0).some((b) => { const o = S.foot(b)!; return o.mh >= h - 0.05 && o.mh <= h + 0.5 && o.x0 >= me.x0 && o.x1 <= me.x1 && o.z0 >= me.z0 && o.z1 <= me.z1; });
+    const wantPitch = !carries && !P.sempione && !P.monument && !P.cathedral && !(P.crenel && P.bare === 4) && !P.tall && !P.isPart && !(P.flags & 64) && h >= (opts.roofs ? 2.8 : 6) && (opts.roofs || styleOld !== 2) && !(P.sacred && h > 30) && thickness > 2.2 && (opts.roofs || rand(bi + 41) < 0.92);
     const overhang = corniceH > 0 ? EAVE : 0;
     // ---- with the ridged roofs: the plan this roof may cover. Its own outline, less a taller building the map draws
     // through it (of two as tall, the first keeps the ground), and its eave's overhang only over open air
@@ -1896,9 +1903,12 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK, op
       }
       // (a roof the map gives as flat, flag 64, in gravel or metal like a modern block's, not terracotta)
       // (the Duomo's terraces are marble slabs, as its nave's roof)
-      const mat = P.cathedral || P.sempione ? 22 : P.sacred ? 23 : P.tall || style === 2 || P.isPart || P.flags & 64 ? (rand(bi + 19) < 0.7 ? 22 : 23) : opts.roofs ? 22 : 21;
+      // (with the ridged roofs: sheet metal only on a tower or a glass office, three in ten; every other flat roof a
+      // terrace, half of them in cotto, the rest in warm gravel)
+      const mat = P.cathedral || P.sempione ? 22 : P.sacred ? 23 : opts.roofs ? (P.tall && rand(bi + 19) >= 0.7 ? 23 : 22) : P.tall || style === 2 || P.isPart || P.flags & 64 ? (rand(bi + 19) < 0.7 ? 22 : 23) : 21;
       const base = A.p.n / 3;
-      const roofTint: [number, number, number] = P.cathedral || P.sempione ? [228, 224, 214] : mat === 21 ? tileCol : FLAT_ROOFS[Math.floor(rand(bi + 9) * FLAT_ROOFS.length)];
+      const cotto = opts.roofs && mat === 22 && !P.tall && rand(bi + 57) < 0.5;
+      const roofTint: [number, number, number] = P.cathedral || P.sempione ? [228, 224, 214] : mat === 21 ? tileCol : cotto ? COTTO_ROOFS[Math.floor(rand(bi + 9) * COTTO_ROOFS.length)] : FLAT_ROOFS[Math.floor(rand(bi + 9) * FLAT_ROOFS.length)];
       for (let k = 0; k < flat.length / 2; k++) v(flat[k * 2], h, flat[k * 2 + 1], 0, 1, 0, roofTint, flat[k * 2], flat[k * 2 + 1], seed, mat);
       pushUp(A.idx, tri, flat, base);
       tris += tri.length / 3;

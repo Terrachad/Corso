@@ -20,14 +20,21 @@ let loaded: StreetKit | null = null;
 export const streetKit = () => loaded;
 
 export async function loadStreetKit(dir: string, anisotropy = 4): Promise<StreetKit | null> {
+  loaded = await loadKit(dir, 'street-kit', anisotropy);
+  return loaded;
+}
+
+/** a kit by its files' stem under `dir` (null when its files are not there) */
+export async function loadKit(dir: string, stem: string, anisotropy = 4): Promise<StreetKit | null> {
+  let loaded: StreetKit | null = null;
   try {
     const tl = new THREE.TextureLoader();
     const tex = async (name: string, srgb: boolean) => {
-      const t = await tl.loadAsync(`${dir}street-kit.${name}.webp`);
+      const t = await tl.loadAsync(`${dir}${stem}.${name}.webp`);
       t.flipY = false; t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.anisotropy = anisotropy;
       return t;
     };
-    const [gltf, base, fx, mask] = await Promise.all([new GLTFLoader().loadAsync(`${dir}street-kit.glb`), tex('base', true), tex('fx', false), tex('mask', false)]);
+    const [gltf, base, fx, mask] = await Promise.all([new GLTFLoader().loadAsync(`${dir}${stem}.glb`), tex('base', true), tex('fx', false), tex('mask', false)]);
     gltf.scene.updateMatrixWorld(true);
     const parts = new Map<string, THREE.BufferGeometry>();
     gltf.scene.traverse((o) => {
@@ -44,7 +51,7 @@ export async function loadStreetKit(dir: string, anisotropy = 4): Promise<Street
     });
     loaded = { parts, base, fx, mask };
   } catch (e) {
-    console.warn('street kit not loaded', e);
+    console.warn(`${stem} not loaded`, e);
     loaded = null;
   }
   return loaded;
@@ -77,25 +84,28 @@ const CLEAR_VERTEX = `
 
 /** The kit's material. `pick`: for a KitBatch; `glass`: see-through where the mask says so (the shelter); `clear`:
  *  the part (its number in the batch) that gives way to the follow camera, with `uFocus` the point it keeps in sight. */
-export function kitMaterial(kit: StreetKit, uNight: { value: number }, o: { pick?: boolean; glass?: boolean; clear?: number; uFocus?: { value: THREE.Vector3 } } = {}) {
+export function kitMaterial(kit: StreetKit, uNight: { value: number }, o: { pick?: boolean; glass?: boolean; clear?: number; uFocus?: { value: THREE.Vector3 }; tint?: boolean } = {}) {
   const m = new THREE.MeshStandardMaterial({
     map: kit.base, aoMap: kit.fx, roughnessMap: kit.fx, metalnessMap: kit.fx, roughness: 1, metalness: 1, aoMapIntensity: 0.6,
     transparent: !!o.glass, alphaMap: o.glass ? kit.mask : null,
   });
   m.name = 'street-kit';
   const clear = o.clear !== undefined && o.uFocus && o.pick;
-  m.defines = { ...(m.defines ?? {}), ...(o.pick ? { KIT_PICK: '' } : {}), ...(clear ? { KIT_CLEAR: o.clear } : {}) };
+  m.defines = { ...(m.defines ?? {}), ...(o.pick ? { KIT_PICK: '' } : {}), ...(clear ? { KIT_CLEAR: o.clear } : {}), ...(o.tint ? { KIT_TINT: '' } : {}) };
   m.onBeforeCompile = (s) => {
     s.uniforms.kitMask = { value: kit.mask };
     s.uniforms.uNight = uNight;
     if (clear) s.uniforms.uFocus = o.uFocus!;
     s.vertexShader = s.vertexShader
-      .replace('#include <common>', '#include <common>\n#ifdef KIT_PICK\nattribute float kitPart;\n#endif\n#ifdef KIT_CLEAR\nuniform vec3 uFocus;\nvarying float vKitClear;\n#endif')
-      // (the instance colour is the part's number, not a colour)
-      .replace('#include <color_vertex>', '#if defined( USE_COLOR ) || defined( USE_INSTANCING_COLOR )\n  vColor = vec3( 1.0 );\n#endif')
+      .replace('#include <common>', '#include <common>\n#ifdef KIT_PICK\nattribute float kitPart;\n#endif\n#ifdef KIT_CLEAR\nuniform vec3 uFocus;\nvarying float vKitClear;\n#endif\n#ifdef KIT_TINT\nvarying vec3 vKitTint;\n#endif')
+      // (the instance colour is the part's number, not a colour; with `tint` its green is the copy's own paint, three
+      // five-bit roots of a linear colour: `kitTint`)
+      .replace('#include <color_vertex>', '#if defined( USE_COLOR ) || defined( USE_INSTANCING_COLOR )\n  vColor = vec3( 1.0 );\n#endif\n#ifdef KIT_TINT\n  { float tq = instanceColor.g; vec3 tr = vec3(floor(tq / 1024.0), mod(floor(tq / 32.0), 32.0), mod(tq, 32.0)) / 31.0; vKitTint = tr * tr; }\n#endif')
       .replace('#include <project_vertex>', '#include <project_vertex>' + PICK_VERTEX + CLEAR_VERTEX);
     s.fragmentShader = s.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform sampler2D kitMask;\nuniform float uNight;\n#ifdef KIT_CLEAR\nvarying float vKitClear;\n#endif')
+      .replace('#include <common>', '#include <common>\nuniform sampler2D kitMask;\nuniform float uNight;\n#ifdef KIT_CLEAR\nvarying float vKitClear;\n#endif\n#ifdef KIT_TINT\nvarying vec3 vKitTint;\n#endif')
+      // (paint and cloth, the mask's blue, were baked near white, 0.74 linear: each copy's own colour is laid over that)
+      .replace('#include <map_fragment>', '#include <map_fragment>\n#ifdef KIT_TINT\n  diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vKitTint / 0.74, texture2D(kitMask, vMapUv).b);\n#endif')
       .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
         #ifdef KIT_CLEAR
           {
@@ -118,7 +128,7 @@ export function kitMaterial(kit: StreetKit, uNight: { value: number }, o: { pick
       // lamp bowls: pale glass by day, lit at night
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance += diffuseColor.rgb * texture2D( kitMask, vMapUv ).r * mix( 0.12, 3.2, uNight );');
   };
-  m.customProgramCacheKey = () => `street-kit-v2-${o.pick ? 'p' : ''}${o.glass ? 'g' : ''}${clear ? `c${o.clear}` : ''}`;
+  m.customProgramCacheKey = () => `street-kit-v2-${o.pick ? 'p' : ''}${o.glass ? 'g' : ''}${clear ? `c${o.clear}` : ''}${o.tint ? 't' : ''}`;
   return m;
 }
 
@@ -135,17 +145,25 @@ function kitDepth() {
   return m;
 }
 
+/** a paint for one copy of a tinted part: an sRGB colour as the instance colour's green carries it */
+export function kitTint(hex: number) {
+  const q = (v: number) => { const c = v / 255, l = c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); return Math.round(Math.sqrt(l) * 31); };
+  return q((hex >> 16) & 255) * 1024 + q((hex >> 8) & 255) * 32 + q(hex & 255);
+}
+const WHITE_TINT = 29 * 1024 + 29 * 32 + 28;
+
 /** Several parts of the kit as one instanced mesh: `add` copies while the street is laid out, then `build` once. */
 export class KitBatch {
   private index = new Map<string, number>();
   private geometry: THREE.BufferGeometry;
   private mats: number[] = [];
   private kinds: number[] = [];
+  private tints: number[] = [];
   mesh: THREE.InstancedMesh | null = null;
   /** copies of each part, for the record */
   readonly counts: Record<string, number> = {};
 
-  constructor(private kit: StreetKit, names: string[], private uNight: { value: number }, private uFocus?: { value: THREE.Vector3 }) {
+  constructor(private kit: StreetKit, names: string[], private uNight: { value: number }, private uFocus?: { value: THREE.Vector3 }, private tinted = false) {
     const gs: THREE.BufferGeometry[] = [];
     names.forEach((name, k) => {
       const src = kit.parts.get(name);
@@ -162,27 +180,29 @@ export class KitBatch {
 
   has(name: string) { return this.index.has(name); }
 
-  add(name: string, matrix: THREE.Matrix4) {
+  /** `tint`: this copy's paint (`kitTint`), in a tinted batch */
+  add(name: string, matrix: THREE.Matrix4, tint = WHITE_TINT) {
     const k = this.index.get(name);
     if (k === undefined) return;
     for (let i = 0; i < 16; i++) this.mats.push(matrix.elements[i]);
     this.kinds.push(k);
+    this.tints.push(tint);
     this.counts[name]++;
   }
 
   build(name: string) {
     const n = this.kinds.length;
-    const mesh = new THREE.InstancedMesh(this.geometry, kitMaterial(this.kit, this.uNight, { pick: true, clear: this.index.get('hung_lamp'), uFocus: this.uFocus }), Math.max(1, n));
+    const mesh = new THREE.InstancedMesh(this.geometry, kitMaterial(this.kit, this.uNight, { pick: true, clear: this.index.get('hung_lamp'), uFocus: this.uFocus, tint: this.tinted }), Math.max(1, n));
     mesh.name = name;
     (mesh.instanceMatrix.array as Float32Array).set(this.mats);
     const col = new Float32Array(Math.max(1, n) * 3);
-    for (let i = 0; i < n; i++) col[i * 3] = this.kinds[i];
+    for (let i = 0; i < n; i++) { col[i * 3] = this.kinds[i]; col[i * 3 + 1] = this.tints[i]; }
     mesh.instanceColor = new THREE.InstancedBufferAttribute(col, 3);
     mesh.count = n;
     mesh.castShadow = true; mesh.receiveShadow = true;
     mesh.customDepthMaterial = kitDepth();
     this.mesh = mesh;
-    this.mats = []; this.kinds = [];
+    this.mats = []; this.kinds = []; this.tints = [];
     return mesh;
   }
 }
@@ -196,4 +216,14 @@ export const KERB = ['bollard', 'panettone', 'bin', 'rack', 'sign_stop', 'sign_p
 /** `uFocus`: the point the follow camera keeps in sight (the car), for the hung lamps that give way to it */
 export function kitBatches(kit: StreetKit, uNight: { value: number }, uFocus?: { value: THREE.Vector3 }): StreetKitBatches {
   return { tall: new KitBatch(kit, TALL, uNight, uFocus), kerb: new KitBatch(kit, KERB, uNight), kit, uNight };
+}
+
+/** the second kit's batches (tools/blender/street_kit2.py): what has wheels, a bar's tables, and what else stands on a pavement */
+export interface Kit2Batches { motor: KitBatch; bikes: KitBatch; cafe: KitBatch; street: KitBatch }
+export function kit2Batches(kit: StreetKit, uNight: { value: number }): Kit2Batches {
+  return {
+    motor: new KitBatch(kit, ['scooter', 'moto'], uNight, undefined, true), bikes: new KitBatch(kit, ['bicycle', 'dock'], uNight, undefined, true),
+    cafe: new KitBatch(kit, ['table', 'chair', 'parasol', 'parasol_shut'], uNight, undefined, true),
+    street: new KitBatch(kit, ['vase', 'planter', 'aframe', 'crates', 'palina', 'bench', 'vedovella'], uNight, undefined, true),
+  };
 }

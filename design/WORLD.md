@@ -2201,3 +2201,113 @@ from 12 to 18 ms in both runs, not attributed. Download: 10.4 MB for the array, 
   white in lit panes (houses too); Via Manzoni's p95 with the brick test as it is now.
 - Tools (untracked, `review/facades/`): `cams.ts` (the cameras), `jobs.mjs <tag> <look>` (the jobs, with the
   shaders' list first and last), `smoke.ts [uses file]` (the houses built in node).
+
+## Twentieth sitting (2026-12-18): tiles on the plain fronts, kerbs, and the pavements lived in
+
+Branch `look`, on 1005e87 (clean: nothing of the nineteenth sitting was left staged). Render-side, the build worker
+and tools; no map build (the lock was another builder's throughout), nothing in `src/sim`. The owner: "Download
+whatever you need to make strrests not empty too, fix the looks as well, side curbs ecc ... do a proper job".
+
+### 1. Roofs: the coordinator's rule, and the file written by the map build
+
+- **Pitched now:** every plain modern front (the 16 in a hundred taken for style 2), whatever its size. Flat stay the
+  towers and glass offices (`P.tall`), a building's parts, what the map gives as flat (flag 64), and a plain front
+  that carries a part of its own on its top (one: a lantern on a pavilion by Sant'Ambrogio, whose new roof stood
+  through it). 11,616 pitched roofs (8,759 with gables), 678 flat (were 9,980 and 2,314).
+- **A flat roof is a warm terrace:** tawny gravel (`FLAT_ROOFS`), or on half of those that are no tower square cotto
+  paving, 30 cm tiles each of its own firing with dark joints (`COTTO_ROOFS`; the roofs' shader knows it by its red,
+  `wallsGlsl.ts` kind 22). Sheet metal only on three towers in ten. The Duomo's marble is as it was.
+- **The count** (`tools/world/check-roofs.ts`): beyond the eave's room 0, over a neighbour 0 (in one plane 0), a place
+  covered twice 0, off its planes 0, level inside a roof 0.
+- **The file:** `ROOF_REV` 3. `tools/build-map.mjs` ends by running `tools/world/bake-roofs.ts` on the map it wrote
+  (its last seven lines; `ROOFS=0` skips it; a failure leaves the map and sets the exit code). The bake writes
+  `roofs.bin` beside `milano.json` and `<name>.roofs.bin` beside a map of any other name, so two maps in one folder
+  keep their own: a map copied in as `milano.json` needs its roofs copied as `roofs.bin`. Run by hand on the map as
+  it is (11,633 roofs, 11.0 MB, the furthest corner 7.9 mm from the worked-out one); **not run through a whole map
+  build**.
+
+### 2. Kerbs (`src/city/pavement.ts`, the granite in `src/render/cityNext.ts`)
+
+- **Stones:** 0.6 to 1.8 m long (a joint at a 0.6 m mark where the stones' numbers say so), each its own tone, a
+  street's length from one quarry (grey, or Baveno's pink), darker and warmer than the cream band they read as from
+  above. The arris worn pale and chipped beside one joint in three; tyres' rubber along the face; grit and leaves at
+  its foot; damp green in some joints; dirt in the joint against the paving; rust and oil blots on the top.
+- **Dropped at every zebra** by default now (`?world=nodrops` turns them off). **The coordinator's call:** the gate
+  recorded for this was under 1 s of worker, and they cost 4 to 6 s and 0.9 million triangles; they are on because
+  the order asked for them. the ramps are meshed at 1.6 m, not
+  0.5. Under node the whole worker takes 24 to 26 s against 20 s without them; the pavement is 1.20 million triangles
+  (0.69 without), the kerb 1.29 (0.89). **The page's cost is not measured.**
+- **The post lying by the kerb** (`5-tram-street.webp`): **not found.** A fault of that kind was mended: at a sharp
+  turn of the outline the mitre carried the stone's back up to 0.86 m into the pavement, a pale bar on the paving,
+  and the back now keeps within 0.4 m of the line (4,725 corners in the city). But in his frame the bar lies on the
+  roadway's side of the kerb, so it may be something else; his spot (a tram street toward Corso Italia) was not
+  located, and no frame of it was taken before or after.
+- **The empty tree pit** (`6-kerb-pit.webp`): not found. Every row tree listed has a pit and a drawn copy (one list
+  feeds both), and a pit is turned to the street's middle line, so it sits askew where the kerb kinks. The kink is the
+  streets' work. Why that pit showed no stem is open (a level of detail's fade, or the tree giving way to the camera).
+- **Not done:** round corners (the line is the streets'); dropped kerbs at driveways (the carriage doors are drawn by
+  the wall shader: no geometry knows where they are); tactile domes.
+
+### 3. The street kit (`tools/blender/street_kit2.py`, `src/render/streetScene.ts`, `tools/fetch-street.mjs`)
+
+- **Models:** fifteen parts modelled from code and baked to one atlas (`public/models/v2/street-kit2.*`, 0.85 MB):
+  scooter, motorbike, bicycle, BikeMi post, bistro table and chair, parasol open and furled, vase of box, planter
+  with a hedge, pavement board, crates, ATM stop pole, bench, the green drinking fountain. Nothing downloaded, and
+  **no library was searched**: finer scooters, motorbikes and bicycles (modelled, no scans, a licence read on its
+  own page) are still to be looked for. Paint and cloth are baked white and coloured copy by copy
+  (the mask's blue; the instance colour's green carries the paint). They are simple models, right from the car and
+  from above; none would stand a close-up. One level of detail each, drawn by distance through the culler.
+- **Data:** `public/data/street.json` from OpenStreetMap (2,670 bars and restaurants, 3,811 shops, 352 bicycle
+  stands, 116 motorcycle stands, 159 BikeMi stations, 1,631 benches, 124 fountains, 287 tram stops). The map build
+  does not read it.
+- **Rules:** at the head of `streetScene.ts`. Each bar or shop is looked at against its street: kerb, pavement depth,
+  house front. Nothing on the roadway (`sceneStats.onRoad` 0 in the page), in a house, on a lawn where it needs
+  paving, at a tree, at the first kit's posts and kiosks, at a shelter or within 3.5 m of a zebra's end. The four
+  batches are in `__milano.audit()`. `?scene=0` leaves the pavements bare.
+- **Where the tables stand:** at the bars and restaurants OSM maps, along their front, on pavements of 2 m and more;
+  the shop the wall shader draws there may be another trade, since the fronts' signs are dealt by chance.
+- **Not done:** levels of detail; traffic signs beyond the first kit's; newspaper kiosks and shelters beyond the first
+  kit's; anything in the squares; the kit at night.
+
+### What the page placed, and the frames
+
+`__milano.sceneStats` on the plain address (a laptop, `review/look/k6.json`): 1,055 terraces (3,412 tables, 7,510 chairs,
+1,230 parasols, 258 planters), 1,908 vases, 680 boards, 265 stacks of crates, 13,771 scooters, 4,176 motorbikes, 13,386
+bicycles, 1,844 BikeMi posts, 1,470 benches, 109 fountains, 117 stop poles; 7,150 spots refused by the rules; the
+placing took 1.2 s on the laptop (27 s before the front test stopped asking every wall of its row: the page was ready
+at 55 s, and is at 28 s again). `__milano.audit()` finds nothing against the four new batches (53,000 copies); what it
+does find is older: 13 edicole in a house, 2 row trees on the roadway, 2 wires through a wall. No shader failed to
+link in any sitting (`[]`), no page error.
+
+Sheets (untracked, `review/look/`): `sheet-roofs-kerbs-a.jpg` (Via Torino, Corso Magenta, Corso Buenos Aires from
+above and from the side, before beside after), `sheet-street-kit.jpg` (the six places from the follow camera, the
+driving camera and the side, before beside after), `kit2-a.png`, `kit2-b.png`, `kit2-c.png` (the parts alone). The
+cameras are in `spec-k.mjs` (`TAG`, `CLOSE`, `STATS`, `KERB`, `AUDIT`); the "Navigli" place is the Darsena's north bank
+(the Naviglio Grande itself is outside the map), with Corso di Porta Ticinese as a sixth.
+
+**As the frames stand:** Corso Magenta (a terrace under parasols, vases at the doors, bicycles), Corso Buenos Aires
+and the Darsena (rows of scooters and motorbikes) and Corso di Porta Ticinese (bicycles at the wall, boards) read
+lived in. Via Torino's bend and Via Brera are as bare as before: Brera's pavements are under 1.5 m, and the bend opens
+on a square the rules do not reach. The first pass had four of the six bare: the streets' rule left out the map's
+class 6 (the old centre's limited streets) and every length under 26 m (a bend is all short lengths), and gave a slot
+every 40 m; it now takes every class, lengths from 12 m and a slot every 22 m. The `close` cameras were guessed and
+missed, as the last sitting's did. The models are simple: the motorbike and the bicycle read as models from a few
+metres (`kit2-c.png`), and the owner has called flat low models slop, so they want judging before the try build.
+
+### Handover (end of the twentieth sitting)
+
+1. **Cost, not measured at all** (the order asked for the desktop's bench at 1891 x 884: not run): page ready and
+   three cameras for the plain address, `?world=nodrops` and `?scene=0`, under one hold of the lock. The drops are
+   0.9 million triangles; the kit is four draws and their shadows, and each batch runs all its parts' vertices for
+   every copy (some 2,700 a copy of the motor batch, 1,700 of the bicycles'), 53,000 copies before the culler.
+2. **Finer wheeled models:** a search for a modelled scooter, motorbike and bicycle that may be used (none was made),
+   or a second modelling pass; levels of detail; the kit at night.
+3. **The bare places:** the squares, and pavements under 1.5 m (a vase by a door, a bicycle on the wall's hook).
+4. The tables follow OSM's bars while the fronts' signs are dealt by chance: a terrace may stand under "Cartoleria".
+   That is the facades' data to share (a front's trade by its place), not this file's to guess.
+5. A whole map build with the roofs' step at its end, under the lock. Every checkout needs `npm run roofs` once
+   (`ROOF_REV` is 3), and the kit's files (`public/models/v2/street-kit2.*`) are in the shared store, not in git.
+6. The empty pit (follow `usePlaneTrees`' `if (!g) continue`: a habit without a model leaves a pit and no tree), the
+   post in his frame 5, the driveways' kerbs; one flat roof still reads pale in "magenta above" (top right: which
+   tint it takes was not looked up) and no frame shows a cotto terrace; then the pavement proofs and the wall-foot
+   strip, not begun.

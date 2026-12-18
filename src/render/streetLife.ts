@@ -89,7 +89,7 @@ export function streetLife(st: Streets, raster: Raster, trunks: number[] = [], k
   bm.castShadow = nm.castShadow = true;
   const group = new THREE.Group();
   group.add(bm, nm);
-  return { group, meshes: [bm, nm], stats: { bollards: bm.count, bins: nm.count, onRoad } };
+  return { group, meshes: [bm, nm], stats: { bollards: bm.count, bins: nm.count, onRoad }, taken: [] as number[] };
 }
 
 // the ground's surface ids (src/city/build.worker.ts): 3 sidewalks, plazas and parking (parking reads as roadway to
@@ -105,7 +105,7 @@ function kitLife(st: Streets, raster: Raster, kit: StreetKitBatches, atStem: (x:
   for (let i = 0; i < st.segA.length; i++) { if (degree[st.segA[i]] < 250) degree[st.segA[i]]++; if (degree[st.segB[i]] < 250) degree[st.segB[i]]++; }
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1), up = new THREE.Vector3(0, 1, 0);
   const stats = { bollards: 0, panettoni: 0, bins: 0, racks: 0, edicole: 0, signs: 0, onRoad: 0 };
-  const kiosks: number[] = [];
+  const kiosks: number[] = [], taken: number[] = [];
   // (the map's own edicole first: the rule's keep their distance from them)
   for (let k = 0; k + 2 < mapped.length; k += 3) {
     kit.tall.add('edicola', m4.compose(p.set(mapped[k], KIT_Y, mapped[k + 1]), q.setFromAxisAngle(up, mapped[k + 2]), one));
@@ -114,6 +114,7 @@ function kitLife(st: Streets, raster: Raster, kit: StreetKitBatches, atStem: (x:
   }
   const put = (part: string, x: number, y: number, turn: number) => {
     kit.kerb.add(part, m4.compose(p.set(x, KIT_Y, y), q.setFromAxisAngle(up, turn), one));
+    taken.push(x, y);
     if (raster.isRoad(x, y)) stats.onRoad++;
   };
   // (clear of the houses by `r`: where the pavement is narrower than the spot behind the kerb, a part set at it would
@@ -197,7 +198,9 @@ function kitLife(st: Streets, raster: Raster, kit: StreetKitBatches, atStem: (x:
       }
     }
   }
-  return { group: new THREE.Group(), meshes: [] as THREE.InstancedMesh[], stats };
+  // (`taken`: where the kit's kerbside parts and kiosks stand, for what is placed after them, ./streetScene.ts)
+  for (let k = 0; k < kiosks.length; k += 2) for (let c = 0; c < 6; c++) taken.push(kiosks[k] + Math.cos(c * 1.047) * 1.5, kiosks[k + 1] + Math.sin(c * 1.047) * 1.5);
+  return { group: new THREE.Group(), meshes: [] as THREE.InstancedMesh[], stats, taken };
 }
 
 /**

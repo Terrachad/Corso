@@ -173,7 +173,8 @@ export class CameraRig {
     }
     // high up, look more from above
     const minPolar = this.goalDist > 900 ? 0.12 : 0.18;
-    const maxPolar = this.goalDist > 900 ? 0.95 : this.goalDist > 300 ? 1.15 : 1.36;
+    // (from high up the view may lean out as far as the horizon's haze: the ground goes on to it past the map)
+    const maxPolar = this.goalDist > 900 ? 1.12 : this.goalDist > 300 ? 1.15 : 1.36;
     this.goalPolar = THREE.MathUtils.clamp(this.goalPolar, minPolar, maxPolar);
 
     const ease = (rate: number) => 1 - Math.exp(-rate * dt);

@@ -2220,3 +2220,77 @@ still nearly bare** (one bicycle, one board): the rule for narrow pavements foun
    the third kit's copies are not tested against what is in sight, as the culler's are.
 8. `public/textures/CREDITS.md` is in the shared store, outside git: its new section is there only.
 9. The audit (`__milano.audit`) does not read the third kit's copies (`sceneLod[i].all()` has them).
+
+## Twenty-second sitting (2026-12-18): the street kit finished and made the default
+
+Branch `look`, on 6782fa8. Render-side and tools only; no map build, nothing in `src/sim`, no facade code. **The kit
+is on at the plain address; `?scene=0` leaves the pavements to the first kit alone.**
+
+### The models (`tools/blender/street_kit4.py`, `street_kit4_milano.py`, `kitprims.py`; `public/models/v2/street-kit4-*`)
+
+- `street-kit4-motor` and `-life`: the third kit's sources built again. Charts cut by xatlas (the third kit's
+  thousands of one-triangle charts were what blotched the Vespas' paint once the picture was minified), the paint
+  worked out on the picture, the classic motorbike's tyres made rubber, the first bicycle's bright parts made black,
+  steel and leather. The hire bicycle is modelled here (step-through, white mudguards and carrier, frame tinted
+  orange by the page, one in eight red). Three levels a part: full, `__far` (900 triangles a machine, 600 a
+  bicycle, 250 furniture), `__far2` (an outline of 120, 60).
+- `street-kit4-milano`, modelled here, no outside source: the grey-green bin, the iron post, the panettone, the
+  vedovella, the stop pole, the shelter (open steel, bench, route board; no panes), the BikeMi dock and its terminal,
+  the chalkboard, the planter, the potted tree, the bench. 6.6 MB for the three sets. Sources and tools:
+  `../corso-assets/street-kit4/`. Sheets: `review/look/sheet-models4-*.jpg`.
+- The third and second kits' files are no longer read by the page (they stay in the store).
+
+### In the page
+
+- `LodBatch` (`src/render/models/streetKit.ts`): three levels to 26, 78 and 170 m, each going over to the next by
+  the cutaway's ordered dither across a band (7, 14, 30 m; the two levels take the pattern's two halves, so nothing
+  pops or doubles); only the full models cast shadows; the copies lie in 48 m cells, so a sorting reads what is in
+  reach (0.04 to 0.07 ms held, 0.3 ms driving) and leaves out what is well behind the camera. The finer kits keep
+  their sources' metal (the paint-on-iron rule is the first kit's alone).
+- The first kit's bin, post, panettone and shelter are drawn from the Milan set where it loaded (`KitBatch.fine`).
+- The placing (`src/render/streetScene.ts`) is a generator, run 6 ms a turn after the page is up: it adds nothing to
+  the load and the pavements fill 4 to 5 s after ready, while the opening is still in the air (`?scene=now` lays it
+  out before). What has wheels is tested and kept clear at its two ends, not only its middle (before: 467 copies
+  with an end on the roadway, 42 with one in a house; now 0 and 0, by `tools/world/check-street.ts` and by
+  `__milano.audit()`, which reads the kit's copies now).
+- **Why the old streets were bare:** the pavement's depth stops a step short of the wall (the wall is 0.25 to 0.5 m
+  further), so a "0.95 m" pavement was refused when it had 1.3 m; a bicycle "at the wall" stood 0.55 m off it and its
+  disc was then tested against the houses' raster, which refuses anything within its cell of a wall; and a bend's
+  lengths under 10 m had no slot. Now the wall's own distance is measured (`Front.room`), what leans on a wall is
+  tested against the walls themselves, lengths from 6 m have a slot, and a narrow pavement (0.8 to 2.3 m) takes a
+  bicycle on the wall, a row of iron posts along the kerb, a vase by the wall or a scooter at the kerb. Bars and shops
+  that no street's kerb leads to (squares, footways) are placed against their own house front (`wallOut`): 210
+  terraces. Greengrocers' crates need 1.3 m.
+- What the page placed (desktop): 1,265 terraces, 4,705 tables, 10,225 chairs, 2,091 parasols, 2,781 vases, 821
+  boards, 375 crates, 35,888 scooters, 11,196 motorbikes, 16,028 bicycles, 1,890 docks, 5,190 posts, 1,470 benches,
+  109 fountains, 117 stop poles; `onRoad` 0; programs that failed to link `[]`.
+
+### Cost (desktop, RTX 2070, 1891 x 884, live-bench, `review/look/cost1.json`; a map build was running throughout)
+
+The scene's copies drawn against hidden and not sorted, in one page (the first kit's pieces from the Milan set stay
+in both): GPU +0.19 and +0.23 ms at Corso Buenos Aires, +0.18 and +0.24 at the Darsena, -0.27 and +0.19 at Corso
+Magenta (two passes each; the spread is the measurement's), -0.01 and +0.32 from 300 m up, +0.03 and +0.05 driving
+from Corso Magenta; 52 to 63 more draws; frame interval p95 unchanged (12.5 to 12.8 ms against 12.8, driving 14.2 and
+13.8 against 13.8). Ready: 19.9 and 17.8 s with the kit, 19.5 and 19.2 s without (two loads each; the placing is 2.6
+to 2.8 s of work spread after ready).
+
+### Frames (untracked, `review/look/`)
+
+`sheet-street-kit4-a.jpg` (six places, Follow and Drive, before beside after), `-kerb.jpg` (from beside the kerb),
+`-night.jpg`; from a laptop rig (`q3.json`). The raw frames are deleted.
+
+### Open
+
+1. **Via Torino's bend** (`[-400, 880]`) is still bare: the map has no houses on the block beside it, 64 m of plain
+   ground (kind 0) that no rule reads as a square. That is the streets' (missing buildings), not a placing rule.
+2. **Doorways:** nothing here knows where a front's doors are (the wall shader draws them), so a bicycle, a vase or a
+   crate at the wall may stand before one. Unproven either way.
+3. The tables still follow OSM's bars while the fronts' signs are dealt by chance.
+4. The potted tree's ball of leaves reads near black from the kerb; the Milan set's finishes are soft from 3 m; the
+   naked motorbike's tail keeps jagged shards up close; no second chair, no square parasol; the edicola is the first
+   kit's. BikeMi's frames are orange by the order (`BIKEMI` in `streetScene.ts` is the one colour to change).
+5. In motion the level change was not watched by eye (the frames are stills); the bicycles' far copies are flat
+   outlines and thin seen end-on.
+6. The cost was taken under a map build: one more pass on a quiet PC would settle the +-0.3 ms spread. The laptops'
+   frames are visual only.
+7. The placing takes 2.6 s on the desktop (3.2 s on a laptop) between frames; it could move into the build worker.

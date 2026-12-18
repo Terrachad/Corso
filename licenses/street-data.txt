@@ -1,0 +1,9 @@
+public/data/street.json
+Where the bars, cafes, restaurants and shops open onto the pavements, and where bicycle and motorcycle stands,
+BikeMi stations, benches, drinking fountains, post boxes and tram stops are, inside the map's box.
+Source: OpenStreetMap, through the Overpass API (tools/fetch-street.mjs).
+© OpenStreetMap contributors. Open Database License (ODbL) 1.0. https://www.openstreetmap.org/copyright
+
+public/models/v2/street-kit2.*
+The second street kit (scooter, motorbike, bicycle, tables, chairs, parasols, planters, bench, fountain and the rest):
+modelled and baked for this project from tools/blender/street_kit2.py. No third-party model or picture is in it.

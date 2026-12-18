@@ -168,3 +168,8 @@ Made by `tools/look/build-textures.mjs` from the sets above; `look.json` names t
 
 - Downloaded but in no built file yet: `ManholeCover002` (a German gas cover, its lettering too large to pass), `ceramic_roof_01` (mossier than a Milan roof), `Leaking003`, `Leaking006`, `Leaking009` (spare streak and damp masks).
 - `ManholeCover001` and `ManholeCover008` are in the decal array and carry foundry lettering that is not Italian. From the driving camera a cover is some 40 pixels across and the letters are under one. A cover of our own replaces them if a close camera ever shows one.
+
+## The street kit (2026-12-18)
+
+- `public/models/v2/street-kit2.glb` with `street-kit2.base/.fx/.mask.webp` (0.85 MB in all): scooter, motorbike, bicycle, BikeMi post, bistro table and chair, parasols, vase, planter, pavement board, crates, stop pole, bench, drinking fountain. Modelled and baked here from code (`tools/blender/street_kit2.py`, through `tools/blender/furniture.py --kit2`); nothing downloaded, no photographs.
+- `public/data/street.json` (bars, shops, stands, benches, fountains and stops inside the map's box): © OpenStreetMap contributors, ODbL 1.0, fetched by `tools/fetch-street.mjs` from the Overpass API.

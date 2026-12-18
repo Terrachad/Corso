@@ -1,0 +1,26 @@
+Greater Milan's ground past the map's sides: source, licence and dates
+
+Painted by tools/world/bake-outskirts.py from the answers tools/world/fetch-outskirts.mjs keeps in the assets store
+(D:/v.o-wt/portfolio-projects/corso-assets/outskirts, outside the repository: 37 files, about 150 MB of JSON).
+
+1. Source
+   OpenStreetMap, through the Overpass API (overpass.openstreetmap.fr, with overpass-api.de, overpass.private.coffee,
+   overpass.kumi.systems and maps.mail.ru as fallbacks), fetched 2026-12-18.
+   Two squares on the map's own projection, centred on 45.470 N 9.190 E:
+     5,120 m each way:  every building's outline with its tagged height or levels; every street from motorway to
+                        residential and pedestrian
+     12,288 m each way: motorways to tertiary roads, railways, rivers and canals; landuse, parks, gardens, pitches,
+                        woods, water, runways; one point for every building
+
+2. Licence
+   (c) OpenStreetMap contributors. The data is available under the Open Database License 1.0
+   (https://opendatacommons.org/licenses/odbl/1-0/); see https://www.openstreetmap.org/copyright.
+   The painted sheets are a Produced Work under the licence: the app credits "(c) OpenStreetMap contributors" on
+   screen, as it does for the mapped centre, which is from the same source.
+
+3. Built files (shipped)
+   public/textures/v2/outskirts/milano-near.webp          4096 x 4096, 2.5 m a pixel
+   public/textures/v2/outskirts/milano-near-height.png    2048 x 2048, heights, 2 m a step
+   public/textures/v2/outskirts/milano-far.webp           2048 x 2048, 12 m a pixel
+
+No aerial or satellite imagery is used: every pixel is drawn from the vector data above in the app's own palette.

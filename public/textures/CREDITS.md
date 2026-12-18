@@ -1,6 +1,6 @@
 # Texture credits
 
-Every file here is a photographed, tiling material set or a decal under CC0 1.0 (public domain dedication):
+Every file here, the sheets of greater Milan apart (their own section below), is a photographed, tiling material set or a decal under CC0 1.0 (public domain dedication):
 [Poly Haven](https://polyhaven.com/license) and [ambientCG](https://docs.ambientcg.com/license/). No credit is
 required; the sources are listed so each file can be traced. None is a scan of a building or a landmark.
 This file is written by `tools/look/write-credits.mjs`.
@@ -156,6 +156,16 @@ Made by `tools/look/build-textures.mjs` from the sets above; `look.json` names t
 | ground_c.ktx2 | 13.18 |
 | ground_n.ktx2 | 13.13 |
 | look.json | 0.01 |
+
+## Greater Milan past the map (`public/textures/v2/outskirts/`)
+
+Not photographs: three sheets painted by `tools/world/bake-outskirts.py` from OpenStreetMap vector data (buildings, streets, land use, water, railways for 12 km each way from the centre), fetched 2026-12-18 by `tools/world/fetch-outskirts.mjs`. (c) OpenStreetMap contributors, Open Database License 1.0; the sheets are a Produced Work and the app credits the source on screen. Details in `licenses/OpenStreetMap-outskirts.txt`.
+
+| File | What |
+|---|---|
+| milano-near.webp | 4096 x 4096, 5,120 m each way: roofs, streets, avenue trees, parks, water, railways |
+| milano-near-height.png | 2048 x 2048, the same square: heights for the painted shadows |
+| milano-far.webp | 2048 x 2048, 12,288 m each way: land use, main roads, railways, water, a fleck for every building |
 
 ## Tools downloaded (not shipped, kept outside the repository)
 

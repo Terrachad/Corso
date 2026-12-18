@@ -4,6 +4,7 @@
 // integer decimetres in flat arrays.
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import Clipper from 'clipper-lib';
+import { redrawStreets, widenWalks } from './lib/streets.mjs';
 
 const RAW = 'data-raw/milano.json';
 const OUT = process.env.MAP_OUT ?? 'public/data/milano.json';
@@ -217,6 +218,42 @@ for (const rel of rels) {
     buildingPolys.push({ outer: o, holes, tags: { ...t }, id: rel.id + 1e10, part: false });
   }
 }
+// ---------- the houses the air shows and OSM lacks ----------
+// data-raw/google/extra-buildings.json (tools/google/missing-buildings.mjs; local only, GOOGLE=0 or EXTRA=0 leaves it
+// unread): outlines from the height raster with their eaves. Taken: those not shut in among other houses' walls (a
+// light well the mesh filled), scored 0.6 or more, and standing 4.5 m or more off every street's centre line (a
+// wrong one there would cut the roadway). They come last, so every other house keeps its place and its look.
+// (data-raw/google/extra-drop.json, local too: the ones looked at and found doubtful, by a point within them or 15 m)
+const extraLog = { read: 0, taken: 0, enclosed: 0, weak: 0, byStreet: 0, dropped: 0 };
+if (process.env.GOOGLE !== '0' && process.env.EXTRA !== '0' && existsSync('data-raw/google/extra-buildings.json')) {
+  const G = 400, grid = new Map(), put = (k, s) => { let l = grid.get(k); if (!l) grid.set(k, (l = [])); l.push(s); };
+  for (const w of ways.values()) {
+    const t = w.tags;
+    if (!t || !/^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|service)(_link)?$/.test(t.highway ?? '') || t.area === 'yes' || !anyInBox(w.nodes)) continue;
+    for (let k = 0; k + 1 < w.nodes.length; k++) {
+      if (!nodes.get(w.nodes[k]) || !nodes.get(w.nodes[k + 1])) continue;
+      const a = pt(w.nodes[k]), b = pt(w.nodes[k + 1]), s = [a[0], a[1], b[0], b[1]];
+      for (let cx = Math.floor((Math.min(a[0], b[0]) - 45) / G); cx <= Math.floor((Math.max(a[0], b[0]) + 45) / G); cx++) for (let cy = Math.floor((Math.min(a[1], b[1]) - 45) / G); cy <= Math.floor((Math.max(a[1], b[1]) + 45) / G); cy++) put(cx * 100000 + cy, s);
+    }
+  }
+  const byStreet = (x, y) => (grid.get(Math.floor(x / G) * 100000 + Math.floor(y / G)) ?? []).some(([ax, ay, bx, by]) => { const ux = bx - ax, uy = by - ay, t = Math.max(0, Math.min(1, ((x - ax) * ux + (y - ay) * uy) / (ux * ux + uy * uy || 1))); return Math.hypot(ax + ux * t - x, ay + uy * t - y) < 45; });
+  const dropAt = existsSync('data-raw/google/extra-drop.json') ? JSON.parse(readFileSync('data-raw/google/extra-drop.json', 'utf8')).drop : [];
+  JSON.parse(readFileSync('data-raw/google/extra-buildings.json', 'utf8')).buildings.forEach((e, k) => {
+    extraLog.read++;
+    if (dropAt.length) { const cx = e.ring.reduce((t, p) => t + p[0], 0) / e.ring.length / 10, cy = e.ring.reduce((t, p) => t + p[1], 0) / e.ring.length / 10; if (dropAt.some(([x, y]) => Math.hypot(x - cx, y - cy) < 15)) { extraLog.dropped++; return; } }
+    if (e.enclosed) { extraLog.enclosed++; return; }
+    if (e.score < 0.6) { extraLog.weak++; return; }
+    const r = e.ring;
+    let near = false;
+    for (let j = 0; j < r.length && !near; j++) { const a = r[j], b = r[(j + 1) % r.length], n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 20)); for (let q = 0; q < n && !near; q++) near = byStreet(a[0] + ((b[0] - a[0]) * q) / n, a[1] + ((b[1] - a[1]) * q) / n); }
+    if (near) { extraLog.byStreet++; return; }
+    const outer = clean(r.map(([x, y]) => [x, y]));
+    if (!outer) return;
+    buildingPolys.push({ outer, holes: (e.holes ?? []).map((h) => clean(h.map(([x, y]) => [x, y]))).filter(Boolean), tags: { building: 'yes', height: String(Math.max(3, Math.round(e.h * 10) / 10)) }, id: 3e10 + k, part: false, fromAir: true });
+    extraLog.taken++;
+  });
+  console.log('houses from the air:', extraLog);
+}
 // outlines with parts are hidden (Simple 3D Buildings convention)
 const parts = buildingPolys.filter((b) => b.part || b.tags['building:part']);
 const partIdx = parts.map((p) => ({ c: centroid(p.outer), b: bboxOf(p.outer), a: Math.abs(area2(p.outer)) }));
@@ -388,6 +425,53 @@ for (const b of buildingPolys) {
   console.log('grand station halls\' wings:', wingLog.join(', ') || 'none');
 }
 
+// The buildings as first read, for the tools that measure them (tools/google/): FOOTPRINTS_OUT=<file> writes each
+// one's OSM id, outline and holes (dm), height, underside and whether the height is a guess, before anything is cut.
+if (process.env.FOOTPRINTS_OUT) writeFileSync(process.env.FOOTPRINTS_OUT, JSON.stringify(buildings.map((b) => ({ id: b.id, outer: b.outer, holes: b.holes, h: b.h, mh: b.mh, est: b.est, kind: b.kind, part: b.isPart, canopy: b.canopy, flat: b.flatRoof, wall: b.wall }))));
+
+// ---------- the buildings as measured from the air ----------
+// data-raw/google/buildings.json (tools/google/measure-buildings.mjs; GOOGLE=0 leaves it unread): each building's
+// eave over the ground, its ridge, the kind of its roof and its facade's colour brought into the warm palette, by OSM
+// id. An ordinary house takes them: its wall top is the measured eave (OSM's height is the roof's top where it is
+// given at all, and a guess of 17 to 24 m where it is not), its plaster its own colour where OSM gives none
+// (its roof's kind only on GOOGLE_ROOFS=1). Left as they are: parts, raised volumes, roofs on posts, churches, castles, stations
+// and their wings, outlines drawn with their parts, the towers whose height OSM gives (their crowns are not eaves), and anything seen under half.
+const GOOGLE = process.env.GOOGLE !== '0' && existsSync('data-raw/google/buildings.json') ? JSON.parse(readFileSync('data-raw/google/buildings.json', 'utf8')) : null;
+if (GOOGLE) {
+  const log = { measured: 0, heights: 0, lower: 0, higher: 0, meanChange: 0, flat: 0, colours: 0, courtyards: 0, courtyardArea: 0 }, nth = new Map();
+  for (const b of buildings) {
+    // (several pieces may bear one OSM id: id, id:1, id:2, ... in the list's order, as the measuring tool counts them)
+    const n = nth.get(b.id) ?? 0; nth.set(b.id, n + 1);
+    const g = GOOGLE.buildings[n ? `${b.id}:${n}` : b.id];
+    if (!g) continue;
+    log.measured++;
+    const special = b.isPart || b.canopy || b.duomoPart || b.host || b.mh > 0 || b.grand || b.station !== undefined
+      || /church|cathedral|basilica|chapel|castle|palace|historic|fort|tower/.test(b.kind || '') || (!b.est && b.h > 45) || b.keptWithParts;
+    if (special || g[6] < 50 || g[0] < 25) continue;
+    const eave = Math.min(g[0] / 10, 240);
+    log.heights++; log.meanChange += Math.abs(eave - b.h); if (eave < b.h) log.lower++; else log.higher++;
+    b.h = eave; b.ridge = Math.max(g[1] / 10, eave); b.roofForm = g[2];
+    // The roof stays flat or pitched by the map's own rules: the measured mix has many more flat roofs than the
+    // rules give, as the city has, and from above that trades terracotta for gravel (the owner: the warm look
+    // before the real roofs). GOOGLE_ROOFS=1 takes the measured kind instead, never un-flattening what OSM or the
+    // rules call flat. The measured ridge and kind are written either way (buildings.ridge, buildings.roofForm).
+    if (process.env.GOOGLE_ROOFS === '1' && g[2] === 0 && !b.flatRoof) { b.flatRoof = true; log.flat++; }
+    if (b.wall === -1 && !b.modern && g[9] >= 0 && g[9] !== 0xece6dc) { b.wall = g[9]; log.colours++; }
+    // the courtyards OSM does not draw (60 m2 and more, their outlines straightened to 1.5 m): holes in the outline
+    for (const flat of GOOGLE.courtyards[n ? `${b.id}:${n}` : b.id] ?? []) {
+      const pts = []; for (let k = 0; k < flat.length; k += 2) pts.push([flat[k], flat[k + 1]]);
+      const keep = new Uint8Array(pts.length); keep[0] = keep[pts.length - 1] = 1;
+      const rec = (i, j) => { let m = -1, md = 15; const [ax, ay] = pts[i], [bx, by] = pts[j], l = Math.hypot(bx - ax, by - ay) || 1; for (let k = i + 1; k < j; k++) { const d = Math.abs((pts[k][0] - ax) * (by - ay) - (pts[k][1] - ay) * (bx - ax)) / l; if (d > md) { md = d; m = k; } } if (m > 0) { keep[m] = 1; rec(i, m); rec(m, j); } };
+      rec(0, pts.length - 1);
+      const ring = clean(pts.filter((_, k) => keep[k]));
+      if (!ring || ring.length < 4 || Math.abs(area2(ring)) / 200 < 60) continue;
+      b.holes.push(orient(ring, false)); log.courtyards++; log.courtyardArea += Math.round(Math.abs(area2(ring)) / 200);
+    }
+  }
+  log.meanChange = +(log.meanChange / (log.heights || 1)).toFixed(2);
+  console.log('buildings as measured from the air:', log);
+}
+
 // ---------- roads ----------
 const DRIVE = {
   motorway: [0, 11], trunk: [0, 10], primary: [1, 10], secondary: [2, 9], tertiary: [3, 8],
@@ -469,6 +553,8 @@ const rowsOf = (t) => {
 };
 const surfKind = (v) => (v === 'sett' ? 1 : /cobblestone/.test(v || '') ? 2 : /^(paving_stones|stone|granite)$/.test(v || '') ? 3 : 0);
 const paths = [];
+// (the pedestrian streets among them with no width of their own: widened to their facades later)
+const pedestrianPaths = [];
 const trams = [];
 const platforms = [];
 const areas = []; // {kind, outer, holes}
@@ -512,6 +598,7 @@ for (const w of ways.values()) {
     if (pts.some((p) => !p)) continue;
     const width = num(t.width) > 0 && num(t.width) < 30 ? num(t.width) : PATH[t.highway];
     paths.push([Math.round(width * 10), pts.flat()]);
+    if (t.highway === 'pedestrian' && !(num(t.width) > 0)) pedestrianPaths.push(paths.length - 1);
   }
   // railway platforms: where a rail yard lies (the extract has no main-line tracks), for the clearance over it
   if (t.railway === 'platform' && !tunnel) {
@@ -967,6 +1054,24 @@ for (const n of nodes.values()) {
     const p = project(n.lat, n.lon);
     trees.push(p[0], p[1]);
   }
+}
+
+// (the mapped trees' sizes as measured from the air, data-raw/google/trees.json: the nearest measured crown within 4 m
+// gives each its height against the median tree's, 0.6 to 1.5, in hundredths; 0 where none was seen)
+let treeScale = null;
+if (process.env.GOOGLE !== '0' && existsSync('data-raw/google/trees.json')) {
+  const T = JSON.parse(readFileSync('data-raw/google/trees.json', 'utf8')).trees, G = 80, grid = new Map(), hs = [];
+  for (let k = 0; k < T.length; k += 5) { const key = Math.floor(T[k] / G) * 100003 + Math.floor(T[k + 1] / G); let l = grid.get(key); if (!l) grid.set(key, (l = [])); l.push(k); hs.push(T[k + 2]); }
+  const mid = hs.sort((p, q) => p - q)[hs.length >> 1] || 120;
+  treeScale = [];
+  let sized = 0;
+  for (let t = 0; t < trees.length; t += 2) {
+    let best = -1, bd = 40;
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const k of grid.get((Math.floor(trees[t] / G) + i) * 100003 + Math.floor(trees[t + 1] / G) + j) ?? []) { const d = Math.hypot(T[k] - trees[t], T[k + 1] - trees[t + 1]); if (d < bd) { bd = d; best = k; } }
+    treeScale.push(best < 0 ? 0 : Math.round(100 * Math.min(1.5, Math.max(0.6, T[best + 2] / mid))));
+    if (best >= 0) sized++;
+  }
+  console.log(`mapped trees sized from the air: ${sized} of ${trees.length / 2} (the median tree ${mid / 10} m)`);
 }
 
 // ---------- landmarks ----------
@@ -1641,6 +1746,8 @@ const TRAM_HALF = 140; // cm
 const narrowedGround = new Clipper.Paths(), giveBack = new Clipper.Paths(), kerbLog = {};
 // (the houses' cut, before the pavement's, and the lanes' and turns' bands: what the outline's smoothing keeps to)
 let houseCut = null, laneBand = null;
+// (what the streets' redrawing needs of the pavement's rule: tools/lib/streets.mjs)
+let streetCtx = null;
 {
   const old = [];
   roads.forEach(([, , f, , ids], i) => { if (roadMeta[i].wasW && !(f & (32 | 2048))) old.push(...offsetPaths([ids.map((id) => ({ X: gNodes[id * 2] * CM, Y: gNodes[id * 2 + 1] * CM }))], (Math.max(roadMeta[i].wasW / 10, 4.4) / 2) * 100, false)); });
@@ -1740,6 +1847,8 @@ const layRoadway = (asphaltPaths, passagePaths, carved = []) => {
   return { asphalt, under, surfaces, sidewalk };
 };
 // footways, pedestrian streets, park paths: one clean network the same way (no per-segment joins)
+// (a pedestrian street paved from wall to wall: tools/lib/streets.mjs. STREETS=0: 6 m, as before)
+if (process.env.STREETS !== '0' && facadeRay) { const log = { widened: 0, metres: 0 }; widenWalks(paths, pedestrianPaths, facadeRay, log); console.log('pedestrian streets widened to their facades:', log); }
 const footPaths = (() => {
   const byW = new Map();
   for (const [wdm, pts] of paths) {
@@ -1826,6 +1935,132 @@ const crossingPaint = (node, through) => {
   console.log('grounded floating parts', grounded);
 }
 
+// ---------- Porta Nuova: no house holds a tower ----------
+// In the towers' district north of Porta Garibaldi (a box from Torri Garibaldi to Via Melchiorre Gioia, from Torre
+// Diamante to Palazzo Lombardia) a tower (60 m and more, its height mapped) stands on its own ground. What stood in or
+// under them:
+//  - OSM's way 195142669, "building=office" and nothing else, 10,217 m2 from Torre Garibaldi B to Torre UniCredit: a
+//    slab 19.4 m high (a guess) with Torre Garibaldi A inside it; and as it held the Garibaldi Complex (four storeys,
+//    mapped) whole, that one was taken for hidden and dropped. The city's survey (DBT 2020) has no such slab.
+//  - Palazzo Lombardia's wings, mapped 30 m high, held its 161 m tower whole; its helipad, mapped from 32 to 33 m on
+//    them, was grounded ("nothing floats" looks 1.5 m under a base) and stood 33 m high from the ground through them.
+//  - Piazza Alvar Aalto, the raised square among Torri Varesine and Torre Solaria, is mapped as a building
+//    (`highway=pedestrian`, `building=yes`, 1.89 m): a slab the towers rose out of.
+//  - Porta Garibaldi's station building, cut along the survey's volumes (10.2, 15.5, 18.9 m), stood as blocks on the
+//    long low hall the owner had approved.
+//  - The towers' own low parts, mapped inside their outlines (Torre UniCredit A, B and C's of 10 m "approximate to
+//    Piazza Aulenti", Torre Solaria's, Solea's and Aria's of two storeys), stood at their feet as houses of plaster
+//    and tiles, one beside the drop-off loop under Torre UniCredit.
+// So, in the district: a house of a guessed height holding half a tower or more goes, sharing no space while the
+// coincident houses are weighed, so what it hid stands as OSM maps it; a square mapped as a building and a part under
+// 20 m of a tower (an outline whose tallest part is 45 m or more) go
+// (they share no space while the coincident houses are weighed, so what they hid stands as OSM maps it); any other lower
+// house running into a tower has the tower cut out of it; a raised piece grounded over a roof at most 3 m under its base
+// rests on that roof; Porta Garibaldi is not cut along the survey. A house's look is seeded by its place in the list,
+// so places are kept: a house that goes gives its place to one it had hidden, or else, once the list is complete, to
+// the last house (until then it stands as before for the steps after this one), and a second piece of a cut house goes
+// to the end of the list. PORTA_NUOVA=0: as before.
+const portaNuova = (() => {
+  const on = process.env.PORTA_NUOVA !== '0';
+  const none = { after() {}, late() {}, keepsCut: () => true };
+  if (!on) return none;
+  const BOX = [-3000, -20000, 7200, -11800];
+  const inBox = (r) => { const c = centroid(r); return c[0] >= BOX[0] && c[0] <= BOX[2] && c[1] >= BOX[1] && c[1] <= BOX[3]; };
+  const tagsOf = new Map(buildingPolys.map((b) => [b.id, b.tags]));
+  const toP = (r) => r.map(([x, y]) => ({ X: x * CM, Y: y * CM }));
+  const polyP = (b) => [b.outer, ...b.holes].map(toP).map((r, i) => (Clipper.Clipper.Orientation(r) === (i === 0) ? r : r.slice().reverse()));
+  const m2 = (paths) => paths.reduce((t, q) => t + Clipper.Clipper.Area(q), 0) / (CM * CM * 100);
+  const meet = (a, b) => { const k = new Clipper.Clipper(); k.AddPaths(a, Clipper.PolyType.ptSubject, true); k.AddPaths(b, Clipper.PolyType.ptClip, true); const o = new Clipper.Paths(); k.Execute(Clipper.ClipType.ctIntersection, o, Clipper.PolyFillType.pftNonZero, Clipper.PolyFillType.pftNonZero); return o; };
+  const named = (b) => `${b.id}${b.name ? ` (${b.name})` : ''}`;
+  const towersOf = () => buildings.filter((b) => b.h >= 60 && !b.est && inBox(b.outer));
+  const into = (b, towers) => { const bp = polyP(b), out = []; for (const t of towers) if (t !== b && t.h > b.h) { const a = m2(meet(bp, polyP(t))); if (a >= 0.5) out.push({ t, a }); } return out; };
+  // (before the coincident houses are weighed: a guessed house holding a tower shares no space with anything there; the
+  // others that go are weighed as before, and leave at the end if still there)
+  const gone = new Map(), late = [], lastOut = [];
+  const towers = towersOf();
+  const top = new Map();
+  for (const b of buildings) if (b.isPart && b.host) top.set(b.host, Math.max(top.get(b.host) ?? 0, b.h));
+  for (const b of buildings) {
+    if (!inBox(b.outer) || b.h >= 60) continue;
+    const square = tagsOf.get(b.id)?.highway === 'pedestrian';
+    const foot = b.isPart && b.host && b.h < 20 && top.get(b.host) >= 45;
+    const held = b.est ? into(b, towers).filter(({ t, a }) => a >= 0.5 * Math.abs(area2(t.outer)) / 200) : [];
+    if (!square && !foot && !held.length) continue;
+    gone.set(b, { h: b.h, mh: b.mh, a: Math.abs(area2(b.outer)) / 200, holds: held.length > 0 });
+    console.log(`Porta Nuova: ${named(b)}, ${b.h} m${held.length ? `, a guess, held ${held.map(({ t }) => named(t)).join(', ')}` : square ? ', a square' : `, a low part of ${b.host.tags.name || b.host.id}`}: goes`);
+    if (held.length) { b.h = 0; b.mh = 0; }
+  }
+  return {
+    // after the coincident houses are weighed
+    after() {
+      // (the houses a gone one would have hidden, as that pass hides: most of one inside it, a guess under a mapped
+      // one, or alike in height, or wholly in it and no taller)
+      const back = new Map();
+      for (const [g, w] of gone) {
+        if (!w.holds) continue;
+        const gp = polyP(g);
+        for (const s of buildings) {
+          if (s === g || gone.has(s) || s.h >= 60) continue;
+          const sa = Math.abs(area2(s.outer)) / 200;
+          if (sa > w.a || Math.min(s.h, w.h) - Math.max(s.mh, w.mh) <= 0.3) continue;
+          const inter = m2(meet(polyP(s), gp));
+          if (inter < 0.6 * sa) continue;
+          const similar = Math.abs(s.h - w.h) <= 1.5 && Math.abs(s.mh - w.mh) <= 1.5, hidden = inter >= 0.9 * sa && s.h <= w.h + 0.3 && s.mh >= w.mh - 0.3;
+          if ((s.est && !g.est) || similar || hidden) { if (!back.has(g)) back.set(g, []); back.get(g).push(s); console.log(`Porta Nuova: ${named(s)}, ${s.h} m, hidden by it before: stands`); }
+        }
+      }
+      for (let k = 0; k < buildings.length; k++) {
+        const g = buildings[k];
+        if (!gone.has(g)) continue;
+        const s = back.get(g)?.shift();
+        if (s) { const j = buildings.indexOf(s); buildings.splice(j, 1); if (j < k) k--; buildings[k] = s; continue; }
+        const w = gone.get(g);
+        g.h = w.h; g.mh = w.mh;
+        lastOut.push(g);
+      }
+      // (a raised piece grounded over a roof at most 3 m under its base rests on it)
+      for (const b of buildings) {
+        const base = num(tagsOf.get(b.id)?.min_height);
+        if (!(base > 0) || b.mh > 0 || gone.has(b) || !inBox(b.outer)) continue;
+        const c = centroid(b.outer);
+        let roof = null;
+        for (const q of buildings) if (q !== b && q.mh === 0 && q.h < base && q.h >= base - 3 && inside(c, q.outer) && (!roof || q.h > roof.h)) roof = q;
+        if (!roof) continue;
+        console.log(`Porta Nuova: ${named(b)}, mapped from ${base} to ${b.h} m, rests on ${named(roof)}'s roof at ${roof.h} m`);
+        b.h = Math.round((roof.h + b.h - base) * 10) / 10; b.mh = roof.h;
+      }
+      // (the towers cut out of the lower houses that run into them)
+      const tw = towersOf();
+      for (let k = 0, n = buildings.length; k < n; k++) {
+        const b = buildings[k];
+        if (b.h >= 60 || gone.has(b) || !inBox(b.outer)) continue;
+        const held = into(b, tw);
+        if (!held.length) continue;
+        const tree = new Clipper.PolyTree(), c = new Clipper.Clipper();
+        c.AddPaths(polyP(b), Clipper.PolyType.ptSubject, true); c.AddPaths(unionPaths(held.flatMap(({ t }) => polyP(t))), Clipper.PolyType.ptClip, true);
+        c.Execute(Clipper.ClipType.ctDifference, tree, Clipper.PolyFillType.pftNonZero, Clipper.PolyFillType.pftNonZero);
+        const ring = (q) => clean(q.Contour().map((v) => [Math.round(v.X / CM), Math.round(v.Y / CM)]));
+        const pieces = [];
+        const walk = (node) => { for (const ch of node.Childs()) { if (ch.IsHole()) { walk(ch); continue; } const outer = ring(ch); if (outer && Math.abs(area2(outer)) / 200 >= 4) pieces.push({ outer: orient(outer, true), holes: ch.Childs().map(ring).filter(Boolean).map((r) => orient(r, false)) }); for (const h of ch.Childs()) walk(h); } };
+        walk(tree);
+        pieces.sort((p, q) => Math.abs(area2(q.outer)) - Math.abs(area2(p.outer)));
+        console.log(`Porta Nuova: ${named(b)}, ${b.h} m, ran ${held.map(({ t, a }) => `${a.toFixed(0)} m2 into ${named(t)}`).join(', ')}: cut, ${pieces.length} piece(s)`);
+        if (!pieces.length) continue;
+        Object.assign(b, pieces[0]);
+        for (const p of pieces.slice(1)) { const q = { ...b, ...p }; buildings.push(q); late.push(q); }
+      }
+    },
+    // the station sites: Porta Garibaldi is not cut along the survey
+    keepsCut: ([site]) => site !== 'garibaldi',
+    // before the list is numbered: what goes and had no house to give its place to gives it to the last house, and the
+    // second pieces go last
+    late() {
+      for (const g of lastOut) { const k = buildings.indexOf(g); if (k < 0) continue; const last = buildings.pop(); if (k < buildings.length) buildings[k] = last; }
+      for (const q of late) { const i = buildings.indexOf(q); if (i >= 0) { buildings.splice(i, 1); buildings.push(q); } }
+    },
+  };
+})();
+
 // ---------- no coincident volumes: duplicates and hidden buildings go, partial overlaps are trimmed ----------
 // Two OSM buildings that share space at the same heights draw their walls and roofs on top of each
 // other and flicker (z-fighting). An exact or near duplicate keeps the larger one; a building with a
@@ -1884,13 +2119,20 @@ const crossingPaint = (node, through) => {
   for (let k = buildings.length - 1; k >= 0; k--) if (drop.has(items[k])) buildings.splice(k, 1);
   console.log('coincident buildings removed', drop.size, 'partial overlaps trimmed', trimmed);
 }
+portaNuova.after();
 
 // ---------- small buildings' heights, given ----------
-// (see "small buildings' heights from the city's survey")
+// (see "small buildings' heights from the city's survey". A roof on posts keeps its own height: the survey draws no
+// roofs on posts, and the volume it has there is the building the roof stands against or over, so one along the
+// south-west front of Porta Garibaldi's station stood 15.5 m up, level with the hall's tallest volume, and others 22 to
+// 32 m up over courtyards; only the rule for the smallest, a shelter's 3 m, still holds for them. ROOF_HEIGHTS=0: as
+// before.)
+const ROOF_HEIGHTS = process.env.ROOF_HEIGHTS !== '0';
 if (surveyed.size) {
   for (const b of buildings) {
     const s = surveyed.get(b.id);
     if (!s) continue;
+    if (ROOF_HEIGHTS && b.canopy && !lowFlat.has(b.id)) { surveyLog.roofsKept = (surveyLog.roofsKept ?? 0) + 1; continue; }
     if (lowFlat.has(b.id)) surveyLog.low++;
     else { surveyLog.surveyed++; if (s.h < b.h) surveyLog.lower++; else if (s.h > b.h) surveyLog.higher++; if (s.mh > 0) surveyLog.portico++; }
     b.h = s.h; b.mh = s.mh;
@@ -2512,6 +2754,7 @@ if (process.env.HOUSES !== '0') {
     // their turns to the asphalt left. The kerb lines leave a side with facades on under 40% of it its roadway: a
     // house alone there, as the pavilions by Porta Garibaldi on Piazza Venticinque Aprile, stood 0.4 m off the asphalt,
     // the houses' margin, and at a junction a corner house behind no more than the turns left)
+    let facadeZone = null;
     if (KERB_LINES && walkWays.length) {
       const op = (type, a, b) => { const c = new Clipper.Clipper(); c.AddPaths(a, Clipper.PolyType.ptSubject, true); c.AddPaths(b, Clipper.PolyType.ptClip, true); const r = new Clipper.Paths(); c.Execute(type, r, Clipper.PolyFillType.pftNonZero, Clipper.PolyFillType.pftNonZero); return r; };
       const tramWay = offsetPaths(trams.map((l) => { const o = []; for (let k = 0; k + 1 < l.length; k += 2) o.push({ X: l[k] * CM, Y: l[k + 1] * CM }); return o; }), TRAM_HALF + 50, false);
@@ -2519,7 +2762,9 @@ if (process.env.HOUSES !== '0') {
       const add = op(Clipper.ClipType.ctDifference, zone, unionPaths([...bodies, ...passageWays, ...tramWay, ...offsetPaths(turns, (0.925 + 0.3) * 100, false), ...offsetPaths(fans, (0.925 + 0.3) * 100, true)]));
       kerbLog.facadeArea = Math.round(areaP(op(Clipper.ClipType.ctDifference, add, out)));
       out.push(...add);
+      facadeZone = zone;
     }
+    streetCtx = { offOn, LANE_ROOM, turns, fans, facadeZone };
     const opened = offsetPaths(offsetPaths(unionPaths(out), -PAVE_ROUND, true), PAVE_ROUND, true);
     // (what the pavement takes from the roadway is drawn as pavement: `carved`, to layRoadway)
     const before = new Clipper.Clipper();
@@ -2647,6 +2892,24 @@ if (process.env.HOUSES !== '0') {
     houseLog.asphaltBefore = Math.round(areaP(roadwayPaths)); houseLog.asphaltAfter = Math.round(areaP(smooth)); houseLog.slivers = Math.round(areaP(out) - areaP(smooth));
     console.log('kerbs:', kerbLog);
     asphaltPaths = smooth;
+    // the streets redrawn: straight kerbs from junction to junction, square ends (tools/lib/streets.mjs). STREETS=0: as before
+    if (process.env.STREETS !== '0' && streetCtx && houseCut) {
+      const turning = new Set();
+      for (const [id, e] of nodes) if (e.tags && /^turning_(circle|loop)$/.test(e.tags.highway ?? '')) { const v = nodeIndex.get(id); if (v !== undefined) turning.add(v); }
+      const log = { turningCircles: 0, endsToWall: 0, endsSquare: 0, endsAtEdge: 0, lanesKept: 0, parkHad: 0, parkGiven: 0, parkNoRoom: 0 };
+      // (the rows of parked cars a way has: OSM's, none in the old city's lanes nor along a street with no pavement)
+      const rowsOf = (i) => (process.env.PARK_ROWS === '0' || (roadMeta[i].w0 ?? roads[i][1]) <= LANE_W || roadMeta[i].highway === 'service' ? 0 : roadMeta[i].rows ?? 0);
+      // (the rows OSM leaves a way, the old city's lanes among them; and where the cars stood before the kerbs were drawn
+      // in, tools/lib/parked-before.json: a row is given back only there. PARK_REF='' for the rule without the list)
+      const rowsTag = (i) => (process.env.PARK_ROWS === '0' || roadMeta[i].highway === 'service' ? 0 : roadMeta[i].rows ?? 0);
+      const refFile = process.env.PARK_REF ?? 'tools/lib/parked-before.json', parkedRef = refFile && existsSync(refFile) ? JSON.parse(readFileSync(refFile, 'utf8')).cars : null;
+      // (STREETS_DUMP=<file>: what the redrawing is given, to run it again alone: tools/lib/streets-run.mjs)
+      if (process.env.STREETS_DUMP) writeFileSync(process.env.STREETS_DUMP, JSON.stringify({ A0: smooth, roads, gNodes, passageRoad: [...passageRoad], houseCut, trams, TRAM_HALF, KERB_RADIUS, bounds: [...project(BBOX.n, BBOX.w), ...project(BBOX.s, BBOX.e)], LANE_ROOM: streetCtx.LANE_ROOM, turns: streetCtx.turns, fans: streetCtx.fans, facadeZone: streetCtx.facadeZone, turning: [...turning], busStops: furniture.busStops, rows: roads.map((_, i) => rowsOf(i)), rowsTag: roads.map((_, i) => rowsTag(i)), offs: roads.map(([, w, f, , ids]) => ids.slice(1).map((b, k) => [streetCtx.offOn(w, f, ids[k], b), streetCtx.offOn(w, f, b, ids[k])])), facades: buildingPolys.filter((b) => !b.part && (b.tags.building || '') !== 'roof').map((b) => b.outer) }));
+      const re = redrawStreets(Clipper, { ...streetCtx, A0: smooth, roads, gNodes, passageRoad, houseCut, trams, TRAM_HALF, turning, facadeRay, KERB_RADIUS, rowsOf, rowsTag, parkedRef, busStops: furniture.busStops, keepSpots: existsSync(process.env.STREETS_KEEP ?? 'tools/lib/streets-keep.json') ? JSON.parse(readFileSync(process.env.STREETS_KEEP ?? 'tools/lib/streets-keep.json', 'utf8')).spots : [], bounds: [...project(BBOX.n, BBOX.w), ...project(BBOX.s, BBOX.e)], log });
+      asphaltPaths = re.asphalt;
+      carvedPaths.push(...re.carved);
+      console.log('streets redrawn:', log);
+    }
   }
   // 3) a street's centre line inside a house: that piece is a passage, its surface the street's width round it, within
   // the grown house (so it meets the cut roadway at the facade)
@@ -3197,7 +3460,7 @@ if (process.env.STATIONS !== '0' && existsSync('data-raw/stations/dbt.json') && 
     ['garibaldi', 251066029, /^EDIFC_14436$/, 'Porta Garibaldi, its hall under the Bussa'],
     ['triennale', 7828254 + 1e10, /^EDIFC_13467$/, 'the Triennale'],
     ['triennale', 18237421 + 1e10, /^EDIFC_13467$/, 'the Triennale, its loggia'],
-  ];
+  ].filter(portaNuova.keepsCut);
   const taken = new Set();
   const brick = new Set(), stone = new Set();
   for (const [site, id, ed, label] of CUTS) {
@@ -3375,6 +3638,24 @@ if (process.env.STATIONS !== '0' && existsSync('data-raw/stations/dbt.json') && 
   for (const l of [...log.pieces, ...log.platforms]) console.log('  ' + l);
 }
 
+// ---------- what OSM maps as a building and is none ----------
+// (an advertising screen mapped as a building, building=service with advertising=screen, relation 9386691, stood as a
+// house of 5 m, tiled and eight-sided, on the island in the drop-off loop under Torre UniCredit, the stop of the trips
+// to it; the city's survey (DBT 2020) has no volume there, though it has the kiosks and sheds. A screen is not a house,
+// so it is not drawn as one: it goes, and the last house in the list takes its place, so no other house's look, seeded
+// by its place in the list, changes. SCREENS=0: as before.)
+if (process.env.SCREENS !== '0') {
+  const screens = new Set(buildingPolys.filter((b) => b.tags.advertising).map((b) => b.id));
+  for (let k = buildings.length - 1; k >= 0; k--) {
+    if (!screens.has(buildings[k].id)) continue;
+    console.log(`not a house: ${buildings[k].id} at ${centroid(buildings[k].outer).map((v) => (v / 10).toFixed(0)).join(',')}, an advertising screen`);
+    const last = buildings.pop();
+    if (k < buildings.length) buildings[k] = last;
+  }
+}
+
+portaNuova.late();
+
 // (the houses opened over the passages stand whole again, and their openings are written with them: per opening, the
 // house's index, the clearance tagged (dm, 0 none), and the passage's floor within the house, a ring of dm points)
 const passageOut = [];
@@ -3451,6 +3732,9 @@ for (const b of buildings) {
   // bit 32: a part standing inside an outline that is still drawn
   bOut.k.push(kind + (b.est ? 8 : 0) + (b.isPart ? 16 : 0) + (b.isPart && b.host && b.host.keptWithParts ? 32 : 0) + (b.flatRoof ? 64 : 0) + (b.modern ? 128 : 0));
 }
+// (the measured ridge over the ground, dm, and the roof's kind as seen: 0 flat, 1 mono, 2 gable, 3 hip, 4 pitched and
+// many-winged, 5 dome; 0 and 255 where a building was not measured or keeps its own rules)
+const bRidge = GOOGLE ? buildings.map((b) => (b.ridge ? Math.round(b.ridge * 10) : 0)) : null, bRoofForm = GOOGLE ? buildings.map((b) => b.roofForm ?? 255) : null;
 const aOut = { k: [], c: [], rings: [] };
 for (const a of areas) {
   aOut.k.push(a.kind);
@@ -3523,6 +3807,8 @@ const out = {
   landmarks,
 };
 if (passageOut.length) out.buildings.openings = passageOut;
+if (bRidge) { out.buildings.ridge = bRidge; out.buildings.roofForm = bRoofForm; }
+if (treeScale) out.treeScale = treeScale;
 if (stationSites) {
   const at = new Map(buildings.map((b, i) => [b, i])), ix = (set) => [...set].map((b) => at.get(b)).filter((i) => i !== undefined).sort((p, q) => p - q);
   out.stationSites = { platforms: stationSites.platforms, brick: ix(stationSites.brick), stone: ix(stationSites.stone), profiles: stationSites.profiled.map(([b, k]) => [at.get(b), k]).filter(([i]) => i !== undefined).sort((p, q) => p[0] - q[0]).flat() };

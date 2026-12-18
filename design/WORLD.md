@@ -2625,6 +2625,169 @@ without the cordon, ordinary shop streets by day, a glass block and Cadorna's to
   `roofcount.ts` (drawn as its type; pitched and flat by type), `roofcams.ts`, `jobs3.mjs <tag> <cams> <d|k|n>`
   (day, the dusk clips, night), `sheet.py`, `bake-check.ts` (the roofs' file refused beside other uses).
   `frontsCensus` in `buildingsNext.ts` is what they read.
+## Fix round (2026-12-18): the house under Torre UniCredit, and roofs on posts at their own height
+
+Branch `world-fixes`, from `main` at 52d112b (the map and its builder as at 4e9a3d3). The owner: "Why we have building
+now at unicredit tower? wth (garibaldi station)", without a frame. Frames (1891 x 884, untracked) in `review/frames/`:
+`uc-*` round the tower and the station on b80658d's app (`uc-b80code`, its own map, `?v=next`), on main's code with
+b80658d's map (`uc-b80map`), on main as it opens (`uc-now-fog`, the plain address; `uc-classic-fog`, `?v=classic`) and
+on main with the fog bank set aside to see (`uc-now`); `fx-*` before and after this change; `earth/loop-above` (Google
+Earth 3D, for looking only).
+
+### What he may have meant (two places; which one is his call)
+
+- A trip to Torre UniCredit ("Where to") ends in the drop-off loop at the tower's foot, the car at (21, -1510). On the
+  island in the loop stood a house of 31 m2, eight-sided, 5 m high (a guess) under a tiled roof (b80658d drew it with a
+  flat red top): OSM's relation 9386691, `building=service`, `advertising=screen`, a screen mapped as a building. The
+  city's survey (DBT 2020, its volumes, layer 020101, asked for the loop) has nothing on the island, though it has the
+  kiosks and sheds; the tower, its podium and the porticoes round it are all it has there. Google Earth shows a curved
+  glass screen standing on a planted plinth inside a ring of bollards: no house, but not an empty island either (the
+  change leaves it empty, paved; the screen itself is not drawn). The house is in b80658d's map too, so it is not new;
+  what is new is the look's tiled roof, which makes it read as a house where the trips stop.
+- Porta Garibaldi's station building is cut along the survey's volumes (the sixteenth sitting): 10.2, 15.5 and 18.9 m
+  over 5,645 m2 where OSM's one outline of 5,654 m2 stood at a guessed 10 m, its hall under the Bussa 1,141 m2 against
+  1,131. The pieces tile the old outline and no two overlap (pair by pair, under 1 m2; the three overlaps within 420 m
+  of the tower, a Garibaldi tower standing in the long block beside it and two office blocks' parts, are b80658d's too).
+  Nothing new stands on a road, a square, the tracks, the podium or the passage under the tower. Cadorna, the Centrale
+  and the Triennale show only their survey cuts and survey heights, Porta Genova two small houses lowered to the
+  survey's. The hall's heights are the survey's own volumes; the next section gives it back its one long low block, as
+  the owner had approved it.
+- One roof on posts did rise there: the roof along the station's south-west front (OSM 251653594, 106 m2, no height)
+  from 5 m to 15.5 m, level with the hall's tallest volume. The rule that gives a small house with a guessed height the
+  survey's (the passages round, `data-raw/dbt/heights.json`) took for a roof on posts the volume of the building it
+  stands against or over; the survey draws no roofs on posts. 26 roofs had moved: up to 31.7 m (Via Crocefisso), 24 (Via
+  Quadronno), 22 (Via del Vecchio Politecnico), 15.5 (the station), 15.2 (Via della Commenda), 11.1 m (Via di Porta
+  Tenaglia), and down to 2.5 to 4.9 m. With this change all 26 stand at b80658d's heights again.
+- The whole district lies in the fog bank's thinning edge (`src/render/edgeFog.ts`, merged after b80658d): the bank's
+  whole-ness 0.28 at the tower, 0.36 on Piazza Freud, 0.38 at the station (1 at the bank, extinction 1/20 m), so from
+  the drive the tower, the station and Gae Aulenti stand in a thick golden haze (`uc-now-fog-*`). That is render side
+  and not this branch's; it is for the owner's call.
+
+### The changes (`tools/build-map.mjs`)
+
+- "What OSM maps as a building and is none": a building tagged `advertising` (the one in the extract is the screen in
+  the loop) is not drawn as a house. The last house in the list takes its place, so no other house's look, seeded by its
+  place in the list, changes; only that last one, a piece of 14 m2 at the Triennale under a flat roof, takes the
+  screen's number. `SCREENS=0`: as before.
+- "Small buildings' heights, given": a roof on posts keeps its own height (5 m where OSM gives none); only the rule for
+  the smallest, 3 m, still holds for them. `ROOF_HEIGHTS=0`: as before.
+- With both off the build writes main's map, byte for byte.
+
+### Checks
+
+- Map checker against main: the same findings; one mapped tree fewer given to the page (5,024 to 5,023), at (331, 1762),
+  3.3 m from the roof in Via Quadronno: with the roof 24 m up the tree stood under it, at 5 m it no longer fits. Nothing
+  else moves. In Via Crocefisso the roof that stood 31.7 m up now shows as a slab 5 m up between two houses
+  (`fx-roof-crocefisso`).
+- The map differs from main's only in the houses: 26 roofs on posts' heights, the screen gone, the last house in its
+  place (and so the white stone's list of houses, which names it). No station, opening or brick entry names either
+  number. The pavement check gives main's own ground hashes (its `WANT` line in `tools/world/check-pavement.ts` was
+  already behind main's map, and stays for the next change of the ground).
+- On 52d112b with this change, `npx tsc --noEmit` and `npm run build` clean. With `SCREENS=0 ROOF_HEIGHTS=0` the build
+  writes main's map, byte for byte.
+- Frames: `fx-main-*`, `fx-fix-*` (the fog bank set aside), `fx-main-fog-*`, `fx-fix-fog-*` (as the plain address
+  opens): the stop at the tower in Drive, from the follow camera, from the street and from above; the station's
+  south-west roof from the street and above; the roofs in Via Crocefisso and Via Quadronno. `earth/loop-above` is the
+  loop in Google Earth 3D.
+
+## Porta Nuova's towers stand on their own ground (2026-12-18)
+
+The owner, after the screen in the loop: "only remove buildings on bottom of Unicredit zone where we have skyscrapers
+and glitched houses inside of them". Every house of the towers' district (Torri Garibaldi and Porta Garibaldi's station,
+Torre UniCredit and Piazza Gae Aulenti, Torre Unipol, Torri Varesine with Torre Solaria and Torre Diamante, Bosco
+Verticale, and along Via Melchiorre Gioia Palazzo Lombardia and Gioia 22) was laid against the towers, footprint by
+footprint (holes counted), and against the city's survey (DBT 2020, its 2,345 volumes there, fetched to look). Of the 95
+towers of 60 m and more in the map, two stood inside lower houses here. Elsewhere the overlaps are the Duomo's and the
+Castello's spires and the bell towers in their own churches, as they should be, and two left for later, out of the
+district: by the Centrale the old Hotel Michelangelo (OSM 287284686, a guess of 21.3 m, 1,656 m2) holds an 18-storey
+tower (287283884) whole, and a guessed house at Torre Velasca (relation 18238294) runs 38 m2 into it.
+
+### What was wrong
+
+- OSM's way 195142669, `building=office` and nothing else, 10,217 m2 from Torre Garibaldi B to Torre UniCredit's podium:
+  a guessed 19.4 m slab with Torre Garibaldi A standing inside it (938 of its 939 m2) and Torre Garibaldi B against it.
+  Because it held the Garibaldi Complex (OSM 711958017, four storeys, mapped) whole, the rule that drops a house hidden
+  in a taller one had dropped that. The survey has no slab of 19 m there: under most of it stands a wedge 10 m high
+  along Via Sassetti (its volume 131314), beside the two towers and the Garibaldi Complex (32 m by the survey, 14.4 m by
+  OSM's four storeys). The wedge goes with the slab; drawing it from the survey is the owner's call.
+- Palazzo Lombardia's wings (relation 2570199, 30 m) held the 150 and 161.3 m parts of its tower whole.
+- Its helipad, mapped from 32 to 33 m on the roof, had been grounded (nothing within 1.5 m under its base: the wings are
+  mapped at 30 m) and stood as a block 33 m high from the ground through the wings.
+- Piazza Alvar Aalto, the raised square the Varesine towers and Torre Solaria stand round, is mapped as a building
+  (`highway=pedestrian`, `building=yes`, 1.89 m): a slab of 2.5 m the towers rose out of.
+- Porta Garibaldi's station building, cut along the survey's volumes (10.2, 15.5 and 18.9 m), read as blocks stacked on
+  the long low hall the owner had approved. Taking it back to that hall, on his word, undoes the station sites' cut
+  there (the stepped hall Google Earth shows too, `earth/pnE-station-above`).
+
+### The change (`tools/build-map.mjs`, `PORTA_NUOVA=0`: as before)
+
+One section, "Porta Nuova: no house holds a tower" (`portaNuova`, before the coincident houses are weighed), called
+three times: after that pass, on the station sites' cuts, and before the list is numbered. In the district (a box from
+Torri Garibaldi to Via Melchiorre Gioia, from Torre Diamante to Palazzo Lombardia):
+
+- a house of a guessed height holding half a tower or more, and a square mapped as a building, go; they share no space
+  while the coincident houses are weighed (since the next change, only such a house), so what they hid stands as OSM
+  maps it: the slab goes and the Garibaldi Complex (14.4 m) stands in its place in the list; Piazza Alvar Aalto goes;
+- any other lower house running into a tower has the tower cut out of it: Palazzo Lombardia's wings lose the tower's
+  1,124 m2 and fall into two pieces, the second put last in the list;
+- a raised piece grounded over a roof at most 3 m under its base rests on that roof: the helipad, 30 to 31 m;
+- Porta Garibaldi's building and its hall under the Bussa are not cut along the survey: OSM's one outline, 5,654 m2 at
+  10 m, and the hall's 1,131 m2, as in b80658d.
+
+A house's look is seeded by its place in the list, so places are kept: the Garibaldi Complex fills the slab's, the last
+house the square's, the wings' second piece goes last. The Triennale's pieces, cut after Porta Garibaldi's, come eight
+places earlier; nothing else in the city moves.
+
+### Checks
+
+- Map checker against a96cc79: the same findings; one park tree no longer stands in a house (single trees 11,514 to
+  11,515, park trees dropped 625 to 624). Nothing else moves.
+- The map differs from a96cc79's only in the houses above: places 31 and 1862 (the station's hall and its hall under the
+  Bussa), 1733 (the helipad), 1737 (the slab's, now the Garibaldi Complex), 11700 (the wings), 11723 (the square's, now
+  the Triennale's last piece) and from 12478 on (the Triennale's pieces, eight places earlier; the wings' second piece
+  last). The 690 houses of the district are the same, house for house, as those of the build the frames below were taken
+  on (which differed only in places outside it).
+- The pavement check: the ground gains 100 vertices of pavement and 156 of kerb where the slab and the square stood;
+  nothing in it broken (no faces down, out of range or without area).
+- No code outside the builder changed: `npx tsc --noEmit` and `npm run build` as for a96cc79, clean. With
+  `PORTA_NUOVA=0` the build writes a96cc79's map, byte for byte.
+- Frames (untracked, `review/frames/`), on a laptop rig: `pnB-fog`/`pnA-fog` as the plain address opens, `pnB`/`pnA`
+  with the fog bank set aside, main 52d112b before and this change after: Torri Garibaldi and the station from above,
+  Piazza Freud and Gae Aulenti from the street, Via Melchiorre Gioia, Palazzo Lombardia, Torri Varesine from above and
+  from the street, the district from afar; `tri-*` the Triennale (on that build its pieces sat one place further than in
+  the map committed). Google Earth 3D (looked at only): `earth/pnE-*`, `earth/station-above`.
+
+### Then: the towers' own low parts
+
+The towers' low parts, mapped inside their outlines, drew at their feet as houses of plaster and tiles: Torre UniCredit
+A, B and C's of 10 m (OSM's own note on them: "altezza approssimata rispetto al livello di Piazza Aulenti"), A's beside
+the drop-off loop as a brick shop front, and the two-storey ones of Torre Solaria, Solea and Aria as villas between the
+towers. In the same section, a part under 20 m of a tower (an outline whose tallest part is 45 m or more) goes too.
+They, and the square, are weighed with the coincident houses as before (one of Torre Solea's was already dropped there,
+hidden in another part), and those still standing give their places, once the list is complete, to the last houses;
+until then they stand as before for the steps after this one. Only the slab, which hid a house, shares no space while
+the houses are weighed.
+
+Checks, against 79b7d51's map:
+
+- The map differs only in the houses: the parts' eight places (5225, 5231, 5235, 5238, 5240, 5418, 5419, 5421) and the
+  square's (11723) now hold the Triennale's last nine pieces (one of them held the square's place before); the wings'
+  second piece is still last (12494). The station sites' list of brick houses follows them. Ground, pavement, kerbs,
+  trees, furniture and every other layer are the same, byte for byte.
+- Map checker: the 54 counters and the findings the same.
+- In the district no lower house overlaps a house of 45 m or more any more; five touch one without entering it: the
+  wings' two pieces along the cut, a roof on posts by Torre Garibaldi, and two houses against two other towers' walls.
+- Builder only: no code the app runs changed. With `PORTA_NUOVA=0` the build writes a96cc79's map, byte for byte (run
+  before the last correction, which changed no line the switched-off path reaches).
+- Frames (untracked, `review/frames/`), on a laptop rig: `ftB`/`ftA` with the fog bank set aside, `ftB-fog`/`ftA-fog`
+  as the plain address opens, main 52d112b before and this change after: the drop-off loop, Piazza Freud, Via Sturzo,
+  Torre UniCredit from the south and the southwest, Torri Varesine and Gae Aulenti from the street, Torri Garibaldi from
+  above, Via Melchiorre Gioia by Palazzo Lombardia; after, on this map; and `ftA/tri-*`, the Triennale, whose last nine
+  pieces changed place (before: `pnB/tri-*`): it reads the same, but for one small block on its roof, brick before and
+  pale after. Both sittings ran the same code; only the map differs.
+- As the plain address opens, the fog bank covers most of the district: from the drop-off loop the towers' feet show,
+  from Piazza Freud or Via Melchiorre Gioia hardly anything does.
+
 ## Twenty-first sitting (2026-12-18): the street kit's models, taken from modelled sources
 
 Branch `look`, on 28a9e29. Render-side and tools only; no map build, nothing in `src/sim`, no facade code. The order:

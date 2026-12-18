@@ -1,0 +1,1 @@
+{"note":"spots where the old ground is kept as the map build left it (x, y, r in m): the lanes the simulation fits to the redrawn ground left the asphalt or met a house there (tools/world/check-map.ts against the map before the redrawing)","spots":[[1920,-1385,35],[-91,-822,35],[1178,986,35],[-1827,-1518,35],[-704,1379,35],[-1398,-1084,35],[791,444,35],[-222,13,35],[-167,3,35]]}

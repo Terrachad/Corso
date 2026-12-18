@@ -25,6 +25,10 @@ export interface CityFile {
     /** the houses opened over a passage (src/city/passages.ts): per opening the house's index, the clearance OSM tags
      *  (dm, 0 none), the count of points of the passage's floor within the house, and those points */
     openings?: number[];
+    /** as measured from the air (tools/google/): the ridge over the ground (dm, 0 unknown) and the roof's kind (0 flat,
+     *  1 mono, 2 gable, 3 hip, 4 pitched and many-winged, 5 dome, 255 unknown); `height` is then the measured eave */
+    ridge?: number[];
+    roofForm?: number[];
   };
   areas: { kind: number[]; coords: number[]; rings: number[] };
   /** the street surface the app draws; `under`: the tunnels' surface, driven but not drawn */
@@ -38,6 +42,8 @@ export interface CityFile {
   /** stone street surfaces inside the asphalt outline (rendering only): kind 1 setts, 2 cobbles, 3 slabs */
   surfaces?: { kind: number[]; coords: number[]; rings: number[] };
   trees: number[];
+  /** per mapped tree, its measured height against the median tree's, in hundredths (0: not seen) */
+  treeScale?: number[];
   landmarks: [string, number, number][];
   /** the railway's stations as the survey gives them (src/city/stationSites.ts): their platforms (per platform its top
    *  over the track bed, the bed and the yard's ground above sea level, cm, and the polygons of its top's bands, cm); the

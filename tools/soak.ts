@@ -11,7 +11,7 @@ import { setupLikeApp } from '../src/sim/appSetup';
 const MINUTES = Number(process.argv[2] ?? 30);
 const SEED = Number(process.argv[3] ?? 1);
 const BRAIN = process.argv[4] ?? 'public/brains/milano.json';
-const city: CityFile = JSON.parse(readFileSync('public/data/milano.json', 'utf8'));
+const city: CityFile = JSON.parse(readFileSync(process.env.MAP_FILE ?? 'public/data/milano.json', 'utf8')); // MAP_FILE: another city file
 const brain = Brain.fromJSON(JSON.parse(readFileSync(BRAIN, 'utf8')).brain)!;
 const landmarks = city.landmarks.map(([label, x, y]) => ({ label, x: x / 10, y: y / 10 }));
 const world = new World(city.graph, city.asphalt, city.furniture, city.names, brain, landmarks, SEED, city.bounds.map((v: number) => v / 10) as [number, number, number, number]);

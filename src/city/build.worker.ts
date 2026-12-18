@@ -1052,7 +1052,9 @@ function buildTrees(f: CityFile): { trees: Float32Array; street: number; stats: 
     stats.mappedTrees++;
     const spot = settle(blocked, T[i] / 10, T[i + 1] / 10, 0.8, 2.5);
     if (!spot) { drop(false); continue; }
-    if (fit(spot[0], spot[1], 0.75 + r * 0.6, rand(i * 3 + 1), false, (x, z) => offRoad(blocked, x, z, 0.8))) street++;
+    // (a mapped tree's size as measured from the air, where the map has it: its height against the median tree's)
+    const seen = f.treeScale?.[i / 2];
+    if (fit(spot[0], spot[1], seen ? seen / 100 : 0.75 + r * 0.6, rand(i * 3 + 1), false, (x, z) => offRoad(blocked, x, z, 0.8))) street++;
   }
   const A = f.areas;
   let idx = 0;

@@ -5,9 +5,9 @@ interface he saw: the minimap ("horrible"), two phone layouts and their menus, t
 with its choice between driving and Autopilot ("it sucks"). His ruling: main's interface (as at 1b6c2e0) is the
 base on every screen, phones and desktop. The app now runs that interface, with two things kept from this work:
 
-- **the network's view, live, in a corner** (`src/ui/scope.ts`, `src/ui/glance.ts`): its seven rays, the cars it
-  sees, the route it holds, its steering and pedal; "The leading network" in Evolve. The owner: "The network anim
-  was nice". A tap opens main's network card.
+- **the network card's drawing** (`src/ui/networkView.ts`): the owner liked the redesign's live network ("The
+  network anim was nice") but wants no extra panel ("we don't need it on desktop"), so its qualities go into main's
+  own card, which keeps its place, size and opening.
 - **the loader's kerb line never stands its dot on an empty path** (`src/ui/kerb.ts`), which would stop the page
   for a visitor who asks for reduced motion.
 

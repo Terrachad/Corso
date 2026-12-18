@@ -1,13 +1,12 @@
 // Markup for the interface. app (main.ts) owns behaviour; this file only builds DOM and returns refs.
 import { NEXT } from '../flags';
 import { nextMarkup, wireNext } from './hudNext';
-import { createGlance } from './glance';
 
 export function buildHud(root: HTMLElement) {
   root.innerHTML = NEXT ? nextMarkup() : classicMarkup();
   const refs: Record<string, HTMLElement> = {};
   root.querySelectorAll<HTMLElement>('[data-ref]').forEach((n) => { refs[n.dataset.ref!] = n; });
-  if (NEXT) { wireNext(refs); createGlance(root, refs); }
+  if (NEXT) wireNext(refs);
   return refs;
 }
 

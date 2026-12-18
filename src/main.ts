@@ -33,7 +33,6 @@ import { Brain, useInputs } from './sim/brain';
 import { RAY_ANGLES, RAY_LEN, Fate, SENSORS } from './sim/agent';
 import type { Route } from './sim/route';
 import { buildHud, fmtDistance } from './ui/hud';
-import { glance } from './ui/glance';
 import { NetworkView } from './ui/networkView';
 import { streetLamps, Headlights } from './render/nightLights';
 import { StreetFurniture } from './render/streetFurniture';
@@ -599,7 +598,6 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
     markStops();
   };
   world.on(onWorld);
-  glance?.attach(world);
 
   function markStops() {
     for (const [label, b] of stopButtons) b.setAttribute('aria-current', String(world.mode !== 'evolve' && world.destination?.label === label));
@@ -810,7 +808,6 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
       ui.speedSeg.querySelectorAll('button').forEach((b) => setPressed(b, b.dataset.speed === '1'));
     }
     markStops();
-    glance?.modeChanged(m);
   }
   ui.modes.addEventListener('click', (e) => {
     const b = (e.target as HTMLElement).closest('button');
@@ -1199,7 +1196,6 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
       ui.evoClock.textContent = `${Math.floor(world.evoElapsed)} of ${Math.floor(world.evoTimeLimit)} s`;
       drawChart();
     }
-    glance?.update();
     if (!ui.perf.hidden) ui.perf.textContent = `GPU ${stage.gpu.ms.toFixed(1)} ms · sim ${perf.simMs.toFixed(1)} ms · ${fps.toFixed(0)} fps · ${stage.pixelRatio.toFixed(2)}× · Q${stage.qualityLevel}`;
   }
 

@@ -41,9 +41,9 @@ export const newSceneStats = () => ({ terraces: 0, tables: 0, chairs: 0, parasol
  *    bicycles in most and its terminal at one end; a mapped motorcycle stand a row of scooters and motorbikes.
  *  - a mapped bench and a mapped drinking fountain (the green vedovella) stand where the map has them; a tram or
  *    bus stop has its orange pole at the kerb.
- * From the streets alone, a slot every 15 m of a street's side (a bend's short lengths have one each): on a wide
- * pavement a row of scooters and motorbikes at an angle; on a middling one two to four in line along the kerb, or
- * bicycles chained there; on the old centre's narrow ones (0.75 to 2.3 m) a bicycle leant on the wall, a row of the
+ * From the streets alone, a slot every 22 m of a street's side (a bend's short lengths have one each), about half
+ * of them left empty: now and then on a wide pavement a short row of scooters and motorbikes at an angle, on a
+ * middling one one or two in line along the kerb, more often bicycles chained there; on the old centre's narrow ones (0.75 to 2.3 m) a bicycle leant on the wall, a row of the
  * green iron posts along the kerb, or a vase by the wall.
  *
  * The placing is a run of steps (it yields every few dozen spots), so the page can lay it out between frames.
@@ -201,7 +201,7 @@ export function* streetSceneSteps(st: Streets, raster: Raster, kit: KitSink, dat
   }
   for (let i = 0; i + 2 < D.motoStands.length; i += 3) {
     const f = frontAt(D.motoStands[i] / 10, D.motoStands[i + 1] / 10);
-    if (f && f.depth >= 2.8) scooterRow(f, 0, Math.max(5, Math.min(12, D.motoStands[i + 2] || 8)), 9000 + i);
+    if (f && f.depth >= 2.8) scooterRow(f, 0, Math.max(3, Math.min(6, D.motoStands[i + 2] || 4)), 9000 + i);
   }
   for (let i = 0; i + 3 < D.food.length; i += 4) {
     const kind = D.food[i + 2], said = D.food[i + 3], h = rnd(i, 1);
@@ -278,27 +278,28 @@ export function* streetSceneSteps(st: Streets, raster: Raster, kit: KitSink, dat
     const f = frontAt(B[i] / 10, B[i + 1] / 10, 12);
     if (f) pole(f.kx + f.ux * 3.2 + f.nx * 0.5, f.kz + f.uz * 3.2 + f.nz * 0.5);
   }
-  // ---- from the streets alone: every 15 m or so of a street's side
+  // ---- from the streets alone: every 22 m or so of a street's side, about half of the slots left empty; scooters and
+  // motorbikes in one slot in ten, bicycles more often (the owner: too many scooters and motorbikes, bicycles fine)
   for (let s = 0; s < st.segA.length; s++) {
     const road = st.segRoad[s];
     if (st.roadTunnel[road] || st.roadDeck?.[road]) continue;
     const a = st.segA[s], b = st.segB[s], ax = st.x[a], az = st.y[a], dx = st.x[b] - ax, dz = st.y[b] - az, len = Math.hypot(dx, dz);
-    // (a bend is drawn in short lengths: one of 6 m and more has its slot, a long one a slot every 15 m)
+    // (a bend is drawn in short lengths: one of 6 m and more has its slot, a long one a slot every 22 m)
     if (len < 6) { o.note?.('street: short', ax, az); continue; }
     if (pause()) { spent += performance.now() - began; yield; began = performance.now(); }
-    for (const side of [1, -1]) for (let m = 0, slots = Math.max(1, Math.floor(len / 15)); m < slots; m++) {
+    for (const side of [1, -1]) for (let m = 0, slots = Math.max(1, Math.floor(len / 22)); m < slots; m++) {
       const id = s * 16 + m * 2 + (side > 0 ? 1 : 0), h = rnd(id, 5);
-      if (h > 0.86 || (len < 10 && rnd(id, 6) < 0.5)) continue;
+      if (h > 0.55 || (len < 10 && rnd(id, 6) < 0.5)) continue;
       const t = (len * (m + 0.25 + 0.5 * rnd(id, 9))) / slots, cx = ax + (dx / len) * t, cz = az + (dz / len) * t;
       const f = frontAt(cx + (-dz / len) * side * 0.5, cz + (dx / len) * side * 0.5, 2);
       if (!f) { o.note?.('slot: no kerb', cx, cz); continue; }
       o.note?.(`slot: depth ${f.room < 0.8 ? '<0.8' : f.depth < 1.5 ? '<1.5' : f.depth < 2.3 ? '<2.3' : f.depth < 3.4 ? '<3.4' : '3.4+'}${f.wall ? '' : ' open'}`, cx, cz);
       const u = rnd(id, 17) < 0.5 ? 1 : -1, g = rnd(id, 31);
-      if (h < 0.5 && f.depth >= 3.4) scooterRow(f, 0, 4 + Math.floor(rnd(id, 13) * 8), 13000 + id);
-      else if (h < 0.4 && f.depth >= 1.9) for (let k = 0, n = 2 + Math.floor(rnd(id, 15) * 3); k < n; k++) {
+      if (h < 0.06 && f.depth >= 3.4) scooterRow(f, 0, 3 + Math.floor(rnd(id, 13) * 3), 13000 + id);
+      else if (h < 0.11 && f.depth >= 1.9) for (let k = 0, n = 1 + Math.floor(rnd(id, 15) * 2); k < n; k++) {
         const moto = rnd(id, 40 + k) < 0.25;
         if (put(of(moto ? MOTO : SCOOTER, rnd(id, 50 + k)), f.kx + f.ux * k * 2.05 * u + f.nx * 0.5, f.kz + f.uz * k * 2.05 * u + f.nz * 0.5, f.ux * u, f.uz * u, 0.36, pick(moto ? MOTOS : SCOOTERS, rnd(id, 60 + k)), true, 1, 0.85)) moto ? stats.motos++ : stats.scooters++;
-      } else if (f.depth >= 2.3) for (let k = 0, n = 1 + Math.floor(rnd(id, 15) * 3); k < n; k++) {
+      } else if (f.depth >= 2.3 && h < 0.4) for (let k = 0, n = 1 + Math.floor(rnd(id, 15) * 2); k < n; k++) {
         if (put(of(BICYCLE, rnd(id, 29 + k)), f.kx + f.ux * k * 1.9 + f.nx * 0.42, f.kz + f.uz * k * 1.9 + f.nz * 0.42, f.ux * u, f.uz * u, 0.3, pick(BIKES, rnd(id, 19 + k)), true, 1, 0.8)) stats.bicycles++;
       } else if (f.wall && f.room >= 0.8) {
         // the old centre's pavements: a bicycle leant on the wall (0.25 m of it stands out), iron posts along the
@@ -306,11 +307,11 @@ export function* streetSceneSteps(st: Streets, raster: Raster, kit: KitSink, dat
         if (g < 0.42) for (let k = 0, n = rnd(id, 33) < 0.3 ? 2 : 1; k < n; k++) {
           const x = f.kx + f.ux * k * 1.95 + f.nx * (f.room - 0.24), z = f.kz + f.uz * k * 1.95 + f.nz * (f.room - 0.24);
           if (put(of(BICYCLE, rnd(id, 27 + k)), x, z, f.ux * u, f.uz * u, 0.2, pick(BIKES, rnd(id, 23 + k)), true, 1, 0.8, true)) stats.bicycles++;
-        } else if (g < 0.72 && f.room >= 1.1) for (let k = 0, n = 3 + Math.floor(rnd(id, 35) * 4); k < n; k++) {
+        } else if (g < 0.72 && f.room >= 1.1) for (let k = 0, n = 2 + Math.floor(rnd(id, 35) * 3); k < n; k++) {
           if (put('bollard', f.kx + f.ux * (k - (n - 1) / 2) * 1.6 + f.nx * 0.3, f.kz + f.uz * (k - (n - 1) / 2) * 1.6 + f.nz * 0.3, f.ux, f.uz, 0.1)) stats.posts++;
         } else if (g < 0.86 && f.room >= 1.5) {
           if (put('vase', f.kx + f.nx * (f.room - 0.4), f.kz + f.nz * (f.room - 0.4), f.ux, f.uz, 0.3, undefined, true, 0.8, 0, true)) stats.vases++;
-        } else if (g >= 0.86 && f.room >= 1.7) {
+        } else if (g >= 0.95 && f.room >= 1.7) {
           if (put(of(SCOOTER, rnd(id, 27)), f.kx + f.nx * 0.45, f.kz + f.nz * 0.45, f.ux * u, f.uz * u, 0.34, pick(SCOOTERS, rnd(id, 25)), true, 1, 0.85)) stats.scooters++;
         }
       }

@@ -159,8 +159,10 @@ for (const c of S) {
   // (why it may stand so: a listed palazzo whose use has no classic front of its own, offices or shops, is drawn as the
   // palazzo it is, src/city/buildingsNext.ts `prep`; a congregation's rooms, a gallery or a hall mapped as a point in
   // a house of other uses is a floor of it)
-  const hall = /(arts_centre|community_centre|events_venue|conference_centre|gallery)$/.test(why) && ringArea(rings[c.bi]) / 100 <= 500;
-  const note = k7 === 4 && !TYPE_RULES[c.use]?.classic ? 'a listed palazzo of offices or shops: the palazzo it is' : /place_of_worship$/.test(why) && why.startsWith('inside') ? 'a congregation\'s rooms in an untagged house' : hall ? 'a gallery or a hall on a floor of a house under 500 m2' : '';
+  // (a clinic, a gym, a club, a hall, a charity's rooms or a nursery mapped as a point in an untagged house is a tenant
+  // on a floor of it: build-uses.ts types a house by a use that fills it, a school, a theatre, a museum, a pool)
+  const tenant = why.startsWith('inside ') && (/=(clinic|childcare|arts_centre|community_centre|events_venue|conference_centre|social_facility|sports_centre|fitness_centre)$/.test(why) || (/=sports_hall$/.test(why) && c.h - c.mh > 20));
+  const note = k7 === 4 && !TYPE_RULES[c.use]?.classic ? `a listed building drawn as the palazzo it is (${why})` : /place_of_worship$/.test(why) && why.startsWith('inside') ? 'a congregation\'s rooms in an untagged house' : tenant ? 'a tenant on a floor of an untagged house (a clinic, a gym, a club, a hall, a nursery; a sports hall over 20 m)' : '';
   if (house) bad.push({ bi: c.bi, why, note, id: (part ?? own)?.id ?? '-', name: t.name ?? '', h: c.h - c.mh, drawn: d, xz: [Math.round(at[c.bi][0] / 10), Math.round(at[c.bi][1] / 10)] });
 }
 // Justified: a use that shares its building with others (a floor of it, a hotel among offices and flats), and the
@@ -176,7 +178,7 @@ const counts = new Map<string, number>();
 for (const b of left) counts.set(b.why, (counts.get(b.why) ?? 0) + 1);
 console.log(`${file}: ${S.length} buildings drawn; ${bad.length} whose tags or uses say they are no home drawn as a house with shutters or balconies: ${left.length} to fix, ${justified.length} justified`);
 const jc = new Map<string, number>();
-for (const b of justified) { const k = JUSTIFIED[b.id] ?? (/=bridge$/.test(b.why) ? BRIDGE : b.note ? `${b.note} (${b.why})` : `${b.why} (shares its building with other uses)`); jc.set(k, (jc.get(k) ?? 0) + 1); }
+for (const b of justified) { const k = JUSTIFIED[b.id] ?? (/=bridge$/.test(b.why) ? BRIDGE : b.note ? (b.note.startsWith('a tenant') ? `${b.note}` : b.note) : `${b.why} (shares its building with other uses)`); jc.set(k, (jc.get(k) ?? 0) + 1); }
 for (const [k, n] of [...jc].sort((a, b) => b[1] - a[1])) console.log(`  justified ${String(n).padStart(4)} ${k}`);
 for (const [k, n] of [...counts].sort((a, b) => b[1] - a[1])) {
   const ex = bad.filter((b) => b.why === k).slice(0, process.argv.includes('--list') ? 1e9 : 3);

@@ -232,13 +232,14 @@ const PORTA_NUOVA: number[][][] = [
 const inPortaNuova = (h: House) => PORTA_NUOVA.some((poly) => inRing(poly.flat(), h.at[0], h.at[1]));
 /** the year a building was begun, as OSM gives it (0: not given) */
 const begun = (t: Record<string, string>) => { const m = /^(?:c\.?\s*)?(\d{4})/.exec(t.start_date ?? ''); return m ? +m[1] : 0; };
-// a use that fills a house when it is the only one mapped inside it (shops on its ground floor aside)
+// a use that fills a house when it is the only one mapped inside it (shops on its ground floor aside). A clinic, a
+// gallery, a gym, a club, a hall for events or a charity's rooms is a tenant on a floor of a palazzo: not here
 const FILLS: [RegExp, number][] = [
-  [/^(sports_hall|sports_centre|swimming_pool|ice_rink|stadium)$/, FT.Sports],
+  [/^(sports_hall|swimming_pool|ice_rink|stadium)$/, FT.Sports],
   [/^(hotel)$/, FT.Hotel],
-  [/^(school|kindergarten|college|childcare)$/, FT.School],
-  [/^(hospital|clinic)$/, FT.Hospital],
-  [/^(university|museum|gallery|theatre|cinema|library|arts_centre|community_centre|events_venue|conference_centre|social_facility|monastery)$/, FT.Institution],
+  [/^(school|kindergarten|college)$/, FT.School],
+  [/^(hospital)$/, FT.Hospital],
+  [/^(university|museum|theatre|cinema|library)$/, FT.Institution],
   [/^(courthouse|townhall|police|fire_station|prison)$/, FT.Civic],
   [/^(fuel)$/, FT.Works],
 ];
@@ -274,7 +275,7 @@ for (const h of houses) {
   else if (h.kind === 4 && h.h > 30) set(FT.House, 'special or low');
   if (!by) {
     if (b === 'hotel' || /^(hotel|hostel)$/.test(t.tourism ?? '')) set(FT.Hotel, 'hotel: tagged');
-    else if (/^(school|kindergarten|college)$/.test(b) || /^(school|kindergarten|college)$/.test(am)) set(FT.School, 'school: tagged');
+    else if (/^(school|kindergarten|college)$/.test(b) || /^(school|kindergarten|college|childcare)$/.test(am)) set(FT.School, 'school: tagged');
     else if (/^(hospital)$/.test(b) || /^(hospital|clinic)$/.test(am) || t.healthcare === 'hospital') set(FT.Hospital, 'hospital: tagged');
     else if (b === 'university' || am === 'university' || /^(museum|theatre|library)$/.test(b) || /^(museum|gallery)$/.test(t.tourism ?? '') || /^(theatre|library|arts_centre|cinema|community_centre|conference_centre|events_venue|music_school|college)$/.test(am)) set(FT.Institution, 'institution: tagged');
     else if (/^(public|civic|government|fire_station|barracks|prison|guardhouse)$/.test(b) || /^(townhall|courthouse|police|fire_station|post_office|prison|public_building)$/.test(am) || t.office === 'government' || t.government) set(FT.Civic, 'civic: tagged');
@@ -308,14 +309,12 @@ for (const h of houses) {
     else if (w && w.shops >= 6 && /^(retail|commercial)$/.test(g) && plain && w.shops >= all.length * 0.7) set(FT.Store, 'store: a hall of shops');
     // (one use mapped inside that fills a building, a sports hall, a school, a clinic, a theatre, a fire station, and
     // nothing else inside but a few shops: the building is that)
-    // (an arts centre, a gallery, a hall for events is a floor of a palazzo unless the building is a large one)
+    // (in a building that says nothing of itself: one tagged as offices is offices with a gym in it; a pool or a hall
+    // is no tower)
     else if (w && notHome) {
       const uses = all.filter((p) => !p.shop && !p.craft && !STREET.test(p.amenity ?? ''));
       const ty = uses.length ? fillOf(uses[0]) : -1;
-      const hall = uses.some((p) => /^(arts_centre|community_centre|events_venue|conference_centre|gallery)$/.test(p.amenity ?? p.tourism ?? ''));
-      // (in a building that says nothing of itself: one tagged as offices is offices with a gym in it; a sports hall is
-      // no tower)
-      if (ty >= 0 && /^(yes|)$/.test(b) && uses.every((p) => fillOf(p) === ty) && (!hall || h.area > 500) && (ty !== FT.Sports || h.h <= 30)) set(ty, 'one use fills it');
+      if (ty >= 0 && /^(yes|)$/.test(b) && uses.every((p) => fillOf(p) === ty) && (ty !== FT.Sports || h.h <= 20)) set(ty, 'one use fills it');
     }
   }
   if (!by) {

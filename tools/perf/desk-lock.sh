@@ -80,7 +80,7 @@ case "$cmd" in
     alive() { [ -z "$owner" ] || tasklist //FI "PID eq $owner" //NH 2>/dev/null | grep -q " $owner "; }
     ( while ours; do
         if ! alive; then ours && rm -f "$LOCK"; break; fi
-        touch "$LOCK"; sleep 60
+        touch -c "$LOCK"; sleep 60
       done ) >/dev/null 2>&1 &
     disown 2>/dev/null
     echo "lock held by $who"

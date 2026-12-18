@@ -257,8 +257,15 @@ const PAINTED = /* glsl */ `
   float bands = fnoise(vec2(x * 0.55 + seed * 31.0, y * 0.05));
   float age = 0.3 + 0.26 * seed + 0.32 * smoothstep(0.35, 0.75, bands);
   if (kind < 1.5) {
-    // zebra: bars half a metre wide, half a metre apart, lying along the traffic
-    float bar = cover(mod(x + hw + 0.25, 1.0) - 0.5, 0.25, aaX) * cover(y, hl, aaY) * cover(x, hw - 0.1, aaX);
+    // zebra: whole bars lying along the traffic, laid from the middle out (vB: the first bar's centre across, the pitch,
+    // a bar's half-width, the count); where tram tracks cross it (vC: each track's offset across and how fast that
+    // changes along) the rails' heads and grooves stay bare steel, the setts between them painted
+    float k = clamp(floor((x - vB.x) / vB.y + 0.5), 0.0, vB.w - 1.0);
+    float bar = cover(x - (vB.x + k * vB.y), vB.z, aaX) * cover(y, hl, aaY);
+    for (int i = 0; i < 2; i++) {
+      float o = i == 0 ? vC.x : vC.z, sl = i == 0 ? vC.y : vC.w;
+      if (o < 90.0) bar *= 1.0 - cover(abs(abs(x - (o + sl * y)) - 0.7225 * sqrt(1.0 + sl * sl)), 0.065, aaX);
+    }
     lay(paintTone(0.0, vXZ), bar * kept(vXZ, age, px), 0.6);
   } else if (kind < 2.5) {
     lay(paintTone(0.0, vXZ), cover(x, hw, aaX) * cover(y, hl - 0.02, aaY) * kept(vXZ, age, px), 0.6);
@@ -345,7 +352,10 @@ export class RoadLayer {
     const stripMat = LOOK.decals
       ? baseMaterial('road-strip-v6-decals', STRIP, { uDecalC: LOOK_TEX.decalC }, DECAL_HEAD)
       : baseMaterial('road-strip-v6', STRIP);
-    this.paintMat = baseMaterial('road-paint-v6', PAINTED, { uGlyphs: { value: glyphAtlas(renderer) } }, 'uniform sampler2D uGlyphs;\n');
+    this.paintMat = baseMaterial('road-paint-v7', PAINTED, { uGlyphs: { value: glyphAtlas(renderer) } }, 'uniform sampler2D uGlyphs;\n');
+    // (the paint across the street lies 8 mm up, over the tram bed's 4, pulled toward the eye as the bed is: a zebra
+    // over the tracks is painted on the bed's setts)
+    Object.assign(this.paintMat, { polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 });
     this.add(marks.strip, stripMat, -4.49);
     this.add(marks.paint, this.paintMat, -4.48);
     this.group.matrixAutoUpdate = false;

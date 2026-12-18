@@ -725,6 +725,94 @@ console.log('raised roads:', { ...deckLog, list: undefined, atGrade: undefined }
 for (const l of deckLog.list ?? []) console.log('  deck', l);
 for (const l of deckLog.atGrade ?? []) console.log('  bridge', l);
 
+// ---------- street paving by block ----------
+// A street is paved one way from junction to junction: the ways of a block (joined end to end at nodes no other way
+// meets) take the paving that covers most of its length, so a block is never a patchwork of setts and asphalt and a
+// change of paving falls at a junction. A short stone block (under 90 m) of a street that goes on straight as asphalt
+// past both its ends is asphalt too: no stone patch in an asphalt street.
+const blockSurf = (() => {
+  const deg = new Map(), ends = new Map();
+  const link = (a, b) => { if (a === b) return; (deg.get(a) ?? deg.set(a, new Set()).get(a)).add(b); (deg.get(b) ?? deg.set(b, new Set()).get(b)).add(a); };
+  roads.forEach(([, , , , ids]) => { for (let k = 0; k + 1 < ids.length; k++) link(ids[k], ids[k + 1]); });
+  const up = roads.map((_, i) => i);
+  const root = (i) => (up[i] === i ? i : (up[i] = root(up[i])));
+  roads.forEach(([, , f, , ids], i) => { if (f & 32) return; for (const e of [ids[0], ids[ids.length - 1]]) (ends.get(e) ?? ends.set(e, []).get(e)).push(i); });
+  for (const [e, l] of ends) if (l.length === 2 && deg.get(e)?.size === 2) up[root(l[0])] = root(l[1]);
+  const len = new Map();
+  roads.forEach(([, , f, , ids], i) => {
+    if (f & 32) return;
+    let d = 0;
+    for (let k = 0; k + 1 < ids.length; k++) d += Math.hypot(gNodes[ids[k + 1] * 2] - gNodes[ids[k] * 2], gNodes[ids[k + 1] * 2 + 1] - gNodes[ids[k] * 2 + 1]) / 10;
+    const r = root(i), m = len.get(r) ?? [0, 0, 0, 0];
+    m[roadSurf[i]] += d; len.set(r, m);
+  });
+  const kind = new Map();
+  for (const [r, m] of len) kind.set(r, m.indexOf(Math.max(...m)));
+  // (each block's two ends: the nodes where it meets other ways)
+  const endsOf = new Map();
+  roads.forEach(([, , f, , ids], i) => {
+    if (f & 32) return;
+    const r = root(i);
+    for (const e of [ids[0], ids[ids.length - 1]]) if (!(ends.get(e)?.length === 2 && deg.get(e)?.size === 2)) (endsOf.get(r) ?? endsOf.set(r, []).get(r)).push(e);
+  });
+  // (the street goes on past a block's end as asphalt: a block of asphalt leaves that node within 35 degrees of the
+  // way the block arrives)
+  const nodeRoads = new Map();
+  roads.forEach(([, , f, , ids], i) => { if (!(f & 32)) for (const id of ids) (nodeRoads.get(id) ?? nodeRoads.set(id, []).get(id)).push(i); });
+  const at = (id) => [gNodes[id * 2], gNodes[id * 2 + 1]];
+  const unit = (a, b) => { const [ax, az] = at(a), [bx, bz] = at(b), l = Math.hypot(bx - ax, bz - az) || 1; return [(bx - ax) / l, (bz - az) / l]; };
+  const asphaltBeyond = (r, e) => {
+    const arrive = [];
+    for (const i of nodeRoads.get(e) ?? []) {
+      if (root(i) !== r) continue;
+      const ids = roads[i][4];
+      if (ids[ids.length - 1] === e && ids.length > 1) arrive.push(unit(ids[ids.length - 2], e));
+      if (ids[0] === e && ids.length > 1) arrive.push(unit(ids[1], e));
+    }
+    for (const j of nodeRoads.get(e) ?? []) {
+      if (root(j) === r || kind.get(root(j)) !== 0 || roads[j][0] > 5) continue;
+      const ids = roads[j][4];
+      for (let k = 0; k < ids.length; k++) {
+        if (ids[k] !== e) continue;
+        for (const n of [ids[k - 1], ids[k + 1]]) if (n !== undefined && n !== e) {
+          const [ux, uz] = unit(e, n);
+          if (arrive.some(([ax, az]) => ax * ux + az * uz > 0.82)) return true;
+        }
+      }
+    }
+    return false;
+  };
+  let shortStone = 0;
+  for (const [r, m] of len) {
+    const total = m[0] + m[1] + m[2] + m[3];
+    if (kind.get(r) === 0 || total >= 90) continue;
+    const es = endsOf.get(r) ?? [];
+    if (es.length === 2 && es.every((e) => asphaltBeyond(r, e))) { kind.set(r, 0); shortStone++; }
+  }
+  let changed = 0;
+  const out = roads.map((rd, i) => {
+    if (rd[2] & 32) return roadSurf[i];
+    const k = kind.get(root(i));
+    if (k !== roadSurf[i]) changed++;
+    return k;
+  });
+  console.log('street paving by block:', { waysChanged: changed, shortStoneBlocksToAsphalt: shortStone });
+  // DRY_PAVING=x,z,r (metres): the blocks there, their paving as mapped and as chosen, and stop
+  if (process.env.DRY_PAVING) {
+    const [px, pz, pr] = process.env.DRY_PAVING.split(',').map(Number);
+    const seen = new Set();
+    roads.forEach(([cls, , f, name, ids], i) => {
+      const near = ids.some((id) => Math.hypot(gNodes[id * 2] / 10 - px, gNodes[id * 2 + 1] / 10 - pz) < pr);
+      if (!near || f & 32) return;
+      const r = root(i);
+      console.log(`  way ${roadWay[i]} cls ${cls} ${names[name] ?? '-'}: mapped ${roadSurf[i]} -> ${out[i]} (block ${r}, ${len.get(r).map((v) => Math.round(v)).join('/')} m by kind)`);
+      seen.add(r);
+    });
+    process.exit(0);
+  }
+  return out;
+})();
+
 // ---------- the decks' real heights, from the city's topographic database ----------
 // The rules above give a deck the clearance a bridge of its kind needs and climb to it from each foot at RAMP_GRADE:
 // the Cavalcavia Eugenio Bussa stood 5.6 to 6.8 m up on ramps of 58 and 67 m. The Comune di Milano's topographic
@@ -1623,7 +1711,7 @@ const layRoadway = (asphaltPaths, passagePaths, carved = []) => {
   for (const kind of [1, 2, 3]) {
     const byW = new Map();
     roads.forEach(([, w, f, , ids], i) => {
-      if (roadSurf[i] !== kind || f & 32) return;
+      if (blockSurf[i] !== kind || f & 32) return;
       const key = Math.round(Math.max(w / 10, 4.4) * 2) / 2;
       if (!byW.has(key)) byW.set(key, []);
       byW.get(key).push(ids.map((id) => ({ X: gNodes[id * 2] * CM, Y: gNodes[id * 2 + 1] * CM })));
@@ -1681,7 +1769,27 @@ const packPolys = (polys) => {
 
 // ---------- street furniture from OSM: signals, stop and give-way signs, crossings ----------
 // Only nodes that sit on the drivable graph are kept (their graph index is stored).
+// A crossing's second number says how it is controlled and what is painted on it: 1 lights; 2 nothing painted (OSM's
+// crossing=unmarked|informal or crossing:markings=no); 4 a cycle crossing's own marks only, no zebra. Read from the
+// node and from the footway or cycleway crossing through it (most of the city's crossings carry their tags on the way).
 const furniture = { signals: [], stops: [], giveWays: [], crossings: [], busStops: [] };
+const crossingWaysAt = new Map();
+for (const w of ways.values()) {
+  const t = w.tags;
+  if (!t || !(t.footway === 'crossing' || t.cycleway === 'crossing' || (t.crossing && /^(footway|cycleway|path)$/.test(t.highway ?? '')))) continue;
+  for (const id of w.nodes) { if (!crossingWaysAt.has(id)) crossingWaysAt.set(id, []); crossingWaysAt.get(id).push(t); }
+}
+const crossingPaint = (node, through) => {
+  const all = [node, ...through];
+  const get = (k) => { for (const t of all) if (t[k] !== undefined) return t[k]; return undefined; };
+  const cr = get('crossing'), mk = get('crossing:markings'), ref = get('crossing_ref');
+  if (mk === 'no' || cr === 'unmarked' || cr === 'informal' || cr === 'no') return 2;
+  if (ref === 'zebra' || mk === 'zebra' || cr === 'zebra' || mk === 'yes') return 0;
+  const foot = through.some((t) => t.footway === 'crossing' || t.highway === 'footway');
+  if (mk && /^(dots|dashes|pictograms|lines)$/.test(mk) && !foot) return 4;
+  if (!foot && through.length && through.every((t) => t.cycleway === 'crossing' || t.highway === 'cycleway')) return 4;
+  return 0;
+};
 {
   const fr = JSON.parse(readFileSync('data-raw/furniture.json', 'utf8'));
   for (const e of fr.elements) {
@@ -1696,7 +1804,7 @@ const furniture = { signals: [], stops: [], giveWays: [], crossings: [], busStop
     if (hw === 'traffic_signals' || (cr === 'traffic_signals' && hw !== 'crossing')) furniture.signals.push(gi2);
     else if (hw === 'stop') furniture.stops.push(gi2);
     else if (hw === 'give_way') furniture.giveWays.push(gi2);
-    if (hw === 'crossing' || (cr && cr !== 'no')) furniture.crossings.push(gi2, cr === 'traffic_signals' ? 1 : 0);
+    if (hw === 'crossing' || (cr && cr !== 'no')) furniture.crossings.push(gi2, (cr === 'traffic_signals' ? 1 : 0) | crossingPaint(e.tags, crossingWaysAt.get(e.id) ?? []));
   }
 }
 

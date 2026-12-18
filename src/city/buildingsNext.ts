@@ -694,7 +694,7 @@ class Sites {
     // (a type built of stone or panels is that stone whatever plaster the map gives the house; the others take their
     // type's walls only where the map gives none)
     // (a historic palazzo that is a bank, a public building, a museum, a school or a hotel is drawn as one, in the
-    // map's own colour: 54 of them stood as flats with shutters over shops. One that is offices stays a palazzo.)
+    // map's own colour: 37 of them stood as flats with shutters over shops. One that is offices stays a palazzo.)
     const oldType = historic && !fortress && !!TYPE_RULES[use]?.classic;
     const typed = (!historic || oldType) && !tall && kind !== 1 && !spire && B.wall[bi] !== 0xece6dc ? typeWall(use, r, look) : null;
     if (typed && (B.wall[bi] < 0 || (!historic && (TYPE_RULES[use]?.body ?? 0) > 0))) wall = typed;

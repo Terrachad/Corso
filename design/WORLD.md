@@ -2311,3 +2311,158 @@ metres (`kit2-c.png`), and the owner has called flat low models slop, so they wa
    post in his frame 5, the driveways' kerbs; one flat roof still reads pale in "magenta above" (top right: which
    tint it takes was not looked up) and no frame shows a cotto terrace; then the pavement proofs and the wall-foot
    strip, not begun.
+
+## Twenty-first sitting (2026-12-18): the fronts finished: lamps, dusk, churches, roofs by what a house is
+
+Branch `facades`, on e17ced3 merged with `look` at 28a9e29 (8a77b50). Render-side, the build workers and tools; no
+map build, nothing in `src/sim`. What the twentieth sitting's handover left open, in its order.
+
+### Lit windows (`src/render/look/wallsGlsl.ts`, `bareGlsl.ts`, `typesGlsl.ts`, `src/render/city.ts`)
+
+They read white because a lit room sent up to 2.7 into a tone curve (the winter look's is AgX) that washes any
+bright colour out toward white: at 1.0 a lamp of (1, 0.82, 0.6) leaves the curve as (201, 192, 182). Deepening the tint alone
+does nothing up there. Now nothing in a room is over a half before the curve, and each room has its own lamp: tungsten
+(1, 0.42, 0.10), an amber shade (1, 0.33, 0.05), a warmer white (1, 0.52, 0.20) or a deep amber, and its own level
+(a third of them one small lamp). Offices, schools and wards are lit evenly by warm tubes, never cool. A shop is lit
+by halogen's warm white, an amber or a paler one by its own byte, its ceiling lamps held under the clip (they were
+five times the ceiling: the white sheet), a hall's glass lower still. Lit cloth, a station's lamps, the glass
+towers' storeys and a church's glass follow. The lite tier's and the classic app's panes were 2.4 times a pale
+orange: now 0.65 of a deep one.
+
+Measured on the frames (pixels of the fronts brighter than 110, the road's lamp pools cut off; before and after):
+Corso Buenos Aires (156, 143, 123) to (131, 94, 60), red over blue 1.27 to 2.20; Piazza Cordusio 1.24 to 2.26; Piazza
+della Repubblica 1.26 to 1.94; Via Melchiorre Gioia 1.21 to 1.95; Corso Vittorio Emanuele 1.21 to 1.76.
+`review/facades/sheet-night-streets.jpg` carries the numbers on each frame.
+
+### Dusk (`LAMPS` in `src/render/facadeMaterial.ts`, `src/main.ts`)
+
+The night is still on or off and eases over about two seconds. A second clock, `uLamps`, follows it slowly: nine
+seconds up, two down, at once for a still (`advance`) and with reduced motion. Each room's lamp comes on at its own
+moment of that clock, so after the sky has gone dark the windows come on one after another; shops, already lit by
+day, follow the night itself. One uniform, no state, no cost. `review/facades/sheet-dusk.jpg`: two views, eight
+moments of a 13 s clip each (the night button pressed 0.6 s in).
+
+### Churches (`CHURCH_WALL` in `typesGlsl.ts`, `prep` and `churchFront` in `buildingsNext.ts`, `build-uses.ts`)
+
+Seen for the first time, they were white boxes: 96 of the 98 drawn as churches stood in the landmark's pale stone,
+Sant'Eustorgio, San Marco, San Simpliciano and the Carmine among them; their windows, portal and rose were small on
+walls of 24 m; seven churches the map draws as plain historic buildings stood as flats with shutters over shops
+(Santa Maria della Passione, San Fedele, San Pietro in Gessate, San Celso).
+
+- **Brick.** `tools/world/build-uses.ts` knows Milan's churches of bare brick by name (`NAME_BRICK`, 20 names) or by
+  the map's `building:material`: 24 buildings, the family in the look's low bits (so OpenStreetMap alone carries it).
+  The others take one of eight warm stones and plasters (`CHURCH_STONE`), never white; the variant is the name's
+  hash in the look's high bits, so a church, its tower and its parts are of one stuff. Where the map gives a church
+  its own colour that is kept, unless it is brick.
+- **Sacred by use.** A building the uses call a church is drawn as one whatever its `kind`, unless it is a fortress
+  or a tower: 109 are now drawn as churches (98), 26 of brick.
+- **The front.** `churchFront` looks 40 m out instead of 18 (a square counts, a street behind does not), takes
+  walls from 5.5 m (a nave's bay between buttresses), prefers the wider of two and the one that looks west.
+  Checked against the churches whose fronts are known: Sant'Eustorgio now west (it was the apse's side), San Carlo
+  south-east on its square, San Marco, San Simpliciano, the Carmine, San Babila, Santo Stefano west, San Fedele on
+  its square. 86 churches have a front (79).
+- **The wall.** A stone plinth; flat strips a bay apart standing 0.18 m out, each with its line of shade; at the
+  eave on brick the Lombard band (small hanging arches with pale plaster in them under a saw-tooth course), on
+  stone an architrave, a frieze and a cornice; both grow with the wall (1.3 m on a wall of 13 m, 2.3 m on one of
+  24 m) and run round the outline's short jogs as well. Windows taller and wider in their surrounds; on the front a
+  portal up to 4.6 m wide between two strips and a rose up to 6.4 m across. At night two churches in three are lit
+  from inside, dimly, through their own glass.
+- Still a box: the map gives most churches no height (24 m by default) and no nave, so there is no gable and no
+  aisle. A gabled front is a roof matter.
+
+### The other types never seen
+
+- **Historic buildings** took no type at all: 37 banks, public buildings, museums, schools and hotels in listed
+  palazzi stood as flats with green shutters. The types whose rule is `classic` now apply to them, in the map's own
+  colour; a historic office stays a palazzo, as before.
+- **Travertine and pale stone** read white in the sun (a civic front at 228, 214, 184): the palettes are a step
+  deeper and warmer.
+- **Works and garages:** the photographed concrete panels are a patchwork of stained and clean ones, a quilt on a
+  whole wall: two thirds of the picture's play is taken out. The brick ones were right.
+- **Glass blocks, civic, institution, bank, school, hospital, hotel, the offices:** seen at street level by day
+  and night, nothing else changed. `review/facades/sheet-types-day.jpg`, `sheet-types-night.jpg`, `sheet-glass.jpg`
+  (with the measured uses, this PC only).
+
+### Roofs by type (`prep`, one line of the roofs' part, the cornice's face, the bed mould; `farCityBuild.ts`)
+
+Flat, behind a parapet: the glass blocks (already `tall`) and an office, grid or ribbon, of seven storeys and more
+(`storeysOf` in `facadeRules.ts`: the type's own ground floor and storey heights on the wall's height, the ground
+floor counted; from about 24 m). Every other typed building is roofed in tiles, whatever the map's flat flag says
+of it. A front of cladding, panels or ribbons (grid and ribbon offices, stores, works) ends in a plain eave: the
+band under the tiles in the wall's own colour a shade darker, no bed mould; the gutter stays. The classic types keep
+the stone cornice on modillions. Counted in node, pitched before and after: stone-grid offices 286 to 307, ribbon
+offices 163 to 117, banks 35 to 39, institutions 61 to 65, stores 59 to 66, hotels 138 to 144, civic 126 to 129;
+11,609 pitched in all both times. The far city's prisms take the same choice. `review/facades/sheet-roofs.jpg`.
+
+Lines in the roofs' part of `src/city/buildingsNext.ts`, for the art lead: `wantPitch` (`!P.flatTop`, and the map's
+flat flag only where the house has no type); the cornice's face (`P.plainEave ? eaveBand : STONE`) with `eaveBand`
+beside the walls' destructuring; in `buildDetail` the bed mould under `!P.plainEave`. `flatTop` and `plainEave` are
+set in `prep`, where `corniceH` is 0 for a flat top.
+
+### The roofs' file (`tools/world/bake-roofs.ts`, `src/city/roofBake.ts`, `tools/build-map.mjs`)
+
+`ROOF_REV` 4. The bake attaches the uses as the page does (`USES_FILE`, default `uses.json` beside the map, its key
+checked; `none` for a page without types) and the roofs' key holds every building's type, so a file baked for other
+uses, or for none, is refused by the page, which then works its roofs out itself. Tried: baked with `uses.json`,
+taken with it (11,626 roofs, corner for corner the same houses), refused beside `uses-google.json` and with
+`?lw=-types`. The map build works the uses out before the roofs (`USES=0` skips; with `data-raw/google` present
+set `GOOGLE=0` for main's file or `USES_AS=uses.json` for the local build, as before). A `roofs.bin` baked from the
+measured uses is this PC's only.
+
+### The credits (`tools/look/write-credits.mjs`)
+
+Rewrites its own sections and keeps every other `## ` section of `CREDITS.md` as it stands, after them. Run twice
+on a copy with the download log: the file comes out byte for byte, both foreign sections kept.
+
+### Cost
+
+The desktop, 1891 x 884, vsync, full quality, pixel ratio 1, two sittings each way, interleaved, at the tip before
+the last church changes. Via Manzoni driving, three takes a sitting: with the types 112, 110, 107 and 111, 111, 96
+frames a second; without 103, 109, 105 and 110, 110, 105; the card 8.4 to 9.0 ms both ways. The p95 that rose
+from 12.2 to 18.1 ms in the twentieth sitting is not the types': at 165 Hz a frame is 6.06 ms, the card needs 8.6,
+so frames take two refreshes or three, and whether 5% of them take three (18.2 ms) falls either way from take to
+take: 18.1 without the types in three takes of six, with them in one of six. Piazza Cordusio 141 and 142 with, 142
+and 142 without; Piazza San Babila 110 and 110, 111 and 108. The page ready in 42.0 and 44.4 s, 42.7 and 43.7 s.
+
+### The lite tier and `?lw=-walls`
+
+- **The lite tier does not draw the typed fronts at all**: on a weak card the page builds the classic city
+  (`buildBuildings` in `src/city/build.worker.ts`, the atlas fronts of `src/render/city.ts`), not the older wall
+  shader, as the twentieth sitting's handover had it. There a building now takes its type's wall (and a church its
+  brick or warm stone, where it stood grey-white), an office and a store the atlas's post-war front of glass bands
+  instead of shutters, a glass block the curtain wall; the roof still follows the old `style`. Tried with every
+  type as bands first: a school, a bank and a public building all read as one dark-striped office, so the other
+  types keep the palazzo's front in their own colour. Its lit panes are warm. `review/facades/sheet-lite.jpg`
+  (before on the left).
+- **`?lw=-walls`** (the look work's wall shader off): the wall's colour and the relief follow the type, a church is
+  its brick or stone without openings, the lit panes are warm; the bays are still a palazzo's with shutters. Left
+  so: the switch is a review tool. `review/facades/sheet-old-walls.jpg`.
+
+### Frames
+
+All on the laptops, the plain address, `sera`, shaders that did not link `[]` at the start and end of each of the
+thirteen sittings (four of them the before), and `[]` in the four desktop runs. The before frames are of 8a77b50 (this branch as it was, merged
+with `look`), from a second worktree, at the same cameras. Street-level frames stand at 1.7 m and look up the front
+(the rig's own camera looks down from its height: `review/facades/jobs3.mjs` sets the eye by hand after the rig has
+placed and streamed the view). Sheets in `review/facades/` (untracked): `sheet-night-streets.jpg`, `sheet-dusk.jpg`,
+`sheet-churches-day.jpg`, `sheet-churches-night.jpg`, `sheet-types-day.jpg`, `sheet-types-night.jpg`,
+`sheet-glass.jpg`, `sheet-roofs.jpg`, `sheet-lite.jpg`, `sheet-old-walls.jpg`.
+
+### Handover (2026-12-18, end of the twenty-first sitting)
+
+- **After every map build**: `npm run uses`, then `npm run roofs` (the map build now runs both, in that order). For
+  main with `data-raw/google` on the disk: `GOOGLE=0`. For the local build on the measured map:
+  `USES_AS=uses.json`, and neither that `uses.json` nor the `roofs.bin` baked from it goes to main.
+- **The try build** needs its `uses.json` built again on its own map (the churches' brick and stone variants are
+  in the file's look byte now) and its roofs baked again (`ROOF_REV` 4, the key holds the types).
+- **Not done:** a church has no gable, nave or aisles (a roof and a map matter); the older wall shader's bays do not
+  follow the type; in the lite tier only the wall, the banded offices and the lit panes do. The far city colours a
+  plain post-war house's roof as flat, which the near city has tiled since the look's twentieth sitting (not this
+  branch's line; typed buildings agree).
+- **By eye, on a fresh sheet:** the travertine and the stone-grid offices are yellower than they were (the step
+  away from white); the white string course half way up a brick church is the fortress brick's own and could go.
+- Tools (untracked, `review/facades/`): `census.ts [uses] [out]` (street-level cameras per type and the named
+  churches), `churches.ts` (every church, its name, how it is drawn, which way its front looks), `count.ts` and
+  `roofcount.ts` (drawn as its type; pitched and flat by type), `roofcams.ts`, `jobs3.mjs <tag> <cams> <d|k|n>`
+  (day, the dusk clips, night), `sheet.py`, `bake-check.ts` (the roofs' file refused beside other uses).
+  `frontsCensus` in `buildingsNext.ts` is what they read.

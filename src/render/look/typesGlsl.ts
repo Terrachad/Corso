@@ -100,7 +100,9 @@ export const TYPED_OPENING = /* glsl */ `
  * A red wall of render (body 0) is brick too: red fronts in Milan are.
  */
 export const TYPED_BODY = /* glsl */ `
-      bool redWall = tint.r > tint.b * 2.2 && tint.g < tint.r * 0.72;
+      // (a red wall: brick red, not an ochre or an orange render. The colour is linear here, so the test is far apart
+      // from the palette's warmest plaster: green under 0.36 of red and blue under 0.18 of it)
+      bool redWall = tint.r < 0.5 && tint.g < tint.r * 0.36 && tint.b < tint.r * 0.18;
       if (typed && TD.y > 2.5) {
         float halfBay = bayW * 0.5;
         vec2 idP = vec2(floor(fu / halfBay) + bay * 2.0, s);
@@ -129,7 +131,7 @@ export const TYPED_BODY = /* glsl */ `
         LookSample fp = fRead(fuv, lay, gdx * fsc, gdy * fsc);
         vec3 frel = clamp(fp.color / FMEAN[fl], 0.4, 1.9);
         // (brick and tile keep their own play of colour, stone takes the wall's and keeps its figure)
-        float own = lay >= ${LAYER.tiles} && lay <= ${LAYER.brick} ? 0.85 : 0.6;
+        float own = lay >= ${LAYER.tiles} && lay <= ${LAYER.brick} ? 0.85 : lay == ${LAYER.ashlar} ? 0.35 : 0.6;
         wallCol = tint * mix(vec3(lumw(frel)), frel, own);
         wallCol = mix(wallCol, wallCol * 0.84 + dirt * 0.03, blot * (0.1 + 0.3 * age) * pale);
         wallCol = mix(wallCol, wallCol * 0.5, jointS * 0.8);

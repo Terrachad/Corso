@@ -2145,3 +2145,68 @@ metres (`kit2-c.png`), and the owner has called flat low models slop, so they wa
    post in his frame 5, the driveways' kerbs; one flat roof still reads pale in "magenta above" (top right: which
    tint it takes was not looked up) and no frame shows a cotto terrace; then the pavement proofs and the wall-foot
    strip, not begun.
+
+## Twenty-first sitting (2026-12-18): the street kit's models, taken from modelled sources
+
+Branch `look`, on 28a9e29. Render-side and tools only; no map build, nothing in `src/sim`, no facade code. The order:
+replace the second kit's toy-like models with realistic ones, place them so the pavements read lived in, measure,
+then make the kit the default again. **The first half is done; the kit is still held back (`?scene=1`).**
+
+### The models (`tools/blender/street_kit3.py`, `public/models/v2/street-kit3-motor.*` and `-life.*`)
+
+- **Sources:** eighteen models by their authors, Creative Commons Attribution, none a scan: four scooters (two old
+  Vespas, a Vespa-like one, a Yamaha Vino), four motorbikes (a naked three-cylinder, a touring one, a classic, a
+  cafe racer), three city bicycles and a hire bicycle, a Tolix chair, two bar tables, a parasol, a crate and a crate
+  of fruit. Authors, addresses and licences: `licenses/street-kit3.md`, `public/textures/CREDITS.md`, the About
+  panel. Each licence was read from the model's own Sketchfab record; the files came from the Objaverse mirror of
+  Sketchfab's CC models, so no account or token was used. The search, the fetch and each record are in
+  `../corso-assets/street-kit3/` (`tools/search.mjs`, `tools/fetch.mjs`, `src/<slot>/record.json`).
+- **The build:** each source brought to its real size and stood on z = 0 with its front to +X (motorbikes and
+  bicycles leant on their stands), welded and cut to 9 to 15 thousand triangles (a chair 1,400, a table 500 to
+  900), unwrapped anew and baked from the source by rays (colour, roughness, metalness, occlusion) to one 2048
+  picture a set. A far copy of each, a tenth of it on the same picture, is `<name>__far`. Body paint and cloth are
+  found by hue (or by material) and baked near white with the mask's blue, so the app colours each copy as before.
+  Packed with gltfpack (meshopt): 1.58 MB and 0.73 MB of mesh, 3.4 MB of pictures.
+- **Left as they were:** the second kit's BikeMi post, furled parasol, vase, planter, pavement board, stop pole,
+  bench and drinking fountain, and all of the first kit (bins, bollards, kiosk, shelter, racks). No better source
+  was found for Milan's own pieces; they want modelling by hand. A second chair (a woven bistro chair) came apart
+  in the build and was left out.
+
+### In the page (`src/render/models/streetKit.ts`, `streetScene.ts`, `main.ts`)
+
+- `LodBatch`: one instanced mesh a part and level. A copy within 24 m of the camera is drawn in full, out to 190 m
+  as its far copy, beyond that not at all; sorted again each 2.5 m the camera moves. Only parts with copies in
+  reach are drawn. The material is the kits' own, two-sided. `?kit3=0` puts the second kit's models back; they also
+  stand in if the files are missing.
+- Placement: each row draws its models by chance (more of today's scooters than old Vespas); a slot every 15 m of
+  a street's side in place of 22; rows of four to eleven on pavements of 3.4 m, two to four machines in line along
+  the kerb on 2.3 m, a bicycle leant on the wall down to 0.95 m.
+- A laptop's sitting (`review/look/n3.json`, `?scene=1`): no program failed to link (`[]`), no page error,
+  `onRoad` 0; 34,476 scooters, 10,534 motorbikes, 16,540 bicycles, 1,055 terraces. **The placing took 4.4 s on the
+  laptop** (1.2 s before): the denser slots ask the front test three times as often.
+
+### Frames (untracked, `review/look/`)
+
+`sheet-models-3m.jpg` and `sheet-models-10m.jpg` (the second kit's parts, then the third's, each alone from 3 m
+and 10 m, the far copies from 30 m; Blender, not the page), `sheet-street-kit3-a.jpg` (Corso Magenta, Corso Buenos
+Aires, the Darsena: follow, drive, beside the kerb, before beside after), `sheet-street-kit3-b.jpg` (Via Torino,
+Brera, Corso di Porta Ticinese), `sheet-street-kit3-all.jpg`.
+
+**As they stand:** from beside the kerb the scooters, motorbikes and bicycles read as the real things. Magenta,
+Buenos Aires and the Darsena have rows and terraces. **Via Torino's bend, Brera and Corso di Porta Ticinese are
+still nearly bare** (one bicycle, one board): the rule for narrow pavements found almost no room there.
+
+### Handover
+
+1. **Not measured:** the desktop's bench at 1891 x 884 (kit on against off, draws and GPU time), the laptops with
+   the far copies in motion, night. The default was not changed for that reason and for item 2.
+2. **The bare old streets:** why `put` refuses the narrow pavements (the wall's 0.3 m, the kerb's disc, or
+   `frontAt` finding no kerb within 2 m of a class 6 street's middle) was not looked into; `stats.refused` is
+   14,936. The squares have nothing.
+3. **The placing's 4.4 s:** `frontAt` walks 48 steps a slot; a street's side could be measured once and its slots
+   share it.
+4. **Milan's own pieces by hand:** the grey-green bin, bollards, the edicola, the vedovella, the shelter and the
+   stop pole, the BikeMi post, a square bar parasol, a second chair.
+5. **Finish:** the two old Vespas' paint mask is patchy where their pictures carry highlights (pale blots from
+   3 m); the hire bicycle's frame takes the yellow only in part; the far copies were judged in Blender only.
+6. The audit (`__milano.audit`) does not read the third kit's copies (`sceneLod[i].all()` has them).

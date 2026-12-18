@@ -548,17 +548,18 @@ export function detailMaterial(u: Uniforms, inp: FacadeInputs) {
     s.vertexShader = s.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec4 matl;\nattribute vec2 duv;\nvarying vec4 vMatl;\nvarying vec2 vDuv;\nvarying vec3 vWorld;\nvarying vec3 vNw;\nuniform float uTime; uniform vec3 uWind;\n' + WIND_GLSL)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
-        // awning cloth stirs in the city's wind (src/render/wind.ts): the hem swings, the cloth breathes; the wall
-        // edge, the front edge and the seam between them stay put. Both faces of the cloth are drawn, their normals
-        // opposite: each moves along its normal turned to one side, so the two stay one sheet
+        // awning cloth stirs in the city's wind (src/render/wind.ts). The cloth is one sheet from the wall down to its
+        // front edge, the hem one strip hanging from that edge (both faces of each drawn): the front edge, the cloth's
+        // and the hem's top alike, lifts and drops a few centimetres, the cloth flexing from the wall, which stays put;
+        // the hem's lower edge swings out and back besides, along its normal turned to one side so both faces go together
         if (abs(floor(matl.x * 255.0 + 0.5) - 3.0) < 0.5) {
           vec3 wa = (modelMatrix * vec4(transformed, 1.0)).xyz;
           float gust = uWind.y * windGust(wa.xz);
           float stir = sin(uTime * 1.9 + wa.x * 0.37 + wa.z * 0.29) * 0.65 + sin(uTime * 3.3 + wa.x * 1.1 - wa.z * 0.8) * 0.35;
-          vec3 side = abs(normal.y) < 0.3 ? normal * sign(dot(normal, vec3(1.0, 0.0, 0.37)) + 1e-4) : normal * sign(normal.y + 1e-4);
-          // (the hem: 0.2 m, v from its lower edge; the cloth: v from the wall to the front edge, 1.35 m)
-          float give = abs(normal.y) < 0.3 ? 0.16 * clamp(1.0 - duv.y / 0.2, 0.0, 1.0) : 0.07 * sin(3.1416 * clamp(duv.y / 1.354, 0.0, 1.0));
-          transformed += side * (give * gust * stir);
+          bool hem = abs(normal.y) < 0.3;
+          // (v: on the cloth from the wall to the front edge, 1.35 m; on the hem from its lower edge, 0.2 m)
+          transformed.y += (hem ? 1.0 : step(1.3, duv.y)) * 0.1 * gust * stir;
+          if (hem) transformed += normal * sign(dot(normal, vec3(1.0, 0.0, 0.37)) + 1e-4) * (0.16 * clamp(1.0 - duv.y / 0.2, 0.0, 1.0) * gust * sin(uTime * 2.7 + wa.x * 0.5 - wa.z * 0.41));
         }
         vMatl = matl;\nvDuv = duv;\nvWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvNw = normal;`);
     s.fragmentShader = s.fragmentShader

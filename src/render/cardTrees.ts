@@ -193,8 +193,8 @@ const WIND = /* glsl */ `
           vec3 o = tm[3].xyz;
           float ph = dot(o.xz, vec2(0.37, 0.23));
           float s = uWind.y * windGust(o.xz) * (0.62 + 0.38 * sin(uTime * 0.31 + ph * 0.4));
-          float lift = clamp(position.y / 14.0, 0.0, 1.2), leaves = smoothstep(1.5, 5.0, position.y) * s * 2.0;
-          transformed.xz += windDir(tm) * (s * lift * (0.11 + 0.05 * sin(uTime * 0.83 + ph) + 0.1 * sin(uTime * 1.27 + ph + dot(position.xz, vec2(0.45, 0.31)))));
+          float lift = clamp(position.y / 14.0, 0.0, 1.2), leaves = smoothstep(1.5, 5.0, position.y) * (0.8 + s);
+          transformed.xz += windDir(tm) * (lift * (0.04 + s * (0.11 + 0.05 * sin(uTime * 0.83 + ph) + 0.1 * sin(uTime * 1.27 + ph + dot(position.xz, vec2(0.45, 0.31))))));
           transformed.x += sin(uTime * 3.1 + position.x * 2.3 + position.z * 1.7 + o.x) * 0.035 * leaves;
           transformed.z += cos(uTime * 2.6 + position.y * 2.1 + o.z) * 0.035 * leaves;
           transformed.y += sin(uTime * 3.7 + position.x * 3.1 + o.z * 0.7) * 0.025 * leaves;

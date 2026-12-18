@@ -8,6 +8,7 @@ import { WIND } from '../wind';
  * with it, so no full-screen draw of its own): each pixel's ground is found from the depth, followed up toward the
  * sun to the clouds' height and darkened where a cloud stands there. The sky is left alone; at night there are none.
  * The darkening takes a little more blue than red, so the light under a cloud stays as warm as the street's.
+ * Seen from the air only: they fade in as the camera climbs past some 30 m and are whole from 140 m up.
  */
 const frag = /* glsl */ `
 uniform mat4 uInvProj;
@@ -22,7 +23,9 @@ float chN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
   return mix(mix(chH(i), chH(i + vec2(1.0, 0.0)), f.x), mix(chH(i + vec2(0.0, 1.0)), chH(i + vec2(1.0, 1.0)), f.x), f.y); }
 void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth, out vec4 outputColor) {
   outputColor = inputColor;
-  float k = uCloud * (1.0 - uNight);
+  // (seen from the air only: from the street a patch fills the whole view, and its coming and going reads as the
+  // picture dimming, not as a cloud; it fades in as the camera climbs from 30 to 140 m)
+  float k = uCloud * (1.0 - uNight) * smoothstep(30.0, 140.0, uCamWorld[3].y);
   if (depth >= 0.9999999 || k <= 0.0) return;
   vec4 view = uInvProj * vec4(uv * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
   vec3 world = (uCamWorld * vec4(view.xyz / view.w, 1.0)).xyz;

@@ -79,6 +79,10 @@ export interface CarSpec {
   /** an analogue stick: its full throw at speed asks for this many times the angle where the front grips its best
    *  (a ratio that narrows with speed: half a stick stays within the grip, a full one past it; 0: the full lock) */
   stickGrip: number;
+  /** the height (m) over the ground where the tyres' side forces reach the body, through the suspension's links (its
+   *  roll centre): the higher, the less a turn's side force leans the car and lifts its inner wheels (0: at the
+   *  ground, where a grippy narrow car tips over its outer wheels at the first kerb it meets in a fast turn) */
+  rollCentre: number;
 }
 
 /** the drawn car's geometry (hero.glb): wheels at x = +1.117 / -1.108, track 1.70 / 1.71, radius 0.338 / 0.348 */
@@ -108,7 +112,7 @@ const OUTLAW_A: CarSpec = {
   feel: 1, feelWind: 1, feelSigned: false, keyRamp: 0, keyRackV: 0, feelAhead: false, feelShort: 1, feelHold: 0, keyGas: 0, keyBrake: 0, keyCentre: false, bodyLean: 2.5, bodyPitch: 2,
   cda: 0.55, rolling: 0.014,
   abs: false, tcs: false, esc: false, speedLock: false,
-  ackermann: 0, keyReach: 0, stickGrip: 0, feelGive: false, brakeFeel: 0,
+  ackermann: 0, keyReach: 0, stickGrip: 0, feelGive: false, brakeFeel: 0, rollCentre: 0,
 };
 
 /**
@@ -197,12 +201,14 @@ const OUTLAW_F: CarSpec = {
  *   gives the wheel back if the car carries it past; a held S brakes each wheel only as hard as its tyre holds; a
  *   stick's half throw stays within the grip at any speed and its full throw goes past it; the front wheels on
  *   Ackermann's circles. The tyres slide when the car is abused: the handbrake, a stick flicked to full lock at speed.
+ *   Its side forces reach the body 0.08 m over the ground, through the suspension's links: on grip this strong, a
+ *   narrow car taking them at the ground tips over its outer wheels when they meet a kerb in a fast turn.
  */
 const OUTLAW_G: CarSpec = {
   ...OUTLAW_F, name: 'Outlaw \u00b7 G',
   keyRamp: 0, keyRackV: 0, feelAhead: true, feelShort: 1, feelHold: 0, feel: 0.85,
   muF: 1.8, muR: 2.0, izz: 620,
-  ackermann: 1, keyReach: 0.25, stickGrip: 1.3, feelGive: true, brakeFeel: 0.9,
+  ackermann: 1, keyReach: 0.25, stickGrip: 1.3, feelGive: true, brakeFeel: 0.9, rollCentre: 0.08,
 };
 
 /** The car as Abarth built it in 1965: the 695 SS's 38 PS twin, four speeds, period street tyres; the drawn body. */
@@ -671,7 +677,10 @@ export class Car {
         const F = mu * wh.load * tyreCurve(sl, s.tyreShape, this.curveB);
         const fx = sl > 1e-6 ? (F * sx) / sl : 0, fy = sl > 1e-6 ? (-F * sy) / sl : 0;
         wh.fx = fx; wh.fy = fy; wh.slip = sl; wh.slide = Math.max(0, sl - 1);
-        this.push(fwx * fx + lwx * fy, fwy * fx + lwy * fy, 0, wh.cx, wh.cy, wh.cz);
+        // (along the tyre at its contact; across it through the roll centre: CarSpec.rollCentre)
+        const rc = s.rollCentre;
+        if (rc > 0) { this.push(fwx * fx, fwy * fx, 0, wh.cx, wh.cy, wh.cz); this.push(lwx * fy, lwy * fy, 0, wh.cx + R[2] * rc, wh.cy + R[5] * rc, wh.cz + R[8] * rc); }
+        else this.push(fwx * fx + lwx * fy, fwy * fx + lwy * fy, 0, wh.cx, wh.cy, wh.cz);
         // a kerb's edge pushes the tyre back as it climbs it
         if (wh.kx || wh.ky) this.push(wh.kx * wh.load, wh.ky * wh.load, 0, wh.cx, wh.cy, wh.cz);
         // the wheel: drive, the tyre's reaction, rolling resistance (the driven pair, coupled, after the loop)

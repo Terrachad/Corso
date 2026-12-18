@@ -9,6 +9,7 @@
 import ClipperLib from 'clipper-lib';
 import earcut from 'earcut';
 import { DECK_MOUTH } from '../sim/decks';
+import type { DeckGround } from '../sim/driveGround';
 
 export const DECK_FLAG = 2048;
 /** the deck's depth under its top (m), and below what height it is an embankment, walled to the ground */
@@ -167,6 +168,46 @@ export function deckMouths(surface: { setDeckHeights(h: (x: number, y: number) =
   if (decks.any) surface.setDeckHeights((x, y) => decks.heightAt(x, y), DECK_MOUTH);
 }
 
+/**
+ * The decks as the ground of the car you drive (src/sim/driveGround.ts): on their top (the carriageway, the slab
+ * beside it, the verges between) and its height there, from the map's surveyed heights as the top is drawn.
+ */
+export function deckGround(graph: DeckGraph, deck: PolySet | undefined, side?: PolySet): DeckGround | null {
+  if (!deck || !deck.rings.length) return null;
+  const decks = new Decks(graph), on = areaTest(outline(deck, side));
+  return { on, height: (x, z) => decks.heightAt(x, z, Decks.REACH) };
+}
+
+/**
+ * The decks' structure as the car you drive meets it (deckStructure's `solids`): its fascia, a bank's wall or slope (met
+ * where it stands a bumper high), piers and abutments from below, the railing and the guardrail from the top. Each a
+ * wall from lo to hi with its normal toward the car's side, found by cells of 8 m.
+ */
+export class DeckSolids {
+  private grid = new Map<number, number[]>();
+  constructor(private S: Float32Array) {
+    for (let o = 0; o + 7 < S.length; o += 8) {
+      const x0 = Math.floor(Math.min(S[o], S[o + 2]) / 8), x1 = Math.floor(Math.max(S[o], S[o + 2]) / 8), z0 = Math.floor(Math.min(S[o + 1], S[o + 3]) / 8), z1 = Math.floor(Math.max(S[o + 1], S[o + 3]) / 8);
+      for (let cx = x0; cx <= x1; cx++) for (let cz = z0; cz <= z1; cz++) { const k = cx * 65536 + cz; let l = this.grid.get(k); if (!l) this.grid.set(k, (l = [])); l.push(o); }
+    }
+  }
+  private seen = new Set<number>();
+  /** each wall within about r of (x, z) standing anywhere in [from, to] (m): its ends and its normal */
+  near(x: number, z: number, r: number, from: number, to: number, fn: (ax: number, az: number, bx: number, bz: number, nx: number, nz: number) => void) {
+    const S = this.S, seen = this.seen;
+    seen.clear();
+    for (let cx = Math.floor((x - r) / 8); cx <= Math.floor((x + r) / 8); cx++) for (let cz = Math.floor((z - r) / 8); cz <= Math.floor((z + r) / 8); cz++) {
+      const l = this.grid.get(cx * 65536 + cz);
+      if (l) for (const o of l) {
+        if (seen.has(o)) continue;
+        seen.add(o);
+        if (S[o + 4] >= to || S[o + 5] <= from) continue;
+        fn(S[o], S[o + 1], S[o + 2], S[o + 3], S[o + 6], S[o + 7]);
+      }
+    }
+  }
+}
+
 type Pt = { X: number; Y: number };
 const CM = 100;
 const fkey = (ix: number, iz: number) => (ix + 32768) * 65536 + (iz + 32768);
@@ -207,7 +248,7 @@ function areaTest(rings: Pt[][]) {
 }
 
 /** the union of the carriageway and what lies beside it, as Clipper rings */
-function outline(deck: PolySet, side?: PolySet): Pt[][] {
+function union(deck: PolySet, side?: PolySet): Pt[][] {
   const c = new ClipperLib.Clipper();
   c.AddPaths(paths(deck), ClipperLib.PolyType.ptSubject, true);
   const s = paths(side);
@@ -216,11 +257,42 @@ function outline(deck: PolySet, side?: PolySet): Pt[][] {
   c.Execute(ClipperLib.ClipType.ctUnion, out, ClipperLib.PolyFillType.pftNonZero, ClipperLib.PolyFillType.pftNonZero);
   return out;
 }
+/** the widest gap between the carriageway and a footway or cycle track beside it that is a verge on one embankment (m) */
+export const VERGE = 6;
+/**
+ * The decks' grass verges: a gap of under VERGE between the carriageway and what lies beside it (a footway, a cycle
+ * track on the Bussa's ramps), the embankment's top between them at the deck's height. Drawn as a slope down from each
+ * side, the two crossed under each other in a saw of grass blades; a verge is one top from one to the other.
+ */
+export function deckVerges(deck: PolySet, side?: PolySet): Pt[][] {
+  const u = union(deck, side);
+  if (!side || !side.rings.length) return [];
+  const off = (p: Pt[][], d: number) => { const co = new ClipperLib.ClipperOffset(2, 10); co.AddPaths(p, ClipperLib.JoinType.jtRound, ClipperLib.EndType.etClosedPolygon); const o = new ClipperLib.Paths(); co.Execute(o, d); return o; };
+  const closed = off(off(u, (VERGE / 2) * CM), -(VERGE / 2) * CM);
+  const c = new ClipperLib.Clipper();
+  c.AddPaths(closed, ClipperLib.PolyType.ptSubject, true);
+  c.AddPaths(u, ClipperLib.PolyType.ptClip, true);
+  const out = new ClipperLib.Paths();
+  c.Execute(ClipperLib.ClipType.ctDifference, out, ClipperLib.PolyFillType.pftNonZero, ClipperLib.PolyFillType.pftNonZero);
+  // (slivers along the outline the closing leaves where it rounds a corner are no verge)
+  return out.filter((r: Pt[]) => Math.abs(ClipperLib.Clipper.Area(r)) > 4 * CM * CM);
+}
+/** the whole deck's outline: the carriageway, what lies beside it and the verges between */
+function outline(deck: PolySet, side?: PolySet): Pt[][] {
+  const v = deckVerges(deck, side);
+  if (!v.length) return union(deck, side);
+  const c = new ClipperLib.Clipper();
+  c.AddPaths(union(deck, side), ClipperLib.PolyType.ptSubject, true);
+  c.AddPaths(v, ClipperLib.PolyType.ptClip, true);
+  const out = new ClipperLib.Paths();
+  c.Execute(ClipperLib.ClipType.ctUnion, out, ClipperLib.PolyFillType.pftNonZero, ClipperLib.PolyFillType.pftNonZero);
+  return out;
+}
 
 export interface DeckTop { position: Float32Array; index: Uint32Array; kind: Uint8Array }
 export interface DeckStructure { position: Float32Array; normal: Float32Array; color: Uint8Array; index: Uint32Array }
-/** the parts of a deck's top (DeckTop.kind): its carriageway, its car park, a footway, a cycle track */
-export const TOP = { carriageway: 0, park: 1, walk: 2, cycle: 3 } as const;
+/** the parts of a deck's top (DeckTop.kind): its carriageway, its car park, a footway, a cycle track, a grass verge */
+export const TOP = { carriageway: 0, park: 1, walk: 2, cycle: 3, verge: 4 } as const;
 
 /** the slab beside the carriageway less its footways and cycle tracks: the car park */
 function parkOf(side: PolySet, walk?: PolySet, cycle?: PolySet): Pt[][] {
@@ -255,6 +327,9 @@ export function deckTop(deck: PolySet, decks: Decks, side?: PolySet, TILE = 4, w
       c.Execute(ClipperLib.ClipType.ctIntersection, out, ClipperLib.PolyFillType.pftNonZero, ClipperLib.PolyFillType.pftNonZero);
       parts.push([out, kind]);
     }
+    // (the grass verges between, deckVerges)
+    const verges = deckVerges(deck, side);
+    if (verges.length) parts.push([verges, TOP.verge]);
   }
   for (const [all, kind] of parts) {
     if (!all.length) continue;
@@ -299,6 +374,10 @@ const BAY: [number, number, number] = [214, 208, 194], YELLOW: [number, number, 
 /** an earth bank's grass (the parks' green as the ground draws it, dry) and a roadside guardrail's galvanised steel */
 const GRASS: [number, number, number] = [98, 108, 60], GUARD: [number, number, number] = [168, 170, 166];
 
+/** a slope is met by the car you drive where it stands this high over the street (m): a car's bumper; the length along a
+ *  ring an earth bank's foot is evened over (m) */
+const BUMPER = 0.35, BANK_EVEN = 3;
+
 /** what the structure is made of, for the stats */
 export interface DeckStats { edges: number; railing: number; kerbs: number; piers: number; abutments: number; steep: number; lamps: number; bays: number; soffit: number }
 
@@ -321,7 +400,7 @@ export interface DeckStats { edges: number; railing: number; kerbs: number; pier
  * ground where the deck meets the street, so no block is left standing at a deck's foot. `report`: each edge piece as
  * drawn (x0, z0, x1, z1, y0, y1, kind: 1 structure, 2 bank wall, 3 grass slope, 4 an abutment across the deck).
  */
-export function deckStructure(deck: PolySet, decks: Decks, top: DeckTop, clear: (x: number, z: number) => boolean, side?: PolySet, bays?: ArrayLike<number>, zebras?: ArrayLike<number>, report?: number[]): DeckStructure & { lamps: Float32Array; soffit: Float32Array; stats: DeckStats } {
+export function deckStructure(deck: PolySet, decks: Decks, top: DeckTop, clear: (x: number, z: number) => boolean, side?: PolySet, bays?: ArrayLike<number>, zebras?: ArrayLike<number>, report?: number[]): DeckStructure & { lamps: Float32Array; soffit: Float32Array; solids: Float32Array; stats: DeckStats } {
   const P: number[] = [], N: number[] = [], C: number[] = [], I: number[] = [];
   const stats: DeckStats = { edges: 0, railing: 0, kerbs: 0, piers: 0, abutments: 0, steep: 0, lamps: 0, bays: 0, soffit: 0 };
   const quad = (a: number[], b: number[], c: number[], d: number[], col: [number, number, number]) => {
@@ -333,6 +412,21 @@ export function deckStructure(deck: PolySet, decks: Decks, top: DeckTop, clear: 
     I.push(base, base + 1, base + 2, base, base + 2, base + 3);
   };
   // a box from its two ends along the ground (x, z), its height range at each end, `half` thick across
+  // what the car you drive meets of the structure (DeckSolids): a wall from (ax, az) to (bx, bz) standing from lo to hi,
+  // its normal (nx, nz) toward the side the car can be on; a box as its four faces
+  const S: number[] = [];
+  const solid = (ax: number, az: number, bx: number, bz: number, lo: number, hi: number, nx: number, nz: number) => { S.push(ax, az, bx, bz, lo, hi, nx, nz); };
+  const solidBox = (ax: number, az: number, bx: number, bz: number, half: number, lo: number, hi: number) => {
+    const dx = bx - ax, dz = bz - az, l = Math.hypot(dx, dz) || 1, ux = dx / l, uz = dz / l, ox = -uz * half, oz = ux * half;
+    const c = [[ax - ox, az - oz], [bx - ox, bz - oz], [bx + ox, bz + oz], [ax + ox, az + oz]];
+    for (let q = 0; q < 4; q++) {
+      const [px, pz] = c[q], [qx, qz] = c[(q + 1) % 4], el = Math.hypot(qx - px, qz - pz) || 1;
+      // (out of the box: its middle behind the face)
+      let nx = (qz - pz) / el, nz = -(qx - px) / el;
+      if ((px - (ax + bx) / 2) * nx + (pz - (az + bz) / 2) * nz < 0) { nx = -nx; nz = -nz; }
+      solid(px, pz, qx, qz, lo, hi, nx, nz);
+    }
+  };
   const box = (ax: number, az: number, bx: number, bz: number, ya0: number, ya1: number, yb0: number, yb1: number, half: number, col: [number, number, number]) => {
     const dx = bx - ax, dz = bz - az, l = Math.hypot(dx, dz) || 1, ox = (-dz / l) * half, oz = (dx / l) * half;
     const c = [[ax - ox, az - oz, ya0, ya1], [bx - ox, bz - oz, yb0, yb1], [bx + ox, bz + oz, yb0, yb1], [ax + ox, az + oz, ya0, ya1]];
@@ -394,6 +488,33 @@ export function deckStructure(deck: PolySet, decks: Decks, top: DeckTop, clear: 
       for (let d = 0.5; d <= want; d += 0.5) if (!clear(x + nx * d, z + nz * d)) return d - 0.5;
       return want;
     };
+    // The earth bank's foot, corner by corner: out along the corner's mitred normal (so each edge's slope stands square
+    // to it and the two meet on the corner's bisector, no gap or fan of blades between them) as far as the open ground
+    // lets it, the least of the corners within BANK_EVEN along the ring taken, so the foot runs on evenly instead of in
+    // a saw where the room changes from one corner to the next. `foot(k)`: corner k's foot, and whether the slope fits
+    // there (else a wall)
+    const miter = pts.map((p, k) => {
+      const n0 = nrm[(k - 1 + n) % n], n1 = nrm[k], mx = n0[0] + n1[0], mz = n0[1] + n1[1], ml = Math.hypot(mx, mz);
+      if (ml < 0.2) return [n1[0], n1[1]];
+      const ux = mx / ml, uz = mz / ml, s = Math.min(2.5, 1 / Math.max(0.4, ux * n1[0] + uz * n1[1]));
+      return [ux * s, uz * s];
+    });
+    const vy = pts.map((p, k) => H(p[0] - miter[k][0] * 0.3, p[1] - miter[k][1] * 0.3));
+    const vroom0 = pts.map((p, k) => room(p[0], p[1], miter[k][0], miter[k][1], vy[k]));
+    const along = [0];
+    for (let k = 1; k < n; k++) along.push(along[k - 1] + Math.hypot(pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1]));
+    const ringLen = along[n - 1] + Math.hypot(pts[0][0] - pts[n - 1][0], pts[0][1] - pts[n - 1][1]);
+    const vroom = vroom0.map((r, k) => {
+      let m = r;
+      for (let i = 0; i < n; i++) {
+        const d = Math.abs(along[i] - along[k]), dd = Math.min(d, ringLen - d);
+        // (a neighbour's room counts as far as its slope would reach this corner's: no lower than this corner needs)
+        if (dd <= BANK_EVEN) m = Math.min(m, Math.max(vroom0[i], Math.max(0.4, vy[k] * 1.5) * 0.6));
+      }
+      return Math.min(r, m);
+    });
+    const foot = (k: number) => [pts[k][0] + miter[k][0] * vroom[k], pts[k][1] + miter[k][1] * vroom[k]];
+    const fits = (k: number) => vroom[k] >= 0.6 * vy[k];
     for (let k = 0; k < n; k++) {
       const j = (k + 1) % n, [ax, az] = pts[k], [bx, bz] = pts[j];
       const L = Math.hypot(bx - ax, bz - az);
@@ -412,19 +533,27 @@ export function deckStructure(deck: PolySet, decks: Decks, top: DeckTop, clear: 
         if ((y0 < 0.02 && y1 < 0.02) || (y0 < 0.2 && y1 < 0.2 && !clear((x0 + x1) / 2 + nx * 0.5, (z0 + z1) / 2 + nz * 0.5))) { walked += seg; continue; }
         // off the span: the earth bank, its grass slope (or a wall where a street leaves no room) and a guardrail
         if (span && !span((x0 + x1) / 2 - nx * 0.3, (z0 + z1) / 2 - nz * 0.3)) {
-          const r0 = room(x0, z0, nx, nz, y0), r1 = room(x1, z1, nx, nz, y1);
-          if (r0 >= 0.6 * y0 && r1 >= 0.6 * y1) {
-            quad([x0, y0, z0], [x0 + nx * r0, 0, z0 + nz * r0], [x1 + nx * r1, 0, z1 + nz * r1], [x1, y1, z1], GRASS);
+          const Fk = foot(k), Fj = foot(j), fx0 = Fk[0] + (Fj[0] - Fk[0]) * t0, fz0 = Fk[1] + (Fj[1] - Fk[1]) * t0, fx1 = Fk[0] + (Fj[0] - Fk[0]) * t1, fz1 = Fk[1] + (Fj[1] - Fk[1]) * t1;
+          if (fits(k) && fits(j)) {
+            quad([x0, y0, z0], [fx0, 0, fz0], [fx1, 0, fz1], [x1, y1, z1], GRASS);
             report?.push(x0, z0, x1, z1, y0, y1, 3);
+            // (for the car you drive on the street: the slope is met where it stands BUMPER high)
+            if (Math.max(y0, y1) > BUMPER) {
+              const s0 = Math.max(0, 1 - BUMPER / Math.max(y0, BUMPER)), s1 = Math.max(0, 1 - BUMPER / Math.max(y1, BUMPER));
+              solid(x0 + (fx0 - x0) * s0, z0 + (fz0 - z0) * s0, x1 + (fx1 - x1) * s1, z1 + (fz1 - z1) * s1, 0, Math.max(y0, y1), nx, nz);
+            }
           } else {
             quad([x0, 0, z0], [x1, 0, z1], [x1, y1, z1], [x0, y0, z0], CONCRETE);
             report?.push(x0, z0, x1, z1, y0, y1, 2);
+            if (Math.max(y0, y1) > BUMPER) solid(x0, z0, x1, z1, 0, Math.max(y0, y1) + 0.75, nx, nz);
           }
           // the guardrail, 0.3 m in: posts every 2 m, a W-beam 0.45 to 0.75 m over the road, where the bank stands
           // 0.3 m up or more (it runs down to its foot with it); a footway's or cycle track's own bank has none
           if (Math.max(y0, y1) >= 0.3 && !onSide?.((x0 + x1) / 2 - nx * 0.3, (z0 + z1) / 2 - nz * 0.3)) {
             const [gx0, gz0] = lp(W, t0), [gx1, gz1] = lp(W, t1), [px0, pz0] = lp(WP, t0), [px1, pz1] = lp(WP, t1);
             rail(gx0, gz0, gx1, gz1, y0 + 0.45, y1 + 0.45, 0.3, nx, nz, 0.05, GUARD);
+            // (for the car you drive on the deck: the guardrail, facing in)
+            solid(gx0, gz0, gx1, gz1, Math.min(y0, y1), Math.max(y0, y1) + 0.78, -nx, -nz);
             const gl = Math.hypot(px1 - px0, pz1 - pz0) || 1, ux = (px1 - px0) / gl, uz = (pz1 - pz0) / gl;
             if (nextGuard < walked) nextGuard = walked;
             for (; nextGuard < walked + seg; nextGuard += 2) {
@@ -442,6 +571,8 @@ export function deckStructure(deck: PolySet, decks: Decks, top: DeckTop, clear: 
         const k0 = Math.min(0.15, y0), k1 = Math.min(0.15, y1);
         quad([x0, b0, z0], [x1, b1, z1], [x1, y1 + k1, z1], [x0, y0 + k0, z0], CONCRETE);
         report?.push(x0, z0, x1, z1, y0, y1, 1);
+        // (for the car you drive below: the fascia, from the ground or the underside to the railing's top)
+        if (Math.max(y0, y1) > BUMPER) solid(x0, z0, x1, z1, Math.min(b0, b1), Math.max(y0, y1) + (Math.min(y0, y1) < 0.6 ? 0.15 : 1.32), nx, nz);
         if (y0 < 0.6 && y1 < 0.6) {
           // (the kerb's top, low, where the deck comes down)
           const [kx0, kz0] = lp(K, t0), [kx1, kz1] = lp(K, t1);
@@ -459,6 +590,8 @@ export function deckStructure(deck: PolySet, decks: Decks, top: DeckTop, clear: 
         // the railing on the kerb, 0.15 m in: a top rail with its top, a bottom rail
         const [rx0, rz0] = lp(R, t0), [rx1, rz1] = lp(R, t1);
         const g0 = y0 + 0.15, g1 = y1 + 0.15, rl = Math.hypot(rx1 - rx0, rz1 - rz0) || 1, ux = (rx1 - rx0) / rl, uz = (rz1 - rz0) / rl;
+        // (for the car you drive on the deck: the railing on its kerb, facing in)
+        solid(rx0, rz0, rx1, rz1, Math.min(y0, y1), Math.max(y0, y1) + 1.32, -nx, -nz);
         rail(rx0, rz0, rx1, rz1, g0 + 1.02, g1 + 1.02, 0.08, nx, nz, 0.07, STEEL);
         rail(rx0, rz0, rx1, rz1, g0 + 0.16, g1 + 0.16, 0.06, nx, nz, 0, STEEL);
         const at = (d: number) => { const t = Math.max(0, Math.min(1, d / rl)); return [rx0 + (rx1 - rx0) * t, rz0 + (rz1 - rz0) * t, g0 + (g1 - g0) * t]; };
@@ -533,6 +666,7 @@ export function deckStructure(deck: PolySet, decks: Decks, top: DeckTop, clear: 
       const ux = (bx - ax) / L, uz = (bz - az) / L, w = half + 0.6;
       if (h >= EMBANKMENT) {
         box(x - uz * w, z + ux * w, x + uz * w, z - ux * w, 0, h - DECK_DEPTH, 0, h - DECK_DEPTH, 0.5, CONCRETE);
+        solidBox(x - uz * w, z + ux * w, x + uz * w, z - ux * w, 0.5, 0, h - DECK_DEPTH);
         report?.push(x - uz * w, z + ux * w, x + uz * w, z - ux * w, h, h, 4);
         stats.abutments++;
       }
@@ -540,6 +674,7 @@ export function deckStructure(deck: PolySet, decks: Decks, top: DeckTop, clear: 
       const t = (EMBANKMENT - ha) / (hb - ha), x = ax + (bx - ax) * t, z = az + (bz - az) * t;
       const ux = (bx - ax) / L, uz = (bz - az) / L, w = half + 0.6;
       box(x - uz * w, z + ux * w, x + uz * w, z - ux * w, 0, EMBANKMENT - DECK_DEPTH + 0.3, 0, EMBANKMENT - DECK_DEPTH + 0.3, 0.4, CONCRETE);
+      solidBox(x - uz * w, z + ux * w, x + uz * w, z - ux * w, 0.4, 0, EMBANKMENT - DECK_DEPTH + 0.3);
       stats.abutments++;
     }
     for (; next < L; next += 24) {
@@ -547,6 +682,7 @@ export function deckStructure(deck: PolySet, decks: Decks, top: DeckTop, clear: 
       if (h < EMBANKMENT + 0.5 || !clear(x, z) || (span && !span(x, z))) continue;
       const ux = (bx - ax) / L, uz = (bz - az) / L;
       box(x - ux * 0.6, z - uz * 0.6, x + ux * 0.6, z + uz * 0.6, 0, h - DECK_DEPTH, 0, h - DECK_DEPTH, Math.min(half * 0.55, 3), CONCRETE);
+      solidBox(x - ux * 0.6, z - uz * 0.6, x + ux * 0.6, z + uz * 0.6, Math.min(half * 0.55, 3), 0, h - DECK_DEPTH);
       stats.piers++;
     }
     next -= L;
@@ -640,5 +776,5 @@ export function deckStructure(deck: PolySet, decks: Decks, top: DeckTop, clear: 
     }
   }
   stats.railing = Math.round(stats.railing); stats.kerbs = Math.round(stats.kerbs); stats.lamps = lamps.length / 4; stats.soffit = soffit.length / 2;
-  return { position: Float32Array.from(P), normal: Float32Array.from(N), color: Uint8Array.from(C), index: Uint32Array.from(I), lamps: Float32Array.from(lamps), soffit: Float32Array.from(soffit), stats };
+  return { position: Float32Array.from(P), normal: Float32Array.from(N), color: Uint8Array.from(C), index: Uint32Array.from(I), lamps: Float32Array.from(lamps), soffit: Float32Array.from(soffit), solids: Float32Array.from(S), stats };
 }

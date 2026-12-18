@@ -42,6 +42,10 @@ if (process.env.CROP) {
   d.roads = d.roads.map((r) => (r[4].some((v) => inB({ X: d.gNodes[v * 2] * 10, Y: d.gNodes[v * 2 + 1] * 10 })) ? r : [r[0], r[1], r[2], r[3], []]));
 }
 d.bounds ??= [-19495, -20015, 19495, 20015];
+// (a dump from before the mapped trees were given: TREES_FROM=<city file> for its trees)
+if (!d.trees && process.env.TREES_FROM) d.trees = JSON.parse(readFileSync(process.env.TREES_FROM, 'utf8')).trees;
+const rowsFile = process.env.ROWS_REF ?? 'tools/lib/trees-before.json';
+d.rowTrees ??= rowsFile && existsSync(rowsFile) ? JSON.parse(readFileSync(rowsFile, 'utf8')).rows : null;
 // (a dump from before the bus stops were given: the patched city file's)
 if (!d.busStops && process.env.PATCH) d.busStops = JSON.parse(readFileSync(process.env.PATCH, 'utf8')).furniture.busStops;
 // (PARK_REF=<file>: where the cars stood, tools/world/parked.ts; '' for the rule without it)
@@ -94,6 +98,7 @@ if (process.env.PATCH && process.env.PATCH_OUT) {
   const coords = [], rings = [];
   for (const { outer, holes } of polys) { const start = coords.length / 2; coords.push(...outer.flat()); for (const h of holes) coords.push(...h.flat()); rings.push(start, outer.length, holes.length, ...holes.map((h) => h.length)); }
   city.asphalt.coords = coords; city.asphalt.rings = rings;
+  if (re.narrowed) city.graph.narrowed = re.narrowed;
   writeFileSync(process.env.PATCH_OUT, JSON.stringify(city));
   console.log('patched', process.env.PATCH_OUT, polys.length, 'polygons');
 }

@@ -42,6 +42,10 @@ const LANE_OLD = process.env.LANE_OLD === '1'; // the old city's lanes keep the 
 const CELL = 25; // cm: the raster the old asphalt is read on
 const STOP_HALF = 750; // cm: half the kerb kept clear of parked cars at a bus stop
 const ISLAND_MIN = 6; // m2: a smaller hole in the redrawn ground, where the old was asphalt, is closed
+const TREE_CELL = 2000; // cm: the cells the mapped trees are found in
+const TREE_CLEAR = 90; // cm from a kerb to a trunk the old pavement held (the city's worker keeps 0.8 m: src/city/build.worker.ts)
+const RESERVE_EDGE = Number(process.env.RESERVE_EDGE ?? 0.75); // a strip of the old roadway with the redrawn one along this much of its outline is a reservation the redrawing made
+const ISLAND_OLD = Number(process.env.ISLAND_OLD ?? 0.8); // a larger hole this much of which was the old ground's roadway is closed too
 
 /** A bitset raster of polygons (even-odd over their rings, as a union's outer rings and holes are). */
 function rasterOf(paths) {
@@ -68,7 +72,7 @@ function rasterOf(paths) {
 }
 
 export function redrawStreets(Clipper, c) {
-  const { A0, roads, gNodes, passageRoad, offOn, LANE_ROOM, houseCut, trams, TRAM_HALF, turns, fans, facadeZone, turning, facadeRay, KERB_RADIUS, rowsOf, rowsTag, parkedRef, busStops, keepSpots, bounds, log } = c;
+  const { A0, roads, gNodes, passageRoad, offOn, LANE_ROOM, houseCut, trams, TRAM_HALF, turns, fans, facadeZone, turning, facadeRay, KERB_RADIUS, rowsOf, rowsTag, parkedRef, busStops, keepSpots, bounds, trees, rowTrees, log } = c;
   log.kerbsOffFacades = 0;
   // (STREETS_OFF=need,house,facade,clamp,fillet,open: a layer left out, to name what draws a lump; tools/lib/streets-run.mjs)
   const OFF = new Set((process.env.STREETS_OFF ?? '').split(',').filter(Boolean));
@@ -81,6 +85,20 @@ export function redrawStreets(Clipper, c) {
   const drawn = (i) => !(roads[i][2] & (32 | 2048)) && passageRoad[i] !== 1 && passageRoad[i] !== 2 && roads[i][4].length > 1;
   const halfOf = (i) => (Math.max(roads[i][1] / 10, 4.4) / 2) * 100; // cm
   const inA0 = rasterOf(A0);
+  // the mapped trees and the row trees of the city file before the kerbs were drawn in (`rowTrees`,
+  // tools/lib/trees-before.json) that stood off the old ground's roadway (on a pavement, a reservation, a verge), cm,
+  // by cells of TREE_CELL: the kerbs are kept off them (`treeCap`; a notch of the old ground round a single trunk
+  // the corners or ends reach was tried and dropped: 20 trees for 0.8 more kerb reversals a km)
+  const standing = [], treeCells = new Map();
+  const both = !OFF.has('trees') ? [...(trees ?? []), ...(rowTrees ?? [])] : [];
+  for (let k = 0; k + 1 < both.length; k += 2) {
+    const x = both[k] * 10, y = both[k + 1] * 10;
+    if (inA0(x, y)) continue;
+    const t = standing.length / 2; standing.push(x, y);
+    const key = Math.floor(x / TREE_CELL) * 100003 + Math.floor(y / TREE_CELL);
+    let l = treeCells.get(key); if (!l) treeCells.set(key, (l = [])); l.push(t);
+  }
+  const treesIn = (b) => { const out = []; for (let cx = Math.floor(b[0] / TREE_CELL); cx <= Math.floor(b[2] / TREE_CELL); cx++) for (let cy = Math.floor(b[1] / TREE_CELL); cy <= Math.floor(b[3] / TREE_CELL); cy++) for (const t of treeCells.get(cx * 100003 + cy) ?? []) out.push(t); return out; };
 
   // ---------- the runs ----------
   const uses = new Map(), endsAt = new Map();
@@ -230,6 +248,37 @@ export function redrawStreets(Clipper, c) {
     }
     const free = [0, 1].map((si) => (total >= 2 && room[si].length >= 0.4 * total ? pct(room[si], 0.1) : null));
     const cap = [0, 1].map((si) => (!OFF.has('cap') && room[si].length >= 3 ? pct(room[si], 0.05) - PARK_PAVE * 100 : Infinity));
+    // The mapped trees beside the run that stood off the old ground: a kerb stands TREE_CLEAR short of the nearest on
+    // its side, or no nearer the line than the old kerb was at that tree (a tree in a pit at the old kerb keeps it),
+    // so no trunk the old pavement held is paved over by a kerb drawn straight past it, nor by a row of parked cars
+    const treeCap = [Infinity, Infinity];
+    if (standing.length) {
+      let bx0 = Infinity, by0 = Infinity, bx1 = -Infinity, by1 = -Infinity;
+      for (const q of P) { bx0 = Math.min(bx0, q[0]); bx1 = Math.max(bx1, q[0]); by0 = Math.min(by0, q[1]); by1 = Math.max(by1, q[1]); }
+      const R = Math.max(...run.ways.map(halfOf)) + 600;
+      for (const t of treesIn([bx0 - R, by0 - R, bx1 + R, by1 + R])) {
+        const x = standing[t * 2], y = standing[t * 2 + 1];
+        let best = Infinity, bk = -1, bt = 0;
+        for (let k = 0; k + 1 < n; k++) {
+          const dx = P[k + 1][0] - P[k][0], dy = P[k + 1][1] - P[k][1], l2 = dx * dx + dy * dy;
+          if (l2 < 100) continue;
+          const u = ((x - P[k][0]) * dx + (y - P[k][1]) * dy) / l2;
+          // (beside the run, not past its ends: what stands beyond a junction is the next street's)
+          if ((k === 0 && u < 0) || (k + 2 === n && u > 1)) continue;
+          const uu = Math.max(0, Math.min(1, u)), e = Math.hypot(P[k][0] + dx * uu - x, P[k][1] + dy * uu - y);
+          if (e < best) { best = e; bk = k; bt = uu; }
+        }
+        if (bk < 0 || best > R) continue;
+        const dx = P[bk + 1][0] - P[bk][0], dy = P[bk + 1][1] - P[bk][1], l = Math.hypot(dx, dy), ux = dx / l, uy = dy / l;
+        const px = P[bk][0] + dx * bt, py = P[bk][1] + dy * bt, d = (x - px) * uy - (y - py) * ux, si = d >= 0 ? 0 : 1, sg = si ? -1 : 1, ad = Math.abs(d);
+        // the old kerb along the way to the tree
+        let h0 = 0;
+        if (inA0(px, py)) while (h0 < ad && inA0(px + uy * sg * (h0 + CELL), py - ux * sg * (h0 + CELL))) h0 += CELL;
+        if (h0 >= ad) continue;
+        treeCap[si] = Math.min(treeCap[si], Math.max(ad - TREE_CLEAR, h0));
+      }
+      for (const si of [0, 1]) if (treeCap[si] < cap[si]) { cap[si] = treeCap[si]; log.kerbsOffTrees = (log.kerbsOffTrees ?? 0) + 1; }
+    }
     // a row of parked cars: the kerb stands a parked car, its door's gap and the moving car's room off the lane line.
     // Where: on the sides the cars stood along before (`parkedRef`), a car to every 25 m at least; with no such list,
     // every street OSM does not tag as without, on the side with more room, where the facades leave PARK_PAVE behind it
@@ -244,7 +293,7 @@ export function redrawStreets(Clipper, c) {
       if (refOfSeg) { const byRun = process.env.PARK_BY !== 'way', c = byRun ? refRun : refN.get(i) ?? [0, 0], of = byRun ? L : len; if (tagged && process.env.PARK_ROWS !== '0') sides = [0, 1].filter((si) => c[si] >= 2 && c[si] * 2500 >= of); }
       const [, w, f] = roads[i], ids = roads[i][4], want = Math.max(offOn(w, f, ids[0], ids[1]), offOn(w, f, ids[1], ids[0])) * 10 + PARK_ROOM * 100;
       const pave = (refOfSeg ? PARK_PAVE_REF : PARK_PAVE) * 100;
-      sides = sides.filter((si) => { if (free[si] !== null && free[si] - pave < want) { log.parkNoRoom++; return false; } if (free[si] === null && !refOfSeg) { log.parkNoRoom++; return false; } return true; });
+      sides = sides.filter((si) => { if (want > treeCap[si]) { log.parkUnderTrees = (log.parkUnderTrees ?? 0) + 1; return false; } if (free[si] !== null && free[si] - pave < want) { log.parkNoRoom++; return false; } if (free[si] === null && !refOfSeg) { log.parkNoRoom++; return false; } return true; });
       if (sides.length) { parkSides.set(i, [sides, want]); anyPark = true; }
     }
     // (a lane under 5.5 m from edge to edge runs from wall to wall, its edges its houses': its ground stays as the
@@ -480,22 +529,81 @@ export function redrawStreets(Clipper, c) {
     parts.lack.push(...op(CT.ctIntersection, lack, rect));
   }
   let A = union(outA), carved = union(outCarved);
+  // (what is given back to the roadway below is never a house's: the old ground ran under some)
+  const unhoused = (ps) => { let b0 = Infinity, b1 = Infinity, b2 = -Infinity, b3 = -Infinity; for (const p of ps) { const b = boxOf(p); b0 = Math.min(b0, b[0]); b1 = Math.min(b1, b[1]); b2 = Math.max(b2, b[2]); b3 = Math.max(b3, b[3]); } const h = L_.houseCut.filter(([, b]) => b[0] <= b2 && b[2] >= b0 && b[1] <= b3 && b[3] >= b1).map(([p]) => p); return h.length ? op(CT.ctDifference, union(ps), h) : ps; };
   // (a hole under ISLAND_MIN the redrawing leaves where the old ground was asphalt is no island but the gap between
   // two strips or a corner and its street: closed. The old ground's own small islands stay)
+  // And a larger hole that lay on the old ground's roadway (ISLAND_OLD of it or more) is no island either: it is the
+  // room between two ways drawn as strips of their own along one carriageway (a side road and the service lane beside
+  // it on Bastioni di Porta Volta, at the app's start), which the old ground paved as one. It is closed, so the street
+  // keeps its one carriageway, the row trees on its pavements and its kerbs where they were.
   if (!OFF.has('holes')) {
     const k = new Clipper.Clipper(); k.AddPaths(A, Clipper.PolyType.ptSubject, true);
     const tree = new Clipper.PolyTree(); k.Execute(CT.ctUnion, tree, PF, PF);
-    const fill = [];
-    const walk = (nd) => { for (const ch of nd.Childs()) { if (ch.IsHole()) { const h = ch.Contour(), a = Math.abs(Clipper.Clipper.Area(h)); if (a < ISLAND_MIN * 1e4 && !ch.Childs().length) { let cx = 0, cy = 0; for (const q of h) { cx += q.X; cy += q.Y; } if (inA0(cx / h.length, cy / h.length)) fill.push(Clipper.Clipper.Orientation(h) ? h : h.slice().reverse()); } } walk(ch); } };
+    const fill = [], oldGround = boxed(A0);
+    const oldShare = (h, a) => { const b = boxOf(h), near = oldGround.filter(([, q]) => q[0] <= b[2] && q[2] >= b[0] && q[1] <= b[3] && q[3] >= b[1]).map(([p]) => p); return near.length ? areaOf(op(CT.ctIntersection, [h], near)) / a : 0; };
+    let invented = 0;
+    const walk = (nd) => { for (const ch of nd.Childs()) { if (ch.IsHole()) { const h = ch.Contour(), a = Math.abs(Clipper.Clipper.Area(h)), hole = Clipper.Clipper.Orientation(h) ? h : h.slice().reverse(); if (a < ISLAND_MIN * 1e4 && !ch.Childs().length) { let cx = 0, cy = 0; for (const q of h) { cx += q.X; cy += q.Y; } if (inA0(cx / h.length, cy / h.length)) fill.push(hole); } else if (!OFF.has('invented') && !ch.Childs().length && !treesIn(boxOf(hole)).some((t) => Clipper.Clipper.PointInPolygon({ X: standing[t * 2], Y: standing[t * 2 + 1] }, hole) !== 0) && oldShare(hole, a) >= ISLAND_OLD) { fill.push(hole); invented++; log.inventedArea = (log.inventedArea ?? 0) + Math.round(a / 1e4); } } walk(ch); } };
     walk(tree);
-    log.holesClosed = fill.length;
-    if (fill.length) { A = union([...A, ...fill]); carved = op(CT.ctDifference, carved, fill); }
+    log.holesClosed = fill.length; log.inventedIslands = invented;
+    if (fill.length) { const f = unhoused(fill); A = union([...A, ...f]); carved = op(CT.ctDifference, carved, f); }
   }
+  // And a reservation the redrawing makes where the old ground had none: two ways drawn as carriageways of their own
+  // along one wide carriageway (Via Melchiorre Gioia, Bastioni di Porta Venezia, Viale Città di Fiume) leave a strip of
+  // the old roadway between them that is open at its ends, so no hole. A piece of what the redrawing took from the
+  // roadway (`carved`) with the redrawn roadway along RESERVE_EDGE of its outline or more is such a strip, not a kerb
+  // drawn in (roadway on one side, the pavement on the other) nor a bus stop's platform (on three sides at most): the
+  // old ground is given back, and the street keeps its one carriageway and the rows of trees and parked cars it had.
+  if (!OFF.has('reserve') && carved.length) {
+    const inA = rasterOf(A), fill = [];
+    const k = new Clipper.Clipper(); k.AddPaths(carved, Clipper.PolyType.ptSubject, true);
+    const tree = new Clipper.PolyTree(); k.Execute(CT.ctUnion, tree, PF, PF);
+    const pieces = []; const walk = (nd) => { for (const ch of nd.Childs()) { if (!ch.IsHole()) pieces.push([ch.Contour(), ...ch.Childs().map((h) => h.Contour())]); walk(ch); } }; walk(tree);
+    for (const pc of pieces) {
+      const outer = Clipper.Clipper.Orientation(pc[0]) ? pc[0] : pc[0].slice().reverse(), a = areaOf(pc);
+      if (a < ISLAND_MIN * 1e4) continue;
+      // (its outline walked, each half metre probed 0.35 m out of it: the redrawn roadway there or not)
+      let len = 0, along = 0;
+      for (let q = 0; q < outer.length; q++) {
+        const p0 = outer[q], p1 = outer[(q + 1) % outer.length], dx = p1.X - p0.X, dy = p1.Y - p0.Y, l = Math.hypot(dx, dy);
+        if (l < 1) continue;
+        const nx = dy / l, ny = -dx / l;
+        for (let t = 25; t < l; t += 50) { const x = p0.X + (dx * t) / l, y = p0.Y + (dy * t) / l; len += 50; if (inA(x + nx * 35, y + ny * 35)) along += 50; }
+      }
+      if (len < 2000 || along < RESERVE_EDGE * len) continue;
+      if (treesIn(boxOf(outer)).some((t) => Clipper.Clipper.PointInPolygon({ X: standing[t * 2], Y: standing[t * 2 + 1] }, outer) !== 0)) continue;
+      fill.push(...pc.map((r, i) => (Clipper.Clipper.Orientation(r) === (i === 0) ? r : r.slice().reverse())));
+      log.reservesGivenBack = (log.reservesGivenBack ?? 0) + 1; log.reserveArea = (log.reserveArea ?? 0) + Math.round(a / 1e4);
+    }
+    if (fill.length) { const f = unhoused(fill); A = union([...A, ...f]); carved = op(CT.ctDifference, carved, f); }
+  }
+  // How much narrower each way's roadway is drawn than the old ground had it, from kerb to kerb (dm, the median of the
+  // difference at a sample every 3 m; 0: none): what the placers that read a street's width add back where the kerbs
+  // drawn straight run tighter than its old lumps did (the row trees of a viale or a wide street, src/render/avenueTrees.ts)
+  const inNew = rasterOf(A);
+  const across = (inside, x, y, ux, uy) => { const h = [1, -1].map((sg) => { let d = 0; while (d < 4600 && inside(x + uy * sg * (d + CELL), y - ux * sg * (d + CELL))) d += CELL; return d; }); return h[0] < 4600 && h[1] < 4600 ? h[0] + h[1] + CELL : -1; };
+  const narrowed = roads.map((r, i) => {
+    const ids = r[4];
+    if (!drawn(i)) return 0;
+    const w = [];
+    for (let k = 0; k + 1 < ids.length; k++) {
+      const ax = X(ids[k]), ay = Y(ids[k]), dx = X(ids[k + 1]) - ax, dy = Y(ids[k + 1]) - ay, l = Math.hypot(dx, dy);
+      if (l < 1) continue;
+      const ux = dx / l, uy = dy / l;
+      for (let t = 150; t < l; t += 300) {
+        const x = ax + ux * t, y = ay + uy * t;
+        if (!inA0(x, y) || !inNew(x, y)) continue;
+        const o = across(inA0, x, y, ux, uy), nw = across(inNew, x, y, ux, uy);
+        if (o > 0 && nw > 0) w.push(o - nw);
+      }
+    }
+    return w.length ? Math.max(0, Math.round(pct(w, 0.5) / 10)) : 0;
+  });
   log.runs = runs.length; log.kerbsOne = kerbsOne; log.kerbsOwn = kerbsOwn; log.unsampled = unsampled;
   const m2 = (ps) => Math.round(areaOf(ps) / 1e4);
   log.needLeft = m2(parts.lack); log.before = m2(A0); log.after = m2(A);
   log.toPavement = m2(carved); log.fromPavement = log.after - log.before + log.toPavement;
-  return { asphalt: A, carved, parts };
+  return { asphalt: A, carved, parts, narrowed };
 }
 
 /**
@@ -504,7 +612,27 @@ export function redrawStreets(Clipper, c) {
  * 40th percentile, where facades stand on both sides of four samples in ten; from 6 m to 30 m. `paths`: [width dm,
  * flat points dm], `walks`: the indices of the pedestrian streets with no width of their own.
  */
-export function widenWalks(paths, walks, facadeRay, log) {
+export function widenWalks(paths, walks, facadeRay, log, trees = null) {
+  // (the mapped trees, dm, by cells of 20 m: a pedestrian street is widened no further than TREE_CLEAR short of the
+  // trunks along it, so no tree that stood beside its old ribbon is paved over and dropped)
+  const TC = 200, cells = new Map();
+  if (trees) for (let k = 0; k + 1 < trees.length; k += 2) { const key = Math.floor(trees[k] / TC) * 100003 + Math.floor(trees[k + 1] / TC); let l = cells.get(key); if (!l) cells.set(key, (l = [])); l.push(k); }
+  const treeRoom = (pts, reach) => {
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (let k = 0; k + 1 < pts.length; k += 2) { x0 = Math.min(x0, pts[k]); x1 = Math.max(x1, pts[k]); y0 = Math.min(y0, pts[k + 1]); y1 = Math.max(y1, pts[k + 1]); }
+    let best = Infinity;
+    for (let cx = Math.floor((x0 - reach) / TC); cx <= Math.floor((x1 + reach) / TC); cx++) for (let cy = Math.floor((y0 - reach) / TC); cy <= Math.floor((y1 + reach) / TC); cy++) for (const t of cells.get(cx * 100003 + cy) ?? []) {
+      const x = trees[t], y = trees[t + 1];
+      for (let k = 0; k + 3 < pts.length; k += 2) {
+        const ax = pts[k], ay = pts[k + 1], dx = pts[k + 2] - ax, dy = pts[k + 3] - ay, l2 = dx * dx + dy * dy;
+        if (l2 < 1) continue;
+        const u = ((x - ax) * dx + (y - ay) * dy) / l2;
+        if (u < 0 || u > 1) continue;
+        best = Math.min(best, Math.hypot(ax + dx * u - x, ay + dy * u - y));
+      }
+    }
+    return best;
+  };
   for (const pi of walks) {
     const [w, pts] = paths[pi], vals = [];
     let total = 0;
@@ -521,7 +649,8 @@ export function widenWalks(paths, walks, facadeRay, log) {
     }
     if (total < 2 || vals.length < 0.4 * total) continue;
     vals.sort((p, q) => p - q);
-    const to = Math.max(w, Math.min(300, Math.round(vals[Math.floor(0.4 * (vals.length - 1))])));
+    let to = Math.max(w, Math.min(300, Math.round(vals[Math.floor(0.4 * (vals.length - 1))])));
+    if (cells.size) { const d = treeRoom(pts, to / 2); if (d < Infinity) { const most = Math.max(w, Math.floor(2 * (d - TREE_CLEAR / 10))); if (most < to) { to = most; log.underTrees = (log.underTrees ?? 0) + 1; } } }
     if (to > w) { paths[pi][0] = to; log.widened++; log.metres += Math.round((to - w) / 10); }
   }
 }

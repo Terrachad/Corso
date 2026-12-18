@@ -1,3 +1,43 @@
+# fix-map: paused 2026-12-18 (handover)
+
+Worktree `corso-fixmap`, branch `fix-map` from main 88e51ca. Paused softly on the owner's word; nothing is pushed.
+
+**Done (committed):**
+- The hand car on the Cavalcavia Bussa: its ground reads a deck's top by position, its walls are the houses at its
+  own height plus the deck as built (`DeckSolids`: railings, guardrails, fascia, bank slopes, piers, abutments); the
+  banks are one mitred slope with an even foot and a grass verge in the gap between ramp and footway. Proven headless
+  (`review/fixmap/ramp-drive.ts`, not tracked) and on the rigs in Drive: from Via Maurizio Quadrio up, across at
+  6.6 m and down to Via Guglielmo Pepe at 33 km/h; from Via Borsieri up the one-way ramp and onto the span (it stops
+  there against the oncoming traffic). Before: stopped at either mouth.
+- The street redraw keeps the old ground where it made islands (165 holes closed) or reservations (58 strips given
+  back), never over a house or a tree; kerbs held 0.9 m off the mapped trees and the old map's row trees
+  (`tools/lib/trees-before.json`); pedestrian streets widened no further than their trees; `graph.narrowed` lets the
+  row trees keep a street's old width. The spawn on Bastioni di Porta Volta is one carriageway with its plane trees
+  again (frames: `F:/corso-captures/fixmap/sheet-spawn.jpg`).
+- No two buildings' walls in one plane (build-map pass after every building is final).
+- No tree on a playing field (pitches, tracks, stadiums, inside a ring of grandstands): 2 mapped trees, 16 parks cut
+  (28,231 m2), 2 fields drawn.
+
+**Map files (local, never committed unless named):**
+- OSM map of the final code: `G:/corso-streets/fixmap/fix3/milano.json` (+ `uses.json`, `roofs.bin`); see the last
+  commit for whether it is in `public/data`.
+- Earlier OSM builds: `fix1/`, `fix2/` (fix2 = before the fields rule and with the tree notches); main rebuilt:
+  `base-osm.json` (byte-identical to main's map), its redraw dump `dump-base-osm.json`.
+- Google map: NOT built from the final code. `G:/corso-streets/fixmap/google/milano.json` is from the code before the
+  fields rule and the notch removal; `G:/corso-streets/fixmap-google.json` and its warm copy were not written.
+
+**Next, in order:**
+1. Build the Google map from the branch tip (`MAP_OUT=G:/corso-streets/fixmap/google2/milano.json`), copy it to
+   `G:/corso-streets/fixmap-google.json`, run `node F:/corso-captures/unplaster.cjs G:/corso-streets/fixmap-google.json
+   public/data/milano.json G:/corso-streets/fixmap-google-warm.json`.
+2. Re-run check-map, check-streets, check-marks and the two 30-minute soaks on the committed map (they were run on
+   fix2: see the report numbers) and the rig frames of the fixed build for the glass front and the Arena Civica.
+3. "Patchy roads": not found on the map's side. The stone surfaces and the ground's surfaces match the old map; what
+   differs by eye is the shade of the lost trees and the islands splitting a street into strips, both fixed here.
+   If he still sees it, it needs his frame.
+4. The flickering glass front: the slab round the office is gone since Porta Nuova's rule; the beige panes left in
+   a still are the glass type's own panes (also on the s5 map, with no coplanar partner): render side, fix-zfight.
+
 # streets: where it stands and what is next
 
 Worktree `corso-streets`, branch `streets-clean` (the old `streets` branch must never be pushed: its commit 831ff9f

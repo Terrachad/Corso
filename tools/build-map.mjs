@@ -1074,6 +1074,75 @@ if (process.env.GOOGLE !== '0' && existsSync('data-raw/google/trees.json')) {
   console.log(`mapped trees sized from the air: ${sized} of ${trees.length / 2} (the median tree ${mid / 10} m)`);
 }
 
+// ---------- no tree on a playing field ----------
+// A pitch, a running track, a stadium's field and the ground inside the ring of its stands are open ground: no mapped
+// tree stands there, and the parks the city's worker scatters trees in (src/city/build.worker.ts) are cut round them
+// (the Arena Civica's field in Parco Sempione was a wood). The field inside a ring of stands that no pitch covers is
+// drawn as a pitch. FIELDS=0: as before.
+if (process.env.FIELDS !== '0') {
+  const P = (r) => r.map(([x, y]) => ({ X: x, Y: y }));
+  const run = (type, a, b) => { const c = new Clipper.Clipper(); c.AddPaths(a, Clipper.PolyType.ptSubject, true); if (b.length) c.AddPaths(b, Clipper.PolyType.ptClip, true); const o = new Clipper.Paths(); c.Execute(type, o, Clipper.PolyFillType.pftNonZero, Clipper.PolyFillType.pftNonZero); return o; };
+  const fields = [];
+  for (const a of areas) if (a.kind === AREA.pitch) fields.push(P(a.outer), ...a.holes.map(P));
+  for (const w of ways.values()) {
+    const t = w.tags;
+    if (!t || !/^(stadium|track)$/.test(t.leisure ?? '') || w.nodes[0] !== w.nodes[w.nodes.length - 1]) continue;
+    const r = ringFromWay(w), c = r && clean(r);
+    if (c) fields.push(P(orient(c, true)));
+  }
+  // (a stadium's stands: the ground within their ring, less the stands themselves)
+  const stands = buildingPolys.filter((b) => /^(grandstand|stadium)$/.test(b.tags.building ?? b.tags['building:part'] ?? ''));
+  const groups = [];
+  for (const s of stands) {
+    const c = centroid(s.outer), g = groups.find((q) => q.some((o) => Math.hypot(centroid(o.outer)[0] - c[0], centroid(o.outer)[1] - c[1]) < 1500));
+    if (g) g.push(s); else groups.push([s]);
+  }
+  const inner = [];
+  for (const g of groups) {
+    if (g.length < 2) continue;
+    const pts = g.flatMap((s) => s.outer).sort((p, q) => p[0] - q[0] || p[1] - q[1]);
+    // (the hull round the stands, by the monotone chain)
+    const cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+    const lo = [], hi = [];
+    for (const p of pts) { while (lo.length >= 2 && cross(lo[lo.length - 2], lo[lo.length - 1], p) <= 0) lo.pop(); lo.push(p); }
+    for (const p of pts.slice().reverse()) { while (hi.length >= 2 && cross(hi[hi.length - 2], hi[hi.length - 1], p) <= 0) hi.pop(); hi.push(p); }
+    const hull = [...lo.slice(0, -1), ...hi.slice(0, -1)];
+    inner.push(...run(Clipper.ClipType.ctDifference, [P(hull)], g.map((s) => P(s.outer))));
+  }
+  fields.push(...inner);
+  const field = run(Clipper.ClipType.ctUnion, fields, []);
+  const inField = (x, y) => field.some((r) => Clipper.Clipper.PointInPolygon({ X: x, Y: y }, r) !== 0) && (() => { let n = 0; for (const r of field) if (Clipper.Clipper.PointInPolygon({ X: x, Y: y }, r) !== 0) n += Clipper.Clipper.Orientation(r) ? 1 : -1; return n > 0; })();
+  const log = { fields: field.length, trees: 0, parksCut: 0, parkArea: 0, fieldsDrawn: 0 };
+  // the mapped trees on a field
+  for (let t = trees.length - 2; t >= 0; t -= 2) if (inField(trees[t], trees[t + 1])) { trees.splice(t, 2); treeScale?.splice(t / 2, 1); log.trees++; }
+  // the parks and gardens cut round the fields
+  const bb = (ps) => { let a = Infinity, b = Infinity, c = -Infinity, d = -Infinity; for (const p of ps) for (const q of p) { a = Math.min(a, q.X); c = Math.max(c, q.X); b = Math.min(b, q.Y); d = Math.max(d, q.Y); } return [a, b, c, d]; };
+  const fb = field.map((r) => bb([r]));
+  for (let k = areas.length - 1; k >= 0; k--) {
+    const a = areas[k];
+    if (a.kind !== AREA.park && a.kind !== AREA.garden) continue;
+    const ap = [P(a.outer), ...a.holes.map(P)], b = bb(ap);
+    const near = field.filter((_, i) => fb[i][0] <= b[2] && fb[i][2] >= b[0] && fb[i][1] <= b[3] && fb[i][3] >= b[1]);
+    if (!near.length) continue;
+    const before = run(Clipper.ClipType.ctUnion, ap, []).reduce((s, r) => s + Clipper.Clipper.Area(r), 0);
+    const c = new Clipper.Clipper(); c.AddPaths(ap, Clipper.PolyType.ptSubject, true); c.AddPaths(near, Clipper.PolyType.ptClip, true);
+    const tree = new Clipper.PolyTree(); c.Execute(Clipper.ClipType.ctDifference, tree, Clipper.PolyFillType.pftNonZero, Clipper.PolyFillType.pftNonZero);
+    const parts = [];
+    const walk = (nd) => { for (const ch of nd.Childs()) { if (ch.IsHole()) { walk(ch); continue; } const outer = clean(ch.Contour().map((q) => [q.X, q.Y])); if (outer) parts.push({ kind: a.kind, outer: orient(outer, true), holes: ch.Childs().map((h) => clean(h.Contour().map((q) => [q.X, q.Y]))).filter(Boolean).map((h) => orient(h, false)) }); for (const h of ch.Childs()) walk(h); } };
+    walk(tree);
+    const after = parts.reduce((s, q) => s + Math.abs(area2(q.outer)) / 2 - q.holes.reduce((u, h) => u + Math.abs(area2(h)) / 2, 0), 0);
+    if (Math.abs(before) - after < 100) continue; // (dm2: under a square metre cut, as it was)
+    areas.splice(k, 1, ...parts); log.parksCut++; log.parkArea += Math.round((Math.abs(before) - after) / 100);
+  }
+  // (the ground inside a ring of stands that no pitch covers: a pitch)
+  const pitches = areas.filter((a) => a.kind === AREA.pitch).flatMap((a) => [P(a.outer), ...a.holes.map(P)]);
+  for (const r of run(Clipper.ClipType.ctDifference, inner, pitches)) {
+    const c = clean(r.map((q) => [q.X, q.Y]));
+    if (c && Math.abs(area2(c)) / 200 >= 50) { areas.push({ kind: AREA.pitch, outer: orient(c, true), holes: [] }); log.fieldsDrawn++; }
+  }
+  console.log('no tree on a playing field:', log);
+}
+
 // ---------- landmarks ----------
 const LANDMARKS = [
   ['Duomo di Milano', /^Duomo di Milano$|Cattedrale metropolitana/i, 45.4642, 9.1916],
@@ -1848,7 +1917,7 @@ const layRoadway = (asphaltPaths, passagePaths, carved = []) => {
 };
 // footways, pedestrian streets, park paths: one clean network the same way (no per-segment joins)
 // (a pedestrian street paved from wall to wall: tools/lib/streets.mjs. STREETS=0: 6 m, as before)
-if (process.env.STREETS !== '0' && facadeRay) { const log = { widened: 0, metres: 0 }; widenWalks(paths, pedestrianPaths, facadeRay, log); console.log('pedestrian streets widened to their facades:', log); }
+if (process.env.STREETS !== '0' && facadeRay) { const log = { widened: 0, metres: 0 }; widenWalks(paths, pedestrianPaths, facadeRay, log, trees); console.log('pedestrian streets widened to their facades:', log); }
 const footPaths = (() => {
   const byW = new Map();
   for (const [wdm, pts] of paths) {
@@ -2163,6 +2232,8 @@ const DECK_DEPTH_M = 1.0; // the deck's depth under its top (src/city/decks.ts D
 const DECK_MOUTH = 0.6, CAR_CLEAR = 3.5;
 let asphaltPaths = roadwayPaths, passagePaths = [];
 const carvedPaths = new Clipper.Paths();
+/** per road: how much narrower its roadway is drawn than before the streets were redrawn (dm; graph.narrowed), null: not redrawn */
+let roadNarrowed = null;
 if (process.env.HOUSES !== '0') {
   const toP = (r) => r.map(([x, y]) => ({ X: x * CM, Y: y * CM }));
   const fromP = (p) => p.map((q) => [Math.round(q.X / CM), Math.round(q.Y / CM)]);
@@ -2903,11 +2974,15 @@ if (process.env.HOUSES !== '0') {
       // in, tools/lib/parked-before.json: a row is given back only there. PARK_REF='' for the rule without the list)
       const rowsTag = (i) => (process.env.PARK_ROWS === '0' || roadMeta[i].highway === 'service' ? 0 : roadMeta[i].rows ?? 0);
       const refFile = process.env.PARK_REF ?? 'tools/lib/parked-before.json', parkedRef = refFile && existsSync(refFile) ? JSON.parse(readFileSync(refFile, 'utf8')).cars : null;
+      // (and the row trees that stood before the kerbs were drawn in, tools/lib/trees-before.json: the kerbs keep off
+      // them as off the mapped trees. ROWS_REF='' for the rule without the list)
+      const rowsFile = process.env.ROWS_REF ?? 'tools/lib/trees-before.json', rowTrees = rowsFile && existsSync(rowsFile) ? JSON.parse(readFileSync(rowsFile, 'utf8')).rows : null;
       // (STREETS_DUMP=<file>: what the redrawing is given, to run it again alone: tools/lib/streets-run.mjs)
-      if (process.env.STREETS_DUMP) writeFileSync(process.env.STREETS_DUMP, JSON.stringify({ A0: smooth, roads, gNodes, passageRoad: [...passageRoad], houseCut, trams, TRAM_HALF, KERB_RADIUS, bounds: [...project(BBOX.n, BBOX.w), ...project(BBOX.s, BBOX.e)], LANE_ROOM: streetCtx.LANE_ROOM, turns: streetCtx.turns, fans: streetCtx.fans, facadeZone: streetCtx.facadeZone, turning: [...turning], busStops: furniture.busStops, rows: roads.map((_, i) => rowsOf(i)), rowsTag: roads.map((_, i) => rowsTag(i)), offs: roads.map(([, w, f, , ids]) => ids.slice(1).map((b, k) => [streetCtx.offOn(w, f, ids[k], b), streetCtx.offOn(w, f, b, ids[k])])), facades: buildingPolys.filter((b) => !b.part && (b.tags.building || '') !== 'roof').map((b) => b.outer) }));
-      const re = redrawStreets(Clipper, { ...streetCtx, A0: smooth, roads, gNodes, passageRoad, houseCut, trams, TRAM_HALF, turning, facadeRay, KERB_RADIUS, rowsOf, rowsTag, parkedRef, busStops: furniture.busStops, keepSpots: existsSync(process.env.STREETS_KEEP ?? 'tools/lib/streets-keep.json') ? JSON.parse(readFileSync(process.env.STREETS_KEEP ?? 'tools/lib/streets-keep.json', 'utf8')).spots : [], bounds: [...project(BBOX.n, BBOX.w), ...project(BBOX.s, BBOX.e)], log });
+      if (process.env.STREETS_DUMP) writeFileSync(process.env.STREETS_DUMP, JSON.stringify({ A0: smooth, roads, gNodes, passageRoad: [...passageRoad], houseCut, trams, TRAM_HALF, KERB_RADIUS, bounds: [...project(BBOX.n, BBOX.w), ...project(BBOX.s, BBOX.e)], LANE_ROOM: streetCtx.LANE_ROOM, turns: streetCtx.turns, fans: streetCtx.fans, facadeZone: streetCtx.facadeZone, turning: [...turning], busStops: furniture.busStops, trees, rowTrees, rows: roads.map((_, i) => rowsOf(i)), rowsTag: roads.map((_, i) => rowsTag(i)), offs: roads.map(([, w, f, , ids]) => ids.slice(1).map((b, k) => [streetCtx.offOn(w, f, ids[k], b), streetCtx.offOn(w, f, b, ids[k])])), facades: buildingPolys.filter((b) => !b.part && (b.tags.building || '') !== 'roof').map((b) => b.outer) }));
+      const re = redrawStreets(Clipper, { ...streetCtx, A0: smooth, roads, gNodes, passageRoad, houseCut, trams, TRAM_HALF, turning, facadeRay, KERB_RADIUS, rowsOf, rowsTag, parkedRef, busStops: furniture.busStops, trees, rowTrees, keepSpots: existsSync(process.env.STREETS_KEEP ?? 'tools/lib/streets-keep.json') ? JSON.parse(readFileSync(process.env.STREETS_KEEP ?? 'tools/lib/streets-keep.json', 'utf8')).spots : [], bounds: [...project(BBOX.n, BBOX.w), ...project(BBOX.s, BBOX.e)], log });
       asphaltPaths = re.asphalt;
       carvedPaths.push(...re.carved);
+      roadNarrowed = re.narrowed;
       console.log('streets redrawn:', log);
     }
   }
@@ -3710,6 +3785,75 @@ if (newsstands.size) {
   for (const l of drawn) console.log('  edicola', l);
 }
 
+// ---------- no two buildings' walls in one plane ----------
+// Two buildings whose walls run on one line, facing the same way, for a metre or more at heights both stand at, draw
+// those walls on top of each other and they flicker (a glass front over another's plaster, in patches). The pass
+// before this one takes out what is a duplicate by its area; walls alone it does not see: a part laid along its
+// building's outline, a block drawn over another's corner, an outline and the part that is all of it but taller.
+// Of each such pair: one that stands wholly inside the other's volume (nine tenths of its footprint, no taller, no
+// lower) is hidden and goes, its place given to the last building (as Porta Nuova's do: a house's look is seeded by its
+// place); otherwise the one more inside the other has its walls drawn 8 cm in (flag 32, as a part inside an outline
+// that is still drawn), so its own stand just behind the other's. A pair one of which is already drawn in is apart.
+// COPLANAR=0: as before.
+{
+  const TOL = 0.3, MIN = 10, ANG = Math.sin((1.5 * Math.PI) / 180); // dm, dm
+  const items = buildings.map((b) => ({ b, inset: !!(b.isPart && b.host && b.host.keptWithParts), a: Math.abs(area2(b.outer)) / 2 }));
+  const G = 80, grid = new Map();
+  let wallId = 0;
+  items.forEach((it, n) => {
+    for (const ring of [it.b.outer, ...it.b.holes]) for (let k = 0; k < ring.length; k++) {
+      const [ax, ay] = ring[k], [bx, by] = ring[(k + 1) % ring.length];
+      if (Math.hypot(bx - ax, by - ay) < MIN) continue;
+      const s = [n, ax, ay, bx, by, wallId++];
+      for (let gx = Math.floor(Math.min(ax, bx) / G); gx <= Math.floor(Math.max(ax, bx) / G); gx++) for (let gy = Math.floor(Math.min(ay, by) / G); gy <= Math.floor(Math.max(ay, by) / G); gy++) { const key = gx * 100003 + gy; let l = grid.get(key); if (!l) grid.set(key, (l = [])); l.push(s); }
+    }
+  });
+  const pairs = new Map(), met = new Set();
+  for (const l of grid.values()) for (let i = 0; i < l.length; i++) for (let j = i + 1; j < l.length; j++) {
+    const p = l[i], q = l[j];
+    if (p[0] === q[0]) continue;
+    // (a pair of walls once, however many cells they share)
+    const pk = p[5] < q[5] ? p[5] * 1e7 + q[5] : q[5] * 1e7 + p[5];
+    if (met.has(pk)) continue;
+    met.add(pk);
+    const A = items[p[0]].b, B = items[q[0]].b;
+    if (Math.min(A.h, B.h) - Math.max(A.mh, B.mh) <= 0.3) continue;
+    const dx = p[3] - p[1], dy = p[4] - p[2], L = Math.hypot(dx, dy), ex = q[3] - q[1], ey = q[4] - q[2], M = Math.hypot(ex, ey);
+    const ux = dx / L, uy = dy / L;
+    // (one line, one way round: both buildings on the same side of it, outer rings and courtyards as they wind)
+    if (Math.abs(ux * (ey / M) - uy * (ex / M)) > ANG || ux * ex + uy * ey <= 0) continue;
+    if (Math.abs((q[1] - p[1]) * -uy + (q[2] - p[2]) * ux) > TOL || Math.abs((q[3] - p[1]) * -uy + (q[4] - p[2]) * ux) > TOL) continue;
+    const t1 = (q[1] - p[1]) * ux + (q[2] - p[2]) * uy, t2 = (q[3] - p[1]) * ux + (q[4] - p[2]) * uy;
+    const lap = Math.min(L, Math.max(t1, t2)) - Math.max(0, Math.min(t1, t2));
+    if (lap < MIN) continue;
+    const key = Math.min(p[0], q[0]) * 1e6 + Math.max(p[0], q[0]);
+    pairs.set(key, (pairs.get(key) ?? 0) + lap);
+  }
+  const log = { pairs: 0, apart: 0, hidden: 0, drawnIn: 0, both: 0 };
+  const gone = new Set();
+  if (process.env.COPLANAR !== '0') for (const [key, lap] of pairs) {
+    const ia = Math.floor(key / 1e6), ib = key % 1e6, A = items[ia], B = items[ib];
+    log.pairs++;
+    if (gone.has(A) || gone.has(B)) continue;
+    if (A.inset !== B.inset) { log.apart++; continue; }
+    const c = new Clipper.Clipper();
+    c.AddPath(A.b.outer.map(([x, y]) => ({ X: x, Y: y })), Clipper.PolyType.ptSubject, true);
+    c.AddPath(B.b.outer.map(([x, y]) => ({ X: x, Y: y })), Clipper.PolyType.ptClip, true);
+    const o = new Clipper.Paths();
+    c.Execute(Clipper.ClipType.ctIntersection, o, Clipper.PolyFillType.pftNonZero, Clipper.PolyFillType.pftNonZero);
+    const inter = o.reduce((t, r) => t + Math.abs(Clipper.Clipper.Area(r)), 0);
+    const fa = inter / (A.a || 1), fb = inter / (B.a || 1);
+    // (the one more inside the other, and that other; of two on one footprint, the lower)
+    const [X, Y, fx] = fa >= 0.9 && fb >= 0.9 ? (A.b.h <= B.b.h ? [A, B, fa] : [B, A, fb]) : fa >= fb ? [A, B, fa] : [B, A, fb];
+    if (fx >= 0.9 && X.b.h <= Y.b.h + 0.3 && X.b.mh >= Y.b.mh - 0.3 && !X.b.station && !X.b.canopy) { gone.add(X); log.hidden++; console.log(`coplanar walls: ${X.b.id} ${X.b.h} m inside ${Y.b.id} ${Y.b.h} m (${Math.round(lap / 10)} m of wall): hidden, goes`); continue; }
+    if (X.inset) { log.both++; continue; }
+    X.inset = true; X.b.drawnIn = true; log.drawnIn++;
+    console.log(`coplanar walls: ${X.b.id} ${X.b.h} m along ${Y.b.id} ${Y.b.h} m (${Math.round(lap / 10)} m of wall, ${Math.round(fx * 100)} % of it inside): drawn 8 cm in`);
+  }
+  for (let k = buildings.length - 1; k >= 0; k--) if (gone.has(items[k])) { const last = buildings.pop(); if (k < buildings.length) buildings[k] = last; }
+  console.log('buildings with walls in one plane:', log);
+}
+
 // ---------- serialise ----------
 const flatRing = (r) => r.flat();
 const bOut = { c: [], o: [], h: [], m: [], w: [], r: [], k: [], n: [] };
@@ -3729,8 +3873,9 @@ for (const b of buildings) {
   bOut.w.push(b.wall);
   bOut.r.push(b.roof);
   const kind = b.edicola ? 6 : b.canopy ? 5 : /church|cathedral|basilica|chapel/.test(b.kind) ? 1 : /castle|palace|historic|fort/.test(b.kind) ? 4 : /train_station|transportation/.test(b.kind) ? 2 : b.h > 60 ? 3 : 0;
-  // bit 32: a part standing inside an outline that is still drawn
-  bOut.k.push(kind + (b.est ? 8 : 0) + (b.isPart ? 16 : 0) + (b.isPart && b.host && b.host.keptWithParts ? 32 : 0) + (b.flatRoof ? 64 : 0) + (b.modern ? 128 : 0));
+  // bit 32: walls drawn 8 cm in: a part standing inside an outline that is still drawn, or a building whose walls would
+  // lie in one plane with another's (above)
+  bOut.k.push(kind + (b.est ? 8 : 0) + (b.isPart ? 16 : 0) + ((b.isPart && b.host && b.host.keptWithParts) || b.drawnIn ? 32 : 0) + (b.flatRoof ? 64 : 0) + (b.modern ? 128 : 0));
 }
 // (the measured ridge over the ground, dm, and the roof's kind as seen: 0 flat, 1 mono, 2 gable, 3 hip, 4 pitched and
 // many-winged, 5 dome; 0 and 255 where a building was not measured or keeps its own rules)
@@ -3793,7 +3938,7 @@ const out = {
   origin: [LAT0, LON0],
   bounds: [minX, minY, maxX, maxY],
   names,
-  graph: { ...(RULES ? { nodes: gNodes, roads: rOut, bans } : { nodes: gNodes, roads: rOut }), lift: [...lift].flatMap(([id, h]) => [id, Math.round(h * 10)]), ...(liftField ? { liftField } : {}), ...(deckSpanPolys ? { deckSpan: packPolys(deckSpanPolys) } : {}) },
+  graph: { ...(RULES ? { nodes: gNodes, roads: rOut, bans } : { nodes: gNodes, roads: rOut }), lift: [...lift].flatMap(([id, h]) => [id, Math.round(h * 10)]), ...(liftField ? { liftField } : {}), ...(deckSpanPolys ? { deckSpan: packPolys(deckSpanPolys) } : {}), ...(roadNarrowed ? { narrowed: roadNarrowed } : {}) },
   buildings: { coords: bOut.c, rings: bRings, height: bOut.h, minHeight: bOut.m, wall: bOut.w, roof: bOut.r, kind: bOut.k, stations: stationsOut },
   areas: { kind: aOut.k, coords: aOut.c, rings: aOut.rings },
   furniture,

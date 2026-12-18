@@ -2294,3 +2294,20 @@ to 2.8 s of work spread after ready).
 6. The cost was taken under a map build: one more pass on a quiet PC would settle the +-0.3 ms spread. The laptops'
    frames are visual only.
 7. The placing takes 2.6 s on the desktop (3.2 s on a laptop) between frames; it could move into the build worker.
+
+### After the cost run (same sitting; not measured again on the desktop)
+
+- A full model's shadow goes with it over the same band (`lodDepth`: the shadow pass has the sun for its camera, so
+  the view's eye is handed in); every set's pictures go to the card at boot, since the scene's own batches are built
+  seconds after the page is up; plain crates stand again (their disc clashed with the fruit crate beside them); the
+  check's "road" refusals are split from the houses' raster's.
+- Brera and Via Torino, by `MAP=x,y` of `tools/world/check-street.ts`: Brera's pavements are 1 m (posts and wall
+  bicycles are what fits); the refusals left there are slots of streets the map runs through houses, rightly refused.
+- A laptop's sitting after these changes (`review/look/qc.json`, `qc2.json`): programs that failed `[]`, no page
+  error; `sheet-kit4-close.jpg` and `-close2.jpg` show the stop pole, the docks with their orange and white
+  bicycles and terminal, the potted trees and the rows in the page, but **the cameras were aimed over the models**:
+  a true 3 m frame of the Vespas' paint, the classic's tyres and an engine in the page is still owed (the kerb
+  frames at 5 m in `sheet-street-kit4-kerb.jpg` show clean paint and metal that reads as metal).
+- **Not measured:** the frames in the seconds after ready while the placing runs and its batches are built
+  (`tools/perf/jobs-opening.json`, plain against `?scene=0`), the level change and the shadows' fade in motion, and
+  the desktop's cost with the shadow material.

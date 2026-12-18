@@ -507,6 +507,8 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
   const sceneOut = { dx: 0, dz: 0, k: -1 };
   if (fine) {
     mark('boot: street scene');
+    // (every set's pictures go to the card now: the scene's own batches are built seconds after the page is up)
+    for (const k of [kit4!.motor, kit4!.life, kit4!.milano]) if (k) for (const t of [k.base, k.fx, k.mask]) stage.renderer.initTexture(t);
     for (const [i, b] of fine.lod.entries()) furniture.group.add(b.build(`kit4-${i}`));
     // (what the first kit handed over is drawn from the start; the scene's own copies come in a second batch each)
     sceneLod = [...fine.lod];

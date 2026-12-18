@@ -37,6 +37,7 @@ g.self = {
     const sink: KitSink = { add: (name, mx) => { v.setFromMatrixPosition(mx); e.setFromRotationMatrix(mx, 'YXZ'); copies.push([name, v.x, v.z, e.y]); } };
     const out = { dx: 0, dz: 0, k: -1 };
     const why: Record<string, number> = {};
+    const refusedAt: [number, number][] = [];
     const near: Record<string, Record<string, number>> = {};
     const t1 = performance.now();
     const stats = streetScene(streets, placeOn, sink, data, {
@@ -44,6 +45,7 @@ g.self = {
       walls: b.walls, surfAt: (x, z) => groundMap.surfAt(x, z), busStops: b.furniture.busStops, crossings: b.roadMarks?.crossings,
       note: (reason, x, z) => {
         why[reason] = (why[reason] ?? 0) + 1;
+        if (!reason.startsWith('slot') && !reason.startsWith('street')) refusedAt.push([x, z]);
         for (const [n, [px, pz]] of Object.entries(PLACES)) if (Math.hypot(x - px, z - pz) < 60) { const o = (near[n] ??= {}); o[reason] = (o[reason] ?? 0) + 1; }
       },
     });
@@ -76,7 +78,7 @@ g.self = {
         let row = '';
         for (let x = mx - 44; x <= mx + 44; x++) {
           const c = copies.find((q) => Math.abs(q[1] - x) < 0.5 && Math.abs(q[2] - z) < 0.5);
-          row += c ? c[0][0] : houses.at(x, z) >= 0 ? '#' : placeOn.isRoad(x, z) ? '=' : String(groundMap.surfAt(x, z) % 10);
+          row += c ? c[0][0] : refusedAt.some((q) => Math.abs(q[0] - x) < 0.5 && Math.abs(q[1] - z) < 0.5) ? '!' : houses.at(x, z) >= 0 ? '#' : placeOn.isRoad(x, z) ? '=' : String(groundMap.surfAt(x, z) % 10);
         }
         console.log(row);
       }

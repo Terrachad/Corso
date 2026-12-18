@@ -118,7 +118,7 @@ export function* streetSceneSteps(st: Streets, raster: Raster, kit: KitSink, dat
    *  not stand. */
   const put = (part: string, x: number, z: number, dx: number, dz: number, r: number, tint?: number, paved = true, scale = 1, half = 0, lean = false) => {
     const l = Math.hypot(dx, dz) || 1, ex = (dx / l) * half, ez = (dz / l) * half;
-    let no = !(lean ? clearOfRoad(x, z, r) : offRoad(raster, x, z, r)) ? 'road' : walls.inside(x, z) ? 'house' : walls.dist(x, z, r + 0.2) < Math.min(r, 0.3) ? 'wall' : (paved ? SOFT.has(o.surfAt(x, z)) : o.surfAt(x, z) === 4) ? 'soft' : '';
+    let no = !clearOfRoad(x, z, r) ? 'road' : !lean && !offRoad(raster, x, z, r) ? 'houses raster' : walls.inside(x, z) ? 'house' : walls.dist(x, z, r + 0.2) < Math.min(r, 0.3) ? 'wall' : (paved ? SOFT.has(o.surfAt(x, z)) : o.surfAt(x, z) === 4) ? 'soft' : '';
     if (!no && half) for (const s of [1, -1]) {
       const px = x + ex * s, pz = z + ez * s;
       if (!clearOfRoad(px, pz, 0.14)) no = 'road at its end'; else if (walls.inside(px, pz) || walls.dist(px, pz, 0.3) < 0.1) no = 'wall at its end';
@@ -251,7 +251,7 @@ export function* streetSceneSteps(st: Streets, raster: Raster, kit: KitSink, dat
     if (!f0 || !f0.wall || f0.depth < (trade === 1 || trade === 2 ? 1.3 : 2.2)) continue;
     const f = f0;
     const at = (along: number, wd: number): [number, number] => [f.kx + f.ux * along + f.nx * (f.depth - wd), f.kz + f.uz * along + f.nz * (f.depth - wd)];
-    if (trade === 1) { const [x, z] = at(1.3, 0.5); if (put('crate_fruit', x, z, f.ux, f.uz, 0.4, pick(PRODUCE, h))) stats.crates++; if (put('crate', x + f.ux * 0.62, z + f.uz * 0.62, f.ux, f.uz, 0.4)) stats.crates++; const [x2, z2] = at(-1.6, 0.5); if (h < 0.5 && put('crate_fruit', x2, z2, -f.ux, -f.uz, 0.4, pick(PRODUCE, rnd(i, 12)))) stats.crates++; }
+    if (trade === 1) { const [x, z] = at(1.3, 0.5); if (put('crate_fruit', x, z, f.ux, f.uz, 0.3, pick(PRODUCE, h))) stats.crates++; if (put('crate', x + f.ux * 0.62, z + f.uz * 0.62, f.ux, f.uz, 0.2)) stats.crates++; const [x2, z2] = at(-1.6, 0.5); if (h < 0.5 && put('crate_fruit', x2, z2, -f.ux, -f.uz, 0.4, pick(PRODUCE, rnd(i, 12)))) stats.crates++; }
     else if (trade === 2) { for (let k = 0; k < 4; k++) { const [x, z] = at((k - 1.5) * 0.85 + (k > 1 ? 1.2 : -1.2), 0.5); if (put('vase', x, z, f.ux, f.uz, 0.34, undefined, true, 0.7 + 0.3 * rnd(i, 13 + k))) stats.vases++; } }
     else if (trade === 6) { for (let k = 0; k < 3; k++) { const [x, z] = at(1.2 + k * 0.5, 0.55 + k * 0.12); if (put(of(BICYCLE, rnd(i, 34 + k)), x, z, f.ux, f.uz, 0.3, pick(BIKES, rnd(i, 14 + k)), true, 1, 0.8)) stats.bicycles++; } }
     else if (trade === 7) { if (f.depth >= 3) scooterRow(f, 0, 4, 11000 + i, f.depth - 1.2); }

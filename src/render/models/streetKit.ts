@@ -178,6 +178,30 @@ function kitDepth() {
   return m;
 }
 
+const LOD_DITHER = `
+  {
+    vec2 q = mod(floor(gl_FragCoord.xy), 4.0);
+    float i = q.x + q.y * 4.0, d = (mod(i * 7.0 + floor(i / 4.0) * 5.0, 16.0) + 0.5) / 16.0;
+    if (vKitLod >= 0.0 ? d > vKitLod : d <= -vKitLod) discard;
+  }`;
+/** The shadow pass's material for a level of a LodBatch: its shadow goes with it over the same band (`eye` is the
+ *  view's camera: in the shadow pass the camera is the sun's). */
+function lodDepth(lod: { value: THREE.Vector4 }, eye: { value: THREE.Vector3 }) {
+  const m = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, side: THREE.DoubleSide });
+  m.defines = { KIT_LOD: '' };
+  m.onBeforeCompile = (s) => {
+    s.uniforms.kitLod = lod; s.uniforms.kitEye = eye;
+    s.vertexShader = s.vertexShader
+      .replace('#include <common>', '#include <common>\nuniform vec4 kitLod;\nuniform vec3 kitEye;\nvarying float vKitLod;')
+      .replace('#include <project_vertex>', '#include <project_vertex>' + LOD_VERTEX.split('cameraPosition').join('kitEye'));
+    s.fragmentShader = s.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying float vKitLod;')
+      .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>' + LOD_DITHER);
+  };
+  m.customProgramCacheKey = () => 'street-kit-lod-depth-v1';
+  return m;
+}
+
 /** a paint for one copy of a tinted part: an sRGB colour as the instance colour's green carries it */
 export function kitTint(hex: number) {
   const q = (v: number) => { const c = v / 255, l = c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); return Math.round(Math.sqrt(l) * 31); };
@@ -280,6 +304,7 @@ export class LodBatch implements KitSink {
   private lastScale = 0;
   private dir = new THREE.Vector3();
   private bands = [0, 1, 2].map(() => ({ value: new THREE.Vector4() }));
+  private eye = { value: new THREE.Vector3() };
   readonly group = new THREE.Group();
   readonly counts: Record<string, number> = {};
   drawn = { near: 0, far: 0, far2: 0, ms: 0 };
@@ -299,6 +324,7 @@ export class LodBatch implements KitSink {
   build(name: string) {
     // (thin sheet in these models has one face: a leg shield, a mudguard, a parasol's cloth)
     const materials = this.bands.map((lod) => { const m = kitMaterial(this.kit, this.uNight, { tint: true, lod }); m.side = THREE.DoubleSide; m.shadowSide = THREE.DoubleSide; return m; });
+    const depth = lodDepth(this.bands[0], this.eye);
     const cells = new Map<number, number[]>();
     for (const [part, l] of this.lists) {
       const n = l.tints.length, k = this.parts.length;
@@ -314,6 +340,7 @@ export class LodBatch implements KitSink {
         m.setMatrixAt(0, new THREE.Matrix4().fromArray(l.mats, 0)); m.instanceColor.setXYZ(0, 0, l.tints[0], 0);
         // (the street's far end casts no shadow worth its pass; the outline receives none)
         m.count = 1; m.frustumCulled = false; m.castShadow = lv === 0; m.receiveShadow = lv < 2;
+        if (lv === 0) m.customDepthMaterial = depth;
         this.group.add(m);
         return m;
       });
@@ -336,6 +363,7 @@ export class LodBatch implements KitSink {
 
   update(camera: THREE.Camera, scale = 1, force = false) {
     const at = camera.position;
+    this.eye.value.copy(at);
     camera.getWorldDirection(this.dir);
     if (!force && scale === this.lastScale && at.distanceToSquared(this.last) < 2.5 * 2.5 && this.dir.dot(this.lastDir) > 0.985) return;
     const began = performance.now();

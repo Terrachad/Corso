@@ -17,6 +17,9 @@ base on every screen, phones and desktop. The app now runs that interface, with 
 - **the open card on an upright phone shorter than about 840 visible pixels** ran over the mode switch; it now keeps
   under it (`src/ui/next.css`, its height only). On a real phone the browser's bars take height, so this shortens
   the card on most phones, not only small ones.
+- **passing place names keep off the top bar** (`src/main.ts`): a name hangs above its point and only the point was
+  kept off the panels, so on a turned phone a name could sit over Model card; a name now shows only where none of it
+  touches the brand, the modes or the links.
 - **the loader's kerb line never stands its dot on an empty path** (`src/ui/kerb.ts`), which would stop the page
   for a visitor who asks for reduced motion.
 

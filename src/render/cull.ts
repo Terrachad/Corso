@@ -234,6 +234,8 @@ export class View {
       // back by what the camera may travel
       const w = this.wide;
       w.fov = Math.min(170, camera.fov + 14); w.aspect = camera.aspect; w.near = 0.1; w.far = far;
+      // (and moved as the camera's picture is: an upright window's Drive picture is moved up, src/render/cameraRig.ts)
+      w.view = camera.view?.enabled ? { ...camera.view } : null;
       w.updateProjectionMatrix();
       w.position.copy(camera.position).addScaledVector(this.dir, -MOVE * 2); w.quaternion.copy(camera.quaternion);
       w.updateMatrixWorld(true);

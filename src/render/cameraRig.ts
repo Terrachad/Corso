@@ -3,6 +3,9 @@ import type { CameraClear } from './cameraClear';
 
 /** the least the Drive camera's lens takes in across, in a window taller than wide (degrees) */
 const PORTRAIT_H = 40;
+/** how far up an upright window's picture is moved, as a share of its height: the car above the touch pad's keys
+ *  and the speed under them, in the clear band below the menu, the road ahead above it */
+const UPRIGHT_LIFT = 0.17;
 /** a focus the camera can follow: numbers, within a hundred kilometres of the map's middle */
 const sound = (x: number, z: number, h: number) => Number.isFinite(x + z + h) && Math.abs(x) < 1e5 && Math.abs(z) < 1e5;
 
@@ -167,6 +170,8 @@ export class CameraRig {
     if (!sound(fx, fz, heading)) return;
     if (!Number.isFinite(speed)) speed = 0;
     this.userIdle += dt;
+    // (the Drive camera's upright framing is its own: out of Drive the picture is where it always was)
+    if (this.camera.view?.enabled) this.camera.clearViewOffset();
     const chase = this.chase && this.following && this.goalDist < 60;
     this.lens ||= this.camera.fov;
     this.chaseSpeed += ((chase ? Math.abs(speed) : 0) - this.chaseSpeed) * (1 - Math.exp(-dt * 2.5));
@@ -348,6 +353,11 @@ export class CameraRig {
     const keep = Math.tan((lens0 * Math.PI) / 360) / Math.tan((fov * Math.PI) / 360);
     const s = this.chaseSpeed, dist = this.distance * this.driveScale * (1 + Math.min(0.35, s * 0.006)) * keep * (1 + 0.3 * upright);
     if (Math.abs(this.camera.fov - fov) > 0.02) { this.camera.fov = fov; this.camera.updateProjectionMatrix(); }
+    // (upright, the picture moves up: the car stands in the clear band over the touch pad's keys, not under them)
+    const liftUp = UPRIGHT_LIFT * upright, view = this.camera.view;
+    if (liftUp > 0.002 ? !view?.enabled || Math.abs(view.offsetY - liftUp) > 0.002 : view?.enabled) {
+      if (liftUp > 0.002) this.camera.setViewOffset(1, 1, 0, liftUp, 1, 1); else this.camera.clearViewOffset();
+    }
     // a shake: each jolt kicks a damped spring in a new direction; a hit kicks it the way it was thrown, a kerb kicks
     // it up
     if (bump > 0.3) {

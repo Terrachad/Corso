@@ -45,7 +45,7 @@ function run(c: Case) {
   hand.settle(a);
   const I = hand.input;
   I.gas = c.gas ?? 0; I.brake = c.brake ?? 0; I.steer = c.steer ?? 0; I.held = !!c.steer; I.keys = true;
-  const o = { maxGain: 0, maxDepth: 0, hits: 0, firstHit: 0, maxUp: 1, minUp: 1, speedAfter: 0, speed0: c.kmh / 3.6, nan: false, x: 0, y: 0, restHits: 0, rolledBack: false, minR8: 1, knocks: 0, lost: [] as string[], drawnOk: true };
+  const o = { maxGain: 0, maxDepth: 0, hits: 0, firstHit: 0, maxUp: 1, minUp: 1, speedAfter: 0, speed0: c.kmh / 3.6, nan: false, x: 0, y: 0, restHits: 0, rolledBack: false, minR8: 1, knocks: 0, lost: [] as string[], drawnOk: true, shoved: [] as number[] };
   let t = 0;
   for (; t < c.secs; t += DRIVE_STEP) {
     if (c.poison && t > 0.2 && t < 0.2 + DRIVE_STEP) c.poison(k);
@@ -63,6 +63,7 @@ function run(c: Case) {
     if (!Number.isFinite(k.px + k.vx + k.wz)) { o.nan = true; break; }
   }
   o.speedAfter = Math.hypot(k.vx, k.vy); o.x = k.px; o.y = k.py; o.rolledBack = k.R[8] > 0.9;
+  o.shoved = others.list.map((b, i) => Math.hypot(b.x - c.parked![i].x, b.y - c.parked![i].y));
   o.drawnOk = [a.car.x, a.car.y, a.car.h, a.car.v].every(Number.isFinite) && hand.pose(new Float64Array(7)).every(Number.isFinite);
   return o;
 }
@@ -108,10 +109,16 @@ for (const kmh of [10, 30, 50, 80, 120]) {
   const o = run({ name: '', x: 0, y: 0, h: 0, kmh: 50, secs: 1.5, posts: [[8, 0.3, 0.24, 0, 1.1, 15], [16, -0.2, 0.09, 0, 0.9, 40]] });
   check('bin and bollard at 50 km/h', !o.nan && o.knocks === 2 && o.x > 18 && o.speedAfter > 0.85 * o.speed0 && o.minR8 > 0.8 && o.hits === 0, `knocked ${o.knocks}, kept ${(o.speedAfter * 3.6).toFixed(0)} of 50 km/h, hits ${o.hits}`);
 }
-// a parked car ahead at 50 km/h
+// a parked car ahead at 50 km/h (1250 kg, its handbrake on): shoved on a few metres, sliding on its tyres, the driven
+// car slowed to about the speed the two share and never through it
 {
-  const o = run({ name: '', x: 0, y: 0, h: 0, kmh: 50, secs: 1.5, parked: [{ x: 10, y: 0.4, h: 0 }] });
-  check('parked car at 50 km/h', !o.nan && o.x < 10 && o.speedAfter < 4 && o.minR8 > 0.8, `stopped at x ${o.x.toFixed(2)}, speed after ${(o.speedAfter * 3.6).toFixed(1)} km/h, first hit ${o.firstHit.toFixed(1)} m/s`);
+  const o = run({ name: '', x: 0, y: 0, h: 0, kmh: 50, secs: 2.5, parked: [{ x: 10, y: 0.4, h: 0 }] });
+  check('parked car at 50 km/h', !o.nan && o.shoved[0] > 1 && o.shoved[0] < 6 && o.x < 10 + o.shoved[0] && o.maxGain < 50 && o.minR8 > 0.8, `shoved ${o.shoved[0].toFixed(2)} m, the car on to x ${o.x.toFixed(2)} at ${(o.speedAfter * 3.6).toFixed(1)} km/h, first hit ${o.firstHit.toFixed(1)} m/s, energy added ${o.maxGain.toFixed(0)} J`);
+}
+// a parked car's side at 30 km/h, square on: pushed sideways a little, turned a little
+{
+  const o = run({ name: '', x: 0, y: 0, h: 0, kmh: 30, secs: 2.5, parked: [{ x: 8, y: 0, h: Math.PI / 2 }] });
+  check('parked car side-on at 30 km/h', !o.nan && o.shoved[0] > 0.3 && o.shoved[0] < 4 && o.maxGain < 50 && o.minR8 > 0.8, `shoved ${o.shoved[0].toFixed(2)} m, the car on to x ${o.x.toFixed(2)}, energy added ${o.maxGain.toFixed(0)} J`);
 }
 // leaning on a wall with the gas on: quiet once it has met it
 {

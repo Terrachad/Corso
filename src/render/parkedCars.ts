@@ -165,6 +165,15 @@ export class ParkedCars {
     this.fresh = true;
   }
 
+  /** A kerbside car the car you drive shoved (src/sim/handling.ts): drawn where its spot now says, picked again */
+  moved(spot: ParkedSpot) {
+    const i = this.spots.indexOf(spot);
+    if (i < 0) return;
+    const m = new THREE.Matrix4(), q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -spot.h);
+    m.compose(new THREE.Vector3(spot.x, spot.y ?? 0, spot.z), q, new THREE.Vector3(1, 1, 1)).toArray(this.mats, i * 16);
+    this.fresh = true;
+  }
+
   get count() { return this.spots.length; }
   /** parked spots nearest to (x, z), for debugging and pinned shots */
   nearest(x: number, z: number, n = 5) { return [...this.spots].sort((a, b) => (a.x - x) ** 2 + (a.z - z) ** 2 - ((b.x - x) ** 2 + (b.z - z) ** 2)).slice(0, n); }

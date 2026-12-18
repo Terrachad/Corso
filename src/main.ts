@@ -32,6 +32,7 @@ import { World, STEP, type Mode, type Destination, type WorldEvent } from './sim
 import { CAR } from './sim/vehicle';
 import { DRIVE_STEP, Sway, stickCurve } from './sim/handling';
 import { Veil } from './ui/veil';
+import { PARKED_IDS } from './sim/parking';
 import { DRIVE_SETUPS, PRESETS } from './sim/carPhysics';
 import { Brain, useInputs } from './sim/brain';
 import { RAY_ANGLES, RAY_LEN, Fate, SENSORS } from './sim/agent';
@@ -379,6 +380,16 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
   await breathe();
   mark('boot: street furniture');
   if (world.parked) parked.setSpots(world.parked.spots);
+  // (the car you drive shoves parked cars, which then stand where they stop, and gives the traffic's cars a push
+  // along their way: src/sim/handling.ts)
+  world.manual.onShove = (id, x, y, h) => {
+    const sp = world.parked?.spots[id - PARKED_IDS];
+    if (sp) { sp.x = x; sp.z = y; sp.h = h; parked.moved(sp); }
+  };
+  world.manual.onPush = (id, dv) => {
+    const c = world.traffic.cars.find((t) => t.id === id);
+    if (c) c.car.v = Math.max(0, c.car.v + dv);
+  };
   // (bays are painted on the street's ground: a car parked on a deck has none drawn under it)
   if (roadLayer && world.parked) roadLayer.setBays(world.parked.spots.filter((s) => !s.lvl), (x, z, dx, dz, max) => world.surface.ray(x, z, dx, dz, max, ON_STREET));
   // (?v=next: from above, one draw a flat layer in place of one a tile, src/render/perf/flatBatches.ts; ?batches=0 as before)

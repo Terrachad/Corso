@@ -1,0 +1,54 @@
+# Corso: host configuration for Apache or LiteSpeed (corso.vo.digital).
+#
+# Copied into the document root beside index.html. Every block is wrapped in <IfModule>, so a host without a module
+# serves the site correctly, just without that improvement, instead of failing with a 500.
+
+# ------------------------------------------------------------------ types
+<IfModule mod_mime.c>
+  AddType application/javascript    .js .mjs
+  AddType application/wasm          .wasm
+  AddType application/json          .json
+  AddType model/gltf-binary         .glb
+  AddType image/ktx2                .ktx2
+  AddType image/webp                .webp
+  AddType application/octet-stream  .bin
+  AddType font/woff2                .woff2
+</IfModule>
+
+DirectoryIndex index.html
+
+# ------------------------------------------------------------------ https
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  RewriteCond %{HTTPS} !=on
+  RewriteCond %{HTTP:X-Forwarded-Proto} !=https
+  RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
+</IfModule>
+
+# ------------------------------------------------------------------ compression
+# Text and the map's data (the city file is some 10 MB of JSON, the roofs a buffer of numbers); models, textures and
+# images are compressed already.
+<IfModule mod_brotli.c>
+  AddOutputFilterByType BROTLI_COMPRESS text/html text/css application/javascript application/json application/wasm application/octet-stream image/svg+xml
+</IfModule>
+<IfModule mod_deflate.c>
+  AddOutputFilterByType DEFLATE text/html text/css application/javascript application/json application/wasm application/octet-stream image/svg+xml
+</IfModule>
+
+# ------------------------------------------------------------------ caching
+<IfModule mod_headers.c>
+  # stable names (the page, the map, models and textures): revalidate, so a new deploy is seen at once
+  <FilesMatch "\.(html|json|bin|glb|ktx2|webp|jpg|png|wasm|js|css)$">
+    Header set Cache-Control "no-cache"
+  </FilesMatch>
+  # built files carry a content hash in their names: a year, never revalidated (later, so it wins for those)
+  <FilesMatch "-[A-Za-z0-9_-]{8}\.(js|css|woff2)$">
+    Header set Cache-Control "public, max-age=31536000, immutable"
+  </FilesMatch>
+
+  # ---------------------------------------------------------------- security
+  Header always set X-Content-Type-Options "nosniff"
+  Header always set Referrer-Policy "strict-origin-when-cross-origin"
+  Header always set Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
+  Header always set Strict-Transport-Security "max-age=31536000"
+</IfModule>

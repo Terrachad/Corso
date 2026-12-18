@@ -357,9 +357,10 @@ for (const q of arrows) {
 }
 // paving: a block of a street (its ways joined end to end where no other way meets them, up to the junctions) is a
 // patchwork when, 10 m clear of its junctions and off its tracks, both setts or stone and asphalt cover 8 m of it or more
+// along its middle, or when for 8 m or more a seam runs along it (2 m or more of each across it)
 {
   const gm = ground ? new GroundMap(ground) : null;
-  const per = new Map<number, [number, number]>();
+  const per = new Map<number, [number, number, number]>();
   for (let i = 0, r = 0; gm && ground && i < R.length; r++) {
     const cls = R[i], flags = R[i + 2], n = R[i + 4], ids = R.slice(i + 5, i + 5 + n);
     i += 5 + n;
@@ -368,23 +369,27 @@ for (const q of arrows) {
     const len: number[] = [0];
     for (let k = 0; k + 1 < n; k++) { d0 += Math.hypot(N[ids[k + 1] * 2] - N[ids[k] * 2], N[ids[k + 1] * 2 + 1] - N[ids[k] * 2 + 1]) / 10; len.push(d0); }
     const jn = ids.map((id, k) => ((degree.get(id)?.size ?? 0) >= 3 ? len[k] : -1e9));
-    const m = per.get(chain[r]) ?? [0, 0];
+    const m: [number, number, number] = per.get(chain[r]) ?? [0, 0, 0];
+    const surfAt = (x: number, z: number) => { const t = gm.top(x, z); return t < 0 ? -1 : ground.surf[ground.index[t]]; };
     for (let k = 0; k + 1 < n; k++) {
       const ax = N[ids[k] * 2] / 10, az = N[ids[k] * 2 + 1] / 10, bx = N[ids[k + 1] * 2] / 10, bz = N[ids[k + 1] * 2 + 1] / 10, l = len[k + 1] - len[k];
+      const ux = (bx - ax) / l, uz = (bz - az) / l, hw = R[i - 5 - n + 1] / 20;
       for (let s0 = 1; s0 < l; s0 += 2) {
-        const x = ax + ((bx - ax) * s0) / l, z = az + ((bz - az) * s0) / l;
+        const x = ax + ux * s0, z = az + uz * s0;
         if (jn.some((d) => Math.abs(d - (len[k] + s0)) < 10) || trackNear(x, z, 2.2)) continue;
-        const t = gm.top(x, z);
-        if (t < 0) continue;
-        const sf = ground.surf[ground.index[t]];
+        const sf = surfAt(x, z);
         if (sf === 1) m[0] += 2; else if (sf >= 6 && sf <= 8) m[1] += 2;
+        // (across, kerb to kerb at the street's own width: a seam running along it, setts on one side, asphalt on the other)
+        let tar = 0, stn = 0;
+        for (let o = -hw + 0.25; o < hw; o += 0.5) { if (trackNear(x - uz * o, z + ux * o, 2.2)) continue; const q = surfAt(x - uz * o, z + ux * o); if (q === 1) tar += 0.5; else if (q >= 6 && q <= 8) stn += 0.5; }
+        if (tar >= 2 && stn >= 2) m[2] += 2;
       }
     }
     per.set(chain[r], m);
   }
-  let blocks = 0, mixed = 0;
-  for (const [tar, stn] of per.values()) { if (tar + stn < 16) continue; blocks++; if (tar >= 8 && stn >= 8) mixed++; }
-  inc('paving.blocks', blocks); inc('paving.mixedBlocks', mixed);
+  let blocks = 0, mixed = 0, seams = 0;
+  for (const [tar, stn, seam] of per.values()) { if (tar + stn < 16) continue; blocks++; if (tar >= 8 && stn >= 8) mixed++; if (seam >= 8) seams++; }
+  inc('paving.blocks', blocks); inc('paving.mixedBlocks', mixed); inc('paving.seamBlocks', seams);
 }
 console.log(Object.entries(stat).sort(([a], [b]) => a.localeCompare(b)).map(([k, v]) => `${k} ${v}`).join('\n'));
 console.log('builder stats', JSON.stringify(marks.stats));

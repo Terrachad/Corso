@@ -352,6 +352,24 @@ export class DetailStream {
     this.group.matrixAutoUpdate = false;
   }
 
+  /**
+   * A stand-in drawn as a relief cell will be (the same material, the same attributes and sizes, casting and taking
+   * shadow), for the program warmer to ask for its programs before the first cell comes: they were otherwise made at
+   * the first frame, which waited on them
+   */
+  standIn(): THREE.Mesh {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3));
+    g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(9), 3));
+    g.setAttribute('color', new THREE.BufferAttribute(new Uint8Array(9), 3, true));
+    g.setAttribute('matl', new THREE.BufferAttribute(new Uint8Array(12), 4, true));
+    g.setAttribute('duv', new THREE.BufferAttribute(new Float32Array(6), 2));
+    g.setIndex(new THREE.BufferAttribute(new Uint32Array([0, 1, 2]), 1));
+    const mesh = new THREE.Mesh(g, this.material);
+    mesh.castShadow = true; mesh.receiveShadow = true; mesh.matrixAutoUpdate = false; mesh.frustumCulled = false;
+    return mesh;
+  }
+
   /** nothing asked for is still being built (what has come in is taken now: the stills and proofs ask this) */
   get settled() { this.drain(); return this.pending === 0; }
 

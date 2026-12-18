@@ -664,6 +664,9 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
   }
   const [bx0, by0, bx1, by1] = build.meta.bounds.map((v) => v / 10);
   stage.setMapBounds([bx0, by0, bx1, by1], landmarks.map((l) => [l.x, l.y] as const));
+  // (the facade relief near the camera: its programs were made at the first frame, which waited on them; asked for
+  // now on a stand-in, they build beside the rest. ?farwarm=0 as before)
+  if (warmer && city.detail && params.get('farwarm') !== '0') warmer.early([city.detail.standIn()], stage.scene, stage.camera).then((n) => mark('programs asked for: facade relief, early', `${n} new, ${programCount()}`));
   // (the camera may be moved on into the fog bank past the map's edge, ./render/edgeFog.ts, a few hundred metres)
   rig.bounds = { minX: bx0 - EDGE_ROAM, maxX: bx1 + EDGE_ROAM, minZ: by0 - EDGE_ROAM, maxZ: by1 + EDGE_ROAM };
 

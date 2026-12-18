@@ -163,7 +163,7 @@ export class CameraRig {
     const t = THREE.MathUtils.smoothstep(dist, 1100, MAX_DIST);
     // (looking down, half of what a wide screen shows to either side must still be the map)
     const steep = (1 - THREE.MathUtils.smoothstep(polar, 0.45, 0.95)) * (0.55 * dist - 150);
-    return { minPolar: 0.18 + 0.44 * t, margin: dist < 250 ? 0.8 * dist : Math.max(steep, THREE.MathUtils.clamp(200 + (dist - 1100) * 0.83, 200, 950)) };
+    return { minPolar: 0.18 + 0.44 * t, margin: dist < 250 ? 0.8 * dist : Math.min(950, Math.max(steep, THREE.MathUtils.clamp(200 + (dist - 1100) * 0.83, 200, 950))) };
   }
 
   /** focus: the car being followed (x, z, heading, and its speed for the chase camera, m/s). */

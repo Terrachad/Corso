@@ -128,7 +128,7 @@ export class FarCity {
               // round, in the mist of ../edgeFog.ts: a car driven out of the map drives over ground, not over roofs)
               float low = (1.0 - smoothstep(25.0, 130.0, cameraPosition.y)) * (1.0 - smoothstep(160.0, 420.0, distance(vFarW.xz, cameraPosition.xz)));
               // (the paint's light and dark are kept: the street the car left runs on ahead as a darker band)
-              if (uFarNight > 0.0 && uFarMap > 0.5) farEmit += vec3(1.0, 0.68, 0.38) * 1.2 * farLamps(vFarW.xz) * (1.0 - low);
+              if (uFarNight > 0.0 && uFarMap > 0.5) farEmit += vec3(1.0, 0.72, 0.42) * 3.2 * farLamps(vFarW.xz) * (1.0 - low);
               if (low > 0.0) { alb = mix(alb, vec3(0.125, 0.108, 0.086) * clamp(0.72 + 2.0 * dot(alb, vec3(0.3, 0.5, 0.2)), 0.86, 1.1) * (0.9 + 0.2 * farNoise(vFarW.xz / 9.0)), low); farLamp *= 1.0 - low; }
             }
             // (crowns: broken into leaf and gap)
@@ -233,21 +233,25 @@ vec4 farMap(vec2 p, out float lamp) {
   return vec4(c, inWide);
 }
 /**
- * The painted streets' lamps at night, as points: one place in every 20 m square, lit where it falls on a roadway
+ * The painted streets' lamps at night, as points: one to a 24 m square where a roadway runs through it
  * (the near sheet's every street, the wide sheet's main roads), so the lamps of the map run on past its sides as
  * the streets do. A point is never smaller than a pixel; past 30 m a pixel they are their mean, which farGround gives.
  */
 float farLamps(vec2 p) {
   float fine = length(fwidth(p));
   if (fine > 30.0 || max(abs(p.x), abs(p.y)) > ${(WIDE_HALF - 2200).toFixed(1)}) return 0.0;
-  vec2 cell = floor(p / 20.0);
+  vec2 cell = floor(p / 24.0);
   int h = int(cell.x) * 7349 + int(cell.y) * 3571;
-  vec2 at = (cell + 0.2 + 0.6 * vec2(farRand(h + 1), farRand(h + 2))) * 20.0;
-  vec3 c = max(abs(at.x), abs(at.y)) < ${(NEAR_HALF - 400).toFixed(1)} ? textureLod(uFarNear, at / ${(2 * NEAR_HALF).toFixed(1)} + 0.5, 0.0).rgb : textureLod(uFarWide, at / ${(2 * WIDE_HALF).toFixed(1)} + 0.5, 0.0).rgb;
-  float lum = dot(c, vec3(0.3, 0.5, 0.2)), chroma = max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b));
-  float street = (1.0 - smoothstep(0.06, 0.09, lum)) * (1.0 - smoothstep(0.008, 0.016, chroma));
-  float r = max(2.2, 0.75 * fine);
-  return street * (1.0 - smoothstep(0.4 * r, r, distance(p, at))) * (0.55 + 0.45 * farRand(h + 3)) * (1.0 - smoothstep(18.0, 30.0, fine));
+  // (three places tried in each square, the first that falls on a roadway is the lamp: half the squares of a town have one)
+  vec2 at = vec2(0.0); float street = 0.0;
+  for (int i = 0; i < 3 && street < 0.5; i++) {
+    at = (cell + 0.12 + 0.76 * vec2(farRand(h + 1 + i * 7), farRand(h + 2 + i * 7))) * 24.0;
+    vec3 c = max(abs(at.x), abs(at.y)) < ${(NEAR_HALF - 400).toFixed(1)} ? textureLod(uFarNear, at / ${(2 * NEAR_HALF).toFixed(1)} + 0.5, 0.0).rgb : textureLod(uFarWide, at / ${(2 * WIDE_HALF).toFixed(1)} + 0.5, 0.0).rgb;
+    float lum = dot(c, vec3(0.3, 0.5, 0.2)), chroma = max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b));
+    street = (1.0 - smoothstep(0.06, 0.09, lum)) * (1.0 - smoothstep(0.008, 0.016, chroma));
+  }
+  float r = max(3.4, 1.1 * fine), d = distance(p, at);
+  return street * (1.0 - smoothstep(0.25 * r, r, d)) * (0.7 + 0.3 * farRand(h + 3)) * (1.0 - smoothstep(18.0, 30.0, fine));
 }
 vec3 farGround(vec2 p) {
   float mapLamp = 0.0;

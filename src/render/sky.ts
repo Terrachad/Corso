@@ -291,7 +291,9 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth,
   // Rays: the sun's light in the air between the eye and what stands before it, where the way to the sun on the
   // screen is open (sky, or far enough to be haze): crowns, roofs and wires against the light break it into rays.
   // Sixteen reads of the depth along the line to the sun, each pixel starting at its own place; the nearest weigh most.
-  if (uRays.x > 0.0 && uSunUv.z > 0.0) {
+  // (from the high views everything in sight is far enough to count as open, and the rays came out as one pale
+  // wedge laid over the roofs: they are the street's, gone between 300 and 900 m up)
+  if (uRays.x > 0.0 && uSunUv.z > 0.0 && uCamPos.y < 900.0) {
     vec2 toSun = uSunUv.xy - uv;
     float sd = length(toSun * vec2(uRays.z, 1.0));
     float fall = exp(-sd * sd * 2.0) * uSunUv.z;
@@ -306,7 +308,7 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth,
         float d = readDepth(clamp(q, 0.0, 1.0)), near = length((uSunUv.xy - q) * vec2(uRays.z, 1.0));
         open += (d >= 0.9999999 ? 1.0 : smoothstep(600.0, 2500.0, viewDistOf(d))) * exp(-near * near * 22.0);
       }
-      outc += uSunAir * (uRays.x * (open / 16.0) * fall * (1.0 - exp(-dist / 70.0)));
+      outc += uSunAir * (uRays.x * (open / 16.0) * fall * (1.0 - exp(-dist / 70.0)) * (1.0 - smoothstep(300.0, 900.0, uCamPos.y)));
     }
   }
   // where the map ends, the warm fog bank (./edgeFog.ts) over all of it

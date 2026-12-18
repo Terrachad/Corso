@@ -14,6 +14,9 @@ base on every screen, phones and desktop. The app now runs that interface, with 
   drawing reads no layout (its size comes from an observer); its cost has been timed on the desktop only.
 - **the open card on a turned phone** (844 x 390, 780 x 360) stood over the drive's help and the places and covered
   most of the street; it now keeps under them, a little shorter and without its note (`src/ui/next.css`, heights only).
+- **the open card on an upright phone shorter than about 840 visible pixels** ran over the mode switch; it now keeps
+  under it (`src/ui/next.css`, its height only). On a real phone the browser's bars take height, so this shortens
+  the card on most phones, not only small ones.
 - **the loader's kerb line never stands its dot on an empty path** (`src/ui/kerb.ts`), which would stop the page
   for a visitor who asks for reduced motion.
 

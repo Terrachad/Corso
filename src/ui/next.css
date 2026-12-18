@@ -436,7 +436,9 @@
   .v-next .c-net { display: none; }
   .v-next.show-brain .c-net { display: block; left: var(--c-edge); right: 64px; width: auto; bottom: 286px; }
   .v-next.ready.show-brain .c-net { animation: c-arrive var(--t-open) var(--curve-open) both; }
-  .v-next.show-brain .c-net .c-net-host { height: 336px; }
+  /* (where less than about 840 pixels of height are seen, as on most phones once the browser's bars are counted, the
+     open card ran up over the mode switch: it keeps under it) */
+  .v-next.show-brain .c-net .c-net-host { height: min(336px, calc(100vh - 501px)); height: min(336px, calc(100dvh - 501px)); }
   .v-next.show-brain .c-net .c-net-note { display: block; }
   .v-next .c-help { top: auto; bottom: 290px; left: var(--c-edge); right: 72px; width: auto; max-width: none; margin: 0; white-space: normal; text-align: left; }
   .v-next .c-keys { display: none; }

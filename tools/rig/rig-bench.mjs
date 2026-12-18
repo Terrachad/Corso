@@ -18,7 +18,7 @@
 // The laptops' addresses and keys are not in this repository: .rig.json in the main checkout (kept out of git) names
 // the rig helper script that knows them and each laptop's network name, expected GPU and memory floor.
 import { spawn, spawnSync } from 'node:child_process';
-import { readFileSync, writeFileSync, mkdirSync, rmSync, existsSync, statSync, readdirSync, renameSync, copyFileSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, rmSync, existsSync, statSync, readdirSync, renameSync, copyFileSync, utimesSync } from 'node:fs';
 import { join, resolve, dirname, relative, basename, isAbsolute, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createHash, randomBytes } from 'node:crypto';
@@ -253,6 +253,23 @@ const release = async () => {
 // (stopped by hand: the laptop is given back; a lock taken in the moment before is given back by the next waiter)
 for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(s, async () => { log(`${s}: giving the laptop back`); await release(); dropBuild(); process.exit(130); });
 const fail = async (code, msg) => { console.error(msg); await release(); dropBuild(); process.exit(code); };
+// (this PC's Corso sittings queue first come, first served for each laptop: a ticket in .rig-queue/<laptop> of the
+// main checkout, touched while waiting; only the oldest ticket tries the lock, and one untouched for 3 minutes
+// belongs to a waiter that is gone)
+const TICKET = `${String(Date.now()).padStart(15, '0')}-${process.pid}`;
+const tickets = Object.fromEntries(names.map((n) => [n, join(MAIN, '.rig-queue', n, TICKET)]));
+for (const f of Object.values(tickets)) { mkdirSync(dirname(f), { recursive: true }); writeFileSync(f, WHO); }
+const touchTickets = () => { const now = new Date(); for (const f of Object.values(tickets)) { try { utimesSync(f, now, now); } catch { try { writeFileSync(f, WHO); } catch {} } } };
+const dropTickets = () => { for (const f of Object.values(tickets)) rmSync(f, { force: true }); };
+process.on('exit', dropTickets);
+const firstInLine = (n) => {
+  const dir = dirname(tickets[n]);
+  const live = readdirSync(dir).filter((t) => {
+    try { if (Date.now() - statSync(join(dir, t)).mtimeMs < 180000) return true; rmSync(join(dir, t), { force: true }); } catch {}
+    return false;
+  }).sort();
+  return live[0] === TICKET;
+};
 const tWait = Date.now();
 let said = 0;
 const noted = new Set();
@@ -260,9 +277,12 @@ const note = (key, msg) => { if (!noted.has(key)) { noted.add(key); log(msg); } 
 for (;;) {
   const why = [];
   let usable = 0;
+  touchTickets();
   for (const n of names) {
     const r = rigs[n];
+    if (!firstInLine(n)) { usable++; why.push(`${n}: earlier Corso sittings first`); continue; }
     const p = await probe(r, ownerLine());
+    touchTickets();
     if (p.down) { note(`down-${n}`, `${n}: NOT ANSWERING (${p.why}): asleep or off the network; tell the owner`); why.push(`${n} not answering`); continue; }
     if (p.stopped) { note(`stop-${n}`, `${n}: Corso sittings are stopped there after a GPU timeout: ${p.stopped} (once it has been looked at: rig-bench.mjs clear-stop ${n})`); why.push(`${n} stopped`); continue; }
     usable++;
@@ -273,7 +293,7 @@ for (;;) {
       why.push(`${n} busy: ${p.owner ?? '(no owner line)'}`);
     } else why.push(`${n} free memory ${p.free} GB < ${r.minFreeGB}`);
   }
-  if (rig) break;
+  if (rig) { dropTickets(); break; }
   if (!usable) { console.error(`REFUSED: ${why.join('; ')}`); dropBuild(); process.exit(10); }
   if (Date.now() - said > 300000) { said = Date.now(); log(`waiting for a laptop: ${why.join('; ')}`); }
   await sleep(30000 + Math.random() * 30000);

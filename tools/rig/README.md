@@ -102,6 +102,9 @@ The GPUs:
 - **The laptop's lock** is the one the other project's rig jobs take (`rig.lock` in its rig folder: a `mkdir`, an
   `owner.txt`, an `rmdir`). A busy lock is waited for, polled every 30 to 60 s, for as long as it takes. A sitting is
   never cancelled, skipped or swapped for a smaller one because a laptop is busy.
+- **Corso's own waiters** on this PC queue first come, first served for each laptop: each holds a ticket in
+  `.rig-queue/<laptop>` of the main checkout (kept out of git), and only the oldest one tries the lock. A ticket
+  untouched for 3 minutes belongs to a waiter that is gone and is dropped. An `any` sitting holds a ticket for both.
 - **A Corso lock left behind** by a sitting that died is given back by the next Corso waiter on this PC, once that
   sitting's process is gone and no runner is alive on the laptop. To do it by hand:
   `node tools/rig/rig-bench.mjs unlock <dell|xps>`. A lock that is not Corso's is never touched.

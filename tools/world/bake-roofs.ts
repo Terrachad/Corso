@@ -1,9 +1,10 @@
 // Works out the ridged roofs of the map once and keeps them beside it (public/data/roofs.bin, src/city/roofBake.ts),
-// so the page's worker need not: run after every map build and before a production build.
+// so the page's worker need not. The map build runs this as its last step (tools/build-map.mjs); by hand after a
+// change to the roofs' rules (ROOF_REV raised).
 //   node node_modules/tsx/dist/cli.mjs tools/world/bake-roofs.ts      (MAP_FILE=<city file> for another build)
 import './pageEnv';
 import { readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import type { CityFile } from '../../src/city/data';
 import { F32 } from '../../src/city/geomUtil';
 import { buildBuildingsNext, ROOF_MEASURES } from '../../src/city/buildingsNext';
@@ -17,7 +18,9 @@ let t0 = performance.now();
 const live = buildBuildingsNext(f, new F32(), 400, { roofs: true, collect });
 const liveMs = performance.now() - t0;
 const buf = packRoofs(key, collect);
-const out = join(dirname(file), 'roofs.bin');
+// (the page reads roofs.bin beside milano.json; a map under another name keeps its roofs under that name, so two maps
+// in one folder never write over each other's)
+const out = join(dirname(file), basename(file) === 'milano.json' ? 'roofs.bin' : `${basename(file, '.json')}.roofs.bin`);
 writeFileSync(out, new Uint8Array(buf));
 // (read back and built from: the same houses must come of it)
 const baked = unpackRoofs(readFileSync(out).buffer as ArrayBuffer, key);

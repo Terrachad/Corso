@@ -151,6 +151,41 @@ export class Footprints {
     return c;
   }
 
+  /** per wall segment, which side its building lies (+1 left of a to b, -1 right; 0 not yet known) */
+  private side: Int8Array | null = null;
+  private seen: Uint32Array | null = null;
+  private stamp = 0;
+  /**
+   * Each wall segment standing in [from, to] within about `r` of (x, z), once: its ends and its unit normal pointing out
+   * of its building. For the car you drive (src/sim/handling.ts), which meets the walls as solids, corners included.
+   */
+  segmentsNear(x: number, z: number, r: number, from: number, to: number, fn: (ax: number, az: number, bx: number, bz: number, nx: number, nz: number) => void) {
+    const CELL = Footprints.CELL, S = this.S, ns = S.length / 4;
+    const side = (this.side ??= new Int8Array(ns)), seen = (this.seen ??= new Uint32Array(ns));
+    const stamp = ++this.stamp;
+    const i0 = Math.floor((x - r) / CELL), i1 = Math.floor((x + r) / CELL), j0 = Math.floor((z - r) / CELL), j1 = Math.floor((z + r) / CELL);
+    for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) {
+      const l = this.segCells.get(key(i, j));
+      if (!l) continue;
+      for (const s of l) {
+        const q = s / 4;
+        if (seen[q] === stamp) continue;
+        seen[q] = stamp;
+        if (!this.segSpans(s, from, to)) continue;
+        const ax = S[s], az = S[s + 1], bx = S[s + 2], bz = S[s + 3], dx = bx - ax, dz = bz - az, L = Math.hypot(dx, dz);
+        if (L < 1e-3) continue;
+        // (which side the house is: a point a few centimetres off the middle, to the left of a to b, inside it or not)
+        if (!side[q]) {
+          // (over a passage's floor is street: a passage's own walls have the house on one side only)
+          const k = this.SB[q], px = (ax + bx) / 2 - (dz / L) * 0.03, pz = (az + bz) / 2 + (dx / L) * 0.03;
+          side[q] = this.contains(k, px, pz) && !this.overPassage(k, px, pz) ? 1 : -1;
+        }
+        const sg = side[q];
+        fn(ax, az, bx, bz, (sg * dz) / L, (-sg * dx) / L);
+      }
+    }
+  }
+
   /** the building whose footprint holds (x, z) and which stands in [from, to] (default: on the ground), or -1 */
   at(x: number, z: number, from = 0, to = GROUND_CLEAR) {
     const l = this.bldCells.get(key(Math.floor(x / Footprints.CELL), Math.floor(z / Footprints.CELL)));

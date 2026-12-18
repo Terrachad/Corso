@@ -5,6 +5,7 @@ import { LOOK, LOOK_TEX } from './look/lookKit';
 import { WALLS_PARS, WALLS_COLOR } from './look/wallsGlsl';
 import { STREAM_FADE } from './cityStream';
 import { ROAD } from './streetMaterial';
+import { WIND, WIND_GLSL } from './wind';
 
 type Uniforms = { uNight: { value: number }; uTime: { value: number }; uFocus: { value: THREE.Vector3 }; uCut: { value: number } };
 
@@ -544,9 +545,23 @@ export function detailMaterial(u: Uniforms, inp: FacadeInputs) {
     s.uniforms.uStreamFade = STREAM_FADE.uniform;
     if (LOOK.walls) s.uniforms.uBuildC = LOOK_TEX.buildingC; else s.uniforms.uPlaster = inp.plaster.diff;
     s.uniforms.uSigns = inp.signs;
+    s.uniforms.uTime = u.uTime; s.uniforms.uWind = WIND;
     s.vertexShader = s.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec4 matl;\nattribute vec2 duv;\nvarying vec4 vMatl;\nvarying vec2 vDuv;\nvarying vec3 vWorld;\nvarying vec3 vNw;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvMatl = matl;\nvDuv = duv;\nvWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvNw = normal;');
+      .replace('#include <common>', '#include <common>\nattribute vec4 matl;\nattribute vec2 duv;\nvarying vec4 vMatl;\nvarying vec2 vDuv;\nvarying vec3 vWorld;\nvarying vec3 vNw;\nuniform float uTime; uniform vec3 uWind;\n' + WIND_GLSL)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        // awning cloth stirs in the city's wind (src/render/wind.ts): the hem swings, the cloth breathes; the wall
+        // edge, the front edge and the seam between them stay put. Both faces of the cloth are drawn, their normals
+        // opposite: each moves along its normal turned to one side, so the two stay one sheet
+        if (abs(floor(matl.x * 255.0 + 0.5) - 3.0) < 0.5) {
+          vec3 wa = (modelMatrix * vec4(transformed, 1.0)).xyz;
+          float gust = uWind.y * windGust(wa.xz);
+          float stir = sin(uTime * 1.9 + wa.x * 0.37 + wa.z * 0.29) * 0.65 + sin(uTime * 3.3 + wa.x * 1.1 - wa.z * 0.8) * 0.35;
+          vec3 side = abs(normal.y) < 0.3 ? normal * sign(dot(normal, vec3(1.0, 0.0, 0.37)) + 1e-4) : normal * sign(normal.y + 1e-4);
+          // (the hem: 0.2 m, v from its lower edge; the cloth: v from the wall to the front edge, 1.35 m)
+          float give = abs(normal.y) < 0.3 ? 0.16 * clamp(1.0 - duv.y / 0.2, 0.0, 1.0) : 0.07 * sin(3.1416 * clamp(duv.y / 1.354, 0.0, 1.0));
+          transformed += side * (give * gust * stir);
+        }
+        vMatl = matl;\nvDuv = duv;\nvWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvNw = normal;`);
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', `#include <common>
         ${SHARED_PARS}

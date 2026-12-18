@@ -28,6 +28,7 @@ import type { DetailMesh } from './city/buildingsNext';
 import { World, STEP, type Mode, type Destination, type WorldEvent } from './sim/world';
 import { CAR } from './sim/vehicle';
 import { DRIVE_STEP, Sway, stickCurve } from './sim/handling';
+import { Veil } from './ui/veil';
 import { DRIVE_SETUPS, PRESETS } from './sim/carPhysics';
 import { Brain, useInputs } from './sim/brain';
 import { RAY_ANGLES, RAY_LEN, Fate, SENSORS } from './sim/agent';
@@ -51,6 +52,7 @@ import { auditPlacements } from './render/world/placementAudit';
 import { dressPits } from './render/world/treePits';
 import { loadPlaneTrees, type PlaneTrees } from './render/planeTrees';
 import { streetLife, mappedEdicole } from './render/streetLife';
+import { Pigeons, FLOCK_SITES } from './render/pigeons';
 import { photoSetsReady } from './render/textures';
 import { lookTextures } from './render/look/lookKit';
 import { assetsReady } from './render/look/assets';
@@ -484,6 +486,9 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
   // (models: the ground's surface and the bus stops, so a kiosk stands on paving and clear of a shelter)
   const life = nextCity ? streetLife(world.streets, placeOn, trunks, kit, build.walls, (x, z) => groundMap.surfAt(x, z), build.furniture.busStops, mappedEdicole(build.houses, (x, z) => placeOn.isRoad(x, z))) : null;
   if (life) { stage.scene.add(life.group); for (const mesh of life.meshes) culler.add(mesh, 0.55); }
+  // (pigeons on a few of the squares: one draw, near the view only)
+  const pigeons = nextCity ? new Pigeons(FLOCK_SITES, placeOn) : null;
+  if (pigeons) stage.scene.add(pigeons.mesh);
   // (the kit's two draws: what stands tall, what stands at the kerb)
   if (kit) { const tall = kit.tall.build('kit-tall'), kerb = kit.kerb.build('kit-kerb'); furniture.group.add(tall, kerb); culler.add(tall); culler.add(kerb, 0.55); }
   // (?v=next) the hero's contact shadow: a soft dark pool under the car, so it sits on the street in sun and in shade
@@ -519,6 +524,7 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
   if (city.detail) probeSkips.push(city.detail.group);
   if (overhead) probeSkips.push(overhead.group);
   if (life) probeSkips.push(life.group);
+  if (pigeons) probeSkips.push(pigeons.mesh);
   /** what the probe leaves out, gathered once (not an array a face) */
   const probeHides: THREE.Object3D[] = [hero, skids.mesh, halo.mesh, routeLine.mesh, rays.lines, beacon.group, ...(contact ? [contact] : []), ...(CULL.probe ? probeSkips : [])];
   /** house blocks before the ground, the sky after everything solid (or as it was) */
@@ -725,6 +731,9 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
   const walls = (x: number, y: number, out: { d: number; nx: number; ny: number }) => {
     out.d = houses.wallDist(x, y, 1.2, 0.1, 1.6, wallOut); out.nx = wallOut.dx; out.ny = wallOut.dz;
   };
+  /** the houses' walls near the car you drive, each a segment with its normal out of the house: the body meets them
+   *  as solids, their corners included (src/sim/handling.ts) */
+  const wallSegs = (x: number, y: number, r: number, fn: (ax: number, ay: number, bx: number, by: number, nx: number, ny: number) => void) => houses.segmentsNear(x, y, r, 0.1, 1.6, fn);
   const DRIVE_KEYS = new Set(['w', 'a', 's', 'd', ' ', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright']);
   /** the sound of the car you drive and the tuning panel: loaded on entering Drive (?tune=1 for the panel) */
   let sound: import('./render/driveAudio').DriveAudio | null = null;
@@ -762,7 +771,7 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
     // into Drive, your car takes the network's over as it is going; out of it, the network's car takes yours back
     // where it is, at a speed it knows (no reverse, nothing past its top) and with its wheel within its own lock
     if (m === 'drive' && prev !== 'drive') {
-      world.manual.useGround(build.asphalt, world.surface, walls);
+      world.manual.useGround(build.asphalt, world.surface, walls, wallSegs);
       // (past the map's edge the car you drive goes on over the plain ground under the fog)
       if (world.manual.ground) world.manual.ground.beyond = build.meta.bounds.map((v) => v / 10) as [number, number, number, number];
       world.manual.take(world.hero, world.time);
@@ -966,6 +975,7 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
   }
   /** a review helper's driver (drivePlay `move`): sets the inputs each frame in place of the keys and the pad */
   let probeDriver: ((inp: import('./sim/carPhysics').CarInput) => void) | null = null;
+  const veil = new Veil();
   /** R in Drive: a stuck car back on the street nearest it, facing the way it pointed */
   function resetCar() {
     const c = world.hero.car;
@@ -1427,6 +1437,7 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
       const mem = (performance as any).memory;
       if (mem) st.cpu('n.heapMB', mem.usedJSHeapSize / 1048576);
     }
+    pigeons?.update(stage.uniforms.uTime.value, pose.x, pose.z, rig.target.x, rig.target.z, rig.distance, night);
     if (planeTrees) { const sc = stage.sun.shadow.camera; planeTrees.uniforms.uShadowSpan.value = sc.far - sc.near; }
     stage.render(dt);
     if (starting) { mark('present: drawn', programCount()); starting = false; }
@@ -1487,8 +1498,11 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
       // the car you drive moves with the frame, not with the simulation's 30 Hz step: what you do shows in the frame
       // it is read in (the world's steps below only read it: src/sim/handling.ts)
       if (world.mode === 'drive') {
-        world.manual.drive(dt, world.hero, world.surface, world.obstacles);
+        try { world.manual.drive(dt, world.hero, world.surface, world.obstacles); } catch (e) { console.error(e); world.manual.fail(); }
         world.manual.clock = world.time + acc;
+        // (a car lost to a bad hit, a launch or two seconds on its roof stands still where it was last sound: a dip to
+        // dark, and it is back on the nearest lane, facing along it)
+        if (world.manual.lost) veil.dip(resetCar);
       }
       const t0 = performance.now();
       let steps = 0;
@@ -2117,5 +2131,5 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
     };
     requestAnimationFrame(tick);
   });
-  (window as any).__milano = { draws, flat, flatLayers, cull: CULL, view, world, stage, rig, city, build, perf, setMode, ui, advance, hold, capture, shot, place, bench, census, ab, abDrive, trial, worstFrames, spreadOf, audit, avenueRows: avenue, hero, THREE_: THREE, VIEWS, ROAD, roadLayer, LOOKS, overhead, life, parked, modelTraffic, tramView, groundMap, furniture, lampPosts, culler, avenue, avenueStats, drivePlay, driveSound: () => sound, driveExtras, houses };
+  (window as any).__milano = { draws, flat, flatLayers, cull: CULL, view, world, stage, rig, city, build, perf, setMode, ui, advance, hold, capture, shot, place, bench, census, ab, abDrive, trial, worstFrames, spreadOf, audit, avenueRows: avenue, hero, THREE_: THREE, VIEWS, ROAD, roadLayer, LOOKS, overhead, life, parked, modelTraffic, tramView, groundMap, furniture, lampPosts, culler, avenue, avenueStats, drivePlay, driveSound: () => sound, driveExtras, houses, pigeons };
 }

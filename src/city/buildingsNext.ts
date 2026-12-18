@@ -949,14 +949,16 @@ const canopyLook = (col: number): SlabLook => {
  *  points, then x, z each). */
 /** the roofs' pitch (rise per metre of run: 26 degrees, coppi laid on a Lombard roof) and the furthest a slope runs in from its eave (m) */
 const ROOF_PITCH = 0.5, ROOF_RUN = 9.5;
+/** the runs tried in turn for a block deeper than the last left room for, and half the width of the jogs taken out of a roof's outline (m) */
+const ROOF_RUNS = [ROOF_RUN, 14, 20, 30], ROOF_CALM = 0.75;
 /** a neighbour this much lower than the eave, or lower still, is no wall to end the roof against: the roof slopes down toward it */
 const GABLE_DROP = 2.5;
 
 /** `opts.roofs`: pitched roofs meet in ridges, hips and gables (./roofs.ts); without it, a slope round a level top */
 /** the measures the ridged roofs are built to: with the map's buildings, the key of a file of roofs (./roofBake.ts) */
-export const ROOF_MEASURES = [ROOF_PITCH, ROOF_RUN, GABLE_DROP, EAVE];
+export const ROOF_MEASURES = [ROOF_PITCH, ...ROOF_RUNS, ROOF_CALM, GABLE_DROP, EAVE];
 /** what a building's roof came to, for tools/world/check-roofs.ts: each kind's run of indices in its chunk's mesh */
-export interface RoofProbe { bi: number; h: number; mh: number; rings: Ring[]; pos: F32; idx: U32; runs: [string, number, number][]; region?: Ring[]; gabled?: boolean; planes?: number[]; fort?: boolean }
+export interface RoofProbe { bi: number; h: number; mh: number; rings: Ring[]; pos: F32; idx: U32; runs: [string, number, number][]; region?: Ring[]; gabled?: boolean; planes?: number[]; pitch?: number; fort?: boolean }
 export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK, opts: { roofs?: boolean; probe?: RoofProbe[]; baked?: Map<number, HipRoof | null> | null; collect?: Map<number, HipRoof | null> } = {}): { chunks: NextChunk[]; tris: number; pitched: number; cells: string[]; occluders: Float32Array; passages: { walls: Float32Array; rooms: Float32Array } } {
   const S = sitesOf(f);
   S.ridged = !!opts.roofs;
@@ -1742,16 +1744,23 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK, op
     else if (wantPitch && eaveOut && region && region.length && kept !== null) {
       // (an edge with a neighbour's wall against three fifths of it, as high as this eave less a storey or higher,
       // ends the roof in a gable)
-      hip = planeRoof(region, (ax, ay, bx, by, nx, ny) => {
+      // (looked for 1.1 m out: the roof's outline may run that far inside a jog of the wall)
+      const gable = (ax: number, ay: number, bx: number, by: number, nx: number, ny: number) => {
         const l = Math.hypot(bx - ax, by - ay) / RS, m = Math.max(3, Math.min(12, Math.round(l)));
         let n = 0;
         for (let q = 0; q < m; q++) {
           const t = (q + 0.5) / m;
-          if (S.topAt(ox + (ax + (bx - ax) * t - nx * 300) / RS, oz + (ay + (by - ay) * t - ny * 300) / RS, bi, h) > h - GABLE_DROP) n++;
+          if (S.topAt(ox + (ax + (bx - ax) * t - nx * 1100) / RS, oz + (ay + (by - ay) * t - ny * 1100) / RS, bi, h) > h - GABLE_DROP) n++;
         }
         return n >= 0.6 * m;
-      }, ROOF_PITCH, ROOF_RUN);
-      if (probed) { probed.region = region.map((q) => ({ x: q.map((v) => ox + v.X / RS), z: q.map((v) => oz + v.Y / RS) })); probed.gabled = hip?.gabled; probed.planes = hip ? hip.planes.map((v, i) => (i % 4 === 2 ? v + hip!.planes[i - 2] * ox + hip!.planes[i - 1] * oz : v)) : undefined; }
+      };
+      // (a deep block's slopes run on until they meet, at a lower pitch so its ridge stands no higher than a
+      // house's: left level past 9.5 m its middle was a slab. Only past 30 m from every eave is a terrace left)
+      for (const run of ROOF_RUNS) {
+        hip = planeRoof(region, gable, Math.min(ROOF_PITCH, Math.max(0.22, (ROOF_PITCH * ROOF_RUN) / run)), run, false, ROOF_CALM);
+        if (!hip || hip.terrace < 4) break;
+      }
+      if (probed) { probed.region = region.map((q) => ({ x: q.map((v) => ox + v.X / RS), z: q.map((v) => oz + v.Y / RS) })); probed.gabled = hip?.gabled; probed.pitch = hip?.pitch; probed.planes = hip ? hip.planes.map((v, i) => (i % 4 === 2 ? v + hip!.planes[i - 2] * ox + hip!.planes[i - 1] * oz : v)) : undefined; }
       if (opts.collect) opts.collect.set(bi, hip ? { ...hip, tri: hip.tri.slice(), walls: hip.walls.slice(), ridges: hip.ridges.slice() } : null);
     }
     {
@@ -1759,7 +1768,7 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK, op
       if (hip) for (const a of [hip.tri, hip.walls, hip.ridges]) { const w = a === hip.tri ? 3 : a === hip.walls ? 8 : 9; for (let k = 0; k < a.length; k += w) { a[k] += ox; a[k + 2] += oz; if (w > 3) { a[k + 3] += ox; a[k + 5] += oz; } } }
     }
     if (hip) {
-      const mat = 10 + (rand(bi + 3) < 0.7 ? 0 : 1), sl = Math.hypot(1, ROOF_PITCH), T = hip.tri;
+      const mat = 10 + (rand(bi + 3) < 0.7 ? 0 : 1), sl = Math.hypot(1, hip.pitch), T = hip.tri;
       const slopes: number[] = [], terrace = FLAT_ROOFS[Math.floor(rand(bi + 9) * FLAT_ROOFS.length)];
       mark('slope');
       for (let k = 0; k < T.length; k += 9) {
@@ -1770,11 +1779,17 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK, op
         if (ny < 0) { nx = -nx; ny = -ny; nz = -nz; }
         nx /= nl; ny /= nl; nz /= nl;
         const flatLen = Math.hypot(nx, nz);
-        // (level, past the longest run from every eave: a terrace in the middle of a deep block, in gravel, not a slab of tiles)
-        if (flatLen < 0.02) { tri3(p, [0, 1, 0], terrace, p.map((q) => [q[0], q[2], seed]), 22); continue; }
+        // (level: a ledge at the eave where a jog was left off the roof, in the cornice's stone; or, past the longest
+        // run from every eave, a terrace in gravel)
+        if (flatLen < 0.02) {
+          // (a ridge left a pace wide where the slopes all but met stays in tiles)
+          if (p[0][1] > h + 0.02 && hip.terrace < 4) tri3(p, [0, 1, 0], tileCol, p.map((q) => [q[0], q[2], seed]), 21);
+          else tri3(p, [0, 1, 0], p[0][1] < h + 0.02 ? STONE : terrace, p.map((q) => [q[0], q[2], seed]), 22);
+          continue;
+        }
         // (the tiles' rows run along the slope's own level line, counted up the slope from the eave)
         const tx = -nz / flatLen, tz = nx / flatLen;
-        tri3(p, [nx, ny, nz], tileCol, p.map((q) => [(q[0] - x0) * tx + (q[2] - z0) * tz, ((q[1] - h) / ROOF_PITCH) * sl, seed]), mat);
+        tri3(p, [nx, ny, nz], tileCol, p.map((q) => [(q[0] - x0) * tx + (q[2] - z0) * tz, ((q[1] - h) / hip!.pitch) * sl, seed]), mat);
         if ((T[k + 1] + T[k + 4] + T[k + 7]) / 3 > hip.top * 0.45) slopes.push(k);
       }
       // ---- the gables: the wall carried up under the roof's edge where it stands against a neighbour

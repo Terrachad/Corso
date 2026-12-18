@@ -25,6 +25,17 @@ if (!baked) throw new Error('the file written does not read back');
 t0 = performance.now();
 const kept = buildBuildingsNext(f, new F32(), 400, { roofs: true, baked });
 const keptMs = performance.now() - t0;
+// (and corner for corner the same mesh, to the file's centimetre: the roofs are counted as worked out,
+// tools/world/check-roofs.ts, and the page draws the file's)
+let far = 0;
+if (kept.chunks.length !== live.chunks.length) throw new Error('built from the file the houses come in other pieces');
+for (let c = 0; c < live.chunks.length; c++) {
+  const a = live.chunks[c].position, b = kept.chunks[c].position;
+  if (a.length !== b.length) throw new Error(`built from the file a piece of the houses differs: ${b.length / 3} corners against ${a.length / 3}`);
+  for (let i = 0; i < a.length; i++) far = Math.max(far, Math.abs(a[i] - b[i]));
+}
+if (far > 0.011) throw new Error(`built from the file a corner stands ${far.toFixed(3)} m from where it was worked out`);
 if (kept.tris !== live.tris || kept.pitched !== live.pitched) throw new Error(`built from the file the houses differ: ${kept.tris} triangles and ${kept.pitched} pitched roofs against ${live.tris} and ${live.pitched}`);
 console.log(`${out}: ${baked.size} roofs of ${collect.size} (${[...baked.values()].filter((r) => !r).length} left flat), ${(buf.byteLength / 1048576).toFixed(1)} MB, key ${key.toString(16)}`);
+console.log(`corner for corner the same houses, the furthest ${(far * 1000).toFixed(1)} mm apart`);
 console.log(`the houses' build: ${Math.round(liveMs)} ms worked out, ${Math.round(keptMs)} ms from the file; ${live.tris} triangles, ${live.pitched} pitched`);

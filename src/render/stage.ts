@@ -527,8 +527,9 @@ export class Stage {
       });
       return;
     }
-    // (the redesign without the far city: the air pass already holds the bank)
-    if (this.air) return;
+    // (the lite tier draws no far city: nothing goes on past its map, so its mist stays closed from above, as the
+    // bank before it was. The air pass holds it)
+    if (this.air) { this.air.uniforms.get('uFogK')!.value = 1 / 7; return; }
     this.edge = new EdgeFadeEffect(this.camera, b, keep);
     this.edge.light(edgeFogColour(this.fogNow, new THREE.Color(this.look.haze).lerp(NIGHT_HAZE, this.uniforms.uNight.value as number), this.uniforms.uNight.value as number), this.sunDir);
     this.edgePass = new EffectPass(this.camera, this.edge);

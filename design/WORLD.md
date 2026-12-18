@@ -1749,3 +1749,75 @@ on the PC through all of it: a reading, not a measurement.
 - The owner's o3 camera stands inside a row tree's crown (the tree is new with the pavement rules).
 - The basin drawn as flat teal water on Piazzale Cadorna; the Castello's flat brick roof; Cadorna's tower front.
 - Dormers, roof terraces and aerials; chimneys by kind.
+
+## Eighteenth sitting (2026-12-18): the map's end: nothing ends
+
+Branch `atmosphere`, from `look` at 1d85343 with Corso's look as the plain address (0f4b601) and main's lock at
+1b6c2e0. Render-side only. The owner, on the seventeenth sitting's haze: "The fog is fully broken". From high and
+steep it was a flat, closed tan sheet with the city cut out of it as an island, and at night the sheet glowed
+brighter than the city.
+
+### Why it was broken
+
+- The haze was 140 m deep at 1/45 a metre: looked down through, 97 % closed, whatever its outline.
+- Past the map's own side it was forced whole, so its far line was the data's rectangle.
+- Under it the ground was blanked to plain brown for 1,200 m. There was nothing to see through to.
+- Distance cannot hide an edge from above: every ground point is about as far from a high camera as any other.
+
+### What stands there now
+
+- **The ground goes on** (`src/render/world/farCity.ts`, `farCityBuild.ts`). Greater Milan for 12 km each way from
+  the centre, painted from OpenStreetMap by `tools/world/bake-outskirts.py` (fetched by `fetch-outskirts.mjs`; raw
+  answers in the assets store, credits in `licenses/OpenStreetMap-outskirts.txt`):
+  - `milano-near.webp`, 4096 px over 5,120 m each way (2.5 m a pixel): 53,834 roofs each in its own clay or grey,
+    27,144 streets by class, 50,170 plane crowns along the avenues, parks, water, railways;
+  - `milano-near-height.png`: what stands how high, so the material lays each roof's shadow along the look's sun
+    (two reads);
+  - `milano-far.webp`, 2048 px over 12,288 m each way: land use, main roads, railways, water, a fleck of roof for
+    each of 147,453 buildings, fields in strips where the land is farmed or empty;
+  - `milano-rim.bin`: 8,988 real houses within 650 to 1,100 m of the map's side as solids (outline, height, the
+    roof colour of the paint under them), thinned out over their last 350 m so no line shows where they end.
+  The map's own projection, so the map's streets run on into it without a break (seen with the air taken off,
+  straight down over each side and a corner). Past 12 km the older plain of fields by rule takes over. The blocks
+  laid out by rule round the map are gone (`FAR.ring` 0). No aerial imagery anywhere.
+- **The air** (`src/render/edgeFog.ts`, `sky.ts`): a ground mist 12 m deep at 1/85 a metre and a haze of distance
+  900 m deep that thickens away from the centre. Along the ground the mist closes a view in some 300 m; looked
+  down through it is an eighth, and its light is held to a third when seen from straight above, so it tints the
+  ground and does not whiten it. Its line comes into the map in bays, stands off the named places, and breaks
+  into banks a kilometre out. The first version (`?v=classic`) keeps its old bank whole in `edgeFade.ts`: nothing
+  is drawn past its map.
+- **A car driven out** goes on over bare ground: within 420 m of a camera under 130 m the paint gives way to earth
+  (its streets a shade darker on it) and the houses round the map are not drawn. They stand in the mist ahead and
+  to the sides as silhouettes.
+- **Night**: the painted streets carry lamps as points (one place in each 30 m square, lit where it falls on a
+  roadway), the houses round the map their lit rooms; the mist is a dark amber, an eighth of it from above.
+- **The camera** from above 900 m may lean out to 1.12 rad (was 0.95), so the horizon's haze comes into the frame.
+
+### Cost
+
+Frame intervals at 1891 x 884, vsync, full quality held, one browser, other builders' jobs on the PC (a reading):
+
+| View | Before: per second, graphics card ms | Now |
+|---|---|---|
+| City 2,700 m oblique | 35, 38.1 | 58, 17.1 |
+| City 4,000 m steep | 25, 41.7 | 71, 13.2 |
+| 5,200 m steep | 26, 24.7 | 85, 11.8 |
+| 5,200 m, his frame | 67, 13.4 | 76, 12.1 |
+| North side from 2,700 m | 69, 15.4 | 71, 13.5 |
+| Straight down over the north side | 57, 27.7 | 83, 10.1 |
+| Past the north side at car height | 142, 3.5 | 160, 3.9 |
+| his o2, o4 | 89, 10.2; 88, 10.4 | 90, 10.3; 90, 10.7 |
+
+The old haze read its plan (twelve stand-offs) at eight places on every ray that left the city; the mist's plan is
+read only on stretches under 100 m. Memory: three textures, about 110 MB on the card uncompressed (the near sheet
+85 MB with its levels); downloads 3.6 MB together. Still owed: the sheets as compressed textures (KTX2, as the
+ground's are), and a half-size near sheet for weaker cards.
+
+### Left
+
+- From a low City camera just past the map (under about 300 m, steep) the paint is 2.5 m a pixel and soft.
+- The houses round the map are flat-topped; the map's own have pitched roofs. From above the difference is small,
+  from a roof at the map's side it shows.
+- The lite tier draws no far city, so its mist is kept closed from above (1/7 a metre): the old sheet in kind,
+  not seen this sitting. The painted ground alone would be cheap enough for it; owed.
+- Not seen: `fog`, `blue`, `afternoon`.

@@ -12,8 +12,9 @@ const SANS = '"Schibsted Grotesk", "Helvetica Neue", Arial, sans-serif';
 const SERIF = '"Bodoni Moda Var", "Bodoni Moda", Didot, serif';
 /** the strongest live signals drawn moving: into the hidden layer, and from it into the two answers */
 const LIVE_IN = 34, LIVE_OUT = 14;
-/** a signal's pulse runs its line in this many seconds */
-const PULSE_S = 1.1;
+/** a signal's pulse runs its line in this many seconds, trailing what it ran in the last tenth of a second (the app
+ * draws the card some 13 to 24 times a second: the trail carries the eye from one drawing to the next) */
+const PULSE_S = 1.6, TRAIL_S = 0.1;
 /** how much of the gap to a new answer the read-out closes at each drawing (the app draws about 24 times a second) */
 const SETTLE = 0.35;
 
@@ -217,21 +218,36 @@ export class NetworkView {
         ctx.moveTo(ax, ay);
         ctx.lineTo(bx, by);
         ctx.stroke();
-        // its pulse, running toward the answers, brightest mid-way
-        const f = (t / PULSE_S + seed(ed)) % 1, fade = Math.sin(Math.PI * f);
-        ctx.fillStyle = rgba(c >= 0 ? [255, 176, 128] : [214, 226, 238], s * fade);
+        // its pulse, running toward the answers, brightest mid-way, with its trail
+        const f = (t / PULSE_S + seed(ed)) % 1, fade = Math.sin(Math.PI * f), back = Math.max(0, f - TRAIL_S / PULSE_S);
+        const glow = c >= 0 ? [255, 176, 128] : [214, 226, 238], pr = (compact ? 0.8 : 1.1) + s * (compact ? 1.2 : 1.7);
+        const hx = ax + (bx - ax) * f, hy = ay + (by - ay) * f;
+        const trail = ctx.createLinearGradient(ax + (bx - ax) * back, ay + (by - ay) * back, hx, hy);
+        trail.addColorStop(0, rgba(glow, 0));
+        trail.addColorStop(1, rgba(glow, s * fade * 0.7));
+        ctx.strokeStyle = trail;
+        ctx.lineWidth = pr * 1.5;
         ctx.beginPath();
-        ctx.arc(ax + (bx - ax) * f, ay + (by - ay) * f, (compact ? 0.8 : 1.1) + s * (compact ? 1.2 : 1.7), 0, Math.PI * 2);
+        ctx.moveTo(ax + (bx - ax) * back, ay + (by - ay) * back);
+        ctx.lineTo(hx, hy);
+        ctx.stroke();
+        ctx.fillStyle = rgba(glow, s * fade);
+        ctx.beginPath();
+        ctx.arc(hx, hy, pr, 0, Math.PI * 2);
         ctx.fill();
       }
     }
 
-    // the nodes, lit by their activation
+    // the answers as shown: eased toward the network's, so the words do not flicker from one drawing to the next
+    const outs = override ?? brain.act[L.length - 1], shown = this.shown;
+    for (let i = 0; i < shown.length; i++) shown[i] += (Math.max(-1, Math.min(1, outs[i])) - shown[i]) * SETTLE;
+
+    // the nodes, lit by their activation (the answers' by the answer as shown, so a node never disagrees with its words)
     for (let l = 0; l < L.length; l++) {
       const last = l === L.length - 1;
       const r = last ? (compact ? 4.6 : 6) : l === 0 ? (compact ? 1.6 : 2.6) : (compact ? 2.1 : 3.2);
       for (let i = 0; i < L[l]; i++) {
-        const [x, y] = pos[l][i], v = brain.act[l][i], c = v >= 0 ? ACCENT : COOL;
+        const [x, y] = pos[l][i], v = last ? shown[i] : brain.act[l][i], c = v >= 0 ? ACCENT : COOL;
         ctx.beginPath();
         ctx.arc(x, y, r, 0, Math.PI * 2);
         ctx.fillStyle = '#16100a';
@@ -245,11 +261,9 @@ export class NetworkView {
     }
 
     // the answers, as words: steering, and the pedal
-    const outs = override ?? brain.act[L.length - 1];
     const tx = w - this.outW + (compact ? 10 : 14), bw = this.outW - (compact ? 14 : 20);
     for (let i = 0; i < L[L.length - 1]; i++) {
-      const v = Math.max(-1, Math.min(1, outs[i]));
-      const sv = (this.shown[i] += (v - this.shown[i]) * SETTLE);
+      const sv = shown[i];
       const [, y] = pos[L.length - 1][i];
       const name = OUTPUT_LABELS[i] === 'steer' ? 'Steering' : Math.abs(sv) < 0.03 ? 'Pedal' : sv > 0 ? 'Throttle' : 'Brake';
       const value = OUTPUT_LABELS[i] === 'steer'

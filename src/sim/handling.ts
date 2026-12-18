@@ -41,6 +41,11 @@ const BODY_UNDER = 0.19, BODY_ROOF = 1.42;
 const BODY_GIVE = 0.06;
 /** contacts: the depth left in (m), and the share of the rest pushed out each step (as a pseudo-speed) */
 const SLOP = 0.004, BETA = 0.3;
+/** past these the car is lost (HandDrive.lost): speed (m/s; its top is under 60), spin (rad/s), its centre above or
+ *  under the ground (m), and seconds on its roof or side */
+const LOST_SPEED = 90, LOST_SPIN = 20, LOST_HIGH = 15, LOST_LOW = 3, LOST_ROOF = 2;
+/** the ground under a point: its height and a kerb's push (DriveGround, or flat) */
+type Ground = { wheel(x: number, y: number, fx: number, fy: number, r: number, w: number, out: { h: number; nx: number; ny: number }): void };
 
 class Contact {
   kind: ContactKind = '';
@@ -109,6 +114,42 @@ export class HandDrive {
     this.clock = clock; this.acc = 0;
     this.snap(this.cur); this.prev.set(this.cur); this.alpha = 1;
     this.wx = c.x; this.wy = c.y; this.wh = c.h;
+    this.lost = null; this.lostT = 0; this.roofT = 0; this.keep(z);
+  }
+
+  /**
+   * Why the car has to be set back on the street, or null while it drives: its numbers went bad ('state'), it went
+   * absurdly fast ('speed'), high or under the ground ('height'), or spun ('spin'), or it has lain on its roof or side
+   * for two seconds ('roof'). Until then nothing of it reaches the world: it stands where it was last sound, at rest,
+   * and the page fades and sets it on the nearest lane (src/main.ts); if nothing has within a second, it is stood on
+   * its wheels where it last was sound.
+   */
+  lost: 'state' | 'speed' | 'height' | 'spin' | 'roof' | null = null;
+  private lostT = 0; private roofT = 0;
+  /** where it was last sound: its centre's x and y, its heading and the ground's height under it */
+  private good = new Float64Array(4);
+  private keep(z: number) { const k = this.car, g = this.good; g[0] = k.px; g[1] = k.py; g[2] = k.heading; g[3] = z; }
+  /** back where it was last sound, standing on its wheels, still */
+  private restore() {
+    const g = this.good;
+    this.car.place(g[0], g[1], g[2], g[3], 0);
+    this.snap(this.cur); this.prev.set(this.cur); this.alpha = 1; this.acc = 0;
+  }
+  /** Something threw while it drove (the page catches it): set aside, as if its numbers had gone bad. */
+  fail() { this.lost = 'state'; this.lostT = 0; this.restore(); }
+  /** after a step: is the car still a car on the ground? (null: yes; else why not) */
+  private check(ground: Ground): HandDrive['lost'] {
+    const k = this.car;
+    if (!Number.isFinite(k.px + k.py + k.pz + k.vx + k.vy + k.vz + k.wx + k.wy + k.wz + k.qw + k.qx + k.qy + k.qz + k.steer)) return 'state';
+    if (k.vx * k.vx + k.vy * k.vy + k.vz * k.vz > LOST_SPEED * LOST_SPEED) return 'speed';
+    if (k.wx * k.wx + k.wy * k.wy + k.wz * k.wz > LOST_SPIN * LOST_SPIN) return 'spin';
+    ground.wheel(k.px, k.py, 1, 0, 0.01, 0.01, this.gh);
+    const up = k.pz - this.gh.h;
+    if (!(up < LOST_HIGH && up > -LOST_LOW)) return 'height';
+    if (k.R[8] < 0.5) { this.roofT += DRIVE_STEP; if (this.roofT > LOST_ROOF) return 'roof'; } else this.roofT = 0;
+    // (sound, on its wheels and near the ground: kept every eighth of a second)
+    if ((this.steps & 31) === 0 && k.R[8] > 0.85 && up < 1.5) this.keep(this.gh.h);
+    return null;
   }
 
   /** steps taken since the page began, and a review helper's hook run before each (null: none) */
@@ -120,6 +161,8 @@ export class HandDrive {
   settle(a: Driven) {
     this.snap(this.cur); this.prev.set(this.cur); this.alpha = 1; this.acc = 0;
     this.write(a.car); this.wx = a.car.x; this.wy = a.car.y; this.wh = a.car.h;
+    this.lost = null; this.lostT = 0; this.roofT = 0;
+    this.keep(this.car.R[8] > 0.85 ? this.car.pz - this.car.cgz : this.good[3]);
   }
 
   /** the road's height under the agent (a deck, a ramp) */
@@ -131,6 +174,14 @@ export class HandDrive {
     if (c.x !== this.wx || c.y !== this.wy || c.h !== this.wh) this.take(a, this.clock);
     // (it drives on through an arrival: the next stop is planned while it rolls)
     if ((a.fate !== Fate.Driving && a.fate !== Fate.Arrived) || !(dt > 0)) return;
+    if (this.lost) {
+      // (set aside: the page is setting it back on the street; if nothing has within a second, it stands up here)
+      this.lostT += Math.min(dt, 0.25);
+      if (this.lostT < 1) return;
+      this.restore(); this.lost = null; this.roofT = 0;
+      this.write(c); this.wx = c.x; this.wy = c.y; this.wh = c.h;
+      return;
+    }
     const g = this.ground;
     if (g) { g.base = this.baseZ(a); g.flat = !!a.under || (a.lvl ?? 0) >= 3; }
     this.hit = 0; this.jolt = 0;
@@ -148,12 +199,13 @@ export class HandDrive {
       this.jolt = Math.max(this.jolt, Math.max(0, Math.abs(this.car.az) - 2.5) * 0.1);
       this.kerbs();
       this.collide(a, road, others);
-      this.rightIfRolled(ground);
+      const lost = this.check(ground);
+      if (lost) { this.lost = lost; this.lostT = 0; this.restore(); break; }
       this.metres += Math.hypot(this.car.px - x0, this.car.py - y0);
       this.snap(this.cur);
       this.acc -= DRIVE_STEP;
     }
-    this.alpha = this.acc / DRIVE_STEP;
+    this.alpha = this.lost ? 1 : this.acc / DRIVE_STEP;
     this.write(c);
     this.wx = c.x; this.wy = c.y; this.wh = c.h;
   }
@@ -162,16 +214,6 @@ export class HandDrive {
   catchUp(clock: number, a: Driven, road: Road, others: Others) {
     if (clock > this.clock + 1e-9) this.drive(clock - this.clock, a, road, others);
     this.clock = Math.max(this.clock, clock);
-  }
-
-  /** A car on its side or roof, nearly still for a second and a half, is stood back on its wheels where it lies. */
-  private rightIfRolled(ground: { wheel(x: number, y: number, fx: number, fy: number, r: number, w: number, out: { h: number; nx: number; ny: number }): void }) {
-    const k = this.car;
-    if (k.R[8] < 0.3 && Math.hypot(k.vx, k.vy, k.vz) < 2) this.rolled += DRIVE_STEP; else this.rolled = 0;
-    if (this.rolled < 1.5) return;
-    this.rolled = 0;
-    ground.wheel(k.px, k.py, 1, 0, 0.01, 0.01, this.gh);
-    k.upright(this.gh.h);
   }
 
   /** metres driven (forwards and backwards) since the last call */
@@ -213,7 +255,6 @@ export class HandDrive {
   /** each wheel on a kerb's edge last step */
   private onKerb = [false, false, false, false];
   /** seconds the car has lain on its side or roof, slow */
-  private rolled = 0;
 
   private add(kind: ContactKind, x: number, y: number, z: number, nx: number, ny: number, nz: number, depth: number, ovx: number, ovy: number) {
     if (this.nc >= this.cs.length || !(depth > 0)) return;
@@ -512,6 +553,8 @@ export class HandDrive {
     for (let i = 3; i < 7; i++) { out[i] = P[i] * s + (C[i] - P[i] * s) * a; dot += out[i] * out[i]; }
     const l = Math.sqrt(dot) || 1;
     for (let i = 3; i < 7; i++) out[i] /= l;
+    // (never a pose that is not a number: the last step's, which the check after each step keeps sound)
+    if (!Number.isFinite(out[0] + out[1] + out[2] + out[3] + out[4] + out[5] + out[6])) out.set(C);
     return out;
   }
 }

@@ -75,11 +75,19 @@ export class HouseDistricts {
       g.setAttribute(name, new THREE.BufferAttribute(out, size, first.normalized));
     }
     const index = new Uint32Array(idx);
-    let at = 0, base = 0;
-    for (const s of src) {
-      const I = s.index!.array as ArrayLike<number>;
-      for (let i = 0; i < I.length; i++) index[at + i] = I[i] + base;
-      at += I.length; base += s.getAttribute('position').count;
+    // (cells drawn in parts, src/render/perf/facadeParts.ts: the district's runs part by part, each cell's in turn)
+    const parts = Math.max(1, ...src.map((s) => s.groups.length ? Math.max(...s.groups.map((r) => r.materialIndex! + 1)) : 1));
+    let at = 0;
+    for (let p = 0; p < parts; p++) {
+      const from = at;
+      let base = 0;
+      for (const s of src) {
+        const I = s.index!.array as ArrayLike<number>;
+        const runs = s.groups.length ? s.groups.filter((r) => r.materialIndex === p) : p === 0 ? [{ start: 0, count: I.length }] : [];
+        for (const r of runs) { for (let i = r.start; i < r.start + r.count; i++) index[at++] = I[i] + base; }
+        base += s.getAttribute('position').count;
+      }
+      if (src.some((s) => s.groups.length) && at > from) g.addGroup(from, at - from, p);
     }
     g.setIndex(new THREE.BufferAttribute(index, 1));
     g.computeBoundingSphere();

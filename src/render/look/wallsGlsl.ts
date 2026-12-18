@@ -63,6 +63,8 @@ export const WALLS_PARS = /* glsl */ `
   ${TYPES_PARS}
 `;
 
+// (FACADE_NO_OPENINGS, FACADE_NO_BARE, FACADE_NO_ROOFS: a program for the triangles that never take that path, so it
+// is built without it: facadeMaterial.ts, facadeParts)
 export const WALLS_COLOR = /* glsl */ `#include <color_fragment>
   diffuseColor.rgb = pow(diffuseColor.rgb, vec3(2.2)); // sRGB palette -> linear
   float kind = floor(vFacade.w + 0.5);
@@ -107,6 +109,7 @@ export const WALLS_COLOR = /* glsl */ `#include <color_fragment>
     float openRough = 0.9, openMetal = 0.0, openSun = 1.0, openEnv = 1.0, cov = 0.0;
     float runs = 0.0;                              // how much dirt rain has carried down to this point
     if (kind < 2.5${LOOK.blind ? ' && vFac2.w > -0.5' : ''}) {
+#ifndef FACADE_NO_OPENINGS
       float top = vFacade.z, y = vFacade.y;
       // (above the row and the wall's salt the attribute carries what the house is: src/city/facadeTypes.ts)
       float fx0 = floor(vFac2.x + 0.5);
@@ -533,7 +536,9 @@ ${TYPED_BODY}
         vec2 E = R + sunSlope * d0;
         openSun = sunUp * inRect(E, oc, oh, aa + 0.02 * d0);
       }
+#endif
     } else {
+#ifndef FACADE_NO_BARE
       // plain walls and stone trim: the same render, the cornice with its mouldings
       ${LOOK.blind ? `// (the look work) walls without openings: a party wall (its bays negative: length and the neighbour's height
       // packed), or a plain wall of brick, stone or render (what it is built of rides above the building's row)
@@ -569,6 +574,7 @@ ${TYPED_BODY}
         float damp = footM.b * (1.0 - smoothstep(1.0, 2.4, foot));
         wallCol = mix(wallCol, wallCol * 0.52 + dirt * 0.1, clamp(damp * (0.5 + 0.5 * age) + 0.2 * (1.0 - smoothstep(0.0, 1.1, foot)), 0.0, 1.0));
       }
+#endif
     }
     // (a plain wall's second number, where it has one: the light a passage through the house leaves it, src/city/passages.ts)
     if (kind > 29.5 && vFac2.y > 0.0) wallCol *= vFac2.y;
@@ -583,6 +589,7 @@ ${TYPED_BODY}
     vec2 sh = normalize(uSunDir.xz + 1e-4);
     gEmit += diffuseColor.rgb * vec3(1.0, 0.86, 0.68) * 0.15 * max(0.0, -dot(Nw.xz, sh)) * (1.0 - uNight) * (1.0 - cov);
   } else if (kind < 29.5) {
+#ifndef FACADE_NO_ROOFS
     // ---------------- roofs
     gRoof = kind < 23.5 ? 1.0 : 0.0;
     vec2 c = vFacade.xy;
@@ -727,4 +734,5 @@ ${TYPED_BODY}
       float sootV = 0.55 + 0.45 * rnoise(vec2(c.x / 5.0, c.y / 2.2) + bseed * 17.0);
       gEmit += vec3(1.0, 0.62, 0.3) * 0.07 * underV * sootV * paneV * uNight;
     }
+#endif
   }`;

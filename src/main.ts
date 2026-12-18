@@ -73,6 +73,7 @@ import { ProgramWarmer, nextTask } from './render/perf/warm';
 import { drawCensus } from './render/perf/drawCensus';
 import { flatBlended, singlePass } from './render/perf/singlePass';
 import { hyp } from './sim/fmath';
+import { facadeParts, showParts } from './render/perf/facadeParts';
 import { FlatBatches } from './render/perf/flatBatches';
 import { slabLast } from './render/perf/slabLast';
 import { PERF } from './render/perf/registry';
@@ -186,7 +187,8 @@ if (warmer) {
   g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(9), 3));
   g.setAttribute('color', new THREE.BufferAttribute(new Uint8Array(9), 3, true));
   g.setAttribute('facade', new THREE.BufferAttribute(new Float32Array(12), 4));
-  const front = new THREE.Mesh(g, nextFacade(kit, facadeInputs(kit)));
+  const fm = nextFacade(kit, facadeInputs(kit));
+  const front = new THREE.Mesh(g, facadeParts(fm) ?? fm);
   front.castShadow = true;
   warmer.early([front], stage.scene, stage.camera).then((n) => mark('programs asked for: house fronts, early', `${n} new, ${programCount()}`));
 }
@@ -415,6 +417,8 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
   // ?districts=0 as before)
   const districts = city.stream && params.get('districts') !== '0' ? new HouseDistricts(city.group, city.stream.meshes) : null;
   PERF.districts = districts;
+  // (?facadeproof=1: the house blocks drawn in parts or whole, src/render/perf/facadeParts.ts)
+  PERF.facadeParts = (on: boolean, sorted = false) => showParts(city.stream?.meshes ?? [], city.buildingMaterial, on, sorted);
   // (?v=next&farhide=1: from high up, the network's own car's small parts and the trams' interiors are left out,
   // src/render/perf/farHide.ts. Off: at 1,200 m the trams' windows showed the street through them, 1,285 px changed by
   // up to 34 levels, for 22 calls in a frame that already holds its beat with room to spare)

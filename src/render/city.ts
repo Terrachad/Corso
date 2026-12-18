@@ -4,6 +4,7 @@ import type { CityBuild } from '../city/build.worker';
 import { Forest, chimney } from './props';
 import { tilesFor, runOf } from '../city/tiles';
 import { streetMaterial } from './streetMaterial';
+import { facadeParts, splitParts } from './perf/facadeParts';
 import { type NextKit, facadeInputs, nextFacade, groundDepth, pavements, DetailStream, TILE as NEXT_TILE } from './cityNext';
 import { flatSet, photoSet } from './textures';
 import { cardTree, leafMaterials } from './cardTrees';
@@ -437,6 +438,8 @@ export function createCity(build: CityBuild, u: Uniforms, atlas: { albedo: THREE
     group.add(detail.group);
   }
   const blocks: THREE.Mesh[] = [];
+  // (the house fronts' program in two parts built side by side: src/render/perf/facadeParts.ts)
+  const parts = inputs ? facadeParts(bm) : null;
   for (const c of build.buildings) {
     const bg = new THREE.BufferGeometry();
     bg.setAttribute('position', new THREE.BufferAttribute(c.position, 3));
@@ -446,7 +449,8 @@ export function createCity(build: CityBuild, u: Uniforms, atlas: { albedo: THREE
     if (c.fac2) bg.setAttribute('fac2', new THREE.BufferAttribute(c.fac2, 4));
     bg.setIndex(new THREE.BufferAttribute(c.index, 1));
     bg.computeBoundingSphere();
-    const mesh = new THREE.Mesh(bg, bm);
+    if (parts) splitParts(bg);
+    const mesh = new THREE.Mesh(bg, parts ?? bm);
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     mesh.matrixAutoUpdate = false;

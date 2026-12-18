@@ -441,8 +441,9 @@ export const WALLS_COLOR = /* glsl */ `#include <color_fragment>
               // (at night its front is in its own shade, its top under the lamps: a dark shape against the lit wall)
               if (tc < tr && cpnt.y < 1.0 && abs(cpnt.x) > oh.x * 0.36) { room = mix(vec3(0.2, 0.15, 0.1), paint * 0.9, step(0.92, cpnt.y) + 0.4 * step(0.5, hash12(floor(cpnt.xy * vec2(2.0, 3.0)) + C.gb))); tr = tc; lit = 0.16 + 0.9 * step(0.92, cpnt.y); }
             }
-            if (shop) room *= mix(1.0, lit, uNight);
-            float fall = exp(-tr * (shop ? 0.16 : 0.42));
+            // (a shop keeps its lamps on through the day: half of their pools and scallops show under the street's own light)
+            if (shop) room *= mix(mix(1.0, lit, 0.5), lit, uNight);
+            float fall = exp(-tr * (shop ? 0.1 : 0.42));
             // what hangs behind the glass, by the bay's own byte: lace across it all, drapes drawn part way in
             // from both sides, a blind part way down, or nothing
             float lace = (!shop && C.g > 200.0) ? 1.0 : 0.0;
@@ -456,24 +457,24 @@ export const WALLS_COLOR = /* glsl */ `#include <color_fragment>
             float hung = clamp(max(max(lace * 0.8, drape), blind), 0.0, 1.0) * (1.0 - smoothstep(0.1, 0.4, aa) * 0.5);
             // by day a room is far darker than the street; a shop has its lights on; at night some rooms are lit
             float litRoom = step(0.55, hash12(vec2(bay, s) + seedRow * 1.7));
-            float day = shop ? 0.24 : 0.12;
+            float day = shop ? 0.5 : 0.12;
             float lamp = shop ? 0.42 : litRoom * (0.9 + 0.8 * h2);    // (a shop's light is laid by its lamps above: evenly lit, the pane is a white sheet)
             // (at night a shop is a warm room under its lamps, not a grey sheet: lamp-white of about 2800 K, and the
             // depth of the room kept, since its lamps light the back as much as the front)
             if (shop) fall = mix(fall, exp(-tr * 0.06), uNight);
-            vec3 inside = room * fall * (day * (1.0 - uNight) + lamp * uNight * 1.6) * mix(vec3(1.0), shop ? vec3(1.0, 0.78, 0.52) : vec3(1.0, 0.82, 0.6), shop ? mix(0.12, 0.8, uNight) : uNight);
+            vec3 inside = room * fall * (day * (1.0 - uNight) + lamp * uNight * 1.6) * mix(vec3(1.0), shop ? vec3(1.0, 0.78, 0.52) : vec3(1.0, 0.82, 0.6), shop ? mix(0.5, 0.8, uNight) : uNight);
             // (lit cloth glows from the room at night)
             // (what the glass mirrors it does not let through: the room fades as the pane is seen more along itself)
             float fres = pow(1.0 - clamp(-Vt.z, 0.0, 1.0), 5.0);
             openEmit = (inside * (1.0 - hung) * (1.0 - 0.9 * fres) + cloth * hung * lamp * uNight * 0.9 * vec3(1.0, 0.82, 0.6)) * glass;
             // a pane is a mirror (with metalness 1 its colour is the mirror's strength, and it has no diffuse);
             // cloth behind it takes the sun as cloth does
-            openCol = mix(frameCol * ao, mix(vec3(shop ? 0.13 : 0.2), cloth * ao, hung), glass);
+            openCol = mix(frameCol * ao, mix(vec3(shop ? 0.07 : 0.2), cloth * ao, hung), glass);
             openRough = mix(0.5, mix(mix(0.05, 0.45, smoothstep(0.08, 0.5, aa)), 0.85, hung * 0.9), glass);
             openMetal = glass * (1.0 - hung);
             // old glass is never flat: each pane leans its own way and ripples
             vec2 paneId = vec2(bay * 2.0 + step(0.0, g.x), s * 2.0 + step(yT, g.y)) + seedRow;
-            vec2 lean = (vec2(hash12(paneId), hash12(paneId + 5.0)) - 0.5) * 0.012 + 0.0015 * vec2(sin(R.y * 7.0 + paneId.x), cos(R.x * 6.0 + paneId.y));
+            vec2 lean = (vec2(hash12(paneId), hash12(paneId + 5.0)) - 0.5) * (shop ? 0.003 : 0.012) + (shop ? 0.0003 : 0.0015) * vec2(sin(R.y * 7.0 + paneId.x), cos(R.x * 6.0 + paneId.y));
             openN = normalize(vec3(lean * glass * (1.0 - hung) * (1.0 - smoothstep(0.05, 0.25, aa)), 1.0));
             openEnv = 1.0;
             // the street in the glass. The probe was taken beside the car, not at this pane: the mirror ray is

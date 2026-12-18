@@ -524,7 +524,7 @@ export function facadeMaterial(u: Uniforms, inp: FacadeInputs) {
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += gEmit;')
       .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n reflectedLight.indirectDiffuse *= mix(vec3(1.0), uRoofFill, gRoof);');
   };
-  m.customProgramCacheKey = () => 'facade-next-v1' + (LOOK.walls ? '-walls' : '') + (LOOK.blind ? '-blind' : '');
+  m.customProgramCacheKey = () => 'facade-next-v2' + (LOOK.walls ? '-walls' : '') + (LOOK.blind ? '-blind' : '');
   return m;
 }
 
@@ -607,7 +607,7 @@ export function detailMaterial(u: Uniforms, inp: FacadeInputs) {
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n metalnessFactor = gMetal;')
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += gEmit;');
   };
-  m.customProgramCacheKey = () => 'facade-detail-v1' + (LOOK.walls ? '-walls' : '');
+  m.customProgramCacheKey = () => 'facade-detail-v2' + (LOOK.walls ? '-walls' : '');
   return m;
 }
 

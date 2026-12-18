@@ -1806,3 +1806,24 @@ The binder's albedo from 0.076 to 0.1: on Piazzale Cadorna the roadway read near
 piece of roadway goes from 65, 50, 37 to 75, 59, 45 (of 255); its red over blue from 1.75 to 1.66, the whole frame's
 unchanged at 1.73. The lids and breaks still read. `review/look/sheet-step3-tarmac.jpg`. No shader reported an error
 (the sittings now ask the renderer for every program that did not link).
+
+### Shop windows (`src/render/look/wallsGlsl.ts`)
+
+The rooms behind the glass were already followed to their walls, shelves and counter; by day they stood at a
+quarter of the street's light behind a strong, rippled mirror, and read as flat dark panes with streaks across them.
+A shop now keeps its lamps on through the day (the room at half the street's light, warm, with half of the lamps'
+pools and scallops), its back wall holds (the fall with depth 0.1 a metre, was 0.16), the pane mirrors about half
+of what it did (0.07, was 0.13) and plate glass barely leans or ripples (a quarter and a fifth of a house window's).
+House windows are as they were. `review/look/sheet-step2-shop-glass.jpg`.
+
+### Not proven in this sitting
+
+- **The asphalt's trenches and the lids on it, from close by.** The two cameras sent to asphalt pavements outside
+  the old city came back from one and the same street with a plain top (`sheet-step2-extra-cameras.jpg`, rows 3
+  and 4): either the `at` with `follow` did not move the car, or the trenches do not read. To be looked at first.
+- **The paving round a bend, a corner and an island.** The three cameras sent to bends in the old city landed in
+  courtyards. Metres along now run on through a line of kerb's joints (they started again at each run, about every
+  10 m, and every course and lid changed there); the wedges with depth round a tight corner are not yet seen.
+- **Frame rate after the shop glass**: the three frame jobs timed out (the window gave no frames), so there is no
+  reading for this step.
+- A lid or a trench can still be cut by a joint on a bend (nothing keeps them clear of a run's end).

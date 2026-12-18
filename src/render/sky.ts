@@ -139,12 +139,17 @@ float heroBeam(vec3 P) {
   }
   return sum;
 }
-// The thick air at the map's end in this sky's light: half its own gold, half the sky's colour low on that bearing,
-// warmed, so it is brightest and most orange toward the sun, deeper away from it, and meets the sky without a line
-// (by day, and along the horizon: seen from above it is its own deeper gold; at night its own dark amber)
-vec3 fogLight(vec3 dir, float lit) {
-  vec3 own = edgeFogColour(dir, lit);
-  return mix(own, farAir(uPano, dir) * vec3(1.16, 1.0, 0.8), 0.5 * uPanoMix * smoothstep(-0.3, 0.0, dir.y));
+// The air at the map's end in this sky's light. The mist: half its own gold, half the sky's colour low on that
+// bearing, warmed, so it is brightest and most orange toward the sun and deeper away from it; seen from above it is
+// its own deeper gold. The haze of distance (\`far\`: its share of the two): the sky's own colour low on that bearing,
+// so the far ground, the horizon and the sky are one surface; seen from above, the same a little deeper and warmer.
+// At night both are a dark amber.
+vec3 fogLight(vec3 dir, float far) {
+  vec3 own = edgeFogColour(dir, 1.0), low = farAir(uPano, dir);
+  float level = smoothstep(-0.3, 0.0, dir.y);
+  vec3 mist = mix(own, low * vec3(1.16, 1.0, 0.8), 0.5 * uPanoMix * level);
+  vec3 haze = mix(own, low * mix(vec3(0.9, 0.8, 0.66), vec3(1.0), level), uPanoMix);
+  return mix(mist, haze, far);
 }
 float viewDistOf(float d) { vec4 v = uInvProj * vec4(0.0, 0.0, d * 2.0 - 1.0, 1.0); return -v.z / v.w; }
 

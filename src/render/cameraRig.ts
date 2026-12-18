@@ -156,12 +156,14 @@ export class CameraRig {
   /**
    * What a view from `dist` metres is held to so that it never shows where the modelled city ends: the steepest it
    * may look (radians from straight down) and how far inside the map's sides its target stays (m). Up to 1,100 m
-   * it may look almost straight down from 200 m inside; from there to the greatest distance it leans to 0.62 and
+   * it may look almost straight down, from 200 m inside and further in the steeper and higher it looks; from there to the greatest distance it leans to 0.62 and
    * stays 950 m inside, so the far side of what it sees lies among the houses round the map, in their haze.
    */
-  limits(dist: number) {
+  limits(dist: number, polar = 0) {
     const t = THREE.MathUtils.smoothstep(dist, 1100, MAX_DIST);
-    return { minPolar: 0.18 + 0.44 * t, margin: dist < 250 ? 0.8 * dist : THREE.MathUtils.clamp(200 + (dist - 1100) * 0.83, 200, 950) };
+    // (looking down, half of what a wide screen shows to either side must still be the map)
+    const steep = (1 - THREE.MathUtils.smoothstep(polar, 0.45, 0.95)) * (0.55 * dist - 150);
+    return { minPolar: 0.18 + 0.44 * t, margin: dist < 250 ? 0.8 * dist : Math.max(steep, THREE.MathUtils.clamp(200 + (dist - 1100) * 0.83, 200, 950)) };
   }
 
   /** focus: the car being followed (x, z, heading, and its speed for the chase camera, m/s). */
@@ -187,7 +189,7 @@ export class CameraRig {
     }
     // (the map's end is never in the frame unveiled: the higher the view, the more it leans and the further in it
     // stays; a view dragged or zoomed past that eases back, it meets no wall)
-    const lim = this.limits(this.goalDist);
+    const lim = this.limits(this.goalDist, this.goalPolar);
     const minPolar = lim.minPolar;
     if (this.goalDist > 60) {
       const b = this.bounds, m = Math.min(lim.margin, (b.maxX - b.minX) / 2 - 1, (b.maxZ - b.minZ) / 2 - 1);

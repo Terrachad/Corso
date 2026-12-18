@@ -1848,7 +1848,7 @@ const layRoadway = (asphaltPaths, passagePaths, carved = []) => {
 };
 // footways, pedestrian streets, park paths: one clean network the same way (no per-segment joins)
 // (a pedestrian street paved from wall to wall: tools/lib/streets.mjs. STREETS=0: 6 m, as before)
-if (process.env.STREETS !== '0' && facadeRay) { const log = { widened: 0, metres: 0 }; widenWalks(paths, pedestrianPaths, facadeRay, log); console.log('pedestrian streets widened to their facades:', log); }
+if (process.env.STREETS !== '0' && facadeRay) { const log = { widened: 0, metres: 0 }; widenWalks(paths, pedestrianPaths, facadeRay, log, trees); console.log('pedestrian streets widened to their facades:', log); }
 const footPaths = (() => {
   const byW = new Map();
   for (const [wdm, pts] of paths) {
@@ -2163,6 +2163,8 @@ const DECK_DEPTH_M = 1.0; // the deck's depth under its top (src/city/decks.ts D
 const DECK_MOUTH = 0.6, CAR_CLEAR = 3.5;
 let asphaltPaths = roadwayPaths, passagePaths = [];
 const carvedPaths = new Clipper.Paths();
+/** per road: how much narrower its roadway is drawn than before the streets were redrawn (dm; graph.narrowed), null: not redrawn */
+let roadNarrowed = null;
 if (process.env.HOUSES !== '0') {
   const toP = (r) => r.map(([x, y]) => ({ X: x * CM, Y: y * CM }));
   const fromP = (p) => p.map((q) => [Math.round(q.X / CM), Math.round(q.Y / CM)]);
@@ -2903,11 +2905,15 @@ if (process.env.HOUSES !== '0') {
       // in, tools/lib/parked-before.json: a row is given back only there. PARK_REF='' for the rule without the list)
       const rowsTag = (i) => (process.env.PARK_ROWS === '0' || roadMeta[i].highway === 'service' ? 0 : roadMeta[i].rows ?? 0);
       const refFile = process.env.PARK_REF ?? 'tools/lib/parked-before.json', parkedRef = refFile && existsSync(refFile) ? JSON.parse(readFileSync(refFile, 'utf8')).cars : null;
+      // (and the row trees that stood before the kerbs were drawn in, tools/lib/trees-before.json: the kerbs keep off
+      // them as off the mapped trees. ROWS_REF='' for the rule without the list)
+      const rowsFile = process.env.ROWS_REF ?? 'tools/lib/trees-before.json', rowTrees = rowsFile && existsSync(rowsFile) ? JSON.parse(readFileSync(rowsFile, 'utf8')).rows : null;
       // (STREETS_DUMP=<file>: what the redrawing is given, to run it again alone: tools/lib/streets-run.mjs)
-      if (process.env.STREETS_DUMP) writeFileSync(process.env.STREETS_DUMP, JSON.stringify({ A0: smooth, roads, gNodes, passageRoad: [...passageRoad], houseCut, trams, TRAM_HALF, KERB_RADIUS, bounds: [...project(BBOX.n, BBOX.w), ...project(BBOX.s, BBOX.e)], LANE_ROOM: streetCtx.LANE_ROOM, turns: streetCtx.turns, fans: streetCtx.fans, facadeZone: streetCtx.facadeZone, turning: [...turning], busStops: furniture.busStops, rows: roads.map((_, i) => rowsOf(i)), rowsTag: roads.map((_, i) => rowsTag(i)), offs: roads.map(([, w, f, , ids]) => ids.slice(1).map((b, k) => [streetCtx.offOn(w, f, ids[k], b), streetCtx.offOn(w, f, b, ids[k])])), facades: buildingPolys.filter((b) => !b.part && (b.tags.building || '') !== 'roof').map((b) => b.outer) }));
-      const re = redrawStreets(Clipper, { ...streetCtx, A0: smooth, roads, gNodes, passageRoad, houseCut, trams, TRAM_HALF, turning, facadeRay, KERB_RADIUS, rowsOf, rowsTag, parkedRef, busStops: furniture.busStops, keepSpots: existsSync(process.env.STREETS_KEEP ?? 'tools/lib/streets-keep.json') ? JSON.parse(readFileSync(process.env.STREETS_KEEP ?? 'tools/lib/streets-keep.json', 'utf8')).spots : [], bounds: [...project(BBOX.n, BBOX.w), ...project(BBOX.s, BBOX.e)], log });
+      if (process.env.STREETS_DUMP) writeFileSync(process.env.STREETS_DUMP, JSON.stringify({ A0: smooth, roads, gNodes, passageRoad: [...passageRoad], houseCut, trams, TRAM_HALF, KERB_RADIUS, bounds: [...project(BBOX.n, BBOX.w), ...project(BBOX.s, BBOX.e)], LANE_ROOM: streetCtx.LANE_ROOM, turns: streetCtx.turns, fans: streetCtx.fans, facadeZone: streetCtx.facadeZone, turning: [...turning], busStops: furniture.busStops, trees, rowTrees, rows: roads.map((_, i) => rowsOf(i)), rowsTag: roads.map((_, i) => rowsTag(i)), offs: roads.map(([, w, f, , ids]) => ids.slice(1).map((b, k) => [streetCtx.offOn(w, f, ids[k], b), streetCtx.offOn(w, f, b, ids[k])])), facades: buildingPolys.filter((b) => !b.part && (b.tags.building || '') !== 'roof').map((b) => b.outer) }));
+      const re = redrawStreets(Clipper, { ...streetCtx, A0: smooth, roads, gNodes, passageRoad, houseCut, trams, TRAM_HALF, turning, facadeRay, KERB_RADIUS, rowsOf, rowsTag, parkedRef, busStops: furniture.busStops, trees, rowTrees, keepSpots: existsSync(process.env.STREETS_KEEP ?? 'tools/lib/streets-keep.json') ? JSON.parse(readFileSync(process.env.STREETS_KEEP ?? 'tools/lib/streets-keep.json', 'utf8')).spots : [], bounds: [...project(BBOX.n, BBOX.w), ...project(BBOX.s, BBOX.e)], log });
       asphaltPaths = re.asphalt;
       carvedPaths.push(...re.carved);
+      roadNarrowed = re.narrowed;
       console.log('streets redrawn:', log);
     }
   }
@@ -3793,7 +3799,7 @@ const out = {
   origin: [LAT0, LON0],
   bounds: [minX, minY, maxX, maxY],
   names,
-  graph: { ...(RULES ? { nodes: gNodes, roads: rOut, bans } : { nodes: gNodes, roads: rOut }), lift: [...lift].flatMap(([id, h]) => [id, Math.round(h * 10)]), ...(liftField ? { liftField } : {}), ...(deckSpanPolys ? { deckSpan: packPolys(deckSpanPolys) } : {}) },
+  graph: { ...(RULES ? { nodes: gNodes, roads: rOut, bans } : { nodes: gNodes, roads: rOut }), lift: [...lift].flatMap(([id, h]) => [id, Math.round(h * 10)]), ...(liftField ? { liftField } : {}), ...(deckSpanPolys ? { deckSpan: packPolys(deckSpanPolys) } : {}), ...(roadNarrowed ? { narrowed: roadNarrowed } : {}) },
   buildings: { coords: bOut.c, rings: bRings, height: bOut.h, minHeight: bOut.m, wall: bOut.w, roof: bOut.r, kind: bOut.k, stations: stationsOut },
   areas: { kind: aOut.k, coords: aOut.c, rings: aOut.rings },
   furniture,

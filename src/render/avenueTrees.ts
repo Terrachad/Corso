@@ -11,7 +11,8 @@ import { CULL, type View } from './cull';
  * rows, so they are derived from the street graph and measured against the ground:
  *
  *  - a street qualifies where it is a viale or bastione by name, or at least 15 m from kerb to kerb (the corsi
- *    are left bare, as they are, but for the few laid out as avenues);
+ *    are left bare, as they are, but for the few laid out as avenues); its width with what the redrawn kerbs took
+ *    from its roadway added back (`narrowed`), so they leave its rows standing;
  *  - trees stand at an even spacing along the whole street (not per segment), on both sides, in the pavement:
  *    the kerb is measured from the centre line, the pavement must be at least 1.9 m wide, and the stem stands
  *    0.8 to 1.7 m behind the kerb;
@@ -47,6 +48,10 @@ const FOOT = 0.68;
 export interface AvenueInputs {
   /** the city file's road list: class, width, flags, name, n, nodes... */
   roads: number[];
+  /** per road, how much narrower its roadway is drawn than before the streets were redrawn (dm; the map's
+   *  graph.narrowed): added back to its width for a row, so kerbs drawn straight and tighter than its old lumps leave
+   *  its rows standing */
+  narrowed?: ArrayLike<number>;
   nodeX: ArrayLike<number>; nodeY: ArrayLike<number>;
   degree: ArrayLike<number>;
   names: string[];
@@ -150,9 +155,10 @@ export function avenueTrees(inp: AvenueInputs) {
   const stats = { streets: 0, trees: 0, habits: [0, 0, 0], onRoad: 0, narrowPavement: 0, noRoom: 0, taken: 0, junction: 0, indoors: 0, lamp: 0, walls: 0 };
   const hash = (a: number, b: number) => { const s = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return s - Math.floor(s); };
 
-  for (let i = 0; i < R.length; ) {
+  for (let i = 0, ri = -1; i < R.length; ) {
     const cls = R[i], flags = R[i + 2], name = R[i + 3], k = R[i + 4], at = i + 5;
-    i += 5 + k;
+    i += 5 + k; ri++;
+    const back = (inp.narrowed?.[ri] ?? 0) / 10;
     // not tunnels, not roundabouts, not service ways
     if (flags & (32 | 8 | 2048) || cls > 4 || k < 2) continue;
     const label = name >= 0 ? inp.names[name] ?? '' : '';
@@ -177,7 +183,8 @@ export function avenueTrees(inp: AvenueInputs) {
         const kr = kerbDistance(raster, cx, cy, -uy, ux, 46), kl = kerbDistance(raster, cx, cy, uy, -ux, 46);
         if (kr >= 46 || kl >= 46) continue;
         // wide enough for a row: a viale by name, or 15 m of roadway
-        if (kr + kl < (viale ? 9 : 15)) continue;
+        const wide = kr + kl + back;
+        if (wide < (viale ? 9 : 15)) continue;
         for (const side of [1, -1]) {
           const nx = -uy * side, ny = ux * side, kerb = side > 0 ? kr : kl;
           let pave = 0;
@@ -206,7 +213,7 @@ export function avenueTrees(inp: AvenueInputs) {
           if (walls.inside(x, z)) { stats.indoors++; continue; }
           const room = walls.dist(x, z, 14) - PROJECTION;
           // the opposite side: the crown may not reach the house fronts across a narrow viale
-          const across = kr + kl + off;
+          const across = wide + off;
           let habit = -1, fit = scale;
           const rot = Math.atan2(ny, -nx);
           for (let h = 0; h < HABITS.length && habit < 0; h++) {

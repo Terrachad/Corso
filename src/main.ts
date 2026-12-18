@@ -521,7 +521,7 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
       return { back: Math.max(...vs.map((v) => v.extent.back)), front: Math.max(...vs.map((v) => v.extent.front)), side: Math.max(...vs.map((v) => v.extent.side)), bottom: Math.min(...vs.map((v) => v.extent.bottomMin)) };
     }) : undefined;
     const rows = avenueTrees({
-      roads: build.graph.roads, nodeX: world.streets.x, nodeY: world.streets.y, degree: world.signals.degree, names,
+      roads: build.graph.roads, narrowed: build.graph.narrowed, nodeX: world.streets.x, nodeY: world.streets.y, degree: world.signals.degree, names,
       raster: placeOn, surfAt: (x, z) => groundMap.surfAt(x, z), walls: build.walls, mapped, poles, lamps: tall, crossings: crossingPts,
       extents, foot: pv.length ? Math.max(...pv.map((v) => v.footRadius)) : undefined, footprints: houses,
     });

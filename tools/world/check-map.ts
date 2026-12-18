@@ -505,12 +505,15 @@ const pv = manifest.variants.filter((v: any) => v.habit <= 2);
 // (as main.ts gives them)
 const extents = [0, 1, 2].map((h) => { const vs = pv.filter((v: any) => v.habit === h); return { back: Math.max(...vs.map((v: any) => v.extent.back)), front: Math.max(...vs.map((v: any) => v.extent.front)), side: Math.max(...vs.map((v: any) => v.extent.side)), bottom: Math.min(...vs.map((v: any) => v.extent.bottomMin)) }; });
 const rows = avenueTrees({
-  roads: city.graph.roads, nodeX: st.x, nodeY: st.y, degree: world.signals.degree, names,
+  roads: city.graph.roads, narrowed: city.graph.narrowed, nodeX: st.x, nodeY: st.y, degree: world.signals.degree, names,
   raster: placeOn, surfAt: (x, z) => groundMap.surfAt(x, z), walls: built.walls, mapped, poles: furniture.poles.flat(), lamps: tall, crossings: crossingPts,
   extents, foot: Math.max(...pv.map((v: any) => v.footRadius)), footprints: fpPlace,
 });
 const trunks: number[] = [];
 for (const t of rows.trees) trunks.push(t.x, t.z);
+// (ROWS_OUT=<file>: the row trees as planted on this map, dm: the map build keeps the kerbs off those of an earlier map,
+// tools/lib/trees-before.json)
+if (process.env.ROWS_OUT) writeFileSync(process.env.ROWS_OUT, JSON.stringify({ note: `the row trees planted on ${MAP} (src/render/avenueTrees.ts), x, y in dm`, rows: rows.trees.flatMap((t) => [Math.round(t.x * 10), Math.round(t.z * 10)]) }));
 const life = streetLife(st, placeOn, trunks, kit, built.walls, (x, z) => groundMap.surfAt(x, z), city.furniture.busStops, mappedEdicole(city.buildings, (x, z) => placeOn.isRoad(x, z)));
 console.log(`placers: ${secs()} s`, JSON.stringify(Object.fromEntries(Object.entries(rec).map(([k, v]) => [k, v.length / 4]))));
 // what the rules did on the way (the worker's trees, the rows, the tram overhead)

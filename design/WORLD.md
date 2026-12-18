@@ -1821,3 +1821,34 @@ ground's are), and a half-size near sheet for weaker cards.
 - The lite tier draws no far city, so it keeps the bank that stood there before (140 m deep, closed from above,
   `setEdgeFogClosed`): the old sheet. The painted ground alone would be cheap enough for it; owed.
 - Not seen: `fog`, `blue`, `afternoon`.
+
+### Handover (2026-12-18, after the first report)
+
+Seen on the code as it stands or within two small edits of it (frames in `review/air/`, untracked): every City
+height steep and oblique, the four sides, straight down over each side, a 6 s pan over the north side by day and
+by night, a zoom from 300 m to 4,200 m, a free camera at car height 150 m and 400 m past the north side, his o1
+to o5 (unchanged). Not yet seen, in the order they matter:
+
+1. **The drive out by hand**, Follow's distance and Drive's camera, day and night: whether the houses round the
+   map leave in 14 m squares as the car nears, whether the 420 m ring of bare ground is seen to travel with the
+   car, whether the darker bands on it read as humps. `AIR_DRIVE=1` in `tools/perf/make-air-jobs.mjs` writes the
+   jobs (the car is put on a street that leaves the north side, W is held for 13 s, the page's own frame
+   intervals are returned).
+2. **The rig's own limits**: 4,200 m at 0.12 and at the new 1.12 rad on four bearings, and steep from the roam's
+   limit 400 m past each side, where the near sheet's own side (5,120 m out) comes into the frame (`AIR_RIG=1`).
+3. **His two frames of 18 December** (`F:/corso-captures/owner-1218/`): Piazzale Cadorna from about 100 m
+   looking west, and the Darsena from above (`review/air/jobs-own.json`).
+4. **Night on the last code** (mist a fifth as bright from above, lamps one to a 20 m square), **the lite tier**
+   (`?lite=1`: the old bank by depth) and **the first version** (`?v=classic`: its bank kept in `edgeFade.ts`).
+5. **A fair pair of timings**: `review/air/jobs-frames.json` run back to back here and in a checkout of 7f24d63.
+
+Next, by what it changes on screen:
+
+- The houses round the map with the map's own pitched roofs (`src/city/roofs.ts` takes an outline).
+- The lamps past the map at the map's own density and size, counted against the map's.
+- The sheets as KTX2; a 2048 near sheet for weaker cards; the painted ground alone on the lite tier.
+- Google's data is allowed since 18 December (the owner's word; the key is read by Vite as
+  `VITE_GOOGLE_MAPS_KEY`). Not used here. Where it would help most is the ring just past the map seen from a low
+  camera, where paint at 2.5 m a pixel is soft; from high up the painted ground already carries the frame, costs
+  one draw and no request. If it is drawn, it goes under the same mist and haze (they read depth alone), with
+  Google's attribution on screen, and the painted ground stays as what is drawn without a key.

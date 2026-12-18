@@ -59,10 +59,30 @@ export interface CarSpec {
   /** keys (signed): read the front's slip ahead from the wheel's angle as well as from the tyre (feelAhead); a key
    *  just pressed stops at feelShort of the grip, moving out to feel over feelHold seconds held (0: feel at once) */
   feelAhead: boolean; feelShort: number; feelHold: number;
+  /** keys, read ahead: a held key's wheel that the car has carried past the stop (speeding up, the turn opening) is let
+   *  back to it at the hands' speed; false: it stays where it was */
+  feelGive: boolean;
+  /** keys: a held S eases each wheel's brake past this share of its grip's peak (0: the full pedal, whatever the wheels
+   *  do; an analogue trigger always is) */
+  brakeFeel: number;
   /** air drag area (m2), rolling resistance */
   cda: number; rolling: number;
   /** aids (off unless named): ABS, traction control, a stability aid, the lock narrowing with speed */
   abs: boolean; tcs: boolean; esc: boolean; speedLock: boolean;
+  /** the front wheels' toe in a turn: 0 both at one angle (parallel), 1 each on its own circle about the turn's
+   *  centre (Ackermann: the inner wheel turned more), so a tight turn at a crawl scrubs neither front tyre */
+  ackermann: number;
+  /** keys and the touch pad, at speed: about how many seconds a held key takes to turn the wheel to where the front
+   *  grips its best at that speed (a steering ratio that slows with speed: a tap is a small correction at any speed;
+   *  0: the hands at rackSpeed whatever the speed) */
+  keyReach: number;
+  /** an analogue stick: its full throw at speed asks for this many times the angle where the front grips its best
+   *  (a ratio that narrows with speed: half a stick stays within the grip, a full one past it; 0: the full lock) */
+  stickGrip: number;
+  /** the height (m) over the ground where the tyres' side forces reach the body, through the suspension's links (its
+   *  roll centre): the higher, the less a turn's side force leans the car and lifts its inner wheels (0: at the
+   *  ground, where a grippy narrow car tips over its outer wheels at the first kerb it meets in a fast turn) */
+  rollCentre: number;
 }
 
 /** the drawn car's geometry (hero.glb): wheels at x = +1.117 / -1.108, track 1.70 / 1.71, radius 0.338 / 0.348 */
@@ -92,6 +112,7 @@ const OUTLAW_A: CarSpec = {
   feel: 1, feelWind: 1, feelSigned: false, keyRamp: 0, keyRackV: 0, feelAhead: false, feelShort: 1, feelHold: 0, keyGas: 0, keyBrake: 0, keyCentre: false, bodyLean: 2.5, bodyPitch: 2,
   cda: 0.55, rolling: 0.014,
   abs: false, tcs: false, esc: false, speedLock: false,
+  ackermann: 0, keyReach: 0, stickGrip: 0, feelGive: false, brakeFeel: 0, rollCentre: 0,
 };
 
 /**
@@ -172,15 +193,22 @@ const OUTLAW_F: CarSpec = {
 };
 
 /**
- * - G, F with C's fun and a little more grip: C's quick hands on the keys again (a tap or a held key may take the
- *   front a fifth past its grip at once), the front tyres 9 % stickier than C's (1.80) and the rear with them (2.00)
- *   so going past the grip turns the car rather than washing it wide, and the yaw inertia of the engine hanging
- *   behind the rear axle a little higher (620 kg m2); F's brakes, roll and size.
+ * - G, F with C's quick hands and a little more grip: the front tyres 9 % stickier than C's (1.80) and the rear with
+ *   them (2.00), and the yaw inertia of the engine hanging behind the rear axle a little higher (620 kg m2); F's
+ *   brakes, roll and size. Steered as a small car driven well: the hands as quick as C's at a crawl and slower with
+ *   speed, so a held key reaches the front's best grip in about a quarter of a second at any speed and a tap is a
+ *   small correction; a held key stops short of the grip's peak (0.85 of it, read ahead from the wheel's angle) and
+ *   gives the wheel back if the car carries it past; a held S brakes each wheel only as hard as its tyre holds; a
+ *   stick's half throw stays within the grip at any speed and its full throw goes past it; the front wheels on
+ *   Ackermann's circles. The tyres slide when the car is abused: the handbrake, a stick flicked to full lock at speed.
+ *   Its side forces reach the body 0.08 m over the ground, through the suspension's links: on grip this strong, a
+ *   narrow car taking them at the ground tips over its outer wheels when they meet a kerb in a fast turn.
  */
 const OUTLAW_G: CarSpec = {
   ...OUTLAW_F, name: 'Outlaw \u00b7 G',
-  keyRamp: 0, keyRackV: 0, feelAhead: false, feelShort: 1, feelHold: 0,
+  keyRamp: 0, keyRackV: 0, feelAhead: true, feelShort: 1, feelHold: 0, feel: 0.85,
   muF: 1.8, muR: 2.0, izz: 620,
+  ackermann: 1, keyReach: 0.25, stickGrip: 1.3, feelGive: true, brakeFeel: 0.9, rollCentre: 0.08,
 };
 
 /** The car as Abarth built it in 1965: the 695 SS's 38 PS twin, four speeds, period street tyres; the drawn body. */
@@ -225,6 +253,8 @@ export class Wheel {
   hx = 0; hy = 0; hz = 0; r = 0.3; front = true; left = true;
   /** spin (rad/s), angle (rad), suspension length (m, hardpoint to wheel centre) and the last one */
   w = 0; angle = 0; len = 0; lenPrev = 0;
+  /** the road wheel's own angle this step (rad; the fronts each on their geometry's circle, the rears 0) */
+  steer = 0;
   /** tyre slip states: longitudinal ratio and lateral tan(angle) (relaxed) */
   kappa = 0; tanA = 0;
   /** last step: on the ground, load (N), forces (N, along and across the tyre), slip (0: rolling, 1: at the peak) */
@@ -398,6 +428,49 @@ export class Car {
     this.matrix();
   }
 
+  /**
+   * Lays the car where it stands on the ground under its wheels: `ground(x, y, r, w)` the ground's height under a
+   * wheel's contact (a kerb's edge, a ramp). Its heading and speeds kept, its body tilted with the plane that fits the
+   * four wheels best (a kerb under one side leans it as the kerb does), its centre of mass at its height over that
+   * plane, and each spring as long as its own wheel's ground leaves it, so nothing starts squeezed into a kerb or a
+   * pavement and kicks the car over. Flat ground at the height place() was given leaves it as place() set it.
+   */
+  seat(ground: (x: number, y: number, r: number, w: number) => number) {
+    const W = this.wheels, h = this.heading, ch = Math.cos(h), sh = Math.sin(h);
+    // the ground under each wheel (in the car's yaw frame: x along it, y to its left), and the plane through them
+    const z = [0, 0, 0, 0];
+    let n = 0, sx = 0, sy = 0, sz = 0, sxx = 0, syy = 0, sxy = 0, sxz = 0, syz = 0;
+    for (let i = 0; i < 4; i++) {
+      const w = W[i];
+      z[i] = ground(this.px + ch * w.hx - sh * w.hy, this.py + sh * w.hx + ch * w.hy, w.r, this.spec.tyreW);
+      n++; sx += w.hx; sy += w.hy; sz += z[i]; sxx += w.hx * w.hx; syy += w.hy * w.hy; sxy += w.hx * w.hy; sxz += w.hx * z[i]; syz += w.hy * z[i];
+    }
+    // (least squares: z = a + b x + c y; the wheels sit on a rectangle, so it is solved as three by three)
+    const m = [n, sx, sy, sx, sxx, sxy, sy, sxy, syy], v = [sz, sxz, syz];
+    const det = (q: number[]) => q[0] * (q[4] * q[8] - q[5] * q[7]) - q[1] * (q[3] * q[8] - q[5] * q[6]) + q[2] * (q[3] * q[7] - q[4] * q[6]);
+    const d = det(m);
+    if (!(Math.abs(d) > 1e-9)) return;
+    const col = (j: number) => m.map((e, k) => (k % 3 === j ? v[Math.floor(k / 3)] : e));
+    const a0 = det(col(0)) / d, b = clamp(det(col(1)) / d, -0.35, 0.35), c = clamp(det(col(2)) / d, -0.35, 0.35);
+    if (Math.abs(b) < 0.004 && Math.abs(c) < 0.004 && Math.abs(a0 - (this.pz - this.cgz)) < 0.005 && Math.max(...z.map((q, i) => Math.abs(q - a0 - b * W[i].hx - c * W[i].hy))) < 0.01) return;
+    // the body: along the plane, its up the plane's normal (a tilt, then the heading)
+    const xl = Math.hypot(1, b), X = [1 / xl, 0, b / xl];
+    const zl = Math.hypot(b, c, 1), Z = [-b / zl, -c / zl, 1 / zl];
+    const Y = [Z[1] * X[2] - Z[2] * X[1], Z[2] * X[0] - Z[0] * X[2], Z[0] * X[1] - Z[1] * X[0]];
+    const tw = Math.sqrt(Math.max(1e-9, 1 + X[0] + Y[1] + Z[2])) / 2;
+    const tx = (Y[2] - Z[1]) / (4 * tw), ty = (Z[0] - X[2]) / (4 * tw), tz = (X[1] - Y[0]) / (4 * tw);
+    const hw = Math.cos(h / 2), hz = Math.sin(h / 2);
+    this.qw = hw * tw - hz * tz; this.qx = hw * tx - hz * ty; this.qy = hw * ty + hz * tx; this.qz = hw * tz + hz * tw;
+    this.pz = a0 + this.cgz * Z[2];
+    this.matrix();
+    // each spring as its wheel's ground leaves it
+    const R = this.R;
+    for (let i = 0; i < 4; i++) {
+      const w = W[i], az = this.pz + R[6] * w.hx + R[7] * w.hy + R[8] * w.hz;
+      w.len = w.lenPrev = clamp((az - z[i]) / Math.max(0.3, R[8]) - w.r, LEN0 - this.spec.travelUp, LEN0 + this.spec.travelDown);
+    }
+  }
+
   /** the engine's torque at full throttle (Nm) */
   private torqueAt(rpm: number) {
     const T = this.spec.torque, f = clamp(rpm / 1000, 0, T.length - 1), i = Math.min(T.length - 2, Math.floor(f));
@@ -432,7 +505,8 @@ export class Car {
     const brake = rev ? gasIn : brakeIn;
 
     // ---- suspension and tyres, wheel by wheel
-    const cosS = Math.cos(this.steer), sinS = Math.sin(this.steer);
+    // (each front wheel at its own angle: on its circle about the turn's centre, as much as the geometry has it)
+    for (const wh of W) wh.steer = wh.front ? this.toe(wh.hy) : 0;
     const lens = this.lens;
     for (let i = 0; i < 4; i++) {
       const wh = W[i];
@@ -441,7 +515,7 @@ export class Car {
       const ay = this.py + R[3] * wh.hx + R[4] * wh.hy + R[5] * wh.hz;
       const az = this.pz + R[6] * wh.hx + R[7] * wh.hy + R[8] * wh.hz;
       // the wheel's heading (body), then in the world
-      const hx = wh.front ? cosS : 1, hy = wh.front ? sinS : 0;
+      const hx = Math.cos(wh.steer), hy = Math.sin(wh.steer);
       let fwx = R[0] * hx + R[1] * hy, fwy = R[3] * hx + R[4] * hy;
       const fl = Math.hypot(fwx, fwy) || 1; fwx /= fl; fwy /= fl;
       ground.wheel(ax, ay, fwx, fwy, wh.r, s.tyreW, this.g);
@@ -559,7 +633,7 @@ export class Car {
       wh.cx = ax - R[2] * reach; wh.cy = ay - R[5] * reach; wh.cz = az - R[8] * reach;
       // the suspension's force up the strut, at the hardpoint
       if (wh.load > 0) this.push(R[2] * wh.load, R[5] * wh.load, R[8] * wh.load, ax, ay, az);
-      const hx = wh.front ? cosS : 1, hy = wh.front ? sinS : 0;
+      const hx = Math.cos(wh.steer), hy = Math.sin(wh.steer);
       let fwx = R[0] * hx + R[1] * hy, fwy = R[3] * hx + R[4] * hy;
       const fl = Math.hypot(fwx, fwy) || 1; fwx /= fl; fwy /= fl;
       const lwx = -fwy, lwy = fwx;
@@ -570,6 +644,15 @@ export class Car {
       // brakes (the handbrake on the rears), ABS keeping the slip under the peak
       let bt = brake * (wh.front ? s.brakeF : s.brakeR) + (inp.handbrake && !wh.front ? s.handbrake : 0) + (i === 0 ? escL : i === 1 ? escR : 0);
       if (s.abs && brake > 0 && !(inp.handbrake && !wh.front) && wh.kappa < -s.slipPeak * 1.1 && avx > 2) { bt *= 0.35; this.aid = 1; }
+      // (keys: S is all or nothing, so a held S brakes each wheel only as hard as its tyre holds: no more torque than
+      // the tyre gives back at brakeFeel of its grip's peak, with what the turn already takes of it, as a driver's foot
+      // at the threshold; the rears to 0.8 of that, so a turn braked hard keeps the tail behind the car. The handbrake
+      // is never eased, and an analogue trigger is the driver's own foot)
+      else if (s.brakeFeel > 0 && inp.keys && brake > 0 && !(inp.handbrake && !wh.front) && avx > 1) {
+        const f = s.brakeFeel * (wh.front ? 1 : 0.8), sy = wh.tanA / Math.tan(wh.front ? s.anglePeak : s.anglePeakR), sx = Math.sqrt(Math.max(0, f * f - sy * sy));
+        const mu = (wh.front ? s.muF : s.muR) * clamp(1 - s.loadSens * (wh.load / ((s.mass * G) / 4) - 1), 0.6, 1.15);
+        bt = Math.min(bt, mu * Math.max(0, wh.load) * tyreCurve(f, s.tyreShape, this.curveB) * (sx / f) * wh.r);
+      }
       if (!wh.contact || wh.load <= 0) {
         // in the air: the wheel spins down under its brake, its slip relaxes
         wh.fx = wh.fy = 0; wh.slip = 0; wh.slide = 0;
@@ -595,7 +678,10 @@ export class Car {
         const F = mu * wh.load * tyreCurve(sl, s.tyreShape, this.curveB);
         const fx = sl > 1e-6 ? (F * sx) / sl : 0, fy = sl > 1e-6 ? (-F * sy) / sl : 0;
         wh.fx = fx; wh.fy = fy; wh.slip = sl; wh.slide = Math.max(0, sl - 1);
-        this.push(fwx * fx + lwx * fy, fwy * fx + lwy * fy, 0, wh.cx, wh.cy, wh.cz);
+        // (along the tyre at its contact; across it through the roll centre: CarSpec.rollCentre)
+        const rc = s.rollCentre;
+        if (rc > 0) { this.push(fwx * fx, fwy * fx, 0, wh.cx, wh.cy, wh.cz); this.push(lwx * fy, lwy * fy, 0, wh.cx + R[2] * rc, wh.cy + R[5] * rc, wh.cz + R[8] * rc); }
+        else this.push(fwx * fx + lwx * fy, fwy * fx + lwy * fy, 0, wh.cx, wh.cy, wh.cz);
         // a kerb's edge pushes the tyre back as it climbs it
         if (wh.kx || wh.ky) this.push(wh.kx * wh.load, wh.ky * wh.load, 0, wh.cx, wh.cy, wh.cz);
         // the wheel: drive, the tyre's reaction, rolling resistance (the driven pair, coupled, after the loop)
@@ -677,6 +763,15 @@ export class Car {
    * the way that torque turns it (countersteering a slide), the wheel goes as fast as either the hands or the tyres
    * turn it: the hands let it run through them.
    */
+  /** a front wheel's angle for the wheel's angle (the turn's, at the middle of the axle), `hy` to its side: Ackermann's
+   *  circle about the centre on the rear axle's line, blended with parallel by the setup's `ackermann` */
+  private toe(hy: number) {
+    const d = this.steer, k = this.spec.ackermann;
+    if (!k || Math.abs(d) < 1e-6) return d;
+    const L = this.spec.wheelbase, t = Math.tan(d);
+    return d + k * (Math.atan((L * t) / (L - hy * t)) - d);
+  }
+
   private steering(dt: number, inp: CarInput, au: number, u: number) {
     const s = this.spec, W = this.wheels;
     let lock = s.lock;
@@ -692,7 +787,15 @@ export class Car {
     const shape = inp.held && inp.keys
       ? 1 + ((s.keyRamp > 0 ? Math.min(1, (this.holdT + dt) / s.keyRamp) : 1) * (s.keyRackV > 0 ? s.keyRackV / (s.keyRackV + au) : 1) - 1) * atSpeed
       : 1;
-    const rack = s.rackSpeed * dt * shape;
+    // (the angle where the front grips its best in a steady turn at this speed: the turn's own angle at the front's
+    // grip, and the front tyres' peak slip angle on top. An analogue stick's full throw asks stickGrip times that, the
+    // rack running it over in the same time at any speed; a held key turns the wheel to it in about keyReach seconds,
+    // never faster than the hands' own speed: steering that slows with speed, as a real car's ratio and hands do)
+    const grip = (s.wheelbase * s.muF * G) / Math.max(au * au, 1) + s.anglePeak;
+    let ratio = 1;
+    if (s.stickGrip > 0 && !inp.keys) { const l = Math.min(lock, s.stickGrip * grip); ratio = l / lock; lock = l; }
+    if (s.keyReach > 0 && inp.keys) ratio = Math.min(1, grip / s.keyReach / s.rackSpeed);
+    const rack = s.rackSpeed * dt * shape * ratio;
     // aligning torque about the kingpins: the side forces' trail (the pneumatic part fading past the peak), and the
     // kingpins' centring, which lifts the front as the wheels turn (rolling: standing, the tyres' scrub holds them).
     // The rack, damped, turns as that torque asks
@@ -721,14 +824,21 @@ export class Car {
           let toward = Math.max(-dir * W[0].tanA, -dir * W[1].tanA) / Math.tan(s.anglePeak);
           // (and, feelAhead, the slip the wheel's angle asks of the front as the car moves now: the tyre takes a moment
           // to build its slip, so a quick wheel read by the tyre alone runs past the grip before the tyre says so)
-          if (s.feelAhead && au > 3) {
-            const a = s.wheelbase * s.rearShare, ask = this.steer - Math.atan2(this.lateral + a * this.yawRate, au);
-            toward = Math.max(toward, (dir * ask) / s.anglePeak);
-          }
+          // (the way the front axle is going, against the car's heading)
+          const going = au > 3 ? Math.atan2(this.lateral + s.wheelbase * s.rearShare * this.yawRate, au) : 0;
+          if (s.feelAhead && au > 3) toward = Math.max(toward, (dir * (this.steer - going)) / s.anglePeak);
           // (a key just pressed stops at feelShort of the grip; held on, the stop moves out to feel over feelHold s:
           // a tap corrects within the grip, a held key turns as hard as the setup asks)
           const stop = s.feelHold > 0 ? s.feelShort + (s.feel - s.feelShort) * Math.min(1, this.holdT / s.feelHold) : s.feel;
-          if (toward >= stop) { step = 0; this.feelSet = true; } else if (this.feelSet) step *= s.feelWind;
+          if (toward >= stop) {
+            step = 0; this.feelSet = true;
+            // (feelGive: past it as the car speeds up or the turn opens, the hands let the wheel back to where the front
+            // grips its best, as a driver's give a wheel that has gone light, rather than hold the front past its grip)
+            if (s.feelGive && s.feelAhead && au > 3) {
+              const over = dir * (this.steer - going) - stop * s.anglePeak;
+              if (over > 0) step = -dir * Math.min(rack, over);
+            }
+          } else if (this.feelSet) step *= s.feelWind;
         }
       } else if (s.feel > 0 && inp.keys && Math.sign(step) === dir && Math.sign(this.steer) === dir && dir * this.yawRate > -0.05) {
         const front = Math.max(Math.abs(W[0].tanA), Math.abs(W[1].tanA)) / Math.tan(s.anglePeak);

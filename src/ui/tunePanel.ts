@@ -95,6 +95,9 @@ export class TunePanel {
     slider('cam.fov', 'lens per m/s', 0, 0.3, 0.01, (v) => { T.fovPerMs = v; });
     slider('cam.kick', 'pull kick', 0, 1, 0.05, (v) => { T.kick = v; });
     slider('cam.shake', 'shake', 0, 2, 0.05, (v) => { T.shake = v; });
+    slider('cam.wide', 'lens at top speed deg', 0, 14, 0.5, (v) => { T.wide = v; });
+    slider('cam.ahead', 'gaze into turns', 0, 1, 0.05, (v) => { T.ahead = v; });
+    slider('cam.weight', 'carry past a hit m', 0, 1.5, 0.05, (v) => { T.weight = v; });
     const copy = document.createElement('button');
     copy.textContent = 'Copy settings'; copy.style.cssText = 'margin-top:8px;font:inherit;padding:4px 8px;border:1px solid rgba(251,244,230,.35);background:none;color:inherit;cursor:pointer';
     copy.onclick = () => void navigator.clipboard?.writeText(JSON.stringify({ car: this.hand.car.spec, camera: T }, null, 1));
@@ -124,7 +127,7 @@ export class TunePanel {
     const s = this.hand.car.spec as unknown as Record<string, number | boolean>, T = this.rig.driveTune;
     for (const [k, i] of this.inputs) {
       if (i.type === 'checkbox') { i.checked = !!s[k]; continue; }
-      const v = k === 'power' ? this.power : k.startsWith('cam.') ? ({ 'cam.slip': T.slip, 'cam.lag': T.lag, 'cam.fov': T.fovPerMs, 'cam.kick': T.kick, 'cam.shake': T.shake } as Record<string, number>)[k] : (s[k] as number);
+      const v = k === 'power' ? this.power : k.startsWith('cam.') ? ({ 'cam.slip': T.slip, 'cam.lag': T.lag, 'cam.fov': T.fovPerMs, 'cam.kick': T.kick, 'cam.shake': T.shake, 'cam.wide': T.wide, 'cam.ahead': T.ahead, 'cam.weight': T.weight } as Record<string, number>)[k] : (s[k] as number);
       i.value = String(v);
       const o = i.nextElementSibling as HTMLElement | null;
       if (o) o.textContent = String(v);

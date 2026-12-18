@@ -1,6 +1,11 @@
 import * as THREE from 'three';
 import type { CameraClear } from './cameraClear';
 
+/** the least the Drive camera's lens takes in across, in a window taller than wide (degrees) */
+const PORTRAIT_H = 40;
+/** how far up an upright window's picture is moved, as a share of its height: the car above the touch pad's keys
+ *  and the speed under them, in the clear band below the menu, the road ahead above it */
+const UPRIGHT_LIFT = 0.17;
 /** a focus the camera can follow: numbers, within a hundred kilometres of the map's middle */
 const sound = (x: number, z: number, h: number) => Number.isFinite(x + z + h) && Math.abs(x) < 1e5 && Math.abs(z) < 1e5;
 
@@ -43,6 +48,10 @@ export class CameraRig {
   bounds = { minX: -2500, maxX: 2500, minZ: -2500, maxZ: 2500 };
   /** the city's walls, which the following camera keeps out of (src/render/cameraClear.ts) */
   clear: CameraClear | null = null;
+  /** what the drive camera must stand over at (x, z): a bus shelter's roof (m), 0 where nothing is (src/main.ts) */
+  propTop: ((x: number, z: number) => number) | null = null;
+  /** how far it stands risen over one now, and how fast it rises (m, m/s) */
+  private overProp = 0; private overPropV = 0;
   /** where the walls have moved the camera from where the rig would have it, eased */
   private clearOff = new THREE.Vector3();
   private clearVel = new THREE.Vector3();
@@ -161,6 +170,8 @@ export class CameraRig {
     if (!sound(fx, fz, heading)) return;
     if (!Number.isFinite(speed)) speed = 0;
     this.userIdle += dt;
+    // (the Drive camera's upright framing is its own: out of Drive the picture is where it always was)
+    if (this.camera.view?.enabled) this.camera.clearViewOffset();
     const chase = this.chase && this.following && this.goalDist < 60;
     this.lens ||= this.camera.fov;
     this.chaseSpeed += ((chase ? Math.abs(speed) : 0) - this.chaseSpeed) * (1 - Math.exp(-dt * 2.5));
@@ -251,8 +262,10 @@ export class CameraRig {
    * swings it round the car; it comes back behind a moment after.
    */
   drive = false;
-  /** how much of the slide the view shows (0: along the car, 1: along its path), its lag (s) and the speed's lens */
-  driveTune = { slip: 0.55, lag: 0.17, fovPerMs: 0.13, fovMax: 7, kick: 0.35, shake: 1 };
+  /** how much of the slide the view shows (0: along the car, 1: along its path), its lag (s) and the speed's lens;
+   *  `wide`: degrees more lens toward top speed (none under 60 km/h, all by 180), `ahead`: how far the gaze leads into
+   *  a turn (s of the car's turning), `weight`: how far the camera carries on past a hit (m at most) */
+  driveTune = { slip: 0.55, lag: 0.17, fovPerMs: 0.13, fovMax: 7, kick: 0.35, shake: 1, wide: 4, ahead: 0.35, weight: 0.7 };
   /** Drive: the car's drawn size against the full-size Outlaw: the camera's distance and height go with it */
   driveScale = 1;
   private dAzV = 0;
@@ -260,15 +273,25 @@ export class CameraRig {
   private dShake = new THREE.Vector3();
   private dShakeV = new THREE.Vector3();
   private dRand = 1;
+  /** the camera's own body: where it has carried on to past a hit and how fast (x, z), and the car's last velocity */
+  private carry = new THREE.Vector2();
+  private carryV = new THREE.Vector2();
+  private lastV = new THREE.Vector2(NaN, NaN);
+  /** the gaze led into the turn (m, across the car) */
+  private lead = 0;
+  /** a scrape's tremble, its phase */
+  private rumble = 0;
 
   /** Drive: straight to behind the car where it now stands (it was set down somewhere else) */
   snapDrive(x: number, z: number, heading: number) {
     this.jumpTo(x, z); this.goalAz = this.azimuth = heading; this.dAzV = 0; this.userIdle = 9;
     this.dShake.set(0, 0, 0); this.dShakeV.set(0, 0, 0);
+    this.carry.set(0, 0); this.carryV.set(0, 0); this.lastV.set(NaN, NaN); this.lead = 0;
   }
 
-  /** `vx, vz`: the car's velocity (m/s); `ahead`: its acceleration along itself (m/s2); `bump`: a jolt (m/s) */
-  updateDrive(dt: number, x: number, z: number, heading: number, vx: number, vz: number, reversing: boolean, ahead: number, bump: number) {
+  /** `vx, vz`: the car's velocity (m/s); `ahead`: its acceleration along itself (m/s2); `bump`: a jolt (m/s);
+   *  `met`: what the car met this frame (src/sim/handling.ts DriveEvents) and its yaw rate (rad/s), for the weight */
+  updateDrive(dt: number, x: number, z: number, heading: number, vx: number, vz: number, reversing: boolean, ahead: number, bump: number, met?: { yawRate: number; impact: number; kerb: number; scrape: number; scrapeForce: number }) {
     if (!(dt > 0)) dt = 0;
     if (!sound(x, z, heading)) return;
     if (!Number.isFinite(vx + vz + ahead + bump)) { vx = 0; vz = 0; ahead = 0; bump = 0; }
@@ -278,6 +301,23 @@ export class CameraRig {
     this.goalTarget.set(x, 0, z);
     if (this.target.distanceToSquared(this.goalTarget) < 9) this.target.copy(this.goalTarget);
     else this.target.lerp(this.goalTarget, 1 - Math.exp(-14 * dt));
+    // the camera's weight: past what driving does (3 g, and the steps' unevenness), a change of the car's speed is not followed at once; the
+    // camera carries on the old way, a spring brings it back (a hit throws it toward the car and it settles in about
+    // a third of a second). Driving, braking and turning hard leave it exactly where it was.
+    if (dt > 0 && Number.isFinite(this.lastV.x)) {
+      const dvx = vx - this.lastV.x, dvz = vz - this.lastV.y, dv = Math.hypot(dvx, dvz), free = 3 * 9.81 * dt + 0.15;
+      if (dv > free) { const k = (dv - free) / dv; this.carryV.x -= dvx * k; this.carryV.y -= dvz * k; }
+    }
+    this.lastV.set(vx, vz);
+    if (dt > 0.25) { this.carry.set(0, 0); this.carryV.set(0, 0); }
+    else for (let left = dt; left > 1e-6; left -= 1 / 240) {
+      const h = Math.min(1 / 240, left);
+      // (about 2 Hz, a little under critical: one soft overshoot)
+      this.carryV.x += (-160 * this.carry.x - 20 * this.carryV.x) * h; this.carryV.y += (-160 * this.carry.y - 20 * this.carryV.y) * h;
+      this.carry.x += this.carryV.x * h; this.carry.y += this.carryV.y * h;
+      const l = this.carry.length(), m = T.weight * this.driveScale;
+      if (l > m) { this.carry.multiplyScalar(m / l); this.carryV.multiplyScalar(0.5); }
+    }
     // the way it goes against the way it points
     let slip = Math.atan2(vz, vx) - heading;
     while (slip > Math.PI) slip -= 2 * Math.PI;
@@ -300,15 +340,42 @@ export class CameraRig {
     // the speed's distance and lens, and a kick wider as the car pulls (narrower as it brakes)
     this.chaseSpeed += (speed - this.chaseSpeed) * (1 - Math.exp(-dt * 2.5));
     this.dKick += (Math.max(-4, Math.min(6, ahead)) * T.kick - this.dKick) * (1 - Math.exp(-dt * 4));
-    const s = this.chaseSpeed, dist = this.distance * this.driveScale * (1 + Math.min(0.35, s * 0.006));
-    const fov = this.lens + Math.min(T.fovMax, s * T.fovPerMs) + this.dKick;
+    // (the lens widens with the speed, and toward top speed a good deal more: none of it under 60 km/h. That last part
+    // stretches the street round the car, not the car: the camera comes in by as much, so the car keeps its size)
+    // (a window taller than wide, an upright phone: the lens keeps at least PORTRAIT_H degrees across and the camera
+    // stands back up to 30 % further, so the car takes a fifth of the width and the road ahead reads; the speed's
+    // widening, up and down, shrinks with the width, as the lens is tall already. A window wider than tall is framed
+    // as it always was)
+    const a = this.camera.aspect, upright = a < 1 ? Math.min(1, (1 - a) / 0.54) : 0, narrow = Math.min(1, a);
+    const across = a < 1 ? (2 * Math.atan(Math.tan((PORTRAIT_H * Math.PI) / 360) / a) * 180) / Math.PI : 0;
+    const fast = Math.min(1, Math.max(0, (this.chaseSpeed - 16.7) / 33.3)), wide = T.wide * fast * fast * (3 - 2 * fast) * narrow;
+    const lens0 = Math.max(this.lens, across) + (Math.min(T.fovMax, this.chaseSpeed * T.fovPerMs) + this.dKick) * narrow, fov = lens0 + wide;
+    const keep = Math.tan((lens0 * Math.PI) / 360) / Math.tan((fov * Math.PI) / 360);
+    const s = this.chaseSpeed, dist = this.distance * this.driveScale * (1 + Math.min(0.35, s * 0.006)) * keep * (1 + 0.3 * upright);
     if (Math.abs(this.camera.fov - fov) > 0.02) { this.camera.fov = fov; this.camera.updateProjectionMatrix(); }
-    // a shake: each jolt kicks a damped spring in a new direction
+    // (upright, the picture moves up: the car stands in the clear band over the touch pad's keys, not under them)
+    // (in the window's own proportions: three.js takes the camera's aspect from the offset's full size)
+    const liftUp = UPRIGHT_LIFT * upright, view = this.camera.view;
+    if (liftUp > 0.002) {
+      if (!view?.enabled || Math.abs(view.offsetY - liftUp) > 0.002 || Math.abs(view.fullWidth - a) > 1e-4) this.camera.setViewOffset(a, 1, 0, liftUp, a, 1);
+    } else if (view?.enabled) this.camera.clearViewOffset();
+    // a shake: each jolt kicks a damped spring in a new direction; a hit kicks it the way it was thrown, a kerb kicks
+    // it up
     if (bump > 0.3) {
       this.dRand = (this.dRand * 16807) % 2147483647;
       const a = (this.dRand / 2147483647) * Math.PI * 2, k = Math.min(0.6, bump * 0.05) * T.shake;
       this.dShakeV.x += Math.cos(a) * k; this.dShakeV.y += k * 1.2; this.dShakeV.z += Math.sin(a) * k;
     }
+    if (met && met.kerb > 0.5) this.dShakeV.y += Math.min(0.35, met.kerb * 0.06) * T.shake;
+    // (scraping along a wall or on the body: a fine tremble while it lasts)
+    if (met && met.scrape > 0.6 && met.scrapeForce > 300) {
+      this.rumble += dt * 37;
+      const k = Math.min(0.025, met.scrape * met.scrapeForce * 2e-7) * T.shake;
+      this.dShake.x += Math.sin(this.rumble * 6.1) * k; this.dShake.y += Math.sin(this.rumble * 7.3) * k * 0.6;
+    }
+    // the gaze led into the turn: across the car by its turning (none going straight, none standing)
+    const leadTo = reversing ? 0 : Math.max(-1.6, Math.min(1.6, (met?.yawRate ?? 0) * speed * T.ahead * 0.5)) * this.driveScale;
+    this.lead += (leadTo - this.lead) * (1 - Math.exp(-dt * 3));
     // (stepped at 240 Hz whatever the frame rate: a spring this stiff stepped by a slow or stalled frame at once
     // flings the camera off; and it is let go after a quarter of a second without frames)
     if (dt > 0.25) { this.dShake.set(0, 0, 0); this.dShakeV.set(0, 0, 0); }
@@ -341,7 +408,21 @@ export class CameraRig {
       this.clearOff[c] = this.clearAsk[c] + (change + temp) * e;
     }
     this.camera.position.add(this.clearOff).add(this.dShake);
-    this.camera.lookAt(this.target.x + this.dShake.x * 0.5, lookY * 0.6 + this.lift * this.driveScale + this.raise + this.dShake.y * 0.5, this.target.z + this.dShake.z * 0.5);
+    this.camera.position.x += this.carry.x; this.camera.position.z += this.carry.y;
+    // (over a bus shelter's roof, never in it: where the camera comes over one, a spring lifts it a little over the
+    // roof, quickly, and lets it down again once past; the walls' clearance keeps it from the houses, not from these)
+    const top = this.propTop ? this.propTop(this.camera.position.x, this.camera.position.z) : 0;
+    const need = Math.max(0, top - this.camera.position.y), up = need > this.overProp;
+    const pom = 2 / (up ? 0.12 : 0.5), px = pom * dt, pe = 1 / (1 + px + 0.48 * px * px + 0.235 * px * px * px);
+    const pch = this.overProp - need, ptemp = (this.overPropV + pom * pch) * dt;
+    this.overPropV = (this.overPropV - pom * ptemp) * pe;
+    this.overProp = Math.max(up ? 0 : need, need + (pch + ptemp) * pe);
+    this.camera.position.y += this.overProp;
+    // (and never under the roof while the spring catches up: `top` is asked a metre round it, 0.4 m over it)
+    if (top > 0) this.camera.position.y = Math.max(this.camera.position.y, top - 0.3);
+    // (the lead: to the car's left as it turns left, in the scene's x, z: heading h points along (cos h, sin h))
+    const lx = -Math.sin(heading) * this.lead, lz = Math.cos(heading) * this.lead;
+    this.camera.lookAt(this.target.x + this.dShake.x * 0.5 + this.carry.x * 0.5 + lx, lookY * 0.6 + this.lift * this.driveScale + this.raise + this.dShake.y * 0.5, this.target.z + this.dShake.z * 0.5 + this.carry.y * 0.5 + lz);
     const far = Math.max(2500, this.distance * 3 + 2000), near = Math.max(0.5, this.distance * 0.02);
     this.farPlane = far;
     if (Math.abs(this.camera.far - far) > 50 || Math.abs(this.camera.near - near) > 0.2) {

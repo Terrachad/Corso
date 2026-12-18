@@ -23,12 +23,16 @@ import { setCarNight } from './render/carLamps';
 import { loadTreeModels } from './render/props';
 import { RouteLine, Rays, Beacon, Halo } from './render/overlays';
 import { SkidMarks } from './render/skidMarks';
+import { drivePostsFrom } from './render/drivePostsFrom';
+import { DriveFx } from './render/driveFx';
+import { KnockedProps } from './render/knockedProps';
 import type { CityBuild, CityMap, WorkerMsg } from './city/build.worker';
 import type { DetailMesh } from './city/buildingsNext';
 import { World, STEP, type Mode, type Destination, type WorldEvent } from './sim/world';
 import { CAR } from './sim/vehicle';
 import { DRIVE_STEP, Sway, stickCurve } from './sim/handling';
 import { Veil } from './ui/veil';
+import { PARKED_IDS } from './sim/parking';
 import { DRIVE_SETUPS, PRESETS } from './sim/carPhysics';
 import { Brain, useInputs } from './sim/brain';
 import { RAY_ANGLES, RAY_LEN, Fate, SENSORS } from './sim/agent';
@@ -347,6 +351,9 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
   // the rubber the car you drive leaves where its tyres slide (one draw)
   const skids = new SkidMarks();
   stage.scene.add(skids.mesh);
+  // what the car you drive throws off: tyre smoke, sparks, chips (?fx=0: none; the car drives the same without them)
+  const fx = params.get('fx') === '0' ? null : new DriveFx(stage.uniforms.uNight);
+  if (fx) stage.scene.add(fx.group);
   // cars parked along the kerbs (render only), loaded after the first frame
   const crossingPts: number[] = [];
   for (let i = 0; i < build.furniture.crossings.length; i += 2) { const n = build.furniture.crossings[i]; crossingPts.push(world.streets.x[n], world.streets.y[n]); }
@@ -373,6 +380,16 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
   await breathe();
   mark('boot: street furniture');
   if (world.parked) parked.setSpots(world.parked.spots);
+  // (the car you drive shoves parked cars, which then stand where they stop, and gives the traffic's cars a push
+  // along their way: src/sim/handling.ts)
+  world.manual.onShove = (id, x, y, h) => {
+    const sp = world.parked?.spots[id - PARKED_IDS];
+    if (sp) { sp.x = x; sp.z = y; sp.h = h; parked.moved(sp); }
+  };
+  world.manual.onPush = (id, dv) => {
+    const c = world.traffic.cars.find((t) => t.id === id);
+    if (c) c.car.v = Math.max(0, c.car.v + dv);
+  };
   // (bays are painted on the street's ground: a car parked on a deck has none drawn under it)
   if (roadLayer && world.parked) roadLayer.setBays(world.parked.spots.filter((s) => !s.lvl), (x, z, dx, dz, max) => world.surface.ray(x, z, dx, dz, max, ON_STREET));
   // (?v=next: from above, one draw a flat layer in place of one a tile, src/render/perf/flatBatches.ts; ?batches=0 as before)
@@ -447,6 +464,8 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
   let planeTrees: PlaneTrees | null = null;
   let avenue: AvenueRows | null = null, avenueStats: ReturnType<typeof avenueTrees>['stats'] | null = null, avenueCrowns: Crown[][] | undefined;
   const trunks: number[] = [];
+  /** the avenue rows' trees, for the posts the car you drive meets */
+  let avenueTreesAt: readonly { x: number; z: number; scale: number }[] = [];
   if (nextCity && city.cards && build.walls) {
     const xz = (mesh: THREE.InstancedMesh, out: number[]) => { const a = mesh.instanceMatrix.array; for (let i = 0; i < mesh.count; i++) out.push(a[i * 16 + 12], a[i * 16 + 14]); };
     const poles: number[] = furniture.poles.flat(), tall: number[] = [];
@@ -478,6 +497,7 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
     }
     culler.add(avenue.pits, 0.6);
     for (const t of rows.trees) trunks.push(t.x, t.z);
+    avenueTreesAt = rows.trees;
   }
   // (?v=next) bollards and bins on the pavements
   await breathe();
@@ -486,7 +506,14 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
   const life = nextCity ? streetLife(world.streets, placeOn, trunks, kit, build.walls, (x, z) => groundMap.surfAt(x, z), build.furniture.busStops, mappedEdicole(build.houses, (x, z) => placeOn.isRoad(x, z))) : null;
   if (life) { stage.scene.add(life.group); for (const mesh of life.meshes) culler.add(mesh, 0.55); }
   // (the kit's two draws: what stands tall, what stands at the kerb)
-  if (kit) { const tall = kit.tall.build('kit-tall'), kerb = kit.kerb.build('kit-kerb'); furniture.group.add(tall, kerb); culler.add(tall); culler.add(kerb, 0.55); }
+  let kitTall: THREE.InstancedMesh | null = null, kitKerb: THREE.InstancedMesh | null = null;
+  if (kit) { const tall = (kitTall = kit.tall.build('kit-tall')), kerb = (kitKerb = kit.kerb.build('kit-kerb')); furniture.group.add(tall, kerb); culler.add(tall); culler.add(kerb, 0.55); }
+  // the posts the car you drive meets as solids: the kit's posts, bollards and bins, and the trees' trunks
+  const { grid: drivePosts, sources: postSources } = drivePostsFrom({ tall: kitTall, kerb: kitKerb, poles: furniture.poles, lampPosts, trees: build.trees, avenue: avenueTreesAt, built: (m) => culler.all(m), under: (x, y) => world.surface.isUnder(x, y) });
+  // (the bins, bollards and signs it knocks over, flung and left lying: the world's, so drawn with the effects off too)
+  const groundAt = { h: 0, nx: 0, ny: 0 };
+  const knocked = new KnockedProps(culler, postSources, (x, z) => { const g = world.manual.ground; if (!g) return 0; g.wheel(x, z, 1, 0, 0.02, 0.02, groundAt); return groundAt.h; });
+  mark('boot: posts for the car you drive', `${drivePosts.count}`);
   // (?v=next) the hero's contact shadow: a soft dark pool under the car, so it sits on the street in sun and in shade
   let contact: THREE.Mesh | null = null;
   if (nextCity) {
@@ -540,6 +567,23 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
   const rig = new CameraRig(stage.camera, canvas);
   // (the follow camera keeps out of the houses: their walls, as for the view)
   if (nextCity && build.occluders) rig.clear = new CameraClear(build.occluders, build.passageCam);
+  // (the drive camera over the bus shelters' roofs, never in them: 0.4 m over a roof, asked within a metre of it)
+  {
+    const B = furniture.shelterBoxes, grid = new Map<number, number[]>(), key = (i: number, j: number) => (i + 4096) * 8192 + j + 4096;
+    for (let n = 0; n < B.length; n += 5) {
+      const i = Math.floor(B[n] / 8), j = Math.floor(B[n + 1] / 8);
+      for (let di = -1; di <= 1; di++) for (let dj = -1; dj <= 1; dj++) { const k = key(i + di, j + dj); let l = grid.get(k); if (!l) grid.set(k, (l = [])); l.push(n); }
+    }
+    rig.propTop = (x, z) => {
+      const l = grid.get(key(Math.floor(x / 8), Math.floor(z / 8)));
+      let top = 0;
+      if (l) for (const n of l) {
+        const dx = x - B[n], dz = z - B[n + 1], a = dx * B[n + 2] + dz * B[n + 3], b = dx * B[n + 3] - dz * B[n + 2];
+        if (a > -1.75 && a < 1.85 && b > -2.9 && b < 2.9) top = Math.max(top, B[n + 4] + 0.4);
+      }
+      return top;
+    };
+  }
   if (NEXT) {
     rig.lift = 1.7;
     // foliage sits in the late light as dusty olive, not as fresh paint
@@ -766,7 +810,7 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
     // into Drive, your car takes the network's over as it is going; out of it, the network's car takes yours back
     // where it is, at a speed it knows (no reverse, nothing past its top) and with its wheel within its own lock
     if (m === 'drive' && prev !== 'drive') {
-      world.manual.useGround(build.asphalt, world.surface, walls, wallSegs);
+      world.manual.useGround(build.asphalt, world.surface, walls, wallSegs, drivePosts.near);
       // (past the map's edge the car you drive goes on over the plain ground under the fog)
       if (world.manual.ground) world.manual.ground.beyond = build.meta.bounds.map((v) => v / 10) as [number, number, number, number];
       world.manual.take(world.hero, world.time);
@@ -967,6 +1011,20 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
       return { steer: stickCurve(x), gas: g < 0.04 ? 0 : g, brake: b < 0.04 ? 0 : b, handbrake: hb, active: Math.abs(x) > 0.12 || g > 0.05 || b > 0.05 || hb };
     }
     return null;
+  }
+  /** the pad's rumble: a hit's blow, a kerb's knock (or a bin's), a scrape's buzz (a pad that has a rumble) */
+  let rumbleAt = 0;
+  function rumble(ev: import('./sim/handling').DriveEvents) {
+    let knock = 0;
+    for (let i = 6; i < ev.knocks.length; i += 8) knock = Math.max(knock, ev.knocks[i]);
+    const hit = Math.min(1, ev.impact / 12), kerb = Math.min(0.6, Math.max(ev.kerb, knock * 0.4) / 8), scrape = ev.scrape > 0.6 ? Math.min(0.35, Math.sqrt(ev.scrape * ev.scrapeForce) / 700) : 0;
+    const strong = Math.max(hit, kerb * 0.7), weak = Math.max(hit * 0.6, kerb, scrape), now = performance.now();
+    if (strong + weak < 0.05 || (now - rumbleAt < 70 && hit < 0.3)) return;
+    rumbleAt = now;
+    for (const p of navigator.getGamepads?.() ?? []) {
+      const a = (p as (Gamepad & { vibrationActuator?: { playEffect?: (t: string, o: object) => Promise<unknown> } }) | null)?.vibrationActuator;
+      if (p?.connected && a?.playEffect) { a.playEffect('dual-rumble', { duration: hit > 0.05 ? 200 : 90, strongMagnitude: strong, weakMagnitude: weak }).catch(() => {}); break; }
+    }
   }
   /** a review helper's driver (drivePlay `move`): sets the inputs each frame in place of the keys and the pad */
   let probeDriver: ((inp: import('./sim/carPhysics').CarInput) => void) | null = null;
@@ -1478,6 +1536,8 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
   PERF.pacer = pacer; PERF.governor = governor;
   /** the frame's helpers that pin the stage for a still or a measurement (`stage.adapt` replaced) hold the governor too */
   const stagePinned = () => Object.prototype.hasOwnProperty.call(stage, 'adapt');
+  /** what the car you drive met this frame, for the camera's weight */
+  const met = { yawRate: 0, impact: 0, kerb: 0, scrape: 0, scrapeForce: 0 };
   const frame = (now: number) => {
     const tf = performance.now();
     if (starting) markOnce('frame: first', `frame time ${now.toFixed(0)}, clock ${performance.now().toFixed(0)}, last ${last.toFixed(0)}`);
@@ -1535,12 +1595,23 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
 
     if (rig.drive && world.mode === 'drive') {
       const k = world.manual.car;
-      rig.updateDrive(dt, pose.x, pose.z, pose.h, k.vx, k.vy, k.reversing, k.ax, world.manual.hit + world.manual.jolt);
+      const ev = world.manual.events;
+      met.yawRate = k.yawRate; met.impact = ev.impact; met.kerb = ev.kerb; met.scrape = ev.scrape; met.scrapeForce = ev.scrapeForce;
+      // (a bin or a bollard knocked over jolts the view a little, as a kerb does)
+      for (let i = 6; i < ev.knocks.length; i += 8) met.kerb = Math.max(met.kerb, ev.knocks[i] * 0.3);
+      rig.updateDrive(dt, pose.x, pose.z, pose.h, k.vx, k.vy, k.reversing, k.ax, world.manual.hit + world.manual.jolt, met);
     } else rig.update(dt, pose.x, pose.z, pose.h);
     if (world.mode === 'drive') {
-      sound?.update(world.manual.car, world.manual.hit, world.manual.jolt); tune?.update();
+      sound?.update(world.manual.car, world.manual.hit, world.manual.jolt, world.manual.events); tune?.update();
+      if (fx) { fx.setPaint(heroBase); fx.update(dt, world.manual.car, world.manual.events, stage.camera, canvas.height, hero.position.y); }
+      if (padAt > keyAt) rumble(world.manual.events);
+      const kn = world.manual.events.knocks, kc = world.manual.car;
+      for (let i = 0; i + 7 < kn.length; i += 8) { drivePosts.knock(kn[i]); knocked.knock(kn[i], kn[i + 4], kn[i + 5], kn[i + 6], kc.vx, kc.vy); }
+      // (heard, shown and felt once: a paused frame drives nothing and shows nothing again)
+      world.manual.clearEvents();
       driveLog?.push(world.manual.car, world.manual.car.spec.name, keys, world.manual.input);
     }
+    knocked.update(dt);
     night += (nightGoal - night) * Math.min(1, dt * (reduceMotion ? 20 : 1.8));
     // (the street's reflections are taken again once the night, or the day, has fully come: a capture from before it lit the street with the other's light)
     if (night !== nightGoal && Math.abs(night - nightGoal) < 0.002) { night = nightGoal; probe.force = true; }
@@ -2131,5 +2202,5 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
     };
     requestAnimationFrame(tick);
   });
-  (window as any).__milano = { draws, flat, flatLayers, cull: CULL, view, world, stage, rig, city, build, perf, setMode, ui, advance, hold, capture, shot, place, bench, census, ab, abDrive, trial, worstFrames, spreadOf, audit, avenueRows: avenue, hero, THREE_: THREE, VIEWS, ROAD, roadLayer, LOOKS, overhead, life, parked, modelTraffic, tramView, groundMap, furniture, lampPosts, culler, avenue, avenueStats, drivePlay, driveSound: () => sound, driveExtras, houses };
+  (window as any).__milano = { draws, flat, flatLayers, cull: CULL, view, world, stage, rig, city, build, perf, setMode, ui, advance, hold, capture, shot, place, bench, census, ab, abDrive, trial, worstFrames, spreadOf, audit, avenueRows: avenue, hero, THREE_: THREE, VIEWS, ROAD, roadLayer, LOOKS, overhead, life, parked, modelTraffic, tramView, groundMap, furniture, lampPosts, culler, avenue, avenueStats, drivePlay, driveSound: () => sound, driveExtras, houses, drivePosts, driveFx: fx, knocked, skids };
 }

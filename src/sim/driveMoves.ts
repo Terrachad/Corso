@@ -61,9 +61,12 @@ export class Driver {
       this.lean = Math.max(-0.08, Math.min(0.08, this.lean + (want - k.steer) * dt * 4));
       if (Math.sign(this.lean) !== Math.sign(want) && Math.abs(want) > 0.02) this.lean *= 0.9;
     } else this.lean = 0;
+    // (held while the wheel is short of it, the driver watching it: a car whose hands slow with speed takes longer
+    // to get there, and the key is let go once it has)
+    if (this.dir && t < this.until && Math.sign(want + this.lean - k.steer) !== this.dir) { this.until = t; this.next = t + 0.05; }
     if (t >= this.next) {
       const d = want + this.lean - k.steer;
-      if (Math.abs(d) > 0.012) { this.dir = Math.sign(d); this.until = t + Math.min(0.3, Math.max(0.035, Math.abs(d) / k.spec.rackSpeed)); }
+      if (Math.abs(d) > 0.012) { this.dir = Math.sign(d); this.until = t + Math.min(0.6, Math.max(0.035, (3 * Math.abs(d)) / k.spec.rackSpeed)); }
       else { this.dir = 0; this.until = t; }
       this.next = this.until + 0.05;
     }

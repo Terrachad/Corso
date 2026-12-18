@@ -30,6 +30,9 @@ export class StreetFurniture {
   readonly poles: [number, number][] = [];
   /** mapped stops whose pavement had no room for a shelter */
   shelterSkipped = 0;
+  /** each shelter as built, 5 numbers: its middle (x, z), its way out from the road (a unit x, z; it reaches 0.85 m
+   *  that way, 0.75 m toward the road, 1.9 m either way along it) and its roof's top (m) */
+  readonly shelterBoxes: number[] = [];
   private lastPhase = -1;
   private colours = {
     on: [new THREE.Color(0x3cff7a), new THREE.Color(0xffb020), new THREE.Color(0xff3626)],
@@ -148,6 +151,7 @@ export class StreetFurniture {
       q.setFromAxisAngle(UP, Math.atan2(ox, oz));
       p.set(spot[0], kit?.kit.parts.has('shelter') ? KIT_Y : 0, spot[1]);
       shelters.push(new THREE.Matrix4().compose(p, q, s));
+      this.shelterBoxes.push(spot[0], spot[1], ox, oz, p.y);
     }
     if (shelters.length) {
       const kitShelter = kit?.kit.parts.get('shelter');
@@ -155,6 +159,9 @@ export class StreetFurniture {
         ? new THREE.InstancedMesh(kitShelter, kitMaterial(kit!.kit, kit!.uNight, { glass: true }), shelters.length)
         : new THREE.InstancedMesh(getModel('shelter') ?? busShelter(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.35, metalness: 0.2, transparent: true, opacity: 0.92 }), shelters.length);
       shelters.forEach((mm, i) => mesh.setMatrixAt(i, mm));
+      // (their roofs' height, as drawn, for the camera: src/render/cameraRig.ts propTop)
+      const g = mesh.geometry; if (!g.boundingBox) g.computeBoundingBox();
+      for (let i = 4; i < this.shelterBoxes.length; i += 5) this.shelterBoxes[i] += g.boundingBox!.max.y;
       mesh.castShadow = true;
       this.group.add(mesh);
       this.instanced.push(mesh);

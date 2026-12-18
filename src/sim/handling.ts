@@ -6,6 +6,7 @@
 import { CAR, type Vehicle } from './vehicle';
 import { Fate } from './agent';
 import { overlapDepth, outlineLength, outlineWidth } from './outline';
+import { PARKED_IDS } from './parking';
 import { Car, PRESETS, type CarInput, type CarSpec } from './carPhysics';
 import { DriveGround } from './driveGround';
 import type { PolySet } from './surface';
@@ -17,8 +18,10 @@ export type Walls = (x: number, y: number, out: { d: number; nx: number; ny: num
 /** the houses' walls near a point: each wall segment (ax, ay)-(bx, by) within about r of (x, y), once, with its unit
  *  normal out of its house (src/city/placement.ts Footprints.segmentsNear) */
 export type WallSegments = (x: number, y: number, r: number, fn: (ax: number, ay: number, bx: number, by: number, nx: number, ny: number) => void) => void;
-/** the posts near a point (lamp posts, poles, tree trunks, bollards): each a circle (x, y, radius), src/sim/drivePosts.ts */
-export type Posts = (x: number, y: number, r: number, fn: (px: number, py: number, pr: number) => void) => void;
+/** the posts near a point (lamp posts, poles, tree trunks, bollards): each a circle (x, y, radius) standing from height
+ *  `pz` for `ph` metres; `mass` (kg) for one the car knocks over (a bin, a bollard, a sign), 0 for one it stops on;
+ *  `id` its number. src/sim/drivePosts.ts */
+export type Posts = (x: number, y: number, r: number, fn: (px: number, py: number, pr: number, pz: number, ph: number, kind: number, mass?: number, id?: number) => void) => void;
 
 /** what a contact was with */
 export type ContactKind = 'wall' | 'car' | 'parked' | 'tram' | 'post' | 'ground' | 'sill' | 'parapet' | '';
@@ -33,6 +36,9 @@ export interface DriveEvents {
   scrape: number; scrapeForce: number; sx: number; sy: number; sz: number; snx: number; sny: number; scrapeKind: ContactKind;
   /** a tyre struck a kerb's edge: how fast it went into it (m/s), where */
   kerb: number; kx: number; ky: number; kz: number;
+  /** the posts knocked over this frame: per post (8 numbers) its id, where it was met (x, y, z), the speed it was flung
+   *  at (vx, vy), how fast the body went into it (m/s) and its kind (src/sim/drivePosts.ts POST_KINDS) */
+  knocks: number[];
 }
 
 /** the body's sills over the ground at rest (m), and its roof's height at the full-size Outlaw's (scaled with the car) */
@@ -47,6 +53,14 @@ const LOST_SPEED = 90, LOST_SPIN = 20, LOST_HIGH = 15, LOST_LOW = 3, LOST_ROOF =
 /** the ground under a point: its height and a kerb's push (DriveGround, or flat) */
 type Ground = { wheel(x: number, y: number, fx: number, fy: number, r: number, w: number, out: { h: number; nx: number; ny: number }): void };
 
+/** a car the driven car shoves, a parked one or one in the traffic: where it is and how it moves while it moves, its
+ *  mass and yaw inertia, and its body in the obstacle field */
+interface Shove { id: number; body: { x: number; y: number; h: number; v: number }; x: number; y: number; h: number; vx: number; vy: number; w: number; m: number; I: number; parked: boolean }
+/** a car's mass (kg) and yaw inertia (kg m2) as shoved: a small family car, 4.3 by 1.8 m */
+const SHOVE_M = 1250, SHOVE_I = (1250 * (4.3 * 4.3 + 1.8 * 1.8)) / 12;
+/** a parked car shoved: its tyres, its handbrake on and in gear, slow it (m/s2) and stop its turn (rad/s2) */
+const SHOVE_DECEL = 6.5, SHOVE_SPIN = 6;
+
 class Contact {
   kind: ContactKind = '';
   x = 0; y = 0; z = 0; nx = 0; ny = 0; nz = 0; depth = 0; ovx = 0; ovy = 0;
@@ -54,6 +68,10 @@ class Contact {
   t1x = 0; t1y = 0; t1z = 0; t2x = 0; t2y = 0; t2z = 0;
   e = 0; mu = 0; target = 0; bias = 0; vn0 = 0; slide = 0;
   pn = 0; p1 = 0; p2 = 0; pb = 0;
+  /** the most it can push back (N s): a post the car knocks over gives way past it; its id */
+  cap = Infinity; id = -1; pk = -1;
+  /** a car it shoves (null: what it met does not move), and the contact from that car's middle */
+  ob: Shove | null = null; orx = 0; ory = 0;
 }
 
 /** is (x, y) inside the box at (bx, by) along (ux, uy), half length hl and half width hw? */
@@ -100,6 +118,7 @@ export class HandDrive {
   useGround(asphalt: PolySet, road: Road, walls: Walls | null, segs: WallSegments | null = null, posts: Posts | null = null) {
     this.ground ??= new DriveGround(asphalt, (x, y) => road.isRoad(x, y) && !road.isUnder(x, y));
     this.walls = walls; this.segs = segs; this.posts = posts;
+    this.gone.clear();
   }
 
   /** Takes a spec (PRESETS or the tune panel's). */
@@ -111,6 +130,7 @@ export class HandDrive {
     const h = c.h, ox = c.x, oy = c.y;
     // (the agent's car stands at the drawn car's origin: the centre of mass is cgx along and cgz up from it)
     this.car.place(ox + Math.cos(h) * this.car.cgx, oy + Math.sin(h) * this.car.cgx, h, z, Math.max(-5, Math.min(40, c.v)));
+    this.seat(a);
     this.clock = clock; this.acc = 0;
     this.snap(this.cur); this.prev.set(this.cur); this.alpha = 1;
     this.wx = c.x; this.wy = c.y; this.wh = c.h;
@@ -159,10 +179,20 @@ export class HandDrive {
   /** After the car was set down by hand (a review helper): no jump drawn from where it stood, and the agent's car
    *  moved with it (so the next frame does not take it back from the agent) */
   settle(a: Driven) {
+    if (this.car.R[8] > 0.8) this.seat(a);
     this.snap(this.cur); this.prev.set(this.cur); this.alpha = 1; this.acc = 0;
     this.write(a.car); this.wx = a.car.x; this.wy = a.car.y; this.wh = a.car.h;
     this.lost = null; this.lostT = 0; this.roofT = 0;
     this.keep(this.car.R[8] > 0.85 ? this.car.pz - this.car.cgz : this.good[3]);
+  }
+
+  /** a car set down (a start, a review helper): laid on the ground's own shape under its wheels (Car.seat) */
+  private seat(a: Driven) {
+    const g = this.ground;
+    if (!g) return;
+    g.base = this.baseZ(a); g.flat = !!a.under || (a.lvl ?? 0) >= 3;
+    const out = this.gh, k = this.car, fx = Math.cos(k.heading), fy = Math.sin(k.heading);
+    k.seat((x, y, r, w) => { g.wheel(x, y, fx, fy, r, w, out); return out.h; });
   }
 
   /** the road's height under the agent (a deck, a ramp) */
@@ -185,8 +215,7 @@ export class HandDrive {
     const g = this.ground;
     if (g) { g.base = this.baseZ(a); g.flat = !!a.under || (a.lvl ?? 0) >= 3; }
     this.hit = 0; this.jolt = 0;
-    const ev = this.events;
-    ev.impact = 0; ev.scrape = 0; ev.scrapeForce = 0; ev.kerb = 0; ev.impactKind = ''; ev.scrapeKind = '';
+    this.clearEvents();
     this.acc += Math.min(dt, 0.25);
     const ground = g ?? FLAT;
     while (this.acc >= DRIVE_STEP) {
@@ -199,6 +228,7 @@ export class HandDrive {
       this.jolt = Math.max(this.jolt, Math.max(0, Math.abs(this.car.az) - 2.5) * 0.1);
       this.kerbs();
       this.collide(a, road, others);
+      if (this.shoved.size) this.moveShoved(DRIVE_STEP, others);
       const lost = this.check(ground);
       if (lost) { this.lost = lost; this.lostT = 0; this.restore(); break; }
       this.metres += Math.hypot(this.car.px - x0, this.car.py - y0);
@@ -251,16 +281,25 @@ export class HandDrive {
   segs: WallSegments | null = null;
   posts: Posts | null = null;
   /** what the car met this frame, for the sound, the camera and the effects (never read back by the physics) */
-  readonly events: DriveEvents = { impact: 0, ix: 0, iy: 0, iz: 0, inx: 0, iny: 0, inz: 0, impactKind: '', scrape: 0, scrapeForce: 0, sx: 0, sy: 0, sz: 0, snx: 0, sny: 0, scrapeKind: '', kerb: 0, kx: 0, ky: 0, kz: 0 };
+  readonly events: DriveEvents = { impact: 0, ix: 0, iy: 0, iz: 0, inx: 0, iny: 0, inz: 0, impactKind: '', scrape: 0, scrapeForce: 0, sx: 0, sy: 0, sz: 0, snx: 0, sny: 0, scrapeKind: '', kerb: 0, kx: 0, ky: 0, kz: 0, knocks: [] };
   /** each wheel on a kerb's edge last step */
   private onKerb = [false, false, false, false];
-  /** seconds the car has lain on its side or roof, slow */
+
+  /** forgets what was met: each frame's driving starts afresh, and the page clears them once it has heard and shown them
+   *  (a paused frame drives nothing and must not show them again) */
+  clearEvents() {
+    const ev = this.events;
+    ev.impact = 0; ev.scrape = 0; ev.scrapeForce = 0; ev.kerb = 0; ev.impactKind = ''; ev.scrapeKind = ''; ev.knocks.length = 0;
+  }
 
   private add(kind: ContactKind, x: number, y: number, z: number, nx: number, ny: number, nz: number, depth: number, ovx: number, ovy: number) {
     if (this.nc >= this.cs.length || !(depth > 0)) return;
     const c = this.cs[this.nc++];
     c.kind = kind; c.x = x; c.y = y; c.z = z; c.nx = nx; c.ny = ny; c.nz = nz; c.depth = Math.min(depth, 0.5); c.ovx = ovx; c.ovy = ovy;
+    c.cap = Infinity; c.id = -1; c.pk = -1; c.ob = null;
   }
+  /** the posts knocked over since the posts were set (never met again) */
+  private gone = new Set<number>();
 
   /** walls, parked cars, traffic, trams, posts and the ground under the body: gathered, then solved */
   private collide(a: Driven, road: Road, others: Others) {
@@ -290,8 +329,10 @@ export class HandDrive {
     }
     // ---- other bodies: the two boxes' least axis of separation, and every corner of either inside the other
     others.level = others.underAt ? (a.lvl ?? (a.under ? 1 : 0)) : null;
+    this.others!.clear();
     others.near(ox, oy, 8, (b) => {
       if (b.id === a.id) return;
+      this.others!.set(b.id, b as { x: number; y: number; h: number; v: number });
       const bx = b.module?.x ?? b.x, by = b.module?.y ?? b.y, bh = b.module?.h ?? b.h;
       const bl = b.moduleLen ?? outlineLength(b.id), bw = outlineWidth(b.id);
       if (overlapDepth(ox, oy, Math.atan2(fy, fx), bodyL, bodyW, bx, by, bh, bl, bw) <= 0) return;
@@ -299,7 +340,10 @@ export class HandDrive {
     });
     others.level = null;
     // ---- posts: a circle against the box
-    if (this.posts) this.posts(ox, oy, hl + 1, (px, py, pr) => this.post(ox, oy, fx, fy, hl, hw, cz, px, py, pr));
+    // (only what stands where the body is: a car on a bridge's deck passes over the trees and poles under it)
+    if (this.posts) this.posts(ox, oy, hl + 1, (px, py, pr, pz, ph, kind, mass = 0, id = -1) => {
+      if (pz < cz + 1 && pz + ph > cz - 0.6 && !(mass > 0 && this.gone.has(id))) this.post(ox, oy, fx, fy, hl, hw, cz, px, py, pr, mass, id, kind);
+    });
     // ---- the ground under the body's sills and over its roof (a car on its side, or bottoming out on a kerb)
     this.body(fx, fy);
     this.solve();
@@ -368,10 +412,65 @@ export class HandDrive {
       if (inBox(B[i], B[i + 1], ox, oy, fx, fy, hl + 0.02, hw + 0.02)) this.add(kind, B[i], B[i + 1], cz, n.nx, n.ny, 0, (B[i] * n.nx + B[i + 1] * n.ny) - a0, ovx, ovy);
     }
     if (this.nc === n0) this.add(kind, n.px, n.py, cz, n.nx, n.ny, 0, n.depth, ovx, ovy);
+    // (a parked car or one in the traffic gives: it is shoved, its mass in the contact; a tram is too heavy to)
+    if (kind !== 'tram' && this.nc > n0 && this.others) {
+      const ob = this.shoveOf(id, kind === 'parked');
+      if (ob) for (let i = n0; i < this.nc; i++) { const c = this.cs[i]; c.ob = ob; c.orx = c.x - ob.x; c.ory = c.y - ob.y; }
+    }
+  }
+
+  /** the cars being shoved (by their id), and the body each stands for in the obstacle field this step */
+  private shoved = new Map<number, Shove>();
+  private others: Map<number, { x: number; y: number; h: number; v: number }> | null = new Map();
+  /** a car met this step as one that can be shoved: as it moves now (a parked car at rest, one in the traffic at its
+   *  speed along its way) */
+  private shoveOf(id: number, parked: boolean) {
+    let ob = this.shoved.get(id);
+    const b = this.others!.get(id);
+    if (!b) return null;
+    if (!ob) {
+      ob = { id, body: b, x: b.x, y: b.y, h: b.h, vx: Math.cos(b.h) * b.v, vy: Math.sin(b.h) * b.v, w: 0, m: SHOVE_M, I: SHOVE_I, parked };
+      this.shoved.set(id, ob);
+    } else if (!parked) { ob.body = b; ob.x = b.x; ob.y = b.y; ob.h = b.h; ob.vx = Math.cos(b.h) * b.v; ob.vy = Math.sin(b.h) * b.v; ob.w = 0; }
+    return ob;
+  }
+  /** A parked car shoved by the driven car, at its new place (x, y, heading): the page draws it there (src/main.ts) */
+  onShove: ((id: number, x: number, y: number, h: number) => void) | null = null;
+  /** A car in the traffic shoved: the change of its speed along its way (m/s; it keeps to its lane) */
+  onPush: ((id: number, dv: number) => void) | null = null;
+
+  /** the shoved cars after the step: a parked one slides on its braked tyres and turns till it stops, where it then
+   *  stands (in the obstacle field and as drawn); one in the traffic takes what it was given along its way */
+  private moveShoved(dt: number, others: Others) {
+    for (const ob of this.shoved.values()) {
+      if (!ob.parked) {
+        const dv = ob.vx * Math.cos(ob.h) + ob.vy * Math.sin(ob.h) - ob.body.v;
+        if (Math.abs(dv) > 0.01) this.onPush?.(ob.id, dv);
+        this.shoved.delete(ob.id);
+        continue;
+      }
+      const sp = Math.hypot(ob.vx, ob.vy);
+      if (sp < 0.03 && Math.abs(ob.w) < 0.03) { this.shoved.delete(ob.id); continue; }
+      const nx = ob.x + ob.vx * dt, ny = ob.y + ob.vy * dt, nh = ob.h + ob.w * dt;
+      // (into a house's front or the next parked car it stops: it gives the blow to the kerb, the wall, the car)
+      let blocked = false;
+      if (this.walls) { this.walls(nx, ny, this.tmp); blocked = this.tmp.d < 0.95; }
+      if (!blocked) others.near(nx, ny, 6, (b) => {
+        if (blocked || b.id === ob.id || b.id < PARKED_IDS || b.id >= 16_000_000) return;
+        if (overlapDepth(nx, ny, nh, 4.3, 1.8, b.x, b.y, b.h, outlineLength(b.id), outlineWidth(b.id)) > 0.02) blocked = true;
+      });
+      if (blocked) { ob.vx = ob.vy = ob.w = 0; this.shoved.delete(ob.id); continue; }
+      ob.x = nx; ob.y = ny; ob.h = nh;
+      const f = Math.max(0, 1 - (SHOVE_DECEL * dt) / Math.max(sp, 1e-6));
+      ob.vx *= f; ob.vy *= f;
+      ob.w = Math.sign(ob.w) * Math.max(0, Math.abs(ob.w) - SHOVE_SPIN * dt);
+      ob.body.x = ob.x; ob.body.y = ob.y; ob.body.h = ob.h;
+      this.onShove?.(ob.id, ob.x, ob.y, ob.h);
+    }
   }
 
   /** a post (a circle at (px, py), radius pr) against the body's box */
-  private post(ox: number, oy: number, fx: number, fy: number, hl: number, hw: number, cz: number, px: number, py: number, pr: number) {
+  private post(ox: number, oy: number, fx: number, fy: number, hl: number, hw: number, cz: number, px: number, py: number, pr: number, mass = 0, id = -1, kind = -1) {
     const lx = (px - ox) * fx + (py - oy) * fy, ly = -(px - ox) * fy + (py - oy) * fx;
     if (Math.abs(lx) > hl + pr || Math.abs(ly) > hw + pr) return;
     const qx = Math.max(-hl, Math.min(hl, lx)), qy = Math.max(-hw, Math.min(hw, ly));
@@ -387,6 +486,8 @@ export class HandDrive {
     }
     // (back to the world: the point on the box nearest the post, the normal from the post toward the body)
     this.add('post', ox + fx * qx - fy * qy, oy + fy * qx + fx * qy, cz, fx * nlx - fy * nly, fy * nlx + fx * nly, 0, depth, 0, 0);
+    // (one it knocks over: it pushes back only as much as it takes to fling it, set in solve)
+    if (mass > 0 && this.nc > 0) { const c = this.cs[this.nc - 1]; c.cap = -mass; c.id = id; c.pk = kind; }
   }
 
   /**
@@ -437,6 +538,9 @@ export class HandDrive {
       c.target = -c.e * vn;
       c.bias = Math.min(4, (Math.max(0, c.depth - SLOP) * BETA) / dt);
       c.pn = 0; c.p1 = 0; c.p2 = 0; c.pb = 0;
+      // a post it knocks over (its mass kept as a negative cap till now): what flings it on at a little more than the
+      // body's speed into it, and what it takes to tip it standing; never pushed out of it, it goes
+      if (c.cap < 0) { c.cap = -c.cap * (Math.max(0, -vn) * 1.15 + 0.4); c.bias = 0; c.e = 0; c.target = 0; c.mu = 0.2; }
     }
     for (let it = 0; it < 8; it++) {
       for (let i = 0; i < N; i++) {
@@ -444,8 +548,8 @@ export class HandDrive {
         this.rel(c, v);
         const vn = v.x * c.nx + v.y * c.ny + v.z * c.nz;
         let dp = (c.target - vn) / c.kn;
-        const np = Math.max(0, c.pn + dp); dp = np - c.pn; c.pn = np;
-        if (dp) k.impulse(c.nx * dp, c.ny * dp, c.nz * dp, c.x, c.y, c.z);
+        const np = Math.max(0, Math.min(c.cap, c.pn + dp)); dp = np - c.pn; c.pn = np;
+        if (dp) { k.impulse(c.nx * dp, c.ny * dp, c.nz * dp, c.x, c.y, c.z); this.give(c, c.nx * dp, c.ny * dp); }
         // friction, each way across the normal, at most mu times the push so far
         this.rel(c, v);
         const lim = c.mu * c.pn;
@@ -453,7 +557,7 @@ export class HandDrive {
         const n1 = Math.max(-lim, Math.min(lim, c.p1 + d1)); d1 = n1 - c.p1; c.p1 = n1;
         let d2 = -(v.x * c.t2x + v.y * c.t2y + v.z * c.t2z) / c.k2;
         const n2 = Math.max(-lim, Math.min(lim, c.p2 + d2)); d2 = n2 - c.p2; c.p2 = n2;
-        if (d1 || d2) k.impulse(c.t1x * d1 + c.t2x * d2, c.t1y * d1 + c.t2y * d2, c.t1z * d1 + c.t2z * d2, c.x, c.y, c.z);
+        if (d1 || d2) { k.impulse(c.t1x * d1 + c.t2x * d2, c.t1y * d1 + c.t2y * d2, c.t1z * d1 + c.t2z * d2, c.x, c.y, c.z); this.give(c, c.t1x * d1 + c.t2x * d2, c.t1y * d1 + c.t2y * d2); }
       }
     }
     // out of what it is in: a pseudo-speed of its own (moves and turns the body, adds no speed)
@@ -477,6 +581,15 @@ export class HandDrive {
     for (let i = 0; i < N; i++) {
       const c = this.cs[i];
       if (c.pn <= 0) continue;
+      // (knocked over: gone from here on, flung the way the body met it)
+      if (c.cap < Infinity) {
+        if (c.pn >= c.cap * 0.98 && !this.gone.has(c.id)) {
+          this.gone.add(c.id);
+          const sp = Math.max(0, -c.vn0) * 1.15;
+          ev.knocks.push(c.id, c.x, c.y, c.z, -c.nx * sp, -c.ny * sp, Math.max(0, -c.vn0), c.pk);
+        }
+        continue;
+      }
       if (-c.vn0 > ev.impact && c.e > 0) {
         ev.impact = -c.vn0; ev.ix = c.x; ev.iy = c.y; ev.iz = c.z; ev.inx = c.nx; ev.iny = c.ny; ev.inz = c.nz; ev.impactKind = c.kind;
       }
@@ -493,11 +606,21 @@ export class HandDrive {
   /** the effective mass's inverse at contact c along (dx, dy, dz): 1/m + d . ((I^-1 (r x d)) x r) */
   private effMass(c: Contact, dx: number, dy: number, dz: number) {
     const k = this.car, ii = k.invInertia(c.ry * dz - c.rz * dy, c.rz * dx - c.rx * dz, c.rx * dy - c.ry * dx, this.v4);
-    return 1 / k.spec.mass + dx * (ii.y * c.rz - ii.z * c.ry) + dy * (ii.z * c.rx - ii.x * c.rz) + dz * (ii.x * c.ry - ii.y * c.rx);
+    const own = 1 / k.spec.mass + dx * (ii.y * c.rz - ii.z * c.ry) + dy * (ii.z * c.rx - ii.x * c.rz) + dz * (ii.x * c.ry - ii.y * c.rx);
+    // (a car it shoves: its mass and its turn about its middle, on the ground's plane)
+    const ob = c.ob, t = ob ? c.orx * dy - c.ory * dx : 0;
+    return ob ? own + (dx * dx + dy * dy) / ob.m + (t * t) / ob.I : own;
+  }
+  /** a push p (world, on the driven car) at contact c: the car it shoves takes it the other way */
+  private give(c: Contact, px: number, py: number) {
+    const ob = c.ob;
+    if (!ob) return;
+    ob.vx -= px / ob.m; ob.vy -= py / ob.m; ob.w -= (c.orx * py - c.ory * px) / ob.I;
   }
   /** the body's speed at contact c against what it touches (world) */
   private rel(c: Contact, out: { x: number; y: number; z: number }) {
-    const v = this.car.pointVel(c.x, c.y, c.z, out);
+    const v = this.car.pointVel(c.x, c.y, c.z, out), ob = c.ob;
+    if (ob) { c.ovx = ob.vx - ob.w * c.ory; c.ovy = ob.vy + ob.w * c.orx; }
     v.x -= c.ovx; v.y -= c.ovy;
     return v;
   }

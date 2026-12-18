@@ -54,6 +54,19 @@ export class InstanceCuller {
     return it ? { mats: it.mats, cols: it.cols } : null;
   }
 
+  /** Moves instance i (its index when added) to the matrix `e` (16 numbers), whether or not it is drawn right now: a prop
+   *  the car you drive has knocked over (it is still picked by where it stood). */
+  setMatrix(mesh: THREE.InstancedMesh, i: number, e: ArrayLike<number>) {
+    const it = this.items.find((t) => t.mesh === mesh);
+    if (!it) { (mesh.instanceMatrix.array as Float32Array).set(e as ArrayLike<number>, i * 16); mesh.instanceMatrix.needsUpdate = true; return; }
+    for (let k = 0; k < 16; k++) it.mats[i * 16 + k] = e[k];
+    const s = it.slot[i];
+    if (s < 0) return;
+    const dst = mesh.instanceMatrix.array as Float32Array;
+    for (let k = 0; k < 16; k++) dst[s * 16 + k] = e[k];
+    mesh.instanceMatrix.addUpdateRange(s * 16, 16); mesh.instanceMatrix.needsUpdate = true;
+  }
+
   /** Colour of instance i (its index when added), whether or not it is drawn right now. */
   setColor(mesh: THREE.InstancedMesh, i: number, c: THREE.Color) {
     const it = this.items.find((t) => t.mesh === mesh);

@@ -3716,6 +3716,75 @@ if (newsstands.size) {
   for (const l of drawn) console.log('  edicola', l);
 }
 
+// ---------- no two buildings' walls in one plane ----------
+// Two buildings whose walls run on one line, facing the same way, for a metre or more at heights both stand at, draw
+// those walls on top of each other and they flicker (a glass front over another's plaster, in patches). The pass
+// before this one takes out what is a duplicate by its area; walls alone it does not see: a part laid along its
+// building's outline, a block drawn over another's corner, an outline and the part that is all of it but taller.
+// Of each such pair: one that stands wholly inside the other's volume (nine tenths of its footprint, no taller, no
+// lower) is hidden and goes, its place given to the last building (as Porta Nuova's do: a house's look is seeded by its
+// place); otherwise the one more inside the other has its walls drawn 8 cm in (flag 32, as a part inside an outline
+// that is still drawn), so its own stand just behind the other's. A pair one of which is already drawn in is apart.
+// COPLANAR=0: as before.
+{
+  const TOL = 0.3, MIN = 10, ANG = Math.sin((1.5 * Math.PI) / 180); // dm, dm
+  const items = buildings.map((b) => ({ b, inset: !!(b.isPart && b.host && b.host.keptWithParts), a: Math.abs(area2(b.outer)) / 2 }));
+  const G = 80, grid = new Map();
+  let wallId = 0;
+  items.forEach((it, n) => {
+    for (const ring of [it.b.outer, ...it.b.holes]) for (let k = 0; k < ring.length; k++) {
+      const [ax, ay] = ring[k], [bx, by] = ring[(k + 1) % ring.length];
+      if (Math.hypot(bx - ax, by - ay) < MIN) continue;
+      const s = [n, ax, ay, bx, by, wallId++];
+      for (let gx = Math.floor(Math.min(ax, bx) / G); gx <= Math.floor(Math.max(ax, bx) / G); gx++) for (let gy = Math.floor(Math.min(ay, by) / G); gy <= Math.floor(Math.max(ay, by) / G); gy++) { const key = gx * 100003 + gy; let l = grid.get(key); if (!l) grid.set(key, (l = [])); l.push(s); }
+    }
+  });
+  const pairs = new Map(), met = new Set();
+  for (const l of grid.values()) for (let i = 0; i < l.length; i++) for (let j = i + 1; j < l.length; j++) {
+    const p = l[i], q = l[j];
+    if (p[0] === q[0]) continue;
+    // (a pair of walls once, however many cells they share)
+    const pk = p[5] < q[5] ? p[5] * 1e7 + q[5] : q[5] * 1e7 + p[5];
+    if (met.has(pk)) continue;
+    met.add(pk);
+    const A = items[p[0]].b, B = items[q[0]].b;
+    if (Math.min(A.h, B.h) - Math.max(A.mh, B.mh) <= 0.3) continue;
+    const dx = p[3] - p[1], dy = p[4] - p[2], L = Math.hypot(dx, dy), ex = q[3] - q[1], ey = q[4] - q[2], M = Math.hypot(ex, ey);
+    const ux = dx / L, uy = dy / L;
+    // (one line, one way round: both buildings on the same side of it, outer rings and courtyards as they wind)
+    if (Math.abs(ux * (ey / M) - uy * (ex / M)) > ANG || ux * ex + uy * ey <= 0) continue;
+    if (Math.abs((q[1] - p[1]) * -uy + (q[2] - p[2]) * ux) > TOL || Math.abs((q[3] - p[1]) * -uy + (q[4] - p[2]) * ux) > TOL) continue;
+    const t1 = (q[1] - p[1]) * ux + (q[2] - p[2]) * uy, t2 = (q[3] - p[1]) * ux + (q[4] - p[2]) * uy;
+    const lap = Math.min(L, Math.max(t1, t2)) - Math.max(0, Math.min(t1, t2));
+    if (lap < MIN) continue;
+    const key = Math.min(p[0], q[0]) * 1e6 + Math.max(p[0], q[0]);
+    pairs.set(key, (pairs.get(key) ?? 0) + lap);
+  }
+  const log = { pairs: 0, apart: 0, hidden: 0, drawnIn: 0, both: 0 };
+  const gone = new Set();
+  if (process.env.COPLANAR !== '0') for (const [key, lap] of pairs) {
+    const ia = Math.floor(key / 1e6), ib = key % 1e6, A = items[ia], B = items[ib];
+    log.pairs++;
+    if (gone.has(A) || gone.has(B)) continue;
+    if (A.inset !== B.inset) { log.apart++; continue; }
+    const c = new Clipper.Clipper();
+    c.AddPath(A.b.outer.map(([x, y]) => ({ X: x, Y: y })), Clipper.PolyType.ptSubject, true);
+    c.AddPath(B.b.outer.map(([x, y]) => ({ X: x, Y: y })), Clipper.PolyType.ptClip, true);
+    const o = new Clipper.Paths();
+    c.Execute(Clipper.ClipType.ctIntersection, o, Clipper.PolyFillType.pftNonZero, Clipper.PolyFillType.pftNonZero);
+    const inter = o.reduce((t, r) => t + Math.abs(Clipper.Clipper.Area(r)), 0);
+    const fa = inter / (A.a || 1), fb = inter / (B.a || 1);
+    // (the one more inside the other, and that other; of two on one footprint, the lower)
+    const [X, Y, fx] = fa >= 0.9 && fb >= 0.9 ? (A.b.h <= B.b.h ? [A, B, fa] : [B, A, fb]) : fa >= fb ? [A, B, fa] : [B, A, fb];
+    if (fx >= 0.9 && X.b.h <= Y.b.h + 0.3 && X.b.mh >= Y.b.mh - 0.3 && !X.b.station && !X.b.canopy) { gone.add(X); log.hidden++; console.log(`coplanar walls: ${X.b.id} ${X.b.h} m inside ${Y.b.id} ${Y.b.h} m (${Math.round(lap / 10)} m of wall): hidden, goes`); continue; }
+    if (X.inset) { log.both++; continue; }
+    X.inset = true; X.b.drawnIn = true; log.drawnIn++;
+    console.log(`coplanar walls: ${X.b.id} ${X.b.h} m along ${Y.b.id} ${Y.b.h} m (${Math.round(lap / 10)} m of wall, ${Math.round(fx * 100)} % of it inside): drawn 8 cm in`);
+  }
+  for (let k = buildings.length - 1; k >= 0; k--) if (gone.has(items[k])) { const last = buildings.pop(); if (k < buildings.length) buildings[k] = last; }
+  console.log('buildings with walls in one plane:', log);
+}
+
 // ---------- serialise ----------
 const flatRing = (r) => r.flat();
 const bOut = { c: [], o: [], h: [], m: [], w: [], r: [], k: [], n: [] };
@@ -3735,8 +3804,9 @@ for (const b of buildings) {
   bOut.w.push(b.wall);
   bOut.r.push(b.roof);
   const kind = b.edicola ? 6 : b.canopy ? 5 : /church|cathedral|basilica|chapel/.test(b.kind) ? 1 : /castle|palace|historic|fort/.test(b.kind) ? 4 : /train_station|transportation/.test(b.kind) ? 2 : b.h > 60 ? 3 : 0;
-  // bit 32: a part standing inside an outline that is still drawn
-  bOut.k.push(kind + (b.est ? 8 : 0) + (b.isPart ? 16 : 0) + (b.isPart && b.host && b.host.keptWithParts ? 32 : 0) + (b.flatRoof ? 64 : 0) + (b.modern ? 128 : 0));
+  // bit 32: walls drawn 8 cm in: a part standing inside an outline that is still drawn, or a building whose walls would
+  // lie in one plane with another's (above)
+  bOut.k.push(kind + (b.est ? 8 : 0) + (b.isPart ? 16 : 0) + ((b.isPart && b.host && b.host.keptWithParts) || b.drawnIn ? 32 : 0) + (b.flatRoof ? 64 : 0) + (b.modern ? 128 : 0));
 }
 // (the measured ridge over the ground, dm, and the roof's kind as seen: 0 flat, 1 mono, 2 gable, 3 hip, 4 pitched and
 // many-winged, 5 dome; 0 and 255 where a building was not measured or keeps its own rules)

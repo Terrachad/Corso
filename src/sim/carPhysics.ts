@@ -646,9 +646,10 @@ export class Car {
       if (s.abs && brake > 0 && !(inp.handbrake && !wh.front) && wh.kappa < -s.slipPeak * 1.1 && avx > 2) { bt *= 0.35; this.aid = 1; }
       // (keys: S is all or nothing, so a held S brakes each wheel only as hard as its tyre holds: no more torque than
       // the tyre gives back at brakeFeel of its grip's peak, with what the turn already takes of it, as a driver's foot
-      // at the threshold. The handbrake is never eased, and an analogue trigger is the driver's own foot)
+      // at the threshold; the rears to 0.8 of that, so a turn braked hard keeps the tail behind the car. The handbrake
+      // is never eased, and an analogue trigger is the driver's own foot)
       else if (s.brakeFeel > 0 && inp.keys && brake > 0 && !(inp.handbrake && !wh.front) && avx > 1) {
-        const f = s.brakeFeel, sy = wh.tanA / Math.tan(wh.front ? s.anglePeak : s.anglePeakR), sx = Math.sqrt(Math.max(0, f * f - sy * sy));
+        const f = s.brakeFeel * (wh.front ? 1 : 0.8), sy = wh.tanA / Math.tan(wh.front ? s.anglePeak : s.anglePeakR), sx = Math.sqrt(Math.max(0, f * f - sy * sy));
         const mu = (wh.front ? s.muF : s.muR) * clamp(1 - s.loadSens * (wh.load / ((s.mass * G) / 4) - 1), 0.6, 1.15);
         bt = Math.min(bt, mu * Math.max(0, wh.load) * tyreCurve(f, s.tyreShape, this.curveB) * (sx / f) * wh.r);
       }

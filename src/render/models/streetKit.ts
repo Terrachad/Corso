@@ -84,28 +84,46 @@ const CLEAR_VERTEX = `
     }
   #endif`;
 
+/**
+ * A level of detail gives way to the next over a band, copy by copy, by the ordered dither the cutaway uses: `kitLod`
+ * is (where this level begins to show, where it shows whole, where it begins to go, where it is gone), in metres from
+ * the camera to the copy's foot. The level before goes over the same band by the same pattern's other half, so every
+ * pixel is drawn by one of the two and the change neither pops nor doubles.
+ */
+const LOD_VERTEX = `
+  #ifdef KIT_LOD
+    {
+      float kd = distance((modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz, cameraPosition);
+      float kin = smoothstep(kitLod.x, kitLod.y, kd), kout = smoothstep(kitLod.z, kitLod.w, kd);
+      // (coming in: the pattern's upper part, as a negative; going out: its lower part)
+      vKitLod = kin < 1.0 ? -(1.0 - kin) : 1.0 - kout;
+      if (kin <= 0.0 || kout >= 1.0) gl_Position = vec4(0.0, 0.0, 2.0, 1.0);
+    }
+  #endif`;
+
 /** The kit's material. `pick`: for a KitBatch; `glass`: see-through where the mask says so (the shelter); `clear`:
  *  the part (its number in the batch) that gives way to the follow camera, with `uFocus` the point it keeps in sight. */
-export function kitMaterial(kit: StreetKit, uNight: { value: number }, o: { pick?: boolean; glass?: boolean; clear?: number; uFocus?: { value: THREE.Vector3 }; tint?: boolean } = {}) {
+export function kitMaterial(kit: StreetKit, uNight: { value: number }, o: { pick?: boolean; glass?: boolean; clear?: number; uFocus?: { value: THREE.Vector3 }; tint?: boolean; lod?: { value: THREE.Vector4 } } = {}) {
   const m = new THREE.MeshStandardMaterial({
     map: kit.base, aoMap: kit.fx, roughnessMap: kit.fx, metalnessMap: kit.fx, roughness: 1, metalness: 1, aoMapIntensity: 0.6,
     transparent: !!o.glass, alphaMap: o.glass ? kit.mask : null,
   });
   m.name = 'street-kit';
   const clear = o.clear !== undefined && o.uFocus && o.pick;
-  m.defines = { ...(m.defines ?? {}), ...(o.pick ? { KIT_PICK: '' } : {}), ...(clear ? { KIT_CLEAR: o.clear } : {}), ...(o.tint ? { KIT_TINT: '' } : {}) };
+  m.defines = { ...(m.defines ?? {}), ...(o.pick ? { KIT_PICK: '' } : {}), ...(clear ? { KIT_CLEAR: o.clear } : {}), ...(o.tint ? { KIT_TINT: '' } : {}), ...(o.lod ? { KIT_LOD: '' } : {}) };
   m.onBeforeCompile = (s) => {
     s.uniforms.kitMask = { value: kit.mask };
     s.uniforms.uNight = uNight;
     if (clear) s.uniforms.uFocus = o.uFocus!;
+    if (o.lod) s.uniforms.kitLod = o.lod;
     s.vertexShader = s.vertexShader
-      .replace('#include <common>', '#include <common>\n#ifdef KIT_PICK\nattribute float kitPart;\n#endif\n#ifdef KIT_CLEAR\nuniform vec3 uFocus;\nvarying float vKitClear;\n#endif\n#ifdef KIT_TINT\nvarying vec3 vKitTint;\n#endif')
+      .replace('#include <common>', '#include <common>\n#ifdef KIT_PICK\nattribute float kitPart;\n#endif\n#ifdef KIT_CLEAR\nuniform vec3 uFocus;\nvarying float vKitClear;\n#endif\n#ifdef KIT_TINT\nvarying vec3 vKitTint;\n#endif\n#ifdef KIT_LOD\nuniform vec4 kitLod;\nvarying float vKitLod;\n#endif')
       // (the instance colour is the part's number, not a colour; with `tint` its green is the copy's own paint, three
       // five-bit roots of a linear colour: `kitTint`)
       .replace('#include <color_vertex>', '#if defined( USE_COLOR ) || defined( USE_INSTANCING_COLOR )\n  vColor = vec3( 1.0 );\n#endif\n#ifdef KIT_TINT\n  { float tq = instanceColor.g; vec3 tr = vec3(floor(tq / 1024.0), mod(floor(tq / 32.0), 32.0), mod(tq, 32.0)) / 31.0; vKitTint = tr * tr; }\n#endif')
-      .replace('#include <project_vertex>', '#include <project_vertex>' + PICK_VERTEX + CLEAR_VERTEX);
+      .replace('#include <project_vertex>', '#include <project_vertex>' + PICK_VERTEX + CLEAR_VERTEX + LOD_VERTEX);
     s.fragmentShader = s.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform sampler2D kitMask;\nuniform float uNight;\n#ifdef KIT_CLEAR\nvarying float vKitClear;\n#endif\n#ifdef KIT_TINT\nvarying vec3 vKitTint;\n#endif')
+      .replace('#include <common>', '#include <common>\nuniform sampler2D kitMask;\nuniform float uNight;\n#ifdef KIT_CLEAR\nvarying float vKitClear;\n#endif\n#ifdef KIT_TINT\nvarying vec3 vKitTint;\n#endif\n#ifdef KIT_LOD\nvarying float vKitLod;\n#endif')
       // (paint and cloth, the mask's blue, were baked near white, 0.74 linear: each copy's own colour is laid over that)
       .replace('#include <map_fragment>', '#include <map_fragment>\n#ifdef KIT_TINT\n  diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vKitTint / 0.74, texture2D(kitMask, vMapUv).b);\n#endif')
       .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
@@ -115,22 +133,35 @@ export function kitMaterial(kit: StreetKit, uNight: { value: number }, o: { pick
             float i = q.x + q.y * 4.0;
             if (mod(i * 7.0 + floor(i / 4.0) * 5.0, 16.0) / 16.0 + 1.0 / 32.0 > vKitClear) discard;
           }
+        #endif
+        #ifdef KIT_LOD
+          {
+            vec2 q = mod(floor(gl_FragCoord.xy), 4.0);
+            float i = q.x + q.y * 4.0, d = (mod(i * 7.0 + floor(i / 4.0) * 5.0, 16.0) + 0.5) / 16.0;
+            if (vKitLod >= 0.0 ? d > vKitLod : d <= -vKitLod) discard;
+          }
         #endif`)
       // painted iron is paint, not metal: the bake gave paint on iron a metalness of 0.2 to 0.6, by which it read
       // black in shade (half its colour taken away, the rest only as bright as the street it mirrors). Lifted a
       // third and no darker than 0.04 (a black-grey paint), so cast iron keeps its form in shade. Galvanised steel
       // (0.75, 0.8) stays metal; faces, concrete and glass (0) are as baked (review/md1-kit-k1z.jpg, md1-kit-k2.jpg)
       .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
+        #ifndef KIT_LOD
         {
           float kitPaint = smoothstep(0.12, 0.17, metalnessFactor) * (1.0 - smoothstep(0.66, 0.71, metalnessFactor));
           metalnessFactor *= 1.0 - kitPaint;
           float kitLum = max(dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722)), 1e-3);
           diffuseColor.rgb *= mix(1.0, max(1.3, 0.04 / kitLum), kitPaint);
-        }`)
+        }
+        #else
+          // (the finer kits' sources say what is metal themselves: an engine, a fork, a chrome rim keep theirs. The sky
+          // they mirror is dim in a street, so bare metal keeps a tenth of its colour as its own)
+          diffuseColor.rgb *= 1.0 + 0.6 * metalnessFactor; metalnessFactor *= 0.85;
+        #endif`)
       // lamp bowls: pale glass by day, lit at night
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance += diffuseColor.rgb * texture2D( kitMask, vMapUv ).r * mix( 0.12, 3.2, uNight );');
   };
-  m.customProgramCacheKey = () => `street-kit-v2-${o.pick ? 'p' : ''}${o.glass ? 'g' : ''}${clear ? `c${o.clear}` : ''}${o.tint ? 't' : ''}`;
+  m.customProgramCacheKey = () => `street-kit-v3-${o.pick ? 'p' : ''}${o.glass ? 'g' : ''}${clear ? `c${o.clear}` : ''}${o.tint ? 't' : ''}${o.lod ? 'l' : ''}`;
   return m;
 }
 
@@ -183,7 +214,11 @@ export class KitBatch {
   has(name: string) { return this.index.has(name); }
 
   /** `tint`: this copy's paint (`kitTint`), in a tinted batch */
+  /** a finer kit: the parts it has are drawn from it, each with its own levels of detail, and not from this batch */
+  fine: { has(name: string): boolean; add(name: string, matrix: THREE.Matrix4, tint?: number): void } | null = null;
+
   add(name: string, matrix: THREE.Matrix4, tint = WHITE_TINT) {
+    if (this.fine?.has(name)) { this.fine.add(name, matrix); this.counts[name] = (this.counts[name] ?? 0) + 1; return; }
     const k = this.index.get(name);
     if (k === undefined) return;
     for (let i = 0; i < 16; i++) this.mats.push(matrix.elements[i]);
@@ -210,7 +245,7 @@ export class KitBatch {
 }
 
 /** the two batches of a street: what stands tall, and what stands at the kerb */
-export interface StreetKitBatches { tall: KitBatch; kerb: KitBatch; kit: StreetKit; uNight: { value: number } }
+export interface StreetKitBatches { tall: KitBatch; kerb: KitBatch; kit: StreetKit; uNight: { value: number }; /** the finer kit, where it loaded (its shelter stands in for this kit's) */ fine?: KitSinks }
 /** a kit part stands on the pavement (its root goes 12 cm into it) */
 export const KIT_Y = 0.15;
 export const TALL = ['tram_pole', 'hung_lamp', 'lampione', 'signal', 'edicola'];
@@ -223,24 +258,31 @@ export function kitBatches(kit: StreetKit, uNight: { value: number }, uFocus?: {
 /** what a street's layout hands its copies to: a part by name, where it stands, its paint */
 export interface KitSink { add(name: string, matrix: THREE.Matrix4, tint?: number): void }
 
-/** from the camera: a part's full model within NEAR_M, its far copy out to FAR_M, nothing beyond */
-const NEAR_M = 24, FAR_M = 190, NEAR_MAX = 160, FAR_MAX = 2400;
-interface LodPart { near: THREE.InstancedMesh; far: THREE.InstancedMesh; mats: Float32Array; tints: Float32Array; n: number }
+/** from the camera: a part's full model to NEAR_M, its far copy to MID_M, its outline to FAR_M, each going over to
+ *  the next through the BAND before its end; nothing beyond */
+const NEAR_M = 26, MID_M = 78, FAR_M = 170, BAND = [7, 14, 30], CAPS = [192, 768, 2048], CELL = 48;
+interface LodPart { name: string; levels: THREE.InstancedMesh[]; mats: Float32Array; tints: Float32Array; n: number; used: number[] }
 
 /**
- * Parts of the third kit (tools/blender/street_kit3.py: `<name>` and `<name>__far` on one picture), each drawn as
- * two instanced meshes: the full model for the copies near the camera, a tenth of it for the rest of the street.
- * Only the parts that have copies near are drawn at all, and a copy runs its own part's vertices and no other's
- * (a `KitBatch` runs every part's for every copy, which these models are too fine for). The sets are sorted again
- * whenever the camera has moved 2.5 m.
+ * Parts of the finer kits (tools/blender/street_kit4.py: `<name>`, `<name>__far` and `<name>__far2` on one picture),
+ * each drawn as three instanced meshes: the full model for the copies near the camera, a tenth of it for the street,
+ * an outline for the street's far end. Only the parts that have copies in reach are drawn at all, and a copy runs
+ * its own part's vertices and no other's. The copies lie in cells of 48 m, so sorting them reads the cells in reach
+ * and not the city; they are sorted again when the camera has moved 2.5 m or turned a ninth of a quarter turn, and
+ * what stands well behind the camera is left out. A level gives way to the next by a dither (LOD_VERTEX).
  */
 export class LodBatch implements KitSink {
   private lists = new Map<string, { mats: number[]; tints: number[] }>();
   private parts: LodPart[] = [];
+  private cells = new Map<number, Int32Array>();
   private last = new THREE.Vector3(Infinity, 0, 0);
+  private lastDir = new THREE.Vector3();
+  private lastScale = 0;
+  private dir = new THREE.Vector3();
+  private bands = [0, 1, 2].map(() => ({ value: new THREE.Vector4() }));
   readonly group = new THREE.Group();
   readonly counts: Record<string, number> = {};
-  drawn = { near: 0, far: 0 };
+  drawn = { near: 0, far: 0, far2: 0, ms: 0 };
 
   constructor(private kit: StreetKit, private uNight: { value: number }) {}
 
@@ -256,72 +298,98 @@ export class LodBatch implements KitSink {
 
   build(name: string) {
     // (thin sheet in these models has one face: a leg shield, a mudguard, a parasol's cloth)
-    const material = kitMaterial(this.kit, this.uNight, { tint: true });
-    material.side = THREE.DoubleSide; material.shadowSide = THREE.DoubleSide;
+    const materials = this.bands.map((lod) => { const m = kitMaterial(this.kit, this.uNight, { tint: true, lod }); m.side = THREE.DoubleSide; m.shadowSide = THREE.DoubleSide; return m; });
+    const cells = new Map<number, number[]>();
     for (const [part, l] of this.lists) {
-      const n = l.tints.length;
-      const mesh = (geometry: THREE.BufferGeometry, cap: number, level: string) => {
-        const m = new THREE.InstancedMesh(geometry, material, Math.min(n, cap));
-        m.name = `${name}-${part}-${level}`;
-        m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(Math.min(n, cap) * 3), 3);
+      const n = l.tints.length, k = this.parts.length;
+      const geometries = [this.kit.parts.get(part)!, this.kit.parts.get(`${part}__far`)!, this.kit.parts.get(`${part}__far2`) ?? this.kit.parts.get(`${part}__far`)!];
+      const levels = geometries.map((geometry, lv) => {
+        const cap = Math.min(n, CAPS[lv]);
+        const m = new THREE.InstancedMesh(geometry, materials[lv], cap);
+        m.name = `${name}-${part}-${['near', 'far', 'far2'][lv]}`;
+        m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(cap * 3), 3);
         m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.instanceColor.setUsage(THREE.DynamicDrawUsage);
-        // (one copy stands in until the first sorting, so the mesh, the pictures and the program reach the card while the
-        // page is still loading and not at the first row the car drives up to)
+        // (one copy stands in until the first sorting, so the mesh, the pictures and the program reach the card at
+        // once and not at the first row the car drives up to)
         m.setMatrixAt(0, new THREE.Matrix4().fromArray(l.mats, 0)); m.instanceColor.setXYZ(0, 0, l.tints[0], 0);
-        m.count = 1; m.frustumCulled = false; m.castShadow = true; m.receiveShadow = true;
+        // (the street's far end casts no shadow worth its pass; the outline receives none)
+        m.count = 1; m.frustumCulled = false; m.castShadow = lv === 0; m.receiveShadow = lv < 2;
         this.group.add(m);
         return m;
-      };
-      this.parts.push({ near: mesh(this.kit.parts.get(part)!, NEAR_MAX, 'near'), far: mesh(this.kit.parts.get(`${part}__far`)!, FAR_MAX, 'far'), mats: new Float32Array(l.mats), tints: new Float32Array(l.tints), n });
+      });
+      this.parts.push({ name: part, levels, mats: new Float32Array(l.mats), tints: new Float32Array(l.tints), n, used: [0, 0, 0] });
+      for (let i = 0; i < n; i++) {
+        const key = (Math.floor(l.mats[i * 16 + 12] / CELL) + 4096) * 8192 + Math.floor(l.mats[i * 16 + 14] / CELL) + 4096;
+        let c = cells.get(key);
+        if (!c) cells.set(key, (c = []));
+        c.push(k, i);
+      }
     }
+    for (const [key, c] of cells) this.cells.set(key, Int32Array.from(c));
     this.lists.clear();
     this.group.name = name;
     return this.group;
   }
 
   /** every copy as built, for the audit: (part, matrices) */
-  all() { return this.parts.map((p) => ({ part: p.near.name, mats: p.mats })); }
+  all() { return this.parts.map((p) => ({ part: p.name, mats: p.mats })); }
 
-  update(camera: THREE.Vector3, scale = 1, force = false) {
-    if (!force && camera.distanceToSquared(this.last) < 2.5 * 2.5) return;
-    this.last.copy(camera);
-    const near2 = (NEAR_M * scale) ** 2, far2 = (FAR_M * scale) ** 2, h2 = camera.y * camera.y;
-    this.drawn.near = 0; this.drawn.far = 0;
-    for (const p of this.parts) {
-      let a = 0, b = 0;
-      if (h2 < far2) {
-        const na = p.near.instanceMatrix.array as Float32Array, ca = p.near.instanceColor!.array as Float32Array, capA = p.near.instanceMatrix.count;
-        const nb = p.far.instanceMatrix.array as Float32Array, cb = p.far.instanceColor!.array as Float32Array, capB = p.far.instanceMatrix.count;
-        for (let i = 0; i < p.n; i++) {
-          const dx = p.mats[i * 16 + 12] - camera.x, dz = p.mats[i * 16 + 14] - camera.z, d2 = dx * dx + dz * dz + h2;
-          if (d2 > far2) continue;
-          if (d2 < near2 && a < capA) { copy16(na, a * 16, p.mats, i * 16); ca[a * 3 + 1] = p.tints[i]; a++; }
-          else if (b < capB) { copy16(nb, b * 16, p.mats, i * 16); cb[b * 3 + 1] = p.tints[i]; b++; }
+  update(camera: THREE.Camera, scale = 1, force = false) {
+    const at = camera.position;
+    camera.getWorldDirection(this.dir);
+    if (!force && scale === this.lastScale && at.distanceToSquared(this.last) < 2.5 * 2.5 && this.dir.dot(this.lastDir) > 0.985) return;
+    const began = performance.now();
+    this.last.copy(at); this.lastDir.copy(this.dir); this.lastScale = scale;
+    const near = NEAR_M * scale, mid = MID_M * scale, far = FAR_M * scale, h2 = at.y * at.y;
+    this.bands[0].value.set(-2, -1, near - BAND[0] * scale, near);
+    this.bands[1].value.set(near - BAND[0] * scale, near, mid - BAND[1] * scale, mid);
+    this.bands[2].value.set(mid - BAND[1] * scale, mid, far - BAND[2] * scale, far);
+    // (a copy is in a level from where the level begins to show to where it is gone, and 3 m more each way for the
+    // camera's way until the next sorting)
+    const lo = [0, (near - BAND[0] * scale - 3) ** 2, (mid - BAND[1] * scale - 3) ** 2], hi = [(near + 3) ** 2, (mid + 3) ** 2, far ** 2];
+    for (const p of this.parts) p.used[0] = p.used[1] = p.used[2] = 0;
+    if (h2 < hi[2]) {
+      // (the way the camera looks, on the ground; looking down, everything round it is in sight)
+      const fx = this.dir.x, fz = this.dir.z, flat = Math.hypot(fx, fz);
+      const i0 = Math.floor((at.x - far) / CELL), i1 = Math.floor((at.x + far) / CELL), j0 = Math.floor((at.z - far) / CELL), j1 = Math.floor((at.z + far) / CELL);
+      for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) {
+        const c = this.cells.get((i + 4096) * 8192 + j + 4096);
+        if (!c) continue;
+        for (let e = 0; e < c.length; e += 2) {
+          const p = this.parts[c[e]], o = c[e + 1] * 16, dx = p.mats[o + 12] - at.x, dz = p.mats[o + 14] - at.z, g2 = dx * dx + dz * dz, d2 = g2 + h2;
+          if (d2 > hi[2]) continue;
+          // (behind the camera by more than a quarter turn and a ninth, and further than its own shadow reaches)
+          if (g2 > 900 && flat > 0.5 && dx * fx + dz * fz < -0.34 * flat * Math.sqrt(g2)) continue;
+          for (let lv = 0; lv < 3; lv++) {
+            if (d2 < lo[lv] || d2 > hi[lv]) continue;
+            const m = p.levels[lv], k = p.used[lv];
+            if (k >= m.instanceMatrix.count) continue;
+            copy16(m.instanceMatrix.array as Float32Array, k * 16, p.mats, o);
+            (m.instanceColor!.array as Float32Array)[k * 3 + 1] = p.tints[c[e + 1]];
+            p.used[lv] = k + 1;
+          }
         }
       }
-      p.near.count = a; p.near.visible = a > 0; p.far.count = b; p.far.visible = b > 0;
-      uploadInstances(p.near, a); uploadInstances(p.far, b);
-      this.drawn.near += a; this.drawn.far += b;
     }
+    this.drawn.near = this.drawn.far = this.drawn.far2 = 0;
+    for (const p of this.parts) for (let lv = 0; lv < 3; lv++) {
+      const m = p.levels[lv], k = p.used[lv];
+      m.count = k; m.visible = k > 0;
+      uploadInstances(m, k);
+      this.drawn[lv === 0 ? 'near' : lv === 1 ? 'far' : 'far2'] += k;
+    }
+    this.drawn.ms = performance.now() - began;
   }
 }
 
-/** the third kit's two sets when they are there (null: the second kit's models stand in) */
-export interface Kit3 { motor: StreetKit | null; life: StreetKit | null }
-/** a third-kit part's stand-in from the second kit */
-const OLDER: Record<string, string> = { bikemi: 'bicycle', crate: 'crates', crate_fruit: 'crates' };
-const older = (name: string) => OLDER[name] ?? name.replace(/_[a-z]$/, '');
+/** the finer kit's sets (tools/blender/street_kit4.py, street_kit4_milano.py) as they loaded: what has an engine, the
+ *  bicycles and a bar's things, Milan's own pieces */
+export interface Kit4 { motor: StreetKit | null; life: StreetKit | null; milano: StreetKit | null }
 
-/** the second kit's batches (tools/blender/street_kit2.py): what has wheels, a bar's tables, and what else stands
- *  on a pavement; with the third kit, its finer models take their names' copies and the second keeps the rest */
-export interface Kit2Batches { motor: KitSink; bikes: KitSink; cafe: KitSink; street: KitSink; old: Record<string, KitBatch>; lod: LodBatch[] }
-export function kit2Batches(kit: StreetKit, uNight: { value: number }, kit3?: Kit3 | null): Kit2Batches {
-  const old = {
-    motor: new KitBatch(kit, ['scooter', 'moto'], uNight, undefined, true), bikes: new KitBatch(kit, ['bicycle', 'dock'], uNight, undefined, true),
-    cafe: new KitBatch(kit, ['table', 'chair', 'parasol', 'parasol_shut'], uNight, undefined, true),
-    street: new KitBatch(kit, ['vase', 'planter', 'aframe', 'crates', 'palina', 'bench', 'vedovella'], uNight, undefined, true),
-  };
-  const motor = kit3?.motor ? new LodBatch(kit3.motor, uNight) : null, life = kit3?.life ? new LodBatch(kit3.life, uNight) : null;
-  const sink = (fine: LodBatch | null, batch: KitBatch): KitSink => ({ add: (name, m, tint) => (fine?.has(name) ? fine.add(name, m, tint) : batch.add(batch.has(name) ? name : older(name), m, tint)) });
-  return { motor: sink(motor, old.motor), bikes: sink(life, old.bikes), cafe: sink(life, old.cafe), street: sink(life, old.street), old, lod: [motor, life].filter((b): b is LodBatch => !!b) };
+/** what the street scene lays its copies into: a part goes to the set that has it (to none where its file is missing) */
+export interface KitSinks extends KitSink { has(name: string): boolean; lod: LodBatch[] }
+export function kit4Sinks(kit: Kit4, uNight: { value: number }): KitSinks {
+  const lod = [kit.motor, kit.life, kit.milano].filter((k): k is StreetKit => !!k).map((k) => new LodBatch(k, uNight));
+  const of = (name: string) => lod.find((b) => b.has(name));
+  return { lod, has: (name) => !!of(name), add: (name, m, tint) => of(name)?.add(name, m, tint) };
 }

@@ -23,6 +23,8 @@ export interface AuditInput {
   kit?: (THREE.InstancedMesh | null | undefined)[];
   /** plain instanced placements not drawn from the kit (a hidden mesh is skipped: the kit draws its part) */
   meshes?: { part: string; mesh: THREE.InstancedMesh | null | undefined; foot: number; box?: [number, number] }[];
+  /** the finer kit's copies as built (LodBatch.all): what has wheels is tested at its two ends too */
+  fine?: { part: string; mats: Float32Array }[];
   wires?: THREE.LineSegments | null;
   parked?: readonly { x: number; z: number; h: number; y?: number }[];
   /** the houses alone, for the parked cars (a car parked on a deck stands over the houses under it, at its height) */
@@ -133,6 +135,20 @@ export function auditPlacements(a: AuditInput) {
     const ux = Math.cos(s.h), uz = Math.sin(s.h), y = s.y ?? 0;
     for (const [l, w] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
       if (PH.at(s.x + ux * 1.53 * l - uz * 0.59 * w, s.z + uz * 1.53 * l + ux * 0.59 * w, y, y + GROUND_CLEAR) >= 0) { hit('in a house', 'parkedCar', s.x, s.z); break; }
+    }
+  }
+  // the finer kit: a foot each, and the two ends of what is long (half its length along its own +x)
+  for (const { part, mats } of a.fine ?? []) {
+    const half = /^(scooter|moto)/.test(part) ? 0.85 : /^bicycle/.test(part) ? 0.8 : part === 'bikemi' ? 0.6 : part === 'shelter' ? 1.6 : 0;
+    const r = half ? 0.12 : part === 'bollard' || part === 'dock' ? 0.08 : 0.2;
+    for (let i = 0; i < mats.length; i += 16) {
+      const p = pose(mats, i);
+      foot(part, p.x, p.z, r);
+      if (half) for (const s of [1, -1]) {
+        const x = p.x + Math.cos(p.turn) * half * s, z = p.z - Math.sin(p.turn) * half * s;
+        if (!H.clear(x, z, 0.05, 0, 4.5)) hit('an end in a house', part, x, z);
+        if (a.road.isRoad(x, z)) hit('an end on the roadway', part, x, z);
+      }
     }
   }
   const total = Object.values(found).reduce((t, n) => t + n, 0);

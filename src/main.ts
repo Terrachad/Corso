@@ -17,8 +17,8 @@ import { setupLikeApp, tramLines } from './sim/appSetup';
 import { createFacadeAtlas } from './render/facadeAtlas';
 import { CameraRig } from './render/cameraRig';
 import { CameraClear } from './render/cameraClear';
-import { kit2Batches, kitBatches, loadKit, loadStreetKit, streetKit, type LodBatch } from './render/models/streetKit';
-import { streetScene, type StreetData } from './render/streetScene';
+import { kit4Sinks, kitBatches, loadKit, loadStreetKit, streetKit, type LodBatch } from './render/models/streetKit';
+import { newSceneStats, streetSceneSteps, type SceneStats, type StreetData } from './render/streetScene';
 import { Fleet, heroMesh, loadCarModels, loadHeroModel, poseBody, poseDriveWheels, poseWheels, WHEEL_R } from './render/vehicles';
 import { setCarNight } from './render/carLamps';
 import { loadTreeModels } from './render/props';
@@ -143,11 +143,11 @@ const brainPromise = awaited('brain', fetch(new URL(`brains/${previewBrain ?? 'm
 const carsPromise = awaited('cars', loadCarModels(new URL('models/cars.glb', document.baseURI).href).catch(() => 0));
 const furniturePromise = awaited('furniture', loadCarModels(new URL('models/furniture.glb', document.baseURI).href).catch(() => 0));
 // (?v=next) Milan's street furniture on one atlas; without it (?kit=0, or its files missing) the older props stand in
-// (the second kit and the map's bars, shops and stands: held back until its models are good enough, ?scene=1 shows it)
-const scenePromise = NEXT && params.get('kit') !== '0' && params.get('scene') === '1'
-  ? Promise.all([loadKit(new URL('models/v2/', document.baseURI).href, 'street-kit2'), fetch(new URL('data/street.json', document.baseURI).href).then((r) => (r.ok ? (r.json() as Promise<StreetData>) : null)).catch(() => null),
-    // (the third kit's finer models, ?kit3=0 leaves the second's in their place)
-    params.get('kit3') === '0' ? null : Promise.all(['motor', 'life'].map((set) => loadKit(new URL('models/v2/', document.baseURI).href, `street-kit3-${set}`, 8))).then(([motor, life]) => ({ motor, life }))])
+// (what stands on the pavements: the finer kit's three sets and the map's bars, shops and stands. On by default on a
+// desktop's card; ?scene=0 leaves the pavements to the first kit alone. The lite tier never draws it, so never asks)
+const scenePromise = NEXT && !stage.lite && params.get('kit') !== '0' && params.get('scene') !== '0'
+  ? Promise.all([Promise.all(['motor', 'life', 'milano'].map((set) => loadKit(new URL('models/v2/', document.baseURI).href, `street-kit4-${set}`, 8))).then(([motor, life, milano]) => ({ motor, life, milano })),
+    fetch(new URL('data/street.json', document.baseURI).href).then((r) => (r.ok ? (r.json() as Promise<StreetData>) : null)).catch(() => null)])
   : null;
 const kitPromise = NEXT && params.get('kit') !== '0' ? awaited('street kit', loadStreetKit(new URL('models/', document.baseURI).href)) : null;
 const heroPromise = awaited('hero', loadHeroModel(new URL('models/hero.glb', document.baseURI).href).catch(() => false));
@@ -431,6 +431,10 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
   const houses = new Footprints(withDecks(build.houses, build.asphalt.deck, new Decks(build.graph), build.asphalt.deckSide, build.deckTop));
   const placeOn = placementRaster(groundMap.raster(world.surface), houses);
   const kit = nextCity && streetKit() ? kitBatches(streetKit()!, stage.uniforms.uNight, stage.uniforms.uFocus) : undefined;
+  // (the finer kit: Milan's own bin, iron post, panettone and shelter take the first kit's places where its set loaded)
+  const [kit4, streetData] = (nextCity && build.walls && scenePromise ? await scenePromise : null) ?? [null, null];
+  const fine = kit4 && (kit4.motor || kit4.life || kit4.milano) ? kit4Sinks(kit4, stage.uniforms.uNight) : null;
+  if (kit && fine) kit.fine = kit.kerb.fine = fine;
   await breathe();
   // (models: the house fronts, so a shelter never stands in a house)
   const furniture = new StreetFurniture(world.streets, world.signals, placeOn, build.furniture.busStops ?? [], kit, nextCity ? build.walls : undefined);
@@ -494,18 +498,34 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
   const life = nextCity ? streetLife(world.streets, placeOn, trunks, kit, build.walls, (x, z) => groundMap.surfAt(x, z), build.furniture.busStops, mappedEdicole(build.houses, (x, z) => placeOn.isRoad(x, z))) : null;
   if (life) { stage.scene.add(life.group); for (const mesh of life.meshes) culler.add(mesh, 0.55); }
   // (what makes the pavements lived in: scooters, bicycles, the bars' tables, vases, benches)
-  let sceneStats: ReturnType<typeof streetScene> | null = null;
-  const sceneMeshes: THREE.InstancedMesh[] = [];
-  const [kit2, streetData, kit3] = (nextCity && build.walls && scenePromise ? await scenePromise : null) ?? [null, null, null];
+  // Laid out between frames once the page is up (the placing asks every bar, shop and 15 m of kerb in the city of its
+  // pavement: seconds of work, and the opening looks down from the air meanwhile), so it adds nothing to the load.
+  let sceneStats: SceneStats | null = null;
   let sceneLod: LodBatch[] = [];
-  if (kit2 && streetData && build.walls) {
-    await breathe();
+  let sceneSteps: Generator<void, SceneStats> | null = null;
+  let sceneStart: (() => void) | null = null;
+  const sceneOut = { dx: 0, dz: 0, k: -1 };
+  if (fine) {
     mark('boot: street scene');
-    const b2 = kit2Batches(kit2, stage.uniforms.uNight, kit3);
-    sceneStats = streetScene(world.streets, placeOn, b2, streetData, { walls: build.walls, surfAt: (x, z) => groundMap.surfAt(x, z), trunks, taken: life?.taken, busStops: build.furniture.busStops, crossings: build.roadMarks?.crossings });
-    for (const [name, b, reach] of [['kit2-motor', b2.old.motor, 0.6], ['kit2-bikes', b2.old.bikes, 0.5], ['kit2-cafe', b2.old.cafe, 0.55], ['kit2-street', b2.old.street, 0.55]] as const) { const mesh = b.build(name); furniture.group.add(mesh); culler.add(mesh, reach); sceneMeshes.push(mesh); }
-    sceneLod = b2.lod;
-    sceneLod.forEach((b, i) => furniture.group.add(b.build(`kit3-${i}`)));
+    for (const [i, b] of fine.lod.entries()) furniture.group.add(b.build(`kit4-${i}`));
+    // (what the first kit handed over is drawn from the start; the scene's own copies come in a second batch each)
+    sceneLod = [...fine.lod];
+    if (streetData && build.walls) {
+      const rest = kit4Sinks(kit4!, stage.uniforms.uNight);
+      const stats = sceneStats = newSceneStats();
+      sceneSteps = streetSceneSteps(world.streets, placeOn, rest, streetData, {
+        walls: build.walls, surfAt: (x, z) => groundMap.surfAt(x, z), trunks, taken: life?.taken, busStops: build.furniture.busStops, crossings: build.roadMarks?.crossings,
+        wallOut: (x, z, max) => { const d = houses.wallDist(x, z, max, 0, undefined, sceneOut); return Math.abs(d) >= max || sceneOut.k < 0 ? null : { x: x - sceneOut.dx * d, z: z - sceneOut.dz * d, nx: sceneOut.dx, nz: sceneOut.dz }; },
+      }, stats);
+      const steps = sceneSteps;
+      const laid = () => {
+        for (const [i, b] of rest.lod.entries()) { furniture.group.add(b.build(`kit4-scene-${i}`)); sceneLod.push(b); }
+        mark('street scene laid', `${stats.ms} ms of placing`);
+      };
+      // (6 ms of placing a turn, a frame's breath between turns; ?scene=now lays it all out before the page is up)
+      const turn = () => { const t = performance.now(); for (;;) { const r = steps.next(); if (r.done) { Object.assign(stats, r.value); laid(); return; } if (performance.now() - t > 6) break; } setTimeout(turn, 4); };
+      if (params.get('scene') === 'now') { for (;;) { const r = steps.next(); if (r.done) { Object.assign(stats, r.value); laid(); break; } } } else sceneStart = () => setTimeout(turn, 300);
+    }
   }
   // (pigeons on a few of the squares: one draw, near the view only)
   const pigeons = nextCity ? new Pigeons(FLOCK_SITES, placeOn) : null;
@@ -1364,6 +1384,7 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
     if (params.has('cam') || params.has('still')) ui.loader.style.display = 'none';
     ui.loader.classList.add('done');
     document.body.classList.add('ready');
+    sceneStart?.();
     { const lt = longTasks(0); mark('ready', `${programCount()}; long tasks ${lt.n}, over 200 ms ${lt.over200}, worst ${lt.worst} ms, sum ${lt.sum} ms`); }
     if (pilot.source === 'none') caption('No trained network found', 'Use Evolve to train one', true);
     else if (pilot.source === 'saved') caption('Driving with your evolved network', 'Saved in this browser');
@@ -1446,7 +1467,7 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
     }
     if (starting) mark('present: cells and probe', programCount());
     culler.update(rig.target.x, rig.target.z, rig.distance);
-    for (const b of sceneLod) b.update(stage.camera.position, culler.scale);
+    for (const b of sceneLod) b.update(stage.camera, culler.scale);
     if (starting) mark('present: props sorted', `camera ${stage.camera.position.toArray().map((v) => Math.round(v)).join(',')} distance ${Math.round(rig.distance)}`);
     stage.stats?.cpu('sort', performance.now() - tp);
     if (st) {
@@ -2000,10 +2021,10 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
         { part: 'lampione', mesh: lampPosts as THREE.InstancedMesh, foot: 0.25 },
         { part: 'tram_pole', mesh: overhead?.poles, foot: 0.3 },
         ...(life?.meshes ?? []).map((m, i) => ({ part: i ? 'bin' : 'bollard', mesh: m, foot: i ? 0.3 : 0.12 })),
-        // (the second kit, each batch by its name: a foot of 0.2 m, as its smallest part's)
-        ...sceneMeshes.map((m) => ({ part: m.name, mesh: m, foot: 0.2 })),
         ...plain.map((m) => (box(m) > 2.5 ? { part: 'shelter', mesh: m, foot: 0, box: [3.7, 1.6] as [number, number] } : { part: 'signal or sign', mesh: m, foot: 0.2 })),
       ],
+      // (the finer kit's copies, every one as built)
+      fine: sceneLod.flatMap((b) => b.all()),
       wires: overhead?.wires ?? null, parked: world.parked?.spots, parkedHouses: new Footprints(build.houses),
     });
   };

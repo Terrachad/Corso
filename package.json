@@ -5,7 +5,9 @@
   "license": "UNLICENSED",
   "description": "Neural self-driving cars on the real streets of central Milan",
   "scripts": {
+    "predev": "tsx tools/world/bake-roofs.ts --if-stale",
     "dev": "vite",
+    "prebuild": "tsx tools/world/bake-roofs.ts --if-stale",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "map": "node tools/build-map.mjs",

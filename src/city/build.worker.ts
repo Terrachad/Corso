@@ -1164,6 +1164,8 @@ self.onmessage = async (e: MessageEvent<{ url?: string; next?: boolean; detail?:
         nextChimneys = new NextF32();
         keptRoofs = !!e.data.roofs;
         const file = roofFile ? await roofFile : null, baked = file ? unpackRoofs(file, roofKey(f, ROOF_MEASURES)) : null;
+        // (without the file every roof is worked out here: on a desktop about thirty seconds before the first frame)
+        if (e.data.roofs && !baked) console.warn(`roofs.bin ${file ? 'is for another map, other uses or older roof rules' : 'is missing'}: every ridged roof is worked out in the page, which holds the first frame back by tens of seconds. Bake it: npm run roofs`);
         stats.roofsKept = baked ? baked.size : 0;
         const b = buildBuildingsNext(f, nextChimneys, e.data.chunk, { roofs: e.data.roofs, baked });
         built = b; build.detailCells = b.cells; build.occluders = b.occluders; build.passageCam = b.passages; build.stationNames = stationNames(f);

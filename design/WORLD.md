@@ -1842,7 +1842,30 @@ No view the app allows shows where the modelled city ends, except far off and un
   and the Darsena, lets the rig settle, and returns the map's sides as they fall on the screen;
   `review/air/mark-edge.py` draws them on each frame.
 
-### Handover (2026-12-18, after the first report)
+### Handover (2026-12-18, second)
+
+Seen on the laptops and the desktop (frames in `review/air/`, untracked; `sheet-7` to `sheet-13`):
+
+- **Every side, every corner and the Darsena**, the City camera asked for its worst and left to the rig: by day
+  the map's own line crosses the frame, and what stands across it is solid sloped-roof houses for 1.4 to 1.9 km;
+  where those end lies in haze or off the frame. At 1,100 m straight down by the Darsena a large flat yard past
+  the line still reads as paint in the frame's corner.
+- **Night**: from 3,000 m the lamps run on past the line as thick and as warm as the map's. From 1,100 m they were
+  still points beside the map's pools; their pools were widened to 11 m after the last sitting (3f5b962), not seen.
+- **The drive out of the north side by hand**, Drive's camera and Follow's distance, day and night: 300 m past the
+  side at 135 km/h, even ground into even haze, the houses a band of silhouettes (lit windows at night) that keeps
+  its distance; no squares seen to drop, no hump, no wall. The page's own frames over the 13 s: median 11.6 to
+  12.1 ms, 99th centile 18 to 24 ms, one 303 ms frame at night and one 103 ms by day.
+- **His frame of the beige wall** (Piazzale Cadorna from low, three bearings): the city carries on to a hazy
+  horizon. His exact standpoint was not found.
+- **The lite tier**: the painted ground is there and the streets meet, but it does not pass: the lite city is lit
+  and coloured differently from the full one (bright, blue-shadowed, block trees), the paint beside it read dark
+  and green, with no houses and no haze on it, so the map's end is plain to see. The paint was raised 1.8 times
+  after that sitting (not seen). For phones to have the desktop look the lite tier itself has to change; the
+  ground past the map cannot do it alone.
+- **`?v=classic`**: its sitting was still waiting (`review/air/jobs-edge-classic.json`).
+
+### Handover (2026-12-18, first; kept for the record, superseded above)
 
 Seen on the code as it stands or within two small edits of it (frames in `review/air/`, untracked): every City
 height steep and oblique, the four sides, straight down over each side, a 6 s pan over the north side by day and

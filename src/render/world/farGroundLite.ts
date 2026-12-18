@@ -67,7 +67,8 @@ export class FarGroundLite {
             }
             float low = (1.0 - smoothstep(25.0, 130.0, cameraPosition.y)) * (1.0 - smoothstep(160.0, 420.0, distance(p, cameraPosition.xz)));
             c = mix(c, vec3(0.125, 0.108, 0.086) * clamp(0.72 + 2.0 * dot(c, vec3(0.3, 0.5, 0.2)), 0.86, 1.1), low);
-            diffuseColor.rgb = c;
+            // (the lite tier's city is lit brighter than the full one: the paint is brought up to it)
+            diffuseColor.rgb = c * 1.8;
           }`);
     };
     const mesh = this.mesh = new THREE.Mesh(geo, m);

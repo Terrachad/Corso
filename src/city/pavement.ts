@@ -37,15 +37,12 @@ export interface PaveSwitches {
   drops: boolean;
   /** a row of granite blocks laid along the kerb's foot, the gutter as built */
   gutter: boolean;
-  /** the old city's pavements laid in stone slabs (kind 6); without it every pavement is poured asphalt, as before */
-  slabs: boolean;
 }
 export function pavementSwitches(list: string[]): PaveSwitches {
   // (the gutter's row stays behind its switch: it does not read from the car at 1:1, design/WORLD.md, sixth sitting)
   // (the drops are built only with `drops` until they are cheap: meshed at 1.6 m they add some 4 s to this worker
   // under node and 0.9 million triangles)
-  // (the stone slabs stay behind theirs: their pale granite took the warmth out of the old city's streets)
-  return { drops: list.includes('drops'), gutter: list.includes('gutter'), slabs: list.includes('slabs') };
+  return { drops: list.includes('drops'), gutter: list.includes('gutter') };
 }
 
 function paths(coords: number[], rings: number[]): Pt[][] {
@@ -737,7 +734,7 @@ export function buildPavement(f: CityFile, tramLines: number[][], crossings: num
         let i = written.get(key);
         if (i === undefined) {
           const x = flat[p * 2], z = flat[p * 2 + 1], [u, w] = frame.at(l, x, z);
-          written.set(key, i = pave.v(x, ramp ? heightAt(x, z) : KERB_H, z, 0, 1, 0, u, w, sw.slabs && frame.stone(l) ? 6 : 0));
+          written.set(key, i = pave.v(x, ramp ? heightAt(x, z) : KERB_H, z, 0, 1, 0, u, w, frame.stone(l) ? 6 : 0));
         }
         return i;
       };

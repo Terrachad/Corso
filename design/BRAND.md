@@ -7,7 +7,11 @@ base on every screen, phones and desktop. The app now runs that interface, with 
 
 - **the network card's drawing** (`src/ui/networkView.ts`): the owner liked the redesign's live network ("The
   network anim was nice") but wants no extra panel ("we don't need it on desktop"), so its qualities go into main's
-  own card, which keeps its place, size and opening.
+  own card, which keeps its place, size and opening. Every weight stays a hairline (orange +, steel −), laid once per
+  network and size; over it the strongest signals now (weight times what flows in) are drawn bright, each with a pulse
+  running toward the answers, fading in and out as they join or leave that set; the answers are words, "Steering 12%
+  left" and "Throttle 94%" or "Brake", in Bodoni when open. Inputs are named only where their rows have room. A
+  drawing reads no layout (its size comes from an observer); its cost has been timed on the desktop only.
 - **the loader's kerb line never stands its dot on an empty path** (`src/ui/kerb.ts`), which would stop the page
   for a visitor who asks for reduced motion.
 

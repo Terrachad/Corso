@@ -1,0 +1,6 @@
+[
+  { "name": "tier and GPU", "expr": "({ lite: __milano.stage.lite, gpu: __milano.stage.gpuName, look: __milano.stage.lookName })", "timeoutS": 10 },
+  { "name": "overview camera", "expr": "(async () => { __milano.ui.overview.click(); await new Promise((r) => setTimeout(r, 8000)); return { zoomedOut: __milano.rig.zoomedOut }; })()", "timeoutS": 60 },
+  { "name": "frame 1", "expr": "true", "file": "review/rig-proof/overview-1.jpg" },
+  { "name": "frame 2, 4 s later", "expr": "new Promise((r) => setTimeout(r, 4000))", "file": "review/rig-proof/overview-2.jpg" }
+]

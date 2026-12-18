@@ -329,6 +329,14 @@ export class Car {
     this.vx = Math.cos(h) * v; this.vy = Math.sin(h) * v; this.vz = 0; this.wx = this.wy = this.wz = 0;
     for (const w of this.wheels) { w.w = v / w.r; w.kappa = 0; w.tanA = 0; w.len = w.lenPrev = LEN0; }
     this.steer = 0; this.gear = v < -0.1 ? -1 : 1; this.shifting = 0; this.held = 0;
+    this.ax = this.ay = this.az = 0; this.hit = 0;
+    // (set down afresh, nothing left over that is not a number: a step gone bad is set aside here, src/sim/handling.ts)
+    const me = this as unknown as Record<string, unknown>;
+    for (const key in me) if (typeof me[key] === 'number' && !Number.isFinite(me[key])) me[key] = key === 'rpm' ? this.spec.idle : 0;
+    for (const w of this.wheels) {
+      const o = w as unknown as Record<string, unknown>;
+      for (const key in o) if (typeof o[key] === 'number' && !Number.isFinite(o[key])) o[key] = 0;
+    }
     this.matrix();
   }
 

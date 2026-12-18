@@ -22,7 +22,7 @@ function walls(rings: number[][][]): { segs: WallSegments; inside: (x: number, y
 const road = { isRoadOn: () => true, isRoad: (x: number, y: number) => Math.abs(x) < 500 && Math.abs(y) < 500, isUnder: () => false, isDeck: () => false };
 class Bodies { level: number | null = null; underAt = null; list: any[] = []; near(_x: number, _y: number, _r: number, fn: (b: any) => void) { for (const b of this.list) fn(b); } }
 
-interface Case { name: string; x: number; y: number; h: number; kmh: number; secs: number; gas?: number; brake?: number; steer?: number; rev?: boolean; houses?: number[][][]; posts?: number[][]; parked?: { x: number; y: number; h: number }[]; roof?: boolean }
+interface Case { name: string; x: number; y: number; h: number; kmh: number; secs: number; gas?: number; brake?: number; steer?: number; rev?: boolean; houses?: number[][][]; posts?: number[][]; parked?: { x: number; y: number; h: number }[]; roof?: boolean; poison?: (k: any) => void }
 const energy = (k: any) => { const s = k.spec, R = k.R; const bx = R[0] * k.wx + R[3] * k.wy + R[6] * k.wz, by = R[1] * k.wx + R[4] * k.wy + R[7] * k.wz, bz = R[2] * k.wx + R[5] * k.wy + R[8] * k.wz; return 0.5 * s.mass * (k.vx ** 2 + k.vy ** 2 + k.vz ** 2) + 0.5 * (s.ixx * bx * bx + s.iyy * by * by + s.izz * bz * bz) + s.mass * 9.81 * k.pz; };
 
 function run(c: Case) {
@@ -41,9 +41,10 @@ function run(c: Case) {
   hand.settle(a);
   const I = hand.input;
   I.gas = c.gas ?? 0; I.brake = c.brake ?? 0; I.steer = c.steer ?? 0; I.held = !!c.steer; I.keys = true;
-  const o = { maxGain: 0, maxDepth: 0, hits: 0, firstHit: 0, maxUp: 1, minUp: 1, speedAfter: 0, speed0: c.kmh / 3.6, nan: false, x: 0, y: 0, restHits: 0, rolledBack: false, minR8: 1, knocks: 0 };
+  const o = { maxGain: 0, maxDepth: 0, hits: 0, firstHit: 0, maxUp: 1, minUp: 1, speedAfter: 0, speed0: c.kmh / 3.6, nan: false, x: 0, y: 0, restHits: 0, rolledBack: false, minR8: 1, knocks: 0, lost: [] as string[], drawnOk: true };
   let t = 0;
   for (; t < c.secs; t += DRIVE_STEP) {
+    if (c.poison && t > 0.2 && t < 0.2 + DRIVE_STEP) c.poison(k);
     const e0 = energy(k);
     hand.drive(DRIVE_STEP, a, road as any, others as any);
     const e1 = energy(k);
@@ -54,15 +55,29 @@ function run(c: Case) {
     o.minR8 = Math.min(o.minR8, k.R[8]);
     // the body's deepest corner in a house
     if (W) { const R = k.R, s = k.spec, fx = R[0], fy = R[3], fl = Math.hypot(fx, fy); const ox = k.px + (fx / fl) * (s.bodyX - k.cgx), oy = k.py + (fy / fl) * (s.bodyX - k.cgx); for (const [l, w] of [[1, 1], [1, -1], [-1, 1], [-1, -1], [0, 1], [0, -1], [1, 0], [-1, 0]]) { const px = ox + (fx / fl) * (s.bodyL / 2) * l - (fy / fl) * (s.bodyW / 2) * w, py = oy + (fy / fl) * (s.bodyL / 2) * l + (fx / fl) * (s.bodyW / 2) * w; if (W.inside(px, py)) { let d = Infinity; c.houses!.forEach((r) => r.forEach((p, i) => { const q = r[(i + 1) % r.length], dx = q[0] - p[0], dy = q[1] - p[1], tt = Math.max(0, Math.min(1, ((px - p[0]) * dx + (py - p[1]) * dy) / (dx * dx + dy * dy))); d = Math.min(d, Math.hypot(p[0] + dx * tt - px, p[1] + dy * tt - py)); })); o.maxDepth = Math.max(o.maxDepth, d); } } }
+    if (hand.lost && !o.lost.includes(hand.lost)) o.lost.push(hand.lost);
     if (!Number.isFinite(k.px + k.vx + k.wz)) { o.nan = true; break; }
   }
   o.speedAfter = Math.hypot(k.vx, k.vy); o.x = k.px; o.y = k.py; o.rolledBack = k.R[8] > 0.9;
+  o.drawnOk = [a.car.x, a.car.y, a.car.h, a.car.v].every(Number.isFinite) && hand.pose(new Float64Array(7)).every(Number.isFinite);
   return o;
 }
 
 const wallX = (x: number) => [[[x, -50], [x + 10, -50], [x + 10, 50], [x, 50]]]; // a house from x eastward: its west face at x
 const fails: string[] = [];
+
 const check = (name: string, ok: boolean, what: string) => { if (!ok) fails.push(`${name}: ${what}`); console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}: ${what}`); };
+// numbers gone bad, a launch, a spin, a fall through the ground (whatever caused them): the car is set aside where it
+// was last sound and stands there a second later; nothing that is not a number reaches the world or the drawing
+for (const [name, poison] of [
+  ['its numbers gone bad', (k: any) => { k.vx = NaN; }],
+  ['thrown up at 200 m/s', (k: any) => { k.vz = 200; }],
+  ['spun at 60 rad/s', (k: any) => { k.wx = 60; }],
+  ['below the ground', (k: any) => { k.pz = -8; }],
+] as [string, (k: any) => void][]) {
+  const o = run({ name, x: 0, y: 0, h: 0, kmh: 50, secs: 1.6, poison });
+  check(name, !o.nan && o.lost.length === 1 && o.rolledBack && o.drawnOk && o.speedAfter < 0.5, `set aside as ${o.lost.join(', ') || 'nothing'}, upright ${o.rolledBack}, drawn sound ${o.drawnOk}, ${o.speedAfter.toFixed(2)} m/s after`);
+}
 // head-on into a wall, 10 to 100 km/h (the car heads +x, the wall 8 m ahead)
 for (const kmh of [10, 30, 50, 80, 120]) {
   // (the deepest a corner may go in the step it meets the wall: a step's travel at that speed, under 15 cm)
@@ -121,8 +136,8 @@ for (const kmh of [10, 30, 50, 80, 120]) {
 }
 // on its roof: no blow-up, stood back up
 {
-  const o = run({ name: '', x: 0, y: 0, h: 0, kmh: 0, secs: 3, roof: true });
-  check('on its roof', !o.nan && o.rolledBack, `upright at the end ${o.rolledBack}`);
+  const o = run({ name: '', x: 0, y: 0, h: 0, kmh: 0, secs: 3.5, roof: true });
+  check('on its roof', !o.nan && o.rolledBack && o.lost.includes('roof'), `set aside as ${o.lost.join(', ') || 'nothing'}, upright at the end ${o.rolledBack}`);
 }
 console.log(fails.length ? `${fails.length} failed` : 'all passed');
 process.exit(fails.length ? 1 : 0);

@@ -31,6 +31,7 @@ import type { DetailMesh } from './city/buildingsNext';
 import { World, STEP, type Mode, type Destination, type WorldEvent } from './sim/world';
 import { CAR } from './sim/vehicle';
 import { DRIVE_STEP, Sway, stickCurve } from './sim/handling';
+import { Veil } from './ui/veil';
 import { DRIVE_SETUPS, PRESETS } from './sim/carPhysics';
 import { Brain, useInputs } from './sim/brain';
 import { RAY_ANGLES, RAY_LEN, Fate, SENSORS } from './sim/agent';
@@ -999,6 +1000,7 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
   }
   /** a review helper's driver (drivePlay `move`): sets the inputs each frame in place of the keys and the pad */
   let probeDriver: ((inp: import('./sim/carPhysics').CarInput) => void) | null = null;
+  const veil = new Veil();
   /** R in Drive: a stuck car back on the street nearest it, facing the way it pointed */
   function resetCar() {
     const c = world.hero.car;
@@ -1522,8 +1524,11 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
       // the car you drive moves with the frame, not with the simulation's 30 Hz step: what you do shows in the frame
       // it is read in (the world's steps below only read it: src/sim/handling.ts)
       if (world.mode === 'drive') {
-        world.manual.drive(dt, world.hero, world.surface, world.obstacles);
+        try { world.manual.drive(dt, world.hero, world.surface, world.obstacles); } catch (e) { console.error(e); world.manual.fail(); }
         world.manual.clock = world.time + acc;
+        // (a car lost to a bad hit, a launch or two seconds on its roof stands still where it was last sound: a dip to
+        // dark, and it is back on the nearest lane, facing along it)
+        if (world.manual.lost) veil.dip(resetCar);
       }
       const t0 = performance.now();
       let steps = 0;

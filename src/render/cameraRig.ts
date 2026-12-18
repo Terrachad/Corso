@@ -3,6 +3,8 @@ import type { CameraClear } from './cameraClear';
 
 /** the least the Drive camera's lens takes in across, in a window taller than wide (degrees) */
 const PORTRAIT_H = 40;
+/** a focus the camera can follow: numbers, within a hundred kilometres of the map's middle */
+const sound = (x: number, z: number, h: number) => Number.isFinite(x + z + h) && Math.abs(x) < 1e5 && Math.abs(z) < 1e5;
 
 /**
  * One camera, three behaviours that blend into each other:
@@ -157,6 +159,9 @@ export class CameraRig {
   update(dt: number, fx: number, fz: number, heading: number, speed = 0) {
     // (time does not run backwards: with a negative step every ease below overshoots without bound)
     if (!(dt > 0)) dt = 0;
+    // (a focus that is not a number, or off any map, is not followed: the view stays where it is)
+    if (!sound(fx, fz, heading)) return;
+    if (!Number.isFinite(speed)) speed = 0;
     this.userIdle += dt;
     const chase = this.chase && this.following && this.goalDist < 60;
     this.lens ||= this.camera.fov;
@@ -279,6 +284,8 @@ export class CameraRig {
    *  `met`: what the car met this frame (src/sim/handling.ts DriveEvents) and its yaw rate (rad/s), for the weight */
   updateDrive(dt: number, x: number, z: number, heading: number, vx: number, vz: number, reversing: boolean, ahead: number, bump: number, met?: { yawRate: number; impact: number; kerb: number; scrape: number; scrapeForce: number }) {
     if (!(dt > 0)) dt = 0;
+    if (!sound(x, z, heading)) return;
+    if (!Number.isFinite(vx + vz + ahead + bump)) { vx = 0; vz = 0; ahead = 0; bump = 0; }
     this.userIdle += dt;
     const T = this.driveTune, speed = Math.hypot(vx, vz);
     this.lens ||= this.camera.fov;

@@ -354,10 +354,11 @@ export class CameraRig {
     const s = this.chaseSpeed, dist = this.distance * this.driveScale * (1 + Math.min(0.35, s * 0.006)) * keep * (1 + 0.3 * upright);
     if (Math.abs(this.camera.fov - fov) > 0.02) { this.camera.fov = fov; this.camera.updateProjectionMatrix(); }
     // (upright, the picture moves up: the car stands in the clear band over the touch pad's keys, not under them)
+    // (in the window's own proportions: three.js takes the camera's aspect from the offset's full size)
     const liftUp = UPRIGHT_LIFT * upright, view = this.camera.view;
-    if (liftUp > 0.002 ? !view?.enabled || Math.abs(view.offsetY - liftUp) > 0.002 : view?.enabled) {
-      if (liftUp > 0.002) this.camera.setViewOffset(1, 1, 0, liftUp, 1, 1); else this.camera.clearViewOffset();
-    }
+    if (liftUp > 0.002) {
+      if (!view?.enabled || Math.abs(view.offsetY - liftUp) > 0.002 || Math.abs(view.fullWidth - a) > 1e-4) this.camera.setViewOffset(a, 1, 0, liftUp, a, 1);
+    } else if (view?.enabled) this.camera.clearViewOffset();
     // a shake: each jolt kicks a damped spring in a new direction; a hit kicks it the way it was thrown, a kerb kicks
     // it up
     if (bump > 0.3) {

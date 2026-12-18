@@ -749,9 +749,10 @@ function buildGround(f: CityFile) {
     quad(...offset(ax, az, bx, bz, off + (off > 0 ? 0.025 : -0.025)), 0.06, G.steel, 0.05);
   });
   // granite wheel strips (trottatoie) along porphyry streets without trams: two per lane, under the wheels. Only
-  // along a real stone street, in runs of 45 m and more with setts under every metre: never stubs on a paved table
-  // or a square's paving crossing an asphalt street (there the road layer carries the lane lines over), and they
-  // stop short of real junctions
+  // along a stone street, block by block: a run with setts under every metre, no more setts either side (a square's
+  // paving), that goes on to a junction, a track or the end of the street at both ends. Never a stub on a paved table
+  // or a patch in the middle of a block (where a short one crosses an asphalt street the road layer carries the lane
+  // lines over), and they stop short of real junctions
   if (settRoad.rings.length) {
     const sett = new Surface(settRoad);
     const TC = new Set<number>();
@@ -761,7 +762,7 @@ function buildGround(f: CityFile) {
       for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) if (TC.has(tk(x + i * 9, z + j * 9))) return true;
       return false;
     };
-    const RUN = 45, STEP = 1;
+    const RUN = 12, STEP = 1;
     SURF = 8;
     for (const r of roads) {
       if (r.cls > 5) continue;
@@ -788,14 +789,18 @@ function buildGround(f: CityFile) {
       }
       for (const lane of lanes) for (const wheel of [-0.78, 0.78]) {
         const o = lane + wheel;
-        // samples along: piece, distance into it, on setts
-        const S: { p: number; s: number; ok: boolean }[] = [];
+        // samples along: piece, distance into it, on setts (off: no setts there, or a square's)
+        const S: { p: number; s: number; ok: boolean; off: boolean }[] = [];
         for (let p = 0; p < P.length; p++) {
           const q = P[p], n = Math.max(1, Math.round(q.l / STEP));
           for (let i = p === 0 ? 0 : 1; i <= n; i++) {
             const s0 = (q.l * i) / n, x = q.ax + q.ux * s0 - q.uz * o, z = q.az + q.uz * s0 + q.ux * o;
-            const ok = sett.isRoad(x, z) && !tramNear(q.ax + q.ux * s0, q.az + q.uz * s0) && !jn.some((d) => Math.abs(d - (q.at + s0)) < 9);
-            S.push({ p, s: s0, ok });
+            const cx = q.ax + q.ux * s0, cz = q.az + q.uz * s0, side = r.w / 2 + 3;
+            // (a square's paving, setts on either side past the street's own width, is no stone street)
+            const square = sett.isRoad(cx - q.uz * side, cz + q.ux * side) || sett.isRoad(cx + q.uz * side, cz - q.ux * side);
+            const off = square || !sett.isRoad(x, z);
+            const ok = !off && !tramNear(cx, cz) && !jn.some((d) => Math.abs(d - (q.at + s0)) < 9);
+            S.push({ p, s: s0, ok, off });
           }
         }
         for (let i = 0; i < S.length; ) {
@@ -803,7 +808,7 @@ function buildGround(f: CityFile) {
           let e = i;
           while (e + 1 < S.length && S[e + 1].ok) e++;
           const len = P[S[e].p].at + S[e].s - (P[S[i].p].at + S[i].s);
-          if (len >= RUN) {
+          if (len >= RUN && !(i > 0 && S[i - 1].off) && !(e + 1 < S.length && S[e + 1].off)) {
             // one quad a piece of the street, run end to run end
             for (let p = S[i].p; p <= S[e].p; p++) {
               const q = P[p], s0 = p === S[i].p ? S[i].s : 0, s1 = p === S[e].p ? S[e].s : q.l;

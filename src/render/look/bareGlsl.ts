@@ -399,7 +399,7 @@ export const TOWER_WALL = /* glsl */ `
       // offices lit at night: whole storeys, and panes here and there
       float litT = max(step(0.88, hT3) * step(0.3, hT1), step(0.9, hT2));
       // (tube light or lamp light, storey by storey; kept under the street's own windows so no tower is a lantern)
-      openEmit = mix(vec3(1.0, 0.8, 0.52), vec3(0.94, 0.9, 0.76), step(0.5, fract(hT3 * 7.3))) * (0.1 + 0.12 * hT1) * litT * uNight * (1.0 - 0.6 * shade);
+      openEmit = mix(vec3(1.0, 0.48, 0.16), vec3(1.0, 0.58, 0.26), step(0.5, fract(hT3 * 7.3))) * (0.1 + 0.16 * hT1) * litT * uNight * (1.0 - 0.6 * shade);
       // (seen from far a storey is under a pixel: the wall is its mean, six tenths glass)
       cov = mix(0.6 * (1.0 - parapet), glassT, keepF);
 `;

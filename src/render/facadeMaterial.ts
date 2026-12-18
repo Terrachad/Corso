@@ -29,8 +29,13 @@ export function bayTexture() {
   return bays;
 }
 
+/** the lamps of the rooms: 0 by day, 1 when the night has stood a while; it follows the night slowly (src/main.ts), so
+ *  windows come on one after another as it falls */
+export const LAMPS = { value: 0 };
+
 const SHARED_PARS = /* glsl */ `
   uniform float uNight;
+  uniform float uLamps;
   uniform vec3 uFocus;
   uniform float uCut;
   uniform vec3 uSunDir;
@@ -96,6 +101,7 @@ export function facadeMaterial(u: Uniforms, inp: FacadeInputs) {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0.0 });
   m.onBeforeCompile = (s) => {
     s.uniforms.uNight = u.uNight;
+    s.uniforms.uLamps = LAMPS;
     s.uniforms.uFocus = u.uFocus;
     s.uniforms.uCut = u.uCut;
     s.uniforms.uSunDir = inp.sunDir;
@@ -441,7 +447,14 @@ export function facadeMaterial(u: Uniforms, inp: FacadeInputs) {
                   float litRoom = step(0.55, hash12(vec2(bay, s) + seedRow * 1.7));
                   float day = shop ? 0.3 : 0.12;
                   float lamp = shop ? 0.5 : litRoom * (0.9 + 0.8 * h2);
-                  vec3 inside = mix(room * fall, cloth, curtain * 0.9) * (day * (1.0 - uNight) + lamp * uNight * 1.6) * mix(vec3(1.0), vec3(1.0, 0.82, 0.6), shop ? 0.12 : uNight);
+                  // (each room's own lamp, tungsten to deep amber, a third of them dim: held under the tone curve's clip, or it reads white)
+                  float hTint = hash12(vec2(bay * 3.0 + s, seedRow + 5.0));
+                  vec3 lampCol = shop ? vec3(1.0, 0.52, 0.2) : hTint < 0.4 ? vec3(1.0, 0.42, 0.1) : hTint < 0.75 ? vec3(1.0, 0.33, 0.05) : vec3(1.0, 0.52, 0.2);
+                  float lampOn = shop ? uNight : smoothstep(0.0, 0.07, uLamps - 0.9 * hash12(vec2(s, bay) + seedRow * 0.37));
+                  lamp *= shop ? 0.55 : 0.18 + 0.18 * step(0.34, fract(hTint * 7.0));
+                  vec3 lit = mix(room * fall, cloth, curtain * 0.9);
+                  if (shop) lit = mix(lit, lit / (1.0 + 0.75 * max(lit.r, max(lit.g, lit.b))), uNight);
+                  vec3 inside = lit * (day * (1.0 - uNight) * mix(vec3(1.0), lampCol, shop ? 0.12 : 0.0) + lamp * lampOn * 1.6 * lampCol);
                   openEmit = inside * glass;
                   openCol = mix(frameCol * ao, vec3(0.2), glass);   // (with metalness 1 this is the pane's mirror strength, and it has no diffuse)
                   openRough = mix(0.5, mix(0.07, 0.45, smoothstep(0.08, 0.5, aa)), glass);
@@ -539,6 +552,7 @@ export function detailMaterial(u: Uniforms, inp: FacadeInputs) {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0.0 });
   m.onBeforeCompile = (s) => {
     s.uniforms.uNight = u.uNight;
+    s.uniforms.uLamps = LAMPS;
     s.uniforms.uFocus = u.uFocus;
     s.uniforms.uCut = u.uCut;
     s.uniforms.uSunDir = inp.sunDir;

@@ -477,15 +477,26 @@ ${TYPED_BODY}
             float litRoom = mix(step(hash12(vec2(hRoom * 91.0, floor(turnR) - 1.0)), litShare), step(hash12(vec2(hRoom * 91.0, floor(turnR))), litShare), smoothstep(0.0, 3.0, fract(turnR) * perR));
             float day = shop ? 0.5 : 0.12;
             // (a hall's or a store's glass is a whole wall of light: a third less, or it burns out white; an office's lamps are fewer too)
-            float lamp = shop ? (osub > 0.5 ? 0.27 : 0.42) : litRoom * (0.9 + 0.8 * h2) * (typed ? 0.7 : 1.0);    // (a shop's light is laid by its lamps above: evenly lit, the pane is a white sheet)
-            // (at night a shop is a warm room under its lamps, not a grey sheet: lamp-white of about 2800 K, and the
-            // depth of the room kept, since its lamps light the back as much as the front)
-            if (shop) fall = mix(fall, exp(-tr * 0.06), uNight);
-            vec3 inside = room * fall * (day * (1.0 - uNight) + lamp * uNight * 1.6) * mix(vec3(1.0), shop ? vec3(1.0, 0.78, 0.52) : vec3(1.0, 0.82, 0.6), shop ? mix(0.5, 0.8, uNight) : uNight);
+            // each room's own lamp: tungsten, an amber shade, a warmer white or a deep amber, and its own level (a third of
+            // them one small lamp in a corner). Offices, schools and wards are lit evenly by warm tubes. Nothing here
+            // is over a half before the tone curve, which washes any brighter colour out toward white; never a cool lamp.
+            float hTint = hash12(vec2(hRoom * 37.0, seedRow + 5.0)), hLvl = hash12(vec2(seedRow + 9.0, hRoom * 61.0));
+            vec3 lampCol = hTint < 0.4 ? vec3(1.0, 0.42, 0.1) : hTint < 0.72 ? vec3(1.0, 0.33, 0.05) : hTint < 0.9 ? vec3(1.0, 0.52, 0.2) : vec3(1.0, 0.26, 0.03);
+            float lampLvl = hLvl < 0.34 ? 0.3 : hLvl < 0.78 ? 0.6 : 1.0;
+            if (typed && !palazzo) { lampCol = mix(vec3(1.0, 0.5, 0.19), vec3(1.0, 0.58, 0.26), step(0.5, hTint)); lampLvl = 0.55 + 0.3 * hLvl; }
+            // (a shop's own: most of halogen's warm white, some amber, a few paler)
+            if (shop) lampCol = h1 < 0.6 ? vec3(1.0, 0.52, 0.2) : h1 < 0.85 ? vec3(1.0, 0.4, 0.1) : vec3(1.0, 0.62, 0.3);
+            // (as night falls each room's lamp comes on at its own moment, uLamps: the app's slower clock of the night)
+            float lampOn = shop ? uNight : smoothstep(0.0, 0.07, uLamps - 0.9 * hash12(vec2(hRoom * 13.0, seedRow + 2.0)));
+            float lamp = shop ? (osub > 0.5 ? 0.2 : 0.34) : litRoom * lampLvl * (0.3 + 0.07 * h2);
+            // (at night a shop is a warm room under its lamps, not a grey sheet, and the depth of the room kept, since
+            // its lamps light the back as much as the front; its brightest, the lamps themselves, held under the clip)
+            if (shop) { fall = mix(fall, exp(-tr * 0.06), uNight); room = mix(room, room / (1.0 + 0.75 * max(room.r, max(room.g, room.b))), uNight); }
+            vec3 inside = room * fall * (day * (1.0 - uNight) * mix(vec3(1.0), lampCol, shop ? 0.4 : 0.0) + lamp * lampOn * 1.6 * lampCol);
             // (lit cloth glows from the room at night)
             // (what the glass mirrors it does not let through: the room fades as the pane is seen more along itself)
             float fres = pow(1.0 - clamp(-Vt.z, 0.0, 1.0), 5.0);
-            openEmit = (inside * (1.0 - hung) * (1.0 - 0.9 * fres) + cloth * hung * lamp * uNight * 0.9 * vec3(1.0, 0.82, 0.6)) * glass;
+            openEmit = (inside * (1.0 - hung) * (1.0 - 0.9 * fres) + cloth * hung * lamp * lampOn * 1.6 * lampCol) * glass;
             // a pane is a mirror (with metalness 1 its colour is the mirror's strength, and it has no diffuse);
             // cloth behind it takes the sun as cloth does
             openCol = mix(frameCol * ao, mix(vec3(shop ? 0.07 : 0.2), cloth * ao, hung), glass);
@@ -691,7 +702,7 @@ ${TYPED_BODY}
       float poolS = exp(-dS * dS * 0.35);
       diffuseColor.rgb = mix(diffuseColor.rgb * (0.9 + 0.1 * weather), vec3(0.84, 0.83, 0.8), lampS);
       gRough = mix(0.85, 0.3, lampS);
-      gEmit += vec3(1.0, 0.88, 0.7) * (1.6 * lampS + 0.1 * poolS) * uNight + diffuseColor.rgb * vec3(1.0, 0.84, 0.62) * 0.1 * poolS * uNight;
+      gEmit += vec3(1.0, 0.66, 0.34) * (1.1 * lampS + 0.1 * poolS) * uNight + diffuseColor.rgb * vec3(1.0, 0.72, 0.42) * 0.1 * poolS * uNight;
     } else {
       // a train shed's vault (src/city/buildingsNext.ts): c.x metres along it, c.y along its arc from the springing,
       // vFacade.z the whole arc. Iron ribs every 14.4 m, purlins every 2.6 m of arc, glass over the middle half of the

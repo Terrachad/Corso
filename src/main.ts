@@ -625,7 +625,9 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
   if (life) probeSkips.push(life.group);
   if (pigeons) probeSkips.push(pigeons.mesh);
   /** what the probe leaves out, gathered once (not an array a face) */
-  const probeHides: THREE.Object3D[] = [hero, skids.mesh, halo.mesh, routeLine.mesh, rays.lines, beacon.group, ...(contact ? [contact] : []), ...(CULL.probe ? probeSkips : [])];
+  // (what the car you drive throws off is never in it: a cloud of tyre smoke round the car turned the whole city's
+  // light white, as the probe stands at the car)
+  const probeHides: THREE.Object3D[] = [hero, skids.mesh, halo.mesh, routeLine.mesh, rays.lines, beacon.group, ...(contact ? [contact] : []), ...(fx ? [fx.group] : []), ...(CULL.probe ? probeSkips : [])];
   /** house blocks before the ground, the sky after everything solid (or as it was) */
   const applyOrder = (on: boolean) => {
     if (!city.stream) return;

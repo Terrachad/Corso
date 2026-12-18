@@ -334,6 +334,20 @@ export class Stage {
   private probeCam: THREE.CubeCamera | null = null;
   private probeRT: THREE.WebGLCubeRenderTarget | null = null;
   private pmrem: THREE.PMREMGenerator | null = null;
+  /**
+   * The day's street light is faded from one capture to the next, never cut: every capture (one each 12 m of a
+   * drive) lights the whole city, and a cut made the light jump. `fadeRT` holds the light as it stands, the new
+   * capture is laid over it a little each frame (`fadeLeft` seconds to go), and the prefilter is run from it.
+   */
+  private fadeRT: THREE.WebGLCubeRenderTarget | null = null;
+  /** the capture being faded in, kept apart: the next capture is drawn into the probe's own cube meanwhile */
+  private comingRT: THREE.WebGLCubeRenderTarget | null = null;
+  private fadeCam: THREE.CubeCamera | null = null;
+  private comingCam: THREE.CubeCamera | null = null;
+  private fadeScene: THREE.Scene | null = null;
+  private fadeMat: THREE.ShaderMaterial | null = null;
+  private fadeLeft = 0;
+  private fadeFrame = 0;
   /** street surfaces after rain (0 dry, 1 wet): an optional mood, ?wet */
   readonly wet = { value: 0 };
   /**
@@ -391,8 +405,50 @@ export class Stage {
     this.scene.environment = envNow; this.scene.environmentIntensity = strengthNow;
     if (this.probeFace < 6) return;
     this.probeFace = -1;
+    if (night < 0.5 && !whole && this.dayEnv) { this.fadeIn(); return; }
     const env = this.pmrem!.fromCubemap(this.probeRT!.texture);
-    if (night < 0.5) { this.dayEnv?.dispose(); this.dayEnv = env; } else { this.nightEnv?.dispose(); this.nightEnv = env; }
+    if (night < 0.5) { this.dayEnv?.dispose(); this.dayEnv = env; this.fadeTo(1); } else { this.nightEnv?.dispose(); this.nightEnv = env; }
+    this.pickEnv(this.uniforms.uNight.value as number);
+  }
+
+  /** the faded light: made the first time, then laid over with the capture coming in by `share` (1: all of it) */
+  private fadeTo(share: number, from: THREE.CubeTexture = this.comingRT?.texture ?? this.probeRT!.texture, into: 'fade' | 'coming' = 'fade') {
+    if (!this.fadeRT) {
+      this.fadeRT = new THREE.WebGLCubeRenderTarget(256, { type: THREE.HalfFloatType });
+      this.comingRT = new THREE.WebGLCubeRenderTarget(256, { type: THREE.HalfFloatType });
+      this.fadeCam = new THREE.CubeCamera(0.1, 10, this.fadeRT);
+      this.comingCam = new THREE.CubeCamera(0.1, 10, this.comingRT);
+      this.fadeMat = new THREE.ShaderMaterial({
+        uniforms: { tCube: { value: null }, uShare: { value: 1 } },
+        vertexShader: 'varying vec3 vDir; void main() { vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+        fragmentShader: 'uniform samplerCube tCube; uniform float uShare; varying vec3 vDir; void main() { gl_FragColor = vec4(textureCube(tCube, vDir).rgb, uShare); }',
+        side: THREE.BackSide, depthTest: false, depthWrite: false, transparent: true, blending: THREE.NormalBlending, toneMapped: false,
+      });
+      this.fadeScene = new THREE.Scene();
+      this.fadeScene.add(new THREE.Mesh(new THREE.BoxGeometry(5, 5, 5), this.fadeMat));
+      share = 1;
+    }
+    if (into === 'fade' && share >= 1) from = this.probeRT!.texture;
+    this.fadeMat!.uniforms.tCube.value = from;
+    this.fadeMat!.uniforms.uShare.value = share;
+    const clear = this.renderer.autoClear, target = this.renderer.getRenderTarget();
+    this.renderer.autoClear = share >= 1;
+    (into === 'fade' ? this.fadeCam! : this.comingCam!).update(this.renderer, this.fadeScene!);
+    this.renderer.autoClear = clear;
+    this.renderer.setRenderTarget(target);
+  }
+
+  /** a new day's capture: faded in over about two thirds of a second, from the next frames on */
+  private fadeIn() { this.fadeTo(1, this.probeRT!.texture, 'coming'); this.fadeLeft = 0.65; this.fadeFrame = 0; }
+
+  /** each frame while a capture fades in: a share of it laid over the light, the prefilter run every third frame */
+  private stepFade(dt: number) {
+    if (this.fadeLeft <= 0 || !this.fadeRT || !this.pmrem) return;
+    const k = Math.min(1, dt / 0.16);
+    this.fadeLeft -= dt;
+    this.fadeTo(this.fadeLeft <= 0 ? 1 : k);
+    if (this.fadeLeft > 0 && this.fadeFrame++ % 3) return;
+    this.dayEnv = this.pmrem.fromCubemap(this.fadeRT.texture, this.dayEnv);
     this.pickEnv(this.uniforms.uNight.value as number);
   }
 
@@ -418,7 +474,7 @@ export class Stage {
 
   private reflectSky(strength: number) {
     this.skyEnv?.dispose(); this.skyEnv = null;
-    this.dayEnv?.dispose(); this.dayEnv = null; this.nightEnv?.dispose(); this.nightEnv = null; this.probeFace = -1;
+    this.dayEnv?.dispose(); this.dayEnv = null; this.nightEnv?.dispose(); this.nightEnv = null; this.probeFace = -1; this.fadeLeft = 0;
     this.scene.environment = null;
     if (strength <= 0 || this.lite) return;
     const night = this.uniforms.uNight.value;
@@ -633,6 +689,7 @@ export class Stage {
 
   render(dt: number) {
     if (this.resizePending) { this.resizePending = false; this.resize(); }
+    this.stepFade(dt);
     this.hideEmpty();
     this.uniforms.uTime.value += dt;
     this.placeLights();

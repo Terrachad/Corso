@@ -154,10 +154,12 @@ export class Stage {
     const weak = /adreno|mali|powervr|uhd graphics|hd graphics|iris|intel\(r\) graphics|radeon\(tm\) graphics|radeon graphics|vega \d+ graphics|swiftshader|llvmpipe|software/i.test(this.gpuName)
       && !/arc/i.test(this.gpuName);
     const forced = new URLSearchParams(location.search).get('lite');
-    this.lite = forced === '1' ? true : forced === '0' ? false : this.phone || weak;
+    // (phones and weak graphics run the whole redesign too, the full map and its light: the lighter tier still builds
+    // the first version's city, so it is only taken when asked for, ?lite=1, until it carries the redesign)
+    this.lite = forced === '1';
     // phones: their GPUs are a fraction of a desktop's, and every pixel goes through several post passes
     this.dprCap = Math.min(window.devicePixelRatio || 1, this.phone ? 1.6 : 1.5);
-    this.dpr = this.phone ? Math.min(this.dprCap, 1.25) : this.lite ? 1 : this.dprCap;
+    this.dpr = this.phone ? Math.min(this.dprCap, 1.25) : this.lite || weak ? 1 : this.dprCap;
     this.dprFloor = this.phone ? Math.min(1, this.dprCap) : 0.75;
 
     this.sun.castShadow = true;

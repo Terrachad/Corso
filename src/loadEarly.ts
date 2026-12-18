@@ -42,14 +42,12 @@ export function startBuild(next: boolean, split: boolean): BuildCrewMember[] {
   return split && next ? (['buildings', 'ground', 'pavement', 'trees'] as const).map(one) : [one()];
 }
 
-/** a phone, as the stage tells it (src/render/stage.ts): its lite tier builds the classic city */
-const phone = matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 900;
 /**
- * The build begun here: the redesign's on ?v=next unless the lite tier is certain (a phone, ?lite=1). A weak desktop
- * GPU is known only once the renderer is made; the app then lets these workers go and starts the classic build.
+ * The build begun here: the redesign's, on every device (phones too), unless the lighter tier is asked for (?lite=1),
+ * which still builds the classic city.
  */
 export const early = (() => {
-  const next = NEXT && !phone && params.get('lite') !== '1';
+  const next = NEXT && params.get('lite') !== '1';
   // (the build shared between four workers; ?split=0: one worker builds it all)
   const split = params.get('split') !== '0';
   mark('build started early', next ? (split ? 'four workers' : 'one worker') : 'classic');

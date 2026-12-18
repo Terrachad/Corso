@@ -52,6 +52,8 @@ export function groundDepth(bounds: number[]) {
   return m;
 }
 
+/** a kerb stone's depth from its arris to the paving behind it (m: src/city/pavement.ts, KERB_W) */
+const KERB_TOP = 0.3;
 /** Pavement tops in poured asphalt (kind 0) and, in the old city, in stone slabs (kind 6), kerbs and pavement edges in pale granite, jointed stone by stone along the kerb. */
 function pavementMaterial(asphalt: PhotoSet, offset: boolean) {
   // (a physical material, so the mirror strength can be held down: looking into a low sun a dry pavement keeps its tone)
@@ -161,19 +163,57 @@ function pavementMaterial(asphalt: PhotoSet, offset: boolean) {
           }
           diffuseColor.rgb = col;
         } else if (k < 4.5) {
-          // granite kerbs and edges: the photographed grain, grey rather than white, a joint every metre, each
-          // stone its own tone, the foot dark with what the street leaves there. (The picture is of a polished
-          // slab; a kerb is flamed and worn, so its roughness is set here.)
-          float stoneId = floor(vPuv.x / 1.0);
+          // granite kerbs and edges: the photographed grain, grey rather than white. A kerb is laid of stones of
+          // uneven length (0.6 to 1.8 m, a joint at a 0.6 m mark where the stones' own numbers say so), each its own
+          // tone, a street's length from one quarry (Montorfano's grey, Baveno's pink). What the street does to it:
+          // the arris worn pale, chipped beside a joint; the face rubbed black by tyres and dark at its foot, grit
+          // lying there; damp and green in the joints of the face; dirt in the joint behind the stone; rust and oil
+          // on the top. (The picture is of a polished slab; a kerb is flamed and worn, so its roughness is set here.)
           float aa = fwidth(vPuv.x);
-          float jd = 0.5 - abs(fract(vPuv.x) - 0.5);
-          float joint = (1.0 - smoothstep(0.006, 0.006 + aa, jd)) * (1.0 - smoothstep(0.02, 0.08, aa));
+          float seen = 1.0 - smoothstep(0.02, 0.08, aa);
+          float stoneId, jd;
+          if (k < 3.5) {
+            float seg = floor(vPuv.x / 0.6), along = fract(vPuv.x / 0.6) * 0.6;
+            float j0 = step(0.42, ph(vec2(seg, 11.0))), j1 = step(0.42, ph(vec2(seg + 1.0, 11.0)));
+            jd = min(mix(9.0, along, j0), mix(9.0, 0.6 - along, j1));
+            stoneId = seg;
+            if (j0 < 0.5) { stoneId -= 1.0; if (ph(vec2(seg - 1.0, 11.0)) < 0.42) stoneId -= 1.0; }
+          } else {
+            stoneId = floor(vPuv.x);
+            jd = 0.5 - abs(fract(vPuv.x) - 0.5);
+          }
+          float joint = (1.0 - smoothstep(0.005, 0.005 + aa, jd)) * seen;
           LookSample gr = lookOne(uGroundC, uGroundN, (xz + vWorld.y) / 1.0 + ph(vec2(stoneId, 7.0)), 9.0);
-          vec3 g = lookTint(gr.color, vec3(0.49, 0.4692, 0.4436), vec3(0.335, 0.33, 0.318), 0.5) * (0.82 + 0.3 * ph(vec2(stoneId, 3.0))) * (0.88 + 0.2 * big);
-          if (k < 2.5) g *= 0.5 + 0.5 * smoothstep(0.0, 0.13, vWorld.y);
-          g *= 1.0 - 0.25 * smoothstep(0.5, 0.8, pn(xz * 1.7 + 5.0));
-          diffuseColor.rgb = g * (1.0 - 0.65 * joint);
+          vec3 quarry = mix(vec3(0.305, 0.298, 0.282), vec3(0.335, 0.288, 0.262), smoothstep(0.48, 0.66, pn(xz * 0.011 + 3.0)));
+          vec3 g = lookTint(gr.color, vec3(0.49, 0.4692, 0.4436), quarry, 0.5) * (0.8 + 0.34 * ph(vec2(stoneId, 3.0))) * (0.88 + 0.2 * big);
+          float stain = smoothstep(0.5, 0.8, pn(xz * 1.7 + 5.0));
+          g *= 1.0 - 0.25 * stain;
           gRough = k > 2.5 ? 0.6 : 0.68;
+          if (k < 2.5) {
+            // a face: dark at the foot, grit and dry leaves lying against it, tyres' rubber in runs along it
+            g *= 0.5 + 0.5 * smoothstep(0.0, 0.13, vWorld.y);
+            float rub = smoothstep(0.55, 0.75, pn(vec2(vPuv.x * 0.35, 3.0) + floor(xz * 0.02))) * smoothstep(0.03, 0.06, vWorld.y) * (1.0 - smoothstep(0.1, 0.14, vWorld.y)) * (0.6 + 0.4 * pn(vec2(vPuv.x * 9.0, vWorld.y * 60.0)));
+            g = mix(g, vec3(0.03, 0.029, 0.028), 0.7 * rub * step(1.5, k));
+            float grit = smoothstep(0.52, 0.7, pn(vec2(vPuv.x * 0.8, 17.0))) * (1.0 - smoothstep(0.0, 0.035, vWorld.y)) * seen;
+            g = mix(g, vec3(0.085, 0.066, 0.045) * (0.7 + 0.6 * ph(floor(vec2(vPuv.x * 30.0, vWorld.y * 80.0)))), 0.8 * grit);
+            float damp = (1.0 - smoothstep(0.0, 0.05, jd)) * smoothstep(0.35, 0.7, pn(vec2(stoneId * 1.7, 5.0))) * seen;
+            g = mix(g, g * vec3(0.5, 0.6, 0.42), 0.6 * damp);
+            gRough = mix(gRough, 0.5, rub);
+          } else if (k < 3.5) {
+            // a top (vPuv.y: metres back from the arris): worn pale along its front, a chip out of it beside one
+            // joint in three, dirt packed in the joint against the paving, rust and oil in blots
+            float back = vPuv.y, aw = fwidth(vPuv.y);
+            float worn = 1.0 - smoothstep(0.0, 0.07, back);
+            g *= 1.0 + 0.16 * worn;
+            float chip = (1.0 - smoothstep(0.02, 0.05, jd + back * 0.8)) * step(0.66, ph(vec2(floor(vPuv.x / 0.6 + 0.5), 23.0))) * seen;
+            g = mix(g, g * 0.42, chip);
+            float seam = (1.0 - smoothstep(0.004, 0.004 + aw, ${KERB_TOP.toFixed(3)} - back)) * (1.0 - smoothstep(0.02, 0.08, aw));
+            g = mix(g, vec3(0.05, 0.043, 0.036), 0.8 * seam);
+            float blot = smoothstep(0.7, 0.82, pn(xz * 0.9 + 31.0));
+            g = mix(g, g * mix(vec3(0.42, 0.4, 0.38), vec3(0.78, 0.5, 0.3), step(0.5, ph(floor(xz * 0.35)))), 0.55 * blot);
+            gRough = mix(gRough, 0.46, max(worn * 0.7, blot * 0.6));
+          }
+          diffuseColor.rgb = g * (1.0 - 0.7 * joint);
         } else
         #endif
         if (k < 0.5 || k > 5.5) {
@@ -229,7 +269,7 @@ function pavementMaterial(asphalt: PhotoSet, offset: boolean) {
       .replace('#include <normal_fragment_maps>', /* glsl */ `#include <normal_fragment_maps>
         if (vPk < 0.5 || vPk > 5.5) normal = normalize((viewMatrix * vec4(normalize(vec3(gNxz.x, 1.0, -gNxz.y)), 0.0)).xyz);`);
   };
-  m.customProgramCacheKey = () => `pavement-next-v4-${offset}${LOOK.paving ? '-look' : ''}${LOOK.stone ? '-stone' : ''}`;
+  m.customProgramCacheKey = () => `pavement-next-v5-${offset}${LOOK.paving ? '-look' : ''}${LOOK.stone ? '-stone' : ''}`;
   return m;
 }
 

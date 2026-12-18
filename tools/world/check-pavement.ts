@@ -60,7 +60,7 @@ g.self = {
       console.log(`${name}: ${P.length / 3} vertices, ${I.length / 3} triangles, y ${minY.toFixed(3)} to ${maxY.toFixed(3)}, ${low} vertices in a ramp; not finite ${nan}, out of range ${range}, no area ${thin}, tops facing down ${down}`);
       if (nan || range || down) bad++;
     }
-    console.log(`gutter: ${pv.gutter.index.length / 3} triangles; zebra ends ${(b.roadMarks.crossings?.length ?? 0) / 5}; ${((performance.now() - t0) / 1000).toFixed(1)} s`);
+    console.log(`gutter: ${pv.gutter.index.length / 3} triangles; zebra ends ${(b.roadMarks.crossings?.length ?? 0) / 5}; kerb backs drawn in at sharp turns ${pv.stats?.kerbSpikes}; ${((performance.now() - t0) / 1000).toFixed(1)} s`);
     process.exit(bad ? 1 : 0);
   },
 };

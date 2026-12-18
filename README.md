@@ -150,6 +150,14 @@ which took the city view's main pass from 1,225 draw calls to under 140. Cars an
 detail baked in Blender. A governor lowers detail, then resolution, only while frames stay over budget, and gives
 them back.
 
+Each roof is built from its eaves, one plane to each, and baked once for the map by `npm run roofs`
+(`public/data/roofs.bin`, not tracked; without it the page works the roofs out itself). A building's front is drawn
+by what it is: its OpenStreetMap tags and the shops, offices and banks mapped inside it make it one of 13 types (a
+house, offices, a bank, a school, a hospital, a store, a hotel, a church and others), and set how much of its ground
+floor is shops (`npm run uses`, `public/data/uses.json`). Past the map the city carries on: greater Milan for 12 km
+each way, painted from OpenStreetMap, with the real houses along the map's side standing as solids, under a ground
+mist and a distance haze. The camera is eased back from any view that would show where the modelled city ends.
+
 Of two warm afternoon lights, the app picks the one whose sun lies closer to the street's axis, so it rakes the
 facades. Night swaps it for street lamps, lit windows and headlights. On the machine it was built on (an RTX 2070,
 1891 × 884, no frame cap) a drive runs at a median of 11.4 ms between frames, about 88 fps (`design/PERF-LOG.md`, 10

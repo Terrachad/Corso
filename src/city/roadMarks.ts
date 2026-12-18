@@ -737,6 +737,15 @@ export function buildRoadMarks(f: CityFile, ground: GroundBuffers, tramLines: nu
       if (rectInBox(cx, cy, dx, dy, hw, hl + 0.3, own)) { fail('box'); continue; }
       const tracks = tracksAcross(cx, cy, dx, dy, hw, hl);
       if (!tracks) { fail('track'); continue; }
+      // (rails cross the bars square, as on a straight: none slanting through them on a curve, and no fan of points
+      // or branch on it or just beside it: the same tracks across the street a few metres on either way, and each
+      // track clear of the next)
+      if (tracks.some(([, sl]) => Math.abs(sl) > 0.12)) { fail('trackSlant'); continue; }
+      const ahead = tracksAcross(cx + dx * (hl + 3), cy + dy * (hl + 3), dx, dy, hw, 0.5), behind = tracksAcross(cx - dx * (hl + 3), cy - dy * (hl + 3), dx, dy, hw, 0.5);
+      const spread = (t: [number, number][]) => { const o = t.map(([v]) => v).sort((a, b) => a - b); return o.every((v, i) => i === 0 || v - o[i - 1] > 2.2); };
+      // (and straight: each track within 45 cm of where it crosses the zebra, a few metres on either way)
+      const same = (t: [number, number][]) => t.length === tracks.length && [...t].sort((a, b) => a[0] - b[0]).every(([v], i) => Math.abs(v - [...tracks].sort((a, b) => a[0] - b[0])[i][0]) <= 0.45);
+      if (!ahead || !behind || !same(ahead) || !same(behind) || !spread(tracks)) { fail('trackFan'); continue; }
       // (no end stops short of a track bed running on beyond it)
       if (trackAlong(cx + rx * (hw + 1.0), cy + ry * (hw + 1.0), dx, dy, 1.6) || trackAlong(cx - rx * (hw + 1.0), cy - ry * (hw + 1.0), dx, dy, 1.6)) { fail('trackEnd'); continue; }
       // (one crossing over two carriageways is one zebra: the second node finds the first's footprint)

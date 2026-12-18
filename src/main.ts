@@ -1007,10 +1007,16 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
   // (the canvas's size is read with the panels, twice a second, not each frame: a read after the last frame's writes
   // makes the browser lay the page out again; a label is written only when it moves by a pixel or shows or hides)
   let labelW = 0, labelH = 0;
+  // (a name hangs above its point by its own height and spreads either side of it: it shows only where none of it
+  // touches the top bar's brand, modes or links, which on a turned phone reach far down the picture)
+  const topBar = ui.modes.closest('.c-top');
+  let tops: DOMRect[] = [], rise = 0;
+  const halfW = new Float32Array(landmarks.length);
+  const underTop = (i: number, x: number, y: number) => !tops.some((r) => x + halfW[i] > r.left - 8 && x - halfW[i] < r.right + 8 && y - rise < r.bottom + 6 && y > r.top);
   const labelAt = new Float64Array(landmarks.length * 2).fill(NaN), labelOn = new Uint8Array(landmarks.length);
   function placeLabels() {
     const now = performance.now();
-    if (now - blockedAt > 500) { blockedAt = now; labelW = canvas.clientWidth; labelH = canvas.clientHeight; blocked = panels.map((p) => p.getBoundingClientRect()).filter((r) => r.width > 0 && r.height > 0); }
+    if (now - blockedAt > 500) { blockedAt = now; labelW = canvas.clientWidth; labelH = canvas.clientHeight; blocked = panels.map((p) => p.getBoundingClientRect()).filter((r) => r.width > 0 && r.height > 0); tops = topBar ? [...topBar.children].map((c) => c.getBoundingClientRect()).filter((r) => r.width > 0 && r.height > 0) : []; rise = labelEls[0]?.offsetHeight ?? 0; labelEls.forEach((e, i) => { halfW[i] = e.offsetWidth / 2; }); }
     const w = labelW, h = labelH;
     const far = rig.distance > 160;
     for (let i = 0; i < landmarks.length; i++) {
@@ -1020,7 +1026,7 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
       if (show) {
         v3.set(l.x, far ? 40 : 44, l.y).project(stage.camera);
         const sx = ((v3.x + 1) / 2) * w, sy = ((1 - v3.y) / 2) * h;
-        if (v3.z < 1 && Math.abs(v3.x) < 1.05 && Math.abs(v3.y) < 1.05 && !isBlocked(sx, sy)) {
+        if (v3.z < 1 && Math.abs(v3.x) < 1.05 && Math.abs(v3.y) < 1.05 && underTop(i, sx, sy) && !isBlocked(sx, sy)) {
           if (!labelOn[i]) { labelOn[i] = 1; e.style.opacity = '1'; }
           if (!(Math.abs(sx - labelAt[i * 2]) < 0.5 && Math.abs(sy - labelAt[i * 2 + 1]) < 0.5)) {
             labelAt[i * 2] = sx; labelAt[i * 2 + 1] = sy;

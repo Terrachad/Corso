@@ -1619,11 +1619,40 @@ const layRoadway = (asphaltPaths, passagePaths, carved = []) => {
   })();
   // stone streets: the same buffers, per surface kind, cut to the asphalt outline (rendering only: the car
   // drives on `asphalt`, which this does not touch). Square ends: a change of paving is a straight seam.
+  // A street is paved one way from junction to junction: the ways of a block (joined end to end at nodes no other way
+  // meets) take the paving that covers most of its length, so a block is never a patchwork of setts and asphalt;
+  // a change of paving falls at a junction.
+  const blockSurf = (() => {
+    const deg = new Map(), ends = new Map();
+    const link = (a, b) => { if (a === b) return; (deg.get(a) ?? deg.set(a, new Set()).get(a)).add(b); (deg.get(b) ?? deg.set(b, new Set()).get(b)).add(a); };
+    roads.forEach(([, , , , ids]) => { for (let k = 0; k + 1 < ids.length; k++) link(ids[k], ids[k + 1]); });
+    const up = roads.map((_, i) => i);
+    const root = (i) => (up[i] === i ? i : (up[i] = root(up[i])));
+    roads.forEach(([, , f, , ids], i) => { if (f & 32) return; for (const e of [ids[0], ids[ids.length - 1]]) (ends.get(e) ?? ends.set(e, []).get(e)).push(i); });
+    for (const [e, l] of ends) if (l.length === 2 && deg.get(e)?.size === 2) up[root(l[0])] = root(l[1]);
+    const len = new Map();
+    roads.forEach(([, , f, , ids], i) => {
+      if (f & 32) return;
+      let d = 0;
+      for (let k = 0; k + 1 < ids.length; k++) d += Math.hypot(gNodes[ids[k + 1] * 2] - gNodes[ids[k] * 2], gNodes[ids[k + 1] * 2 + 1] - gNodes[ids[k] * 2 + 1]);
+      const r = root(i), m = len.get(r) ?? [0, 0, 0, 0];
+      m[roadSurf[i]] += d; len.set(r, m);
+    });
+    let changed = 0;
+    const out = roads.map((r, i) => {
+      if (r[2] & 32) return roadSurf[i];
+      const m = len.get(root(i)), k = m.indexOf(Math.max(...m));
+      if (k !== roadSurf[i]) changed++;
+      return k;
+    });
+    console.log('street paving by block:', { waysChanged: changed });
+    return out;
+  })();
   const surfaces = [];
   for (const kind of [1, 2, 3]) {
     const byW = new Map();
     roads.forEach(([, w, f, , ids], i) => {
-      if (roadSurf[i] !== kind || f & 32) return;
+      if (blockSurf[i] !== kind || f & 32) return;
       const key = Math.round(Math.max(w / 10, 4.4) * 2) / 2;
       if (!byW.has(key)) byW.set(key, []);
       byW.get(key).push(ids.map((id) => ({ X: gNodes[id * 2] * CM, Y: gNodes[id * 2 + 1] * CM })));

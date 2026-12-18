@@ -304,7 +304,8 @@ for (;;) {
       usable++; why.push(`${n} answering again`); continue;
     }
     usable++;
-    if (q.out.includes('TAKEN')) {
+    // (BUSY under this sitting's own name: an attempt whose answer was lost on the way did take it)
+    if (q.out.includes('TAKEN') || q.out.includes(WHO)) {
       held = true; rig = r;
       const p = await probe(r, true);
       const no = p.down ? `not answering after the lock was taken (${p.why})` : p.stopped ? `Corso sittings are stopped there after a GPU timeout: ${p.stopped} (once it has been looked at: rig-bench.mjs clear-stop ${n})` : p.free < r.minFreeGB ? `free memory ${p.free} GB < ${r.minFreeGB}` : null;

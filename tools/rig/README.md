@@ -121,9 +121,8 @@ The GPUs:
   - Every frame the app draws waits until 15 ms after the last one, so stepped helpers (`bench` without `live`,
     `trial`, `ab`, `abDrive`) cannot drive the GPU past 60 frames a second.
 - **GPU timeouts.**
-  - Before and after every job, the sitting reads:
-    - the watchdog's reports: the LiveKernelEvent 141 report folders and dump names;
-    - the System log: events 141 and 4101.
+  - Before and after every job, the sitting reads the watchdog's report folders (LiveKernelEvent 141) and the System
+    log (events 141 and 4101). At the start and the end it also reads the dump names in those reports.
   - Windows files old reports again every few hours, so only a report, dump or record not seen at the start counts as
     new.
   - A new one stops the sitting and leaves `corso-rig\.stopped` on that laptop. No Corso sitting starts there again

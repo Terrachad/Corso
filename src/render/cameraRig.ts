@@ -8,8 +8,8 @@ const PORTRAIT_H = 40;
 const UPRIGHT_LIFT = 0.17;
 /** a focus the camera can follow: numbers, within a hundred kilometres of the map's middle */
 const sound = (x: number, z: number, h: number) => Number.isFinite(x + z + h) && Math.abs(x) < 1e5 && Math.abs(z) < 1e5;
-/** the greatest distance a view may stand off (m): from further the whole map and its end would be in one frame */
-const MAX_DIST = 3000;
+/** the greatest distance a view may stand off (m) */
+const MAX_DIST = 4200;
 
 /**
  * One camera, three behaviours that blend into each other:
@@ -164,19 +164,6 @@ export class CameraRig {
     this.goalDist = THREE.MathUtils.clamp(this.goalDist * k, 9, MAX_DIST);
   };
 
-  /**
-   * What a view from `dist` metres is held to so that it never shows where the modelled city ends: the steepest it
-   * may look (radians from straight down) and how far inside the map's sides its target stays (m). Up to 1,100 m
-   * it may look almost straight down, from 200 m inside and further in the steeper and higher it looks; from there to the greatest distance it leans to 0.62 and
-   * stays 950 m inside, so the far side of what it sees lies among the houses round the map, in their haze.
-   */
-  limits(dist: number, polar = 0) {
-    const t = THREE.MathUtils.smoothstep(dist, 1100, MAX_DIST);
-    // (looking down, half of what a wide screen shows to either side must still be the map)
-    const steep = (1 - THREE.MathUtils.smoothstep(polar, 0.45, 0.95)) * (0.55 * dist - 150);
-    return { minPolar: 0.18 + 0.44 * t, margin: dist < 250 ? 0.8 * dist : Math.min(950, Math.max(steep, THREE.MathUtils.clamp(200 + (dist - 1100) * 0.83, 200, 950))) };
-  }
-
   /** focus: the car being followed (x, z, heading, and its speed for the chase camera, m/s). */
   update(dt: number, fx: number, fz: number, heading: number, speed = 0) {
     // (time does not run backwards: with a negative step every ease below overshoots without bound)
@@ -203,17 +190,9 @@ export class CameraRig {
         this.goalAz += diff * Math.min(1, dt * 1.2);
       }
     }
-    // (the map's end is never in the frame unveiled: the higher the view, the more it leans and the further in it
-    // stays; a view dragged or zoomed past that eases back, it meets no wall)
-    const lim = this.limits(this.goalDist, this.goalPolar);
-    const minPolar = lim.minPolar;
-    if (this.goalDist > 60) {
-      const b = this.bounds, m = Math.min(lim.margin, (b.maxX - b.minX) / 2 - 1, (b.maxZ - b.minZ) / 2 - 1);
-      this.goalTarget.x = THREE.MathUtils.clamp(this.goalTarget.x, b.minX + m, b.maxX - m);
-      this.goalTarget.z = THREE.MathUtils.clamp(this.goalTarget.z, b.minZ + m, b.maxZ - m);
-    }
-    // (from high up the view may lean out as far as the horizon's haze: the ground goes on to it past the map)
-    const maxPolar = this.goalDist > 900 ? 1.12 : this.goalDist > 300 ? 1.15 : 1.36;
+    // high up, look more from above
+    const minPolar = this.goalDist > 900 ? 0.12 : 0.18;
+    const maxPolar = this.goalDist > 900 ? 0.95 : this.goalDist > 300 ? 1.15 : 1.36;
     this.goalPolar = THREE.MathUtils.clamp(this.goalPolar, minPolar, maxPolar);
 
     const ease = (rate: number) => 1 - Math.exp(-rate * dt);
@@ -288,7 +267,7 @@ export class CameraRig {
   /** how much of the slide the view shows (0: along the car, 1: along its path), its lag (s) and the speed's lens;
    *  `wide`: degrees more lens toward top speed (none under 60 km/h, all by 180), `ahead`: how far the gaze leads into
    *  a turn (s of the car's turning), `weight`: how far the camera carries on past a hit (m at most) */
-  driveTune = { slip: 0.55, lag: 0.17, fovPerMs: 0.13, fovMax: 7, kick: 0.35, shake: 1, wide: 4, ahead: 0.35, weight: 0.7 };
+  driveTune = { slip: 0.55, lag: 0.17, fovPerMs: 0.13, fovMax: 7, kick: 0.35, shake: 1, wide: 0, ahead: 0, weight: 0 };
   /** Drive: the car's drawn size against the full-size Outlaw: the camera's distance and height go with it */
   driveScale = 1;
   private dAzV = 0;
@@ -302,8 +281,6 @@ export class CameraRig {
   private lastV = new THREE.Vector2(NaN, NaN);
   /** the gaze led into the turn (m, across the car) */
   private lead = 0;
-  /** a scrape's tremble, its phase */
-  private rumble = 0;
 
   /** Drive: straight to behind the car where it now stands (it was set down somewhere else) */
   snapDrive(x: number, z: number, heading: number) {
@@ -388,13 +365,6 @@ export class CameraRig {
       this.dRand = (this.dRand * 16807) % 2147483647;
       const a = (this.dRand / 2147483647) * Math.PI * 2, k = Math.min(0.6, bump * 0.05) * T.shake;
       this.dShakeV.x += Math.cos(a) * k; this.dShakeV.y += k * 1.2; this.dShakeV.z += Math.sin(a) * k;
-    }
-    if (met && met.kerb > 0.5) this.dShakeV.y += Math.min(0.35, met.kerb * 0.06) * T.shake;
-    // (scraping along a wall or on the body: a fine tremble while it lasts)
-    if (met && met.scrape > 0.6 && met.scrapeForce > 300) {
-      this.rumble += dt * 37;
-      const k = Math.min(0.025, met.scrape * met.scrapeForce * 2e-7) * T.shake;
-      this.dShake.x += Math.sin(this.rumble * 6.1) * k; this.dShake.y += Math.sin(this.rumble * 7.3) * k * 0.6;
     }
     // the gaze led into the turn: across the car by its turning (none going straight, none standing)
     const leadTo = reversing ? 0 : Math.max(-1.6, Math.min(1.6, (met?.yawRate ?? 0) * speed * T.ahead * 0.5)) * this.driveScale;

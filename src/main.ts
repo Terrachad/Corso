@@ -28,6 +28,7 @@ import type { DetailMesh } from './city/buildingsNext';
 import { World, STEP, type Mode, type Destination, type WorldEvent } from './sim/world';
 import { CAR } from './sim/vehicle';
 import { DRIVE_STEP, Sway, stickCurve } from './sim/handling';
+import { Veil } from './ui/veil';
 import { DRIVE_SETUPS, PRESETS } from './sim/carPhysics';
 import { Brain, useInputs } from './sim/brain';
 import { RAY_ANGLES, RAY_LEN, Fate, SENSORS } from './sim/agent';
@@ -725,6 +726,9 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
   const walls = (x: number, y: number, out: { d: number; nx: number; ny: number }) => {
     out.d = houses.wallDist(x, y, 1.2, 0.1, 1.6, wallOut); out.nx = wallOut.dx; out.ny = wallOut.dz;
   };
+  /** the houses' walls near the car you drive, each a segment with its normal out of the house: the body meets them
+   *  as solids, their corners included (src/sim/handling.ts) */
+  const wallSegs = (x: number, y: number, r: number, fn: (ax: number, ay: number, bx: number, by: number, nx: number, ny: number) => void) => houses.segmentsNear(x, y, r, 0.1, 1.6, fn);
   const DRIVE_KEYS = new Set(['w', 'a', 's', 'd', ' ', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright']);
   /** the sound of the car you drive and the tuning panel: loaded on entering Drive (?tune=1 for the panel) */
   let sound: import('./render/driveAudio').DriveAudio | null = null;
@@ -762,7 +766,7 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
     // into Drive, your car takes the network's over as it is going; out of it, the network's car takes yours back
     // where it is, at a speed it knows (no reverse, nothing past its top) and with its wheel within its own lock
     if (m === 'drive' && prev !== 'drive') {
-      world.manual.useGround(build.asphalt, world.surface, walls);
+      world.manual.useGround(build.asphalt, world.surface, walls, wallSegs);
       // (past the map's edge the car you drive goes on over the plain ground under the fog)
       if (world.manual.ground) world.manual.ground.beyond = build.meta.bounds.map((v) => v / 10) as [number, number, number, number];
       world.manual.take(world.hero, world.time);
@@ -966,6 +970,7 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
   }
   /** a review helper's driver (drivePlay `move`): sets the inputs each frame in place of the keys and the pad */
   let probeDriver: ((inp: import('./sim/carPhysics').CarInput) => void) | null = null;
+  const veil = new Veil();
   /** R in Drive: a stuck car back on the street nearest it, facing the way it pointed */
   function resetCar() {
     const c = world.hero.car;
@@ -1487,8 +1492,11 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
       // the car you drive moves with the frame, not with the simulation's 30 Hz step: what you do shows in the frame
       // it is read in (the world's steps below only read it: src/sim/handling.ts)
       if (world.mode === 'drive') {
-        world.manual.drive(dt, world.hero, world.surface, world.obstacles);
+        try { world.manual.drive(dt, world.hero, world.surface, world.obstacles); } catch (e) { console.error(e); world.manual.fail(); }
         world.manual.clock = world.time + acc;
+        // (a car lost to a bad hit, a launch or two seconds on its roof stands still where it was last sound: a dip to
+        // dark, and it is back on the nearest lane, facing along it)
+        if (world.manual.lost) veil.dip(resetCar);
       }
       const t0 = performance.now();
       let steps = 0;

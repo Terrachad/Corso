@@ -98,7 +98,9 @@ const HOTEL = [0xe6d2a8, 0xdcc08c, 0xe9dcc0, 0xd8b47c, 0xcf9f68].map(hex);
 const CHURCH_BRICK = [0xa65c42, 0x9b5440, 0xb0664a, 0xa8603f].map(hex);
 const CHURCH_STONE = [0xdcc494, 0xd4b47c, 0xcdbb9c, 0xe0cda4, 0xc9a877, 0xd8c8a6, 0xdbb98a, 0xc4b496].map(hex);
 /** the variant of a church: the high four bits of its look (its name's, tools/world/build-uses.ts) */
-export const churchWall = (look: number): RGB => (lookFamily(look) === 3 ? CHURCH_BRICK[(look >> 4) % CHURCH_BRICK.length] : CHURCH_STONE[(look >> 4) % CHURCH_STONE.length]);
+export const churchWall = (look: number, brick = lookFamily(look) === 3): RGB => (brick ? CHURCH_BRICK[(look >> 4) % CHURCH_BRICK.length] : CHURCH_STONE[(look >> 4) % CHURCH_STONE.length]);
+/** a colour the map gives a church that says brick (Sant'Ambrogio's orange): the brick is then the palette's, not a flat paint */
+export const brickTone = (c: RGB) => c[0] > c[2] * 1.5 && c[1] < c[0] * 0.72;
 
 /**
  * The wall colour a type gives a house that has none of its own (null: the house keeps the palette's). `r`: the

@@ -280,8 +280,9 @@ export const BARE_WALL = /* glsl */ `
         wallCol = mix(wallCol, wallCol * vec3(1.22, 1.16, 1.05) + 0.014, relaid * 0.6);
         wallCol = mix(wallCol, wallCol * vec3(0.72, 0.68, 0.7), smoothstep(0.6, 0.75, rnoise(wp * vec2(0.11, 0.06) + 31.0)) * 0.6);
         // a tall wall stands on a battered foot that ends in a stone cordon: below it the brick is darker and damp
+        // (a fortress's: a church's wall rises plain from its plinth, and the cordon read as a pale stripe across it)
         float cordon = 0.0;
-        if (topB > 11.0) {
+        if (topB > 11.0 && !church) {
           float hC = min(6.4, topB * 0.33) + 0.6 * fract(hs * 43.0);
           float inC = 1.0 - smoothstep(0.17 - aaW, 0.17 + aaW, abs(yB - hC));
           cordon = inC;

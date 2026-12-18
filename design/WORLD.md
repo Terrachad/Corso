@@ -2353,9 +2353,10 @@ walls of 24 m; seven churches the map draws as plain historic buildings stood as
   the map's `building:material`: 24 buildings, the family in the look's low bits (so OpenStreetMap alone carries it).
   The others take one of eight warm stones and plasters (`CHURCH_STONE`), never white; the variant is the name's
   hash in the look's high bits, so a church, its tower and its parts are of one stuff. Where the map gives a church
-  its own colour that is kept, unless it is brick.
+  its own colour that is kept, unless it is brick; an orange the map gives for brick (Sant'Ambrogio's) is the
+  brick palette's too, not a flat paint.
 - **Sacred by use.** A building the uses call a church is drawn as one whatever its `kind`, unless it is a fortress
-  or a tower: 109 are now drawn as churches (98), 26 of brick.
+  or a tower: 109 are now drawn as churches (98), 25 of brick (2).
 - **The front.** `churchFront` looks 40 m out instead of 18 (a square counts, a street behind does not), takes
   walls from 5.5 m (a nave's bay between buttresses), prefers the wider of two and the one that looks west.
   Checked against the churches whose fronts are known: Sant'Eustorgio now west (it was the apse's side), San Carlo
@@ -2366,7 +2367,8 @@ walls of 24 m; seven churches the map draws as plain historic buildings stood as
   stone an architrave, a frieze and a cornice; both grow with the wall (1.3 m on a wall of 13 m, 2.3 m on one of
   24 m) and run round the outline's short jogs as well. Windows taller and wider in their surrounds; on the front a
   portal up to 4.6 m wide between two strips and a rose up to 6.4 m across. At night two churches in three are lit
-  from inside, dimly, through their own glass.
+  from inside, dimly, through their own glass. The fortress brick's battered foot and stone cordon, a pale stripe
+  a third of the way up, are no longer drawn on a church.
 - Still a box: the map gives most churches no height (24 m by default) and no nave, so there is no gable and no
   aisle. A gabled front is a roof matter.
 
@@ -2405,7 +2407,8 @@ set in `prep`, where `corniceH` is 0 for a flat top.
 checked; `none` for a page without types) and the roofs' key holds every building's type, so a file baked for other
 uses, or for none, is refused by the page, which then works its roofs out itself. Tried: baked with `uses.json`,
 taken with it (11,626 roofs, corner for corner the same houses), refused beside `uses-google.json` and with
-`?lw=-types`. The map build works the uses out before the roofs (`USES=0` skips; with `data-raw/google` present
+`?lw=-types`. The map build works the uses out before the roofs (the block before the roofs' at the end of
+`tools/build-map.mjs`; `USES=0` skips; with `data-raw/google` present
 set `GOOGLE=0` for main's file or `USES_AS=uses.json` for the local build, as before). A `roofs.bin` baked from the
 measured uses is this PC's only.
 
@@ -2441,12 +2444,14 @@ and 142 without; Piazza San Babila 110 and 110, 111 and 108. The page ready in 4
 ### Frames
 
 All on the laptops, the plain address, `sera`, shaders that did not link `[]` at the start and end of each of the
-thirteen sittings (four of them the before), and `[]` in the four desktop runs. The before frames are of 8a77b50 (this branch as it was, merged
+fifteen sittings (four of them the before; the last two on the tip), and `[]` in the four desktop runs. The before frames are of 8a77b50 (this branch as it was, merged
 with `look`), from a second worktree, at the same cameras. Street-level frames stand at 1.7 m and look up the front
 (the rig's own camera looks down from its height: `review/facades/jobs3.mjs` sets the eye by hand after the rig has
 placed and streamed the view). Sheets in `review/facades/` (untracked): `sheet-night-streets.jpg`, `sheet-dusk.jpg`,
 `sheet-churches-day.jpg`, `sheet-churches-night.jpg`, `sheet-types-day.jpg`, `sheet-types-night.jpg`,
-`sheet-glass.jpg`, `sheet-roofs.jpg`, `sheet-lite.jpg`, `sheet-old-walls.jpg`.
+`sheet-glass.jpg`, `sheet-roofs.jpg`, `sheet-lite.jpg`, `sheet-old-walls.jpg`, `sheet-tip.jpg` (the tip: the churches
+without the cordon, ordinary shop streets by day, a glass block and Cadorna's tower at night: their lit panes
+(125, 95, 66) and (107, 80, 57)).
 
 ### Handover (2026-12-18, end of the twenty-first sitting)
 
@@ -2456,11 +2461,12 @@ placed and streamed the view). Sheets in `review/facades/` (untracked): `sheet-n
 - **The try build** needs its `uses.json` built again on its own map (the churches' brick and stone variants are
   in the file's look byte now) and its roofs baked again (`ROOF_REV` 4, the key holds the types).
 - **Not done:** a church has no gable, nave or aisles (a roof and a map matter); the older wall shader's bays do not
-  follow the type; in the lite tier only the wall, the banded offices and the lit panes do. The far city colours a
+  follow the type; in the lite tier only the wall, the banded offices and the lit panes do (the classic app, `?v=classic`, builds the
+  same city and takes the same three). The far city colours a
   plain post-war house's roof as flat, which the near city has tiled since the look's twentieth sitting (not this
   branch's line; typed buildings agree).
 - **By eye, on a fresh sheet:** the travertine and the stone-grid offices are yellower than they were (the step
-  away from white); the white string course half way up a brick church is the fortress brick's own and could go.
+  away from white).
 - Tools (untracked, `review/facades/`): `census.ts [uses] [out]` (street-level cameras per type and the named
   churches), `churches.ts` (every church, its name, how it is drawn, which way its front looks), `count.ts` and
   `roofcount.ts` (drawn as its type; pitched and flat by type), `roofcams.ts`, `jobs3.mjs <tag> <cams> <d|k|n>`

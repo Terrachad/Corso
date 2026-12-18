@@ -12,7 +12,7 @@ import type { CityFile } from './data';
 import { replacedBuildings, sempioneSites, PAVILION_ROOF, type Sempione } from './landmarkSites';
 import { F32, U8, U32, rand, hex, offsetRing, signedArea, ringsTangle, pushUp, type Ring } from './geomUtil';
 import { BAY, planFacade, wallSalt, openingAt, AWNINGS, TYPE_RULES, storeysOf, FLAT_OFFICE_STOREYS, type FacadePlan } from './facadeRules';
-import { FT, typeOf, shopsOf, lookOf, lookFamily, typeWall, churchWall } from './facadeTypes';
+import { FT, typeOf, shopsOf, lookOf, lookFamily, typeWall, churchWall, brickTone } from './facadeTypes';
 import { passageFloors, passageShape, passageHeight, wallRuns, passagePieces, PASSAGE_SHADE, SURROUND } from './passages';
 import { pavedKiosks, ISLAND_TOP } from './placement';
 import { slabStructures, emitSlab, SLAB, RAISED, COL_R, type SlabLook, type Structure, type Profile } from './canopies';
@@ -701,7 +701,8 @@ class Sites {
     // (a church the uses know as brick, Milan's basilicas, is brick whatever pale stone the map's default gives it)
     // and one of stone or plaster takes Milan's warm ones where the map gives it no colour (the default was a white
     // no church here is); its bell tower is of the same stuff
-    if (use === FT.Church && B.wall[bi] !== 0xece6dc && !cathedral && !tall && (lookFamily(look) === 3 || B.wall[bi] < 0) && !fortress) wall = churchWall(look);
+    const mapBrick = B.wall[bi] >= 0 && brickTone(hex(B.wall[bi]));
+    if (use === FT.Church && B.wall[bi] !== 0xece6dc && !cathedral && !tall && (lookFamily(look) === 3 || mapBrick || B.wall[bi] < 0) && !fortress) wall = churchWall(look, lookFamily(look) === 3 || mapBrick);
     const isPart = mh > 0;
     // sheds, kiosks and garden walls carry no storeys
     const low = h - mh < 4.5;

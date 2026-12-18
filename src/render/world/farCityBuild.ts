@@ -3,7 +3,7 @@ import type { CityFile } from '../../city/data';
 import { rand, F32, U8, U32 } from '../../city/geomUtil';
 import { replacedBuildings, sempioneSites, PAVILION_ROOF } from '../../city/landmarkSites';
 import { passageFloors, inPassage, type PassageFloor } from '../../city/passages';
-import { FT, typeOf, lookOf, lookFamily, typeWall, churchWall } from '../../city/facadeTypes';
+import { FT, typeOf, lookOf, lookFamily, typeWall, churchWall, brickTone } from '../../city/facadeTypes';
 import { TYPE_RULES, storeysOf, FLAT_OFFICE_STOREYS } from '../../city/facadeRules';
 
 // The far city (?v=next): what stands where the detailed city is not held, in one buffer.
@@ -193,7 +193,7 @@ export function buildFarCity(f: CityFile): FarCity {
     const use = typeOf(f, bi);
     const tall = kind !== 4 && kind !== 1 && (kind === 3 || h > 45 || (B.kind[bi] & 128) !== 0 || (use === FT.Glass && h - mh >= 9));
     const typed = kind !== 4 && kind !== 1 && !tall && B.wall[bi] !== 0xece6dc ? typeWall(use, r, lookOf(f, bi)) : null;
-    const wc = typed && (B.wall[bi] < 0 || (TYPE_RULES[use]?.body ?? 0) > 0) ? typed : use === FT.Church && B.wall[bi] !== 0xece6dc && !tall && !(kind === 4 && h > 30) && (lookFamily(lookOf(f, bi)) === 3 || B.wall[bi] < 0) ? churchWall(lookOf(f, bi)) : B.wall[bi] === 0xece6dc ? LANDMARK_WALL : kind === 4 ? BRICK[Math.floor(r * BRICK.length)] : B.wall[bi] >= 0 ? hex(B.wall[bi])
+    const wc = typed && (B.wall[bi] < 0 || (TYPE_RULES[use]?.body ?? 0) > 0) ? typed : use === FT.Church && B.wall[bi] !== 0xece6dc && !tall && !(kind === 4 && h > 30) && (lookFamily(lookOf(f, bi)) === 3 || B.wall[bi] < 0 || brickTone(hex(B.wall[bi]))) ? churchWall(lookOf(f, bi), lookFamily(lookOf(f, bi)) === 3 || (B.wall[bi] >= 0 && brickTone(hex(B.wall[bi])))) : B.wall[bi] === 0xece6dc ? LANDMARK_WALL : kind === 4 ? BRICK[Math.floor(r * BRICK.length)] : B.wall[bi] >= 0 ? hex(B.wall[bi])
       : tall ? MODERN[Math.floor(r * MODERN.length)].map((v) => Math.min(255, v * 1.12)) : kind === 1 ? LANDMARK_WALL : WALLS[Math.floor(r * WALLS.length)];
     // (the roof as the city's worker colours it, which never reads the map's roof colour: tiles, but gravel or metal
     // on towers, parts, post-war fronts and the tall sacred ones. A prism in the map's own pale roof stood white

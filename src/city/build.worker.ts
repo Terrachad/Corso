@@ -20,7 +20,7 @@ import { Decks, deckTop, deckStructure, withDecks, type DeckStructure } from './
 import { byCentroid, byOverlap, slabEnd, type Tiles } from './tiles';
 import { slabStructures, emitSlab, SLAB, type Profile } from './canopies';
 import { canopyProfiles } from './stationSites';
-import { attachUses, FT, typeOf, lookOf, lookFamily, typeWall, churchWall } from './facadeTypes';
+import { attachUses, FT, typeOf, lookOf, lookFamily, typeWall, churchWall, brickTone } from './facadeTypes';
 import { TYPE_RULES } from './facadeRules';
 
 export interface BuildingChunk {
@@ -281,7 +281,8 @@ function buildBuildings(f: CityFile): { chunks: BuildingChunk[]; tris: number; p
     const use = typeOf(f, bi), look = lookOf(f, bi);
     const typedWall = !historic && !tall && kind !== 1 && !spireLike && B.wall[bi] !== 0xece6dc ? typeWall(use, r, look) : null;
     if (typedWall && (B.wall[bi] < 0 || (TYPE_RULES[use]?.body ?? 0) > 0)) wall = typedWall;
-    if (use === FT.Church && kind === 1 && !spireLike && B.wall[bi] !== 0xece6dc && (lookFamily(look) === 3 || B.wall[bi] < 0)) wall = churchWall(look);
+    const mapBrick = B.wall[bi] >= 0 && brickTone(hex(B.wall[bi]));
+    if (use === FT.Church && kind === 1 && !spireLike && B.wall[bi] !== 0xece6dc && (lookFamily(look) === 3 || mapBrick || B.wall[bi] < 0)) wall = churchWall(look, lookFamily(look) === 3 || mapBrick);
     // facade style: 0 green shutters, 1 brown shutters + balconies, 2 post-war ribbons, 3 curtain wall
     const sacred = kind === 1 || B.wall[bi] === 0xece6dc;
     // castles: bare brick (style 30 keeps the vertex colour, no apartment windows)

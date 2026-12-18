@@ -16,7 +16,7 @@ import { LOOK_GLSL } from './look/lookGlsl';
 /** Tunables of the roadway, shared by every ground tile (review sessions move them from the console). */
 export const ROAD = {
   /** albedo of the binder, how blue-grey it is, strength of the photographed relief, roughness of dry tarmac */
-  uRoadA: { value: new THREE.Vector4(0.1, 0.7, 0.5, 0.9) },
+  uRoadA: { value: new THREE.Vector4(0.076, 0.7, 0.5, 0.9) },
   /** contrast of the photographed grain, share of pale aggregate chips, tone step between newer and older tarmac, polish */
   uRoadB: { value: new THREE.Vector4(0.7, 0.5, 0.16, 0.14) },
   /** the open sky over a street: how much more of the sky's light the ground takes than the walls beside it do.

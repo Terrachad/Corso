@@ -1863,7 +1863,8 @@ Seen on the laptops and the desktop (frames in `review/air/`, untracked; `sheet-
   and green, with no houses and no haze on it, so the map's end is plain to see. The paint was raised 1.8 times
   after that sitting (not seen). For phones to have the desktop look the lite tier itself has to change; the
   ground past the map cannot do it alone.
-- **`?v=classic`**: its sitting was still waiting (`review/air/jobs-edge-classic.json`).
+- **`?v=classic`**: loads without an error and keeps its own bank (two frames, `sheet-14-classic.jpg`: the map
+  fades into it at the sides, as before). The camera's new limits hold there too, the rig being one.
 
 ### Handover (2026-12-18, first; kept for the record, superseded above)
 

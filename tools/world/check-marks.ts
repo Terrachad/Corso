@@ -12,6 +12,8 @@ import { Surface } from '../../src/sim/surface';
 import { Footprints } from '../../src/city/placement';
 import { tramLines as tramLinesOf } from '../../src/sim/appSetup';
 import type { CityFile } from '../../src/city/data';
+import type { GroundBuffers } from '../../src/city/build.worker';
+import { GroundMap } from '../../src/city/groundMap';
 import type { RoadMarks, MarkBuffers } from '../../src/city/roadMarks';
 
 const args = process.argv.slice(2);
@@ -25,13 +27,14 @@ const city: CityFile = JSON.parse(readFileSync(MAP_FILE, 'utf8'));
 // the city worker's ground share, under node
 // ---------------------------------------------------------------------------------------------------------------
 const g = globalThis as any;
+let groundOut: GroundBuffers | null = null;
 const t0 = performance.now();
 const marks: RoadMarks = await new Promise((done) => {
   g.self = {
     postMessage(m: any) {
       if (m.type === 'error') { console.error('worker error', m); process.exit(1); }
       if (m.type === 'part') console.log(`  part ${m.name} ${m.ms} ms`);
-      if (m.type === 'done') done(m.build.roadMarks);
+      if (m.type === 'done') { groundOut = m.build.ground; done(m.build.roadMarks); }
     },
   };
   g.fetch = async () => ({ ok: true, json: async () => JSON.parse(readFileSync(MAP_FILE, 'utf8')) });
@@ -67,7 +70,7 @@ const tram = tramLinesOf(city.trams);
 const fp = new Footprints(city.buildings);
 
 /** street segments (cls <= 5 drawn, not in a tunnel nor on a deck), hashed in 20 m cells */
-type Seg = { ax: number; az: number; bx: number; bz: number; ux: number; uz: number; l: number; hw: number; road: number; cls: number; a: number; b: number; name: number };
+type Seg = { ax: number; az: number; bx: number; bz: number; ux: number; uz: number; l: number; hw: number; road: number; cls: number; a: number; b: number };
 const segs: Seg[] = [];
 const SG = new Map<number, number[]>();
 const sk = (x: number, z: number) => (Math.floor(x / 20) + 2000) * 4000 + Math.floor(z / 20) + 2000;
@@ -83,10 +86,24 @@ for (let i = 0, r = 0; i < R.length; r++) {
     const ax = N[a * 2] / 10, az = N[a * 2 + 1] / 10, bx = N[b * 2] / 10, bz = N[b * 2 + 1] / 10, l = Math.hypot(bx - ax, bz - az);
     if (l < 0.05) continue;
     const s = segs.length;
-    segs.push({ ax, az, bx, bz, ux: (bx - ax) / l, uz: (bz - az) / l, l, hw: w / 2, road: r, cls, a, b, name: R[i - 5 - n + 3] });
+    segs.push({ ax, az, bx, bz, ux: (bx - ax) / l, uz: (bz - az) / l, l, hw: w / 2, road: r, cls, a, b });
     const seen = new Set<number>();
     for (let d = 0; d <= l + 20; d += 10) { const t = Math.min(1, d / l), key = sk(ax + (bx - ax) * t, az + (bz - az) * t); if (seen.has(key)) continue; seen.add(key); (SG.get(key) ?? SG.set(key, []).get(key)!).push(s); }
   }
+}
+// (one street: ways joined end to end at a node no other way meets; a street kinked there is not a junction)
+const chain: number[] = [];
+{
+  const ends = new Map<number, number[]>();
+  for (let i = 0, r = 0; i < R.length; r++) {
+    const n = R[i + 4];
+    chain.push(r);
+    for (const e of [R[i + 5], R[i + 4 + n]]) if (degree.get(e)?.size === 2) (ends.get(e) ?? ends.set(e, []).get(e)!).push(r);
+    i += 5 + n;
+  }
+  const root = (r: number): number => (chain[r] === r ? r : (chain[r] = root(chain[r])));
+  for (const l of ends.values()) if (l.length === 2) chain[root(l[0])] = root(l[1]);
+  for (let r = 0; r < chain.length; r++) root(r);
 }
 const segsNear = (x: number, z: number) => { const out = new Set<number>(); for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const s of SG.get(sk(x + i * 20, z + j * 20)) ?? []) out.add(s); return [...out].map((s) => segs[s]); };
 const segDist = (s: Seg, x: number, z: number) => { const t = Math.max(0, Math.min(s.l, (x - s.ax) * s.ux + (z - s.az) * s.uz)); return Math.hypot(s.ax + s.ux * t - x, s.az + s.uz * t - z); };
@@ -222,8 +239,7 @@ inc('zebras', zebras.length); inc('stopLines', stops.length); inc('arrows', arro
 /** a point over the carriageway of another street meeting this one at more than 30 degrees (a junction box) */
 const overOther = (x: number, z: number, own: Seg | null, dx: number, dz: number) => {
   for (const c of segsNear(x, z)) {
-    // (the same street under another way of the map, by its name, is not another street)
-    if (c.cls > 5 || (own && (c.road === own.road || (own.name >= 0 && c.name === own.name))) || Math.abs(c.ux * dx + c.uz * dz) > 0.866) continue;
+    if (c.cls > 5 || (own && chain[c.road] === chain[own.road]) || Math.abs(c.ux * dx + c.uz * dz) > 0.866) continue;
     if (segDist(c, x, z) < c.hw - 0.3) return true;
   }
   return false;
@@ -346,6 +362,11 @@ const crcT = new Int32Array(256).map((_, n) => { let c = n; for (let k = 0; k < 
 const crc = (b: Buffer) => { let c = -1; for (const x of b) c = crcT[(c ^ x) & 255] ^ (c >>> 8); return (c ^ -1) >>> 0; };
 const chunk = (t: string, d: Buffer) => { const l = Buffer.alloc(4); l.writeUInt32BE(d.length); const td = Buffer.concat([Buffer.from(t), d]); const c = Buffer.alloc(4); c.writeUInt32BE(crc(td)); return Buffer.concat([l, td, c]); };
 const PLAN_DIR = process.env.PLAN_DIR ?? 'review/marks';
+/** GROUND=1: the ground as laid (its vertex colours: asphalt, setts, wheel strips, beds), with the strips over it
+ *  (green where they carry lane lines, blue where not) */
+const GROUND = process.env.GROUND === '1';
+const ground = groundOut as GroundBuffers | null;
+const gmap = GROUND && ground ? new GroundMap(ground) : null;
 /** MARKS_ONLY=1: the paint and the real crossings alone on black (to lay over an aerial picture) */
 const ONLY = process.env.MARKS_ONLY === '1';
 if (plans.length) mkdirSync(PLAN_DIR, { recursive: true });
@@ -368,7 +389,29 @@ for (const pl of plans) {
     }
     const tn = trackNear(x, z, 1.45);
     if (tn) c = tn.d > 0.66 && tn.d < 0.78 ? [30, 30, 34] : [112, 80, 62];
+    if (gmap && ground) {
+      const t = gmap.top(x, z);
+      if (t >= 0) { const v = ground.index[t]; c = [ground.color[v * 3], ground.color[v * 3 + 1], ground.color[v * 3 + 2]]; }
+    }
     set(i, j, c);
+  }
+  // (the strips: their triangles tinted, green with lane lines, blue without)
+  if (GROUND) {
+    const S = marks.strip, P = S.position, B = S.b, I = S.index;
+    for (let t = 0; t < I.length; t += 3) {
+      const a = I[t], b = I[t + 1], c2 = I[t + 2];
+      const xs = [P[a * 3], P[b * 3], P[c2 * 3]], zs = [P[a * 3 + 2], P[b * 3 + 2], P[c2 * 3 + 2]];
+      if (Math.max(...xs) < X0 || Math.min(...xs) > X0 + pl.half * 2 || Math.max(...zs) < Z0 || Math.min(...zs) > Z0 + pl.half * 2) continue;
+      const lines = B[a * 4 + 3] >= B[a * 4 + 2];
+      const i0 = Math.floor((Math.min(...xs) - X0) / PX), i1 = Math.ceil((Math.max(...xs) - X0) / PX), j0 = Math.floor((Math.min(...zs) - Z0) / PX), j1 = Math.ceil((Math.max(...zs) - Z0) / PX);
+      for (let j = Math.max(0, j0); j <= Math.min(H - 1, j1); j++) for (let i = Math.max(0, i0); i <= Math.min(W - 1, i1); i++) {
+        const x = X0 + (i + 0.5) * PX, z = Z0 + (j + 0.5) * PX;
+        const d = (x1: number, z1: number, x2: number, z2: number) => (x - x2) * (z1 - z2) - (x1 - x2) * (z - z2);
+        const d1 = d(xs[0], zs[0], xs[1], zs[1]), d2 = d(xs[1], zs[1], xs[2], zs[2]), d3 = d(xs[2], zs[2], xs[0], zs[0]);
+        if ((d1 < 0 || d2 < 0 || d3 < 0) && (d1 > 0 || d2 > 0 || d3 > 0)) continue;
+        set(i, j, lines ? [40, 220, 90] : [60, 120, 255], 0.22);
+      }
+    }
   }
   // (on black: the roadway's edge, the kerb, in magenta)
   if (ONLY) for (let j = 1; j < H - 1; j++) for (let i = 1; i < W - 1; i++) {

@@ -290,7 +290,8 @@ function buildBuildings(f: CityFile): { chunks: BuildingChunk[]; tris: number; p
     // (of these older fronts the post-war one, bands of glass without shutters, stands for an office and a store, and
     // the curtain wall for a glass block; the other types keep the palazzo's front in their own wall: as bands a
     // school, a bank and a public building all read as one office. The roof still follows `style`.)
-    const frontStyle = style < 3 && use === FT.Glass && h - mh >= 9 ? 3 : style < 2 && (use === FT.OfficeGrid || use === FT.OfficeRibbon || use === FT.Store) ? 2 : style;
+    // (a stadium's ring and stands are a plain wall, a modern block the post-war bands)
+    const frontStyle = style < 3 && use === FT.Glass && h - mh >= 9 ? 3 : style < 3 && use === FT.Sports ? 30 : style < 2 && (use === FT.OfficeGrid || use === FT.OfficeRibbon || use === FT.Store || use === FT.Modern) ? 2 : style;
 
     const x0 = C[start * 2] / 10, z0 = C[start * 2 + 1] / 10;
     const key = `${Math.floor(x0 / CHUNK)},${Math.floor(z0 / CHUNK)}`;

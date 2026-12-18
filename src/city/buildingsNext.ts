@@ -11,7 +11,7 @@ import { planeRoof, regionPieces, roofRegion, RS, type HipRoof, type Path } from
 import type { CityFile } from './data';
 import { replacedBuildings, sempioneSites, PAVILION_ROOF, type Sempione } from './landmarkSites';
 import { F32, U8, U32, rand, hex, offsetRing, signedArea, ringsTangle, pushUp, type Ring } from './geomUtil';
-import { BAY, planFacade, wallSalt, openingAt, AWNINGS, TYPE_RULES, storeysOf, FLAT_OFFICE_STOREYS, type FacadePlan } from './facadeRules';
+import { BAY, planFacade, wallSalt, openingAt, AWNINGS, TYPE_RULES, flatByType, type FacadePlan } from './facadeRules';
 import { FT, typeOf, shopsOf, lookOf, lookFamily, typeWall, churchWall, brickTone } from './facadeTypes';
 import { passageFloors, passageShape, passageHeight, wallRuns, passagePieces, PASSAGE_SHADE, SURROUND } from './passages';
 import { pavedKiosks, ISLAND_TOP } from './placement';
@@ -38,6 +38,8 @@ const BRICK = [0xa65c42, 0x9b5440, 0xb0664a].map(hex);
 // red the roofs' shader reads as tiles laid as a floor, src/render/look/wallsGlsl.ts; a tower's is gravel)
 const FLAT_ROOFS = [0x8c7358, 0x96795a, 0x846a50, 0x9a7f62].map(hex);
 const COTTO_ROOFS = [0xa8603f, 0x9c5a3c, 0xb06a45, 0xa4654a].map(hex);
+// (a stadium's tiers: warm pale stone, as the Arena's steps)
+const STANDS_TOP = hex(0xbcae96);
 const LANDMARK_WALL = hex(0xeee7da);
 const STONE: [number, number, number] = [214, 205, 190];
 /** the grey serizzo of a fortress's round towers */
@@ -695,7 +697,8 @@ class Sites {
     // type's walls only where the map gives none)
     // (a historic palazzo that is a bank, a public building, a museum, a school or a hotel is drawn as one, in the
     // map's own colour: 37 of them stood as flats with shutters over shops. One that is offices stays a palazzo.)
-    const oldType = historic && !fortress && !!TYPE_RULES[use]?.classic;
+    // (and one of the modern movement, Gio Ponti's Montedoria, is drawn as the modern block it is, build-uses.ts)
+    const oldType = historic && !fortress && (!!TYPE_RULES[use]?.classic || use === FT.Modern);
     const typed = (!historic || oldType) && !tall && kind !== 1 && !spire && B.wall[bi] !== 0xece6dc ? typeWall(use, r, look) : null;
     if (typed && (B.wall[bi] < 0 || (!historic && (TYPE_RULES[use]?.body ?? 0) > 0))) wall = typed;
     // (a church the uses know as brick, Milan's basilicas, is brick whatever pale stone the map's default gives it)
@@ -726,9 +729,10 @@ class Sites {
     // (the Castello's own walls end in a corbel table and merlons: its brick curtain walls and its two round towers of
     // grey stone, which stood as pale silos under a cone)
     const castello = fortress && !low && this.castle.some((q) => this.within(q, rings[0].x[0], rings[0].z[0], 45));
-    // (the roof by what the house is: an office block of seven storeys and more ends in a parapet round a flat roof,
-    // as the glass blocks do; every other typed building keeps a pitched roof of tiles, whatever the map says of it)
-    const flatTop = style < 3 && !historic && !isPart && (use === FT.OfficeGrid || use === FT.OfficeRibbon) && storeysOf(use, h - mh) >= FLAT_OFFICE_STOREYS;
+    // (the roof by what the house is: an office block of seven storeys and more, a modern block and a stadium's ring
+    // and stands end in a parapet round a flat roof, as the glass blocks do; every other typed building keeps a
+    // pitched roof of tiles, whatever the map says of it. A stand is flat however low it is, src/city/facadeRules.ts)
+    const flatTop = (style < 3 || use === FT.Sports) && (!historic || oldType) && !isPart && flatByType(use, h - mh, area);
     const corniceH = station === 1 || brick || tall || flatTop || h < 6 ? 0 : castello ? CORBEL_H : CORNICE_H;
     const wallTop = h - corniceH;
     const church = style === 30 && sacred && !cathedral && !spire && !monument && !sem && !fortress && wallTop - mh >= 7.5 && use === FT.Church;
@@ -1936,9 +1940,38 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK, op
       // terrace, half of them in cotto, the rest in warm gravel)
       const mat = P.cathedral || P.sempione ? 22 : P.sacred ? 23 : opts.roofs ? (P.tall && rand(bi + 19) >= 0.7 ? 23 : 22) : P.tall || style === 2 || P.isPart || P.flags & 64 ? (rand(bi + 19) < 0.7 ? 22 : 23) : 21;
       const base = A.p.n / 3;
-      const cotto = opts.roofs && mat === 22 && !P.tall && rand(bi + 57) < 0.5;
+      // (a modern block and a stadium are in gravel: their cotto read from above as the tiles they have not)
+      const cotto = opts.roofs && mat === 22 && !P.tall && rand(bi + 57) < 0.5 && typeOf(f, bi) !== FT.Modern && typeOf(f, bi) !== FT.Sports;
       const roofTint: [number, number, number] = P.cathedral || P.sempione ? [228, 224, 214] : mat === 21 ? tileCol : cotto ? COTTO_ROOFS[Math.floor(rand(bi + 9) * COTTO_ROOFS.length)] : FLAT_ROOFS[Math.floor(rand(bi + 9) * FLAT_ROOFS.length)];
-      for (let k = 0; k < flat.length / 2; k++) v(flat[k * 2], h, flat[k * 2 + 1], 0, 1, 0, roofTint, flat[k * 2], flat[k * 2 + 1], seed, mat);
+      // (a stadium's stand, a low building of the stadium type: its top is the tiers, steps of stone running along the
+      // edges it shows to the open ground (the field), each point's distance from them carried to the shader, which
+      // draws the treads and risers: src/render/look/wallsGlsl.ts, a terrace whose seed is below zero)
+      const stands = typeOf(f, bi) === FT.Sports && h - mh < 4.5 && !P.tall;
+      let front: number[] = [];
+      if (stands) {
+        const o = rings[0], n = o.x.length, all: number[] = [];
+        for (let k = 0; k < n; k++) {
+          const j = (k + 1) % n, ex = o.x[j] - o.x[k], ez = o.z[j] - o.z[k], l = Math.hypot(ex, ez);
+          if (l < 0.5) continue;
+          all.push(o.x[k], o.z[k], o.x[j], o.z[j]);
+          const nx = (signs[0] * ez) / l, nz = (-signs[0] * ex) / l;
+          if (l >= 3 && S.heightAt(o.x[k] + ex * 0.5 + nx * 1.5, o.z[k] + ez * 0.5 + nz * 1.5, bi) === 0) front.push(o.x[k], o.z[k], o.x[j], o.z[j]);
+        }
+        if (!front.length) front = all;
+      }
+      const fromFront = (x: number, z: number) => {
+        let d = Infinity;
+        for (let q = 0; q < front.length; q += 4) {
+          const ax = front[q], az = front[q + 1], ex = front[q + 2] - ax, ez = front[q + 3] - az, l2 = ex * ex + ez * ez;
+          const t = l2 > 0 ? Math.min(1, Math.max(0, ((x - ax) * ex + (z - az) * ez) / l2)) : 0;
+          d = Math.min(d, Math.hypot(x - ax - ex * t, z - az - ez * t));
+        }
+        return d;
+      };
+      for (let k = 0; k < flat.length / 2; k++) {
+        if (stands) v(flat[k * 2], h, flat[k * 2 + 1], 0, 1, 0, STANDS_TOP, 0, fromFront(flat[k * 2], flat[k * 2 + 1]), -1 - seed, 22);
+        else v(flat[k * 2], h, flat[k * 2 + 1], 0, 1, 0, roofTint, flat[k * 2], flat[k * 2 + 1], seed, mat);
+      }
       pushUp(A.idx, tri, flat, base);
       tris += tri.length / 3;
       // ---- what stands on a flat roof of 250 m2 and more (it read from above as a plain slab): the parapet's coping, a
@@ -1946,7 +1979,7 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK, op
       // and lift housings in the house's own render, one for every 1,200 m2 of roof; machinery boxes, one for every
       // 700 m2. About 85,000 triangles in all, a twelfth of the houses'. Each set square to the roof's longest edge,
       // where the roof is clear for it (1 m from every edge, apart from each other)
-      if (area >= 250 && !P.cathedral && !P.sempione && !P.monument && !P.station && !P.sacred && !P.crenel) {
+      if (area >= 250 && !P.cathedral && !P.sempione && !P.monument && !P.station && !P.sacred && !P.crenel && typeOf(f, bi) !== FT.Sports) {
         mark('dress');
         const y = h + 0.05;
         for (let ri = 0; ri < eaves.length; ri++) {

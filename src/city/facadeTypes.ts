@@ -36,8 +36,14 @@ export const enum FT {
   Works = 11,
   /** a church (drawn by the bare walls' shader: brick or stone, lancets, a portal) */
   Church = 12,
+  /** a stadium's ring, its stands and gates, a sports hall: a wall of brick with arched openings, no storeys of rooms,
+   *  a flat top; a stand's tiers drawn on its top (src/city/buildingsNext.ts) */
+  Sports = 13,
+  /** a block of today's city (Porta Nuova, Varesine, what is being built): glass and stone shopfronts, large plain
+   *  openings in stone cladding, a flat roof behind a parapet */
+  Modern = 14,
 }
-export const TYPE_NAMES = ['house', 'office, stone grid', 'office, ribbon windows', 'glass block', 'civic, travertine', 'bank', 'institution', 'school', 'hospital', 'store', 'hotel', 'works and garages', 'church'];
+export const TYPE_NAMES = ['house', 'office, stone grid', 'office, ribbon windows', 'glass block', 'civic, travertine', 'bank', 'institution', 'school', 'hospital', 'store', 'hotel', 'works and garages', 'church', 'stadium, stands, sports', 'modern block'];
 export const TYPES = TYPE_NAMES.length;
 
 /** numbers per building in `buildings.use`: type, the ground floor's share of shops (0..15), the measured look (0: none) */
@@ -92,6 +98,8 @@ const SCHOOL = [0xe6cf9a, 0xe2c68a, 0xead6a8, 0xdcbd84, 0xe4c894].map(hex);
 const HOSPITAL = [0xe8d9b4, 0xe2cfa4, 0xecdfc0, 0xddc698].map(hex);
 const WORKS = [0xc2a888, 0xb89a78, 0xa8603f, 0xcdb89a, 0x9c5a40, 0xb5a48c].map(hex);
 const HOTEL = [0xe6d2a8, 0xdcc08c, 0xe9dcc0, 0xd8b47c, 0xcf9f68].map(hex);
+// (a stadium's ring and stands are Lombard brick, as the Arena's are; a hall the brick or the warm stone of its day)
+const STANDS = [0xa8603f, 0xb0664a, 0x9e5a3e, 0xa86448].map(hex);
 
 // A church's walls: Lombard brick, or the stone and plaster of Milan's churches (ochre and honey plaster, Angera's
 // yellow stone, the warm grey of ceppo, a pale travertine); never white. One church and its parts share a variant.
@@ -122,6 +130,8 @@ export function typeWall(type: number, r: number, look: number): RGB | null {
     case FT.Store: return r < 0.5 ? pick(TRAVERTINE) : pick(CEPPO);
     case FT.Hotel: return pick(HOTEL);
     case FT.Works: return pick(WORKS);
+    case FT.Sports: return fam === 5 || fam === 1 || fam === 2 ? pick(CEPPO) : pick(STANDS);
+    case FT.Modern: return fam === 4 ? pick(GLASS_FRAME) : fam === 3 ? pick(CLINKER) : r < 0.45 ? pick(PALE_STONE) : r < 0.75 ? pick(TRAVERTINE) : pick(CEPPO);
     default: return fam === 3 ? pick(CLINKER) : null;
   }
 }

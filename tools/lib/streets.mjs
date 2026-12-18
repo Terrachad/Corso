@@ -87,7 +87,8 @@ export function redrawStreets(Clipper, c) {
   const inA0 = rasterOf(A0);
   // the mapped trees and the row trees of the city file before the kerbs were drawn in (`rowTrees`,
   // tools/lib/trees-before.json) that stood off the old ground's roadway (on a pavement, a reservation, a verge), cm,
-  // by cells of TREE_CELL: the kerbs are kept off them (`treeCap`) and so is all the rest of the redrawn ground (below)
+  // by cells of TREE_CELL: the kerbs are kept off them (`treeCap`; a notch of the old ground round a single trunk
+  // the corners or ends reach was tried and dropped: 20 trees for 0.8 more kerb reversals a km)
   const standing = [], treeCells = new Map();
   const both = !OFF.has('trees') ? [...(trees ?? []), ...(rowTrees ?? [])] : [];
   for (let k = 0; k + 1 < both.length; k += 2) {
@@ -523,13 +524,6 @@ export function redrawStreets(Clipper, c) {
     A = op(CT.ctDifference, offset(offset(A, 50), -50), houses);
     // (the kept spots: the old ground there, no more and no less)
     { const ks = sel(L_.keepDiscs); if (ks.length) A = union([...op(CT.ctDifference, A, ks), ...op(CT.ctIntersection, A0t, ks)]); }
-    // (a mapped tree the old pavement held that the redrawn ground still reaches, at a corner's radius or a street's
-    // end: the old ground round it, TREE_CLEAR out, as it was; never what the cars need)
-    if (standing.length) {
-      const discs = [];
-      for (const t of treesIn(B)) { const x = standing[t * 2], y = standing[t * 2 + 1]; if (x >= B[0] && x <= B[2] && y >= B[1] && y <= B[3]) discs.push(disc(x, y, TREE_CLEAR)); }
-      if (discs.length) { const back = op(CT.ctDifference, op(CT.ctDifference, union(discs), A0t), union([...need, ...laneU])); if (back.length) { const before = areaOf(A); A = op(CT.ctDifference, A, back); if (areaOf(A) < before - 1) log.treePits = (log.treePits ?? 0) + 1; } }
-    }
     outA.push(...op(CT.ctIntersection, A, rect));
     outCarved.push(...op(CT.ctIntersection, op(CT.ctDifference, A0t, A), rect));
     parts.lack.push(...op(CT.ctIntersection, lack, rect));

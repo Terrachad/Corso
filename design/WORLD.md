@@ -1829,18 +1829,24 @@ height steep and oblique, the four sides, straight down over each side, a 6 s pa
 by night, a zoom from 300 m to 4,200 m, a free camera at car height 150 m and 400 m past the north side, his o1
 to o5 (unchanged). Not yet seen, in the order they matter:
 
-1. **The drive out by hand**, Follow's distance and Drive's camera, day and night: whether the houses round the
-   map leave in 14 m squares as the car nears, whether the 420 m ring of bare ground is seen to travel with the
-   car, whether the darker bands on it read as humps. `AIR_DRIVE=1` in `tools/perf/make-air-jobs.mjs` writes the
-   jobs (the car is put on a street that leaves the north side, W is held for 13 s, the page's own frame
-   intervals are returned).
-2. **The rig's own limits**: 4,200 m at 0.12 and at the new 1.12 rad on four bearings, and steep from the roam's
-   limit 400 m past each side, where the near sheet's own side (5,120 m out) comes into the frame (`AIR_RIG=1`).
-3. **His two frames of 18 December** (`F:/corso-captures/owner-1218/`): Piazzale Cadorna from about 100 m
-   looking west, and the Darsena from above (`review/air/jobs-own.json`).
-4. **Night on the last code** (mist a fifth as bright from above, lamps one to a 20 m square), **the lite tier**
+1. **The drive out by hand.** The jobs (`AIR_DRIVE=1` in `tools/perf/make-air-jobs.mjs`) put the car on Viale
+   Francesco Restelli where it leaves the north side and send a W key, but the page did not take the key: the car
+   stood for 13 s (the frames from Drive's camera at the side itself are right: bare ground ahead, houses in the
+   mist, no wall). Still to see with the car moving: whether the houses round the map leave in 14 m squares as it
+   nears, whether the 420 m ring of bare ground is seen to travel with it, whether the darker bands read as humps.
+2. **Night on the last code** (mist a fifth as bright from above, lamps one to a 20 m square), **the lite tier**
    (`?lite=1`: the old bank by depth) and **the first version** (`?v=classic`: its bank kept in `edgeFade.ts`).
-5. **A fair pair of timings**: `review/air/jobs-frames.json` run back to back here and in a checkout of 7f24d63.
+   Their sittings were queued (`review/air/jobs-now-night.json`, `jobs-lite.json`, `jobs-classic.json`).
+3. **A fair pair of timings**: `review/air/jobs-frames.json` run back to back here and in a checkout of 7f24d63
+   (`D:/v.o-wt/portfolio-projects/corso-air-before`, a detached worktree with three junctions: take the junctions
+   off with `cmd /c rmdir` before removing it, never by force).
+
+Seen since: the rig's own limits (4,200 m at 0.12 and at 1.12 rad on four bearings, steep from the roam's limit
+past each side: the near sheet's own side does not show), and his two frames of 18 December
+(`F:/corso-captures/owner-1218/`: the Darsena from above, and low cameras by the west and south sides). From the
+high steep views a pale wedge lay over the roofs, in the base as well: the sun's screen rays taking everything far
+for open sky. They are the street's now, gone above 900 m (`sky.ts`). From 160 m straight down just past the side
+the ground is soft paint with boxes on it: the weakest view left.
 
 Next, by what it changes on screen:
 

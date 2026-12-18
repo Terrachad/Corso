@@ -89,8 +89,8 @@ const CHASE = NEXT ? { d: 19, p: 1.33 } : { d: 140, p: 0.7 };
 const DRIVE_CAM = NEXT ? { d: 9.5, p: 1.3 } : { d: 60, p: 0.95 };
 const EVO_CAM = { d: 170, p: 0.68 };
 const CITY_CAM = { d: 2700, p: 0.6 };
-/** how far past the map's edge the camera may be moved into the fog (m) */
-const EDGE_ROAM = 400;
+/** how far past the map's side a view's target may be moved (m): not at all, the rig keeps it inside (cameraRig.ts limits) */
+const EDGE_ROAM = 0;
 
 mark('script');
 const canvas = document.getElementById('scene') as HTMLCanvasElement;

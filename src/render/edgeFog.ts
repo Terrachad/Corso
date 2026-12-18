@@ -8,7 +8,8 @@ import * as THREE from 'three';
  *    things stand out of it; from high above one looks down through its 12 m and it is a thin veil over streets
  *    that carry on, never a sheet. Its line follows no square: it comes into the map in broad bays, stands off from
  *    every named place near the map's side, and out on the plain it lies in banks with clear ground between;
- *  - the haze of distance, 900 m deep, thickening away from the city's centre: the far ground dissolves into it by
+ *  - the haze of distance, 900 m deep, thickening away from the city's centre and thick from a kilometre or two
+ *    past the map, where the solid houses round it give way to painted ground: the far ground dissolves into it by
  *    degrees on every side, toward the horizon from an oblique view and toward the frame's rim from a steep one,
  *    and the centre under the camera stays clear.
  * Their light is the sun's gold, deepening to orange where the view runs toward the sun; the passes that draw it may
@@ -27,7 +28,7 @@ uniform vec3 uFogSun;      // the way to the sun
 uniform vec2 uFogKeep[12]; // the named places it stands off from (x, z)
 uniform float uFogKeepN;   // how many of them
 uniform float uFogHaze;    // the haze of distance: its extinction at the ground where it is whole (1/m)
-uniform vec2 uFogBank;     // the mist's depth (m), and 1 where nothing is drawn past the map: no clear ground between banks, whole to the edge of sight
+uniform vec2 uFogBank;     // the mist's depth (m), and 1 for a mist with no clear ground between its banks, whole to the edge of sight
 const float HAZE_DEEP = 900.0;
 // metres past the rounded square that the map's sides touch at their middles (negative: inside)
 float fogPast(vec2 xz) {
@@ -75,7 +76,8 @@ vec2 edgeFog(vec3 cam, vec3 dir, float dist, float j) {
     if (past > -800.0) {
       // (the mist lies under nine times its depth: a stretch that passes above it reads no plan)
       if (min(ya, yb) < 9.0 * uFogBank.x) { float share = fogShare(at, past); if (share > 0.0) mist += share * fogColumn(ya, yb, uFogBank.x) * (b - a); }
-      haze += smoothstep(-800.0, 9000.0, past) * fogColumn(ya, yb, HAZE_DEEP) * (b - a);
+      // (and thick from where the houses round the map thin out, 0.9 to 2.1 km past its side: what is paint alone lies under it)
+      haze += (smoothstep(-800.0, 9000.0, past) + 3.0 * smoothstep(900.0, 2100.0, past)) * fogColumn(ya, yb, HAZE_DEEP) * (b - a);
     }
     a = b;
   }
@@ -125,14 +127,6 @@ export function setEdgeFogKeep(u: Map<string, THREE.Uniform>, bounds: readonly n
   near.forEach((p, i) => slots[i].set(p[0], p[1]));
   u.get('uFogKeepN')!.value = near.length;
 }
-
-/** where nothing is drawn past the map (the lite tier): the bank as it was before the ground went on, 140 m deep and closed from above, whole to the edge of sight, and no haze of distance over it */
-export function setEdgeFogClosed(u: Map<string, THREE.Uniform>) {
-  u.get('uFogK')!.value = 1 / 45;
-  u.get('uFogHaze')!.value = 0;
-  (u.get('uFogBank')!.value as THREE.Vector2).set(140, 1);
-}
-
 
 /**
  * Its colour now: the look's golden light by day, brought to the brightness of its own haze (`haze`, linear), and a

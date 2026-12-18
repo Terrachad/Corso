@@ -510,24 +510,64 @@ export function buildFarCity(f: CityFile, rim?: ArrayBuffer): FarCity {
   }
 
   // ---- the houses that stand round the map (tools/world/bake-outskirts.py, from OpenStreetMap): each as its own
-  // outline raised to its height, walls and a level lid in the colour its roof has in the painted ground under it
+  // outline raised to its height, in the colour its roof has in the painted ground under it. A clay roof slopes up
+  // from every side at 26 degrees to a level top, as the map's own roofs read from above; a grey one is level.
   if (rim && rim.byteLength > 4) {
     const dv = new DataView(rim), count = dv.getUint32(0, true);
+    /** is (x, z) inside the outline? */
+    const within = (q: number[], x: number, z: number) => {
+      let c = false;
+      for (let k = 0, j = q.length / 2 - 1; k < q.length / 2; j = k++) {
+        const ax = q[k * 2], az = q[k * 2 + 1], bx = q[j * 2], bz = q[j * 2 + 1];
+        if (az > z !== bz > z && x < ((bx - ax) * (z - az)) / (bz - az) + ax) c = !c;
+      }
+      return c;
+    };
+    const area2f = (q: number[]) => { let a = 0; for (let k = 0, m = q.length / 2; k < m; k++) { const j = (k + 1) % m; a += q[k * 2] * q[j * 2 + 1] - q[j * 2] * q[k * 2 + 1]; } return a; };
+    /** the outline moved in by d on every side; null where it would cross itself or a corner is too sharp */
+    const moveIn = (q: number[], area: number, d: number): number[] | null => {
+      const m = q.length / 2;
+      for (const s of [1, -1]) {
+        const out: number[] = [];
+        let ok = true;
+        for (let k = 0; k < m && ok; k++) {
+          const p = (k + m - 1) % m, n = (k + 1) % m;
+          let e0x = q[k * 2] - q[p * 2], e0z = q[k * 2 + 1] - q[p * 2 + 1], e1x = q[n * 2] - q[k * 2], e1z = q[n * 2 + 1] - q[k * 2 + 1];
+          const l0 = Math.hypot(e0x, e0z) || 1, l1 = Math.hypot(e1x, e1z) || 1;
+          e0x /= l0; e0z /= l0; e1x /= l1; e1z /= l1;
+          const den = 1 + e0x * e1x + e0z * e1z;
+          if (den < 0.3) { ok = false; break; }
+          const x = q[k * 2] + ((-e0z - e1z) * s * d) / den, z = q[k * 2 + 1] + ((e0x + e1x) * s * d) / den;
+          if (!within(q, x, z)) ok = false;
+          out.push(x, z);
+        }
+        if (!ok) continue;
+        const a = area2f(out);
+        if (a > 0 !== area > 0 || Math.abs(a) > Math.abs(area) * 0.9 || Math.abs(a) < Math.abs(area) * 0.1) continue;
+        return out;
+      }
+      return null;
+    };
     let o = 4;
     for (let b = 0; b < count && o + 6 <= rim.byteLength; b++) {
-      const m = dv.getUint8(o), h = dv.getUint8(o + 1), rc = [dv.getUint8(o + 2), dv.getUint8(o + 3), dv.getUint8(o + 4)], wc = WALLS[dv.getUint8(o + 5) % WALLS.length];
+      const m = dv.getUint8(o), h = dv.getUint8(o + 1), rc = [dv.getUint8(o + 2), dv.getUint8(o + 3), dv.getUint8(o + 4)], wb = dv.getUint8(o + 5), wc = WALLS[(wb & 127) % WALLS.length];
       o += 6;
       const flat: number[] = [];
       for (let k = 0; k < m; k++, o += 4) flat.push(dv.getInt16(o, true) / 4, dv.getInt16(o + 2, true) / 4);
-      let area = 0;
-      for (let k = 0; k < m; k++) { const j = (k + 1) % m; area += flat[k * 2] * flat[j * 2 + 1] - flat[j * 2] * flat[k * 2 + 1]; }
+      const area = area2f(flat);
       for (let k = 0; k < m; k++) { const j = (k + 1) % m; wall(flat[k * 2], flat[k * 2 + 1], flat[j * 2], flat[j * 2 + 1], 0, h, wc, KIND.block, area > 0 ? 1 : -1); }
-      const tri = earcut(flat, undefined, 2), v0 = nv;
-      for (let k = 0; k < flat.length; k += 2) vert(flat[k], h, flat[k + 1], rc, 1, KIND.block, 0, 1, 0);
+      const d = Math.min(4.2, Math.sqrt(Math.abs(area) / 2) / 4.5);
+      const top = wb & 128 || m > 14 ? null : moveIn(flat, area, d), lid = top ?? flat, y = top ? h + d * 0.49 : h;
+      if (top) for (let k = 0; k < m; k++) {
+        const j = (k + 1) % m;
+        face([[flat[k * 2], h, flat[k * 2 + 1]], [flat[j * 2], h, flat[j * 2 + 1]], [top[j * 2], y, top[j * 2 + 1]], [top[k * 2], y, top[k * 2 + 1]]], 0, 1, 0, rc, KIND.block);
+      }
+      const tri = earcut(lid, undefined, 2), v0 = nv;
+      for (let k = 0; k < lid.length; k += 2) vert(lid[k], y, lid[k + 1], rc, 1, KIND.block, 0, 1, 0);
       for (let k = 0; k < tri.length; k += 3) {
-        const a = tri[k], c = tri[k + 1], d = tri[k + 2];
-        const up = (flat[c * 2] - flat[a * 2]) * (flat[d * 2 + 1] - flat[a * 2 + 1]) - (flat[d * 2] - flat[a * 2]) * (flat[c * 2 + 1] - flat[a * 2 + 1]) < 0;
-        I.p1(v0 + a); if (up) { I.p1(v0 + c); I.p1(v0 + d); } else { I.p1(v0 + d); I.p1(v0 + c); }
+        const a = tri[k], c = tri[k + 1], e = tri[k + 2];
+        const up = (lid[c * 2] - lid[a * 2]) * (lid[e * 2 + 1] - lid[a * 2 + 1]) - (lid[e * 2] - lid[a * 2]) * (lid[c * 2 + 1] - lid[a * 2 + 1]) < 0;
+        I.p1(v0 + a); if (up) { I.p1(v0 + c); I.p1(v0 + e); } else { I.p1(v0 + e); I.p1(v0 + c); }
       }
       blocks++;
     }

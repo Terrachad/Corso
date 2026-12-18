@@ -7,7 +7,7 @@ import { N8AOPostPass } from 'n8ao';
 import { GpuTimer } from './gpuTimer';
 import { FrameStats } from './frameStats';
 import { EdgeFadeEffect } from './edgeFade';
-import { edgeFogColour, setEdgeFogClosed } from './edgeFog';
+import { edgeFogColour } from './edgeFog';
 import { GradeEffect, LOOKS, sunVector, type Look } from './looks';
 import { NEXT } from '../flags';
 import { skyMaterial, AirEffect, streetProbe } from './sky';
@@ -15,6 +15,7 @@ import { CULL } from './cull';
 import { SkyPanorama, panoramaSky, CITY_GLOW } from './skyBake';
 import { atmosphereOf } from './world/atmosphere';
 import { FarCity } from './world/farCity';
+import { FarGroundLite } from './world/farGroundLite';
 import { LAMP_FIELD } from './world/lampField';
 import { hyp } from '../sim/fmath';
 
@@ -81,6 +82,8 @@ export class Stage {
   };
   /** (?v=next) what stands beyond the held city and beyond the map (src/render/world/farCity.ts) */
   private far: FarCity | null = null;
+  /** (the lite tier) the painted ground alone past the map */
+  private farLite: FarGroundLite | null = null;
   private streamEdge = 0;
   /** how strongly the street takes the computed sky as its fill light (the sky is physically dimmer than the painted one the materials were tuned under) */
   private get fill() { return this.pano ? 2.2 : 1; }
@@ -352,6 +355,7 @@ export class Stage {
       this.probeFace = 0;
     }
     if (this.far?.mesh) hide = [...hide, this.far.mesh];
+    if (this.farLite) hide = [...hide, this.farLite.mesh];
     const vis = hide.map((o) => o.visible);
     for (const o of hide) o.visible = false;
     this.sky.position.copy(this.probeCam.position);
@@ -527,9 +531,9 @@ export class Stage {
       });
       return;
     }
-    // (the lite tier draws no far city: nothing goes on past its map, so its mist is the bank that stood there before:
-    // 140 m deep and closed from above. The air pass holds it)
-    if (this.air) { setEdgeFogClosed(this.air.uniforms); return; }
+    // (the lite tier, phones and weak cards: the painted ground alone goes on past its map, ./world/farGroundLite.ts,
+    // and the scene's own fog takes it with distance: it draws without the air pass, so the mist is not on it)
+    if (this.air) { this.farLite = new FarGroundLite(this.scene, b); return; }
     this.edge = new EdgeFadeEffect(this.camera, b, keep);
     this.edge.light(edgeFogColour(this.fogNow, new THREE.Color(this.look.haze).lerp(NIGHT_HAZE, this.uniforms.uNight.value as number), this.uniforms.uNight.value as number), this.sunDir);
     this.edgePass = new EffectPass(this.camera, this.edge);
@@ -614,7 +618,7 @@ export class Stage {
     this.placeLights();
     // (the far city and the plain reach to 30 km; the rig keeps the far plane where the held city ends, which is
     // what the city's own culling is taken against, so it is moved out here, for the drawing alone)
-    if (this.far?.mesh && this.camera.far < 40000) { this.camera.far = 40000; this.camera.updateProjectionMatrix(); }
+    if ((this.far?.mesh || this.farLite) && this.camera.far < 40000) { this.camera.far = 40000; this.camera.updateProjectionMatrix(); }
     if (this.pano) {
       // (the next moment of the cumulus: a strip of it, never in a frame that draws a face of the reflection probe)
       const timed = this.stats && this.pano.baking && !this.probeBusy ? this.stats : null, was = timed?.current;

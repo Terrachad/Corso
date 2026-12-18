@@ -323,19 +323,20 @@ def roof(i, tags, a):
             h = 0
     if not h:
         h = 5 + 3 * rnd(i, 4) if kind in ('garage', 'garages', 'shed', 'roof', 'service', 'hut') or a < 60 else (7 + 5 * rnd(i, 4) if works else 11 + 11 * rnd(i, 4))
-    return srgb(lin), h
+    return srgb(lin), h, flat
 
 
 # the mapped centre's own sides (tools/build-map.mjs), in metres: a building with any corner inside is the map's
 BOX = ((9.165 - LON0) * K * COS0 * R, -(45.488 - LAT0) * K * R, (9.215 - LON0) * K * COS0 * R, -(45.452 - LAT0) * K * R)
 
 
-def rim_house(rim, i, r, h, col):
+def rim_house(rim, i, r, h, col, level):
     """
     The houses that stand round the map as solids (milano-rim.bin, read by src/render/world/farCityBuild.ts): every
-    building wholly outside the map and within 650 to 1,100 m of its side, the line between in broad bays, thinned
-    out over the last 350 m so that no line shows where they end. A record: corners (1 byte), height in metres (1),
-    the roof's colour (3), a wall's number (1), then x and z of each corner in quarter metres (2 bytes each).
+    building of 70 m2 and more wholly outside the map and within 1,400 to 1,900 m of its side, the line between in
+    broad bays, thinned out over the last 500 m so that no line shows where they end: further than any view the
+    camera is allowed sees unveiled. A record: corners (1 byte), height in metres (1),
+    the roof's colour (3), a wall's number with 128 added for a level roof (1), then x and z of each corner in quarter metres (2 bytes each).
     """
     r = r[:-1] if r[0] == r[-1] else r
     if any(BOX[0] <= x <= BOX[2] and BOX[1] <= y <= BOX[3] for x, y in r):
@@ -343,19 +344,19 @@ def rim_house(rim, i, r, h, col):
     cx, cy = sum(p[0] for p in r) / len(r), sum(p[1] for p in r) / len(r)
     d = math.hypot(max(BOX[0] - cx, 0, cx - BOX[2]), max(BOX[1] - cy, 0, cy - BOX[3]))
     bay = 0.6 * (0.5 + 0.5 * math.sin(cx * 0.0031 + 0.9) * math.sin(cy * 0.0027 + 2.3)) + 0.4 * (0.5 + 0.5 * math.sin((cx + cy) * 0.0017 + 4.1) * math.sin((cx - cy) * 0.0021 + 1.3))
-    reach = 1100 - 450 * bay
-    t = min(1, max(0, (d - (reach - 350)) / 350))
+    reach = 1900 - 500 * bay
+    t = min(1, max(0, (d - (reach - 500)) / 500))
     if d > reach or rnd(i, 11) < t * t * (3 - 2 * t):
         return
     q = []
     for p in r:
-        if not q or math.hypot(p[0] - q[-1][0], p[1] - q[-1][1]) > 1.2:
+        if not q or math.hypot(p[0] - q[-1][0], p[1] - q[-1][1]) > 2.0:
             q.append(p)
     if len(q) > 3 and math.hypot(q[0][0] - q[-1][0], q[0][1] - q[-1][1]) < 1.2:
         q.pop()
-    if len(q) < 3 or len(q) > 80 or area(q + [q[0]]) < 45:
+    if len(q) < 3 or len(q) > 80 or area(q + [q[0]]) < 70:
         return
-    rim.append(struct.pack('<6B', len(q), max(3, min(255, round(h))), col[0], col[1], col[2], int(rnd(i, 12) * 255)) + b''.join(struct.pack('<2h', round(x * 4), round(y * 4)) for x, y in q))
+    rim.append(struct.pack('<6B', len(q), max(3, min(255, round(h))), col[0], col[1], col[2], int(rnd(i, 12) * 127) | (128 if level else 0)) + b''.join(struct.pack('<2h', round(x * 4), round(y * 4)) for x, y in q))
 
 
 def main():
@@ -400,9 +401,9 @@ def main():
             if i in seen or tags.get('building') in (None, 'no') or tags.get('location') == 'underground':
                 continue
             seen.add(i)
-            col, h = roof(i, tags, sum(area(r) for r in outer))
+            col, h, level = roof(i, tags, sum(area(r) for r in outer))
             for r in outer:
-                rim_house(rim, i, r, h, col)
+                rim_house(rim, i, r, h, col, level)
             hv = max(1, min(255, round(h / 2)))
             for r in outer:
                 near.poly(r, col, hv)
@@ -420,11 +421,14 @@ def main():
     k = NEAR / FAR * G / 2
     a = near.out(dense.crop((round(G / 2 - k), round(G / 2 - k), round(G / 2 + k), round(G / 2 + k))))
     a.save(f'{OUT}/milano-near.webp', quality=86, method=6)
+    # (the lite tier's: half the size each way, src/render/world/farGroundLite.ts)
+    a.resize((2048, 2048), Image.LANCZOS).save(f'{OUT}/milano-near-2k.webp', quality=86, method=6)
     near.h.resize((2048, 2048), Image.BOX).save(f'{OUT}/milano-near-height.png', optimize=True)
     b = far.out(dense)
     b.save(f'{OUT}/milano-far.webp', quality=88, method=6)
+    b.resize((1024, 1024), Image.LANCZOS).save(f'{OUT}/milano-far-1k.webp', quality=88, method=6)
     a.convert('RGB').resize((1024, 1024), Image.LANCZOS).save(f'{OUT}/../../../../review/air/near-preview.jpg', quality=88) if os.path.isdir(f'{OUT}/../../../../review/air') else None
-    for f in ('milano-near.webp', 'milano-near-height.png', 'milano-far.webp', 'milano-rim.bin'):
+    for f in ('milano-near.webp', 'milano-near-2k.webp', 'milano-near-height.png', 'milano-far.webp', 'milano-far-1k.webp', 'milano-rim.bin'):
         print(f, round(os.path.getsize(f'{OUT}/{f}') / 1048576, 2), 'MB')
 
 

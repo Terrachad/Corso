@@ -168,7 +168,8 @@ export const TYPED_BASE = /* glsl */ `
  */
 export const CHURCH_WALL = /* glsl */ `
         bool cFront = vFac2.z > 150000.0, cBrick = bareMat < 1.5;
-        float cLen = bareLen, cTop = vFacade.z, cy = vFacade.y;
+        // (its height to the millimetre: a church of exactly 7.5 or 9 m read a hair over or under it pixel by pixel)
+        float cLen = bareLen, cTop = floor(vFacade.z * 1000.0 + 0.5) / 1000.0, cy = vFacade.y;
         float cu = abs(vFacade.x - (vFac2.z - (cFront ? 200000.0 : 100000.0)));
         vec3 cStone = cBrick ? mix(stone, vec3(0.78, 0.7, 0.56), 0.55) * 1.05 : mix(stone, tint, 0.35) * 1.1;
         float keepC = 1.0 - smoothstep(0.1, 0.4, aaW), keepL = 1.0 - smoothstep(0.25, 0.9, aaW);

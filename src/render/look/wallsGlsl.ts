@@ -110,7 +110,10 @@ export const WALLS_COLOR = /* glsl */ `#include <color_fragment>
     float runs = 0.0;                              // how much dirt rain has carried down to this point
     if (kind < 2.5${LOOK.blind ? ' && vFac2.w > -0.5' : ''}) {
 #ifndef FACADE_NO_OPENINGS
-      float top = vFacade.z, y = vFacade.y;
+      // (the wall's height to the millimetre, as groundH below: read straight off the interpolated attribute, a wall of
+      // exactly 5.4 m came out a hair over or under it pixel by pixel, and the soot and the shade under its eave came and
+      // went in patches along the top of the wall as the camera moved)
+      float top = floor(vFacade.z * 1000.0 + 0.5) / 1000.0, y = vFacade.y;
       // (above the row and the wall's salt the attribute carries what the house is: src/city/facadeTypes.ts)
       float fx0 = floor(vFac2.x + 0.5);
       float salt = mod(floor(fx0 / 64.0), 64.0);${TYPED_HEAD}
@@ -227,7 +230,7 @@ ${TYPED_BODY}
         vec2 rm = textureGrad(uGrime, ruv, vec2(gdx.x / 3.1, -gdx.y / 2.6), vec2(gdy.x / 3.1, -gdy.y / 2.6)).rg;
         runs = max(runs, mix(rm.r, rm.g, step(0.5, fract(house * 29.0))) * (1.0 - smoothstep(1.2, 2.6, led)));
         // soot gathers under the eaves
-        wallCol = mix(wallCol, wallCol * 0.7 + dirt * 0.04, (0.25 + 0.4 * age) * (1.0 - smoothstep(0.0, 1.6, under)) * step(5.4, top));
+        wallCol = mix(wallCol, wallCol * 0.7 + dirt * 0.04, (0.25 + 0.4 * age) * (1.0 - smoothstep(0.0, 1.6, under)) * step(5.3995, top));
       }
 
       if (okind > 0.5) {
@@ -304,7 +307,8 @@ ${TYPED_BODY}
           wallSun *= 1.0 - step(0.0, b2) * (1.0 - smoothstep(0.05 * sunSlope.y, 0.05 * sunSlope.y + aaY + 0.01, b2));
         }
       }
-      if (kind < 2.5 && top > 5.4) {
+      // (the lines half a millimetre off 5.4 m: a wall of exactly 5.4 m stays on one side of them whatever the card rounds)
+      if (kind < 2.5 && top > 5.4005) {
         float below = top - y;
         wallSun *= 1.0 - (1.0 - smoothstep(0.5 * sunSlope.y, 0.5 * sunSlope.y + aaY + 0.04, below));
         // and the eaves keep the sky off it

@@ -175,7 +175,9 @@ export function facadeMaterial(u: Uniforms, inp: FacadeInputs) {
           vec3 openCol = vec3(0.0), openN = vec3(0.0, 0.0, 1.0), openEmit = vec3(0.0);
           float openRough = 0.9, openMetal = 0.0, openSun = 1.0, openEnv = 1.0, cov = 0.0;
           if (kind < 2.5) {
-            float top = vFacade.z, y = vFacade.y;
+            // (the wall's height to the millimetre too: a wall of exactly 5.4 m was a hair over or under it pixel by pixel,
+            // and the shade under its eave came and went in patches)
+            float top = floor(vFacade.z * 1000.0 + 0.5) / 1000.0, y = vFacade.y;
             float pk = floor(vFac2.x + 0.5);
             float seedRow = mod(pk, 64.0), salt = floor(pk / 64.0);
             // (to the millimetre, as written: read straight off the interpolated attribute, a ground floor of exactly 3 m
@@ -317,7 +319,7 @@ export function facadeMaterial(u: Uniforms, inp: FacadeInputs) {
                 wallSun *= 1.0 - step(0.0, b2) * (1.0 - smoothstep(0.05 * sunSlope.y, 0.05 * sunSlope.y + aaY + 0.01, b2));
               }
             }
-            if (kind < 2.5 && top > 5.4) {
+            if (kind < 2.5 && top > 5.4005) {
               float below = top - y;
               wallSun *= 1.0 - (1.0 - smoothstep(0.5 * sunSlope.y, 0.5 * sunSlope.y + aaY + 0.04, below));
               // and the eaves keep the sky off it

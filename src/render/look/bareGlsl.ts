@@ -168,7 +168,9 @@ const GOTHIC_FRONT = /* glsl */ `
 `;
 
 export const BARE_WALL = /* glsl */ `
-      float topB = vFacade.z, yB = vFacade.y, underB = topB - yB;
+      // (the wall's height to the millimetre: read straight off the interpolated attribute, a wall of exactly 5.4 or 11 m
+      // came out a hair over or under it pixel by pixel, and its coping or its cordon came and went in patches)
+      float topB = floor(vFacade.z * 1000.0 + 0.5) / 1000.0, yB = vFacade.y, underB = topB - yB;
       float hs = house + seedRow * 0.137;
       // (a party wall's metres run from either end: the word is read from the street's side)
       float alongB = dFdx(vFacade.x) * gdx.x + dFdy(vFacade.x) * gdy.x < 0.0 ? -1.0 : 1.0;
@@ -359,7 +361,7 @@ export const BARE_WALL = /* glsl */ `
         ${GOTHIC_FRONT}
       }
       // a wall too low for a cornice ends in a coping of cement or stone, a hand high, with its line of shadow
-      if (topB < 5.4 && bareMat > 0.5) {
+      if (topB < 5.3995 && bareMat > 0.5) {
         float cope = 1.0 - smoothstep(0.16 - aaW, 0.16 + aaW, underB);
         wallCol = mix(wallCol, vec3(0.44, 0.41, 0.36) * (0.8 + 0.25 * grain) * (0.75 + 0.25 * (1.0 - soot)), cope);
         wallSun *= 1.0 - (1.0 - cope) * (1.0 - smoothstep(0.16 + 0.04 * sunSlope.y, 0.16 + 0.04 * sunSlope.y + aaW + 0.01, underB)) * 0.9;

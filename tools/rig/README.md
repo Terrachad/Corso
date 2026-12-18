@@ -48,7 +48,7 @@ first, the XPS before the Dell.
   - The first sitting of a laptop sends the whole build, about 240 MB.
   - After that, only files whose content changed go. A code change is a few MB.
   - A sitting with no wait takes a few minutes, mostly page load.
-  - Bash calls stop at 10 minutes, so start a run in the background and read `out.json` when it ends.
+  - A sitting may wait a long time for its turn: start it in the background and read `out.json` when it ends.
 
 `node tools/rig/rig-bench.mjs status` shows, for each laptop: whether it answers, who holds its lock, its free memory,
 mains or battery, and whether Corso is stopped there.
@@ -88,7 +88,7 @@ resolution and the reach. The frames should show what the owner sees on his desk
   (`capture()`), which also holds the governor;
 - every job records the tier it ended on. A job that ends on the lite tier is flagged as not the desktop look.
 
-`CORSO_RIG_PIN=0` leaves the stage to adapt (still visual only).
+`CORSO_RIG_PIN=0` leaves the stage to adapt (still visual only; the frame cap stays).
 
 The GPUs:
 
@@ -105,6 +105,8 @@ The GPUs:
 - **Corso's own waiters** on this PC queue first come, first served for each laptop: each holds a ticket in
   `.rig-queue/<laptop>` of the main checkout (kept out of git), and only the oldest one tries the lock. A ticket
   untouched for 3 minutes belongs to a waiter that is gone and is dropped. An `any` sitting holds a ticket for both.
+  For 3 minutes after a Corso sitting gives a laptop back, no Corso sitting tries it, so the other project's jobs get
+  their turn.
 - **A Corso lock left behind** by a sitting that died is given back by the next Corso waiter on this PC, once that
   sitting's process is gone and no runner is alive on the laptop. To do it by hand:
   `node tools/rig/rig-bench.mjs unlock <dell|xps>`. A lock that is not Corso's is never touched.

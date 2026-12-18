@@ -222,14 +222,12 @@ if (!served || indexSha !== cfg.indexSha) { results.error = `the page is not thi
 if (!ready) { results.error = `the page did not become ready in ${cfg.readyS} s`; log(`STOPPED: ${results.error}`); await finish(6); }
 log(`ready after ${results.loadS} s (this build: token and index.html match)`);
 const readyAt = Date.now();
+// (every frame the app draws waits for 15 ms since the last one, always: a stepped helper cannot drive the GPU faster
+// than 60 frames a second)
+results.frameCap = await ev("(() => { const s = __milano.stage; if (!s.__rigCap) { const draw = s.render; let last = 0; s.render = function (dt) { const wait = last + 15 - performance.now(); if (wait > 0) { const end = performance.now() + wait; while (performance.now() < end); } last = performance.now(); return draw.call(this, dt); }; s.__rigCap = true; } return s.__rigCap; })()", 10);
 // (the desktop look, held: the tier was asked for in the address (lite=0); here the stage is pinned at full detail and
-// full resolution as the app's own stills pin it, which also holds the frame governor, and every frame the app draws
-// waits for 15 ms since the last one, so a stepped helper cannot drive the GPU faster than 60 frames a second)
-if (cfg.pin) {
-  results.pinned = await ev("(() => { const s = __milano.stage; s.adapt = () => {}; s.dpr = 1; s.setQuality(4); s.resize(); if (!s.__rigCap) { const draw = s.render; let last = 0; s.render = function (dt) { const wait = last + 15 - performance.now(); if (wait > 0) { const end = performance.now() + wait; while (performance.now() < end); } last = performance.now(); return draw.call(this, dt); }; s.__rigCap = true; } return { lite: s.lite, quality: s.quality, dpr: s.dpr }; })()", 10);
-} else {
-  results.pinned = false;
-}
+// full resolution as the app's own stills pin it, which also holds the frame governor)
+results.pinned = cfg.pin ? await ev("(() => { const s = __milano.stage; s.adapt = () => {}; s.dpr = 1; s.setQuality(4); s.resize(); return { lite: s.lite, quality: s.quality, dpr: s.dpr }; })()", 10) : false;
 results.page = await ev("({ hidden: document.hidden, visibility: document.visibilityState, focus: document.hasFocus(), w: innerWidth, h: innerHeight, dpr: devicePixelRatio, readyAtMs: Math.round(window.__readyAt ?? -1), gpu: window.__milano.stage.gpuName, lite: window.__milano.stage.lite })");
 results.desktopLook = !results.page.lite;
 log('page', JSON.stringify(results.page));

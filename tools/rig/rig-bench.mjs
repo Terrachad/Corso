@@ -227,9 +227,10 @@ const hashOf = ({ p, st }) => {
   if (!p.startsWith(BUILD.split('/').join(sep)) && !p.startsWith(BUILD)) cache[p] = { size: st.size, mtimeMs: st.mtimeMs, sha };
   return sha;
 };
-const manifest = [...files].sort(([a], [b]) => (a < b ? -1 : 1)).map(([rel, f]) => [rel, hashOf(f), f.st.size, f.p]);
+const manifest = [...files].sort(([a], [b]) => (a < b ? -1 : 1)).map(([rel, f]) => [rel, hashOf(f), f.st.size, f.p, f.st.mtimeMs]);
 writeFileSync(cacheFile, JSON.stringify(cache));
-const BUILD_ID = createHash('sha256').update(manifest.map(([rel, h]) => `${rel}\0${h}`).join('\n')).digest('hex').slice(0, 12);
+const buildId = () => createHash('sha256').update(manifest.map(([rel, h]) => `${rel}\0${h}`).join('\n')).digest('hex').slice(0, 12);
+let BUILD_ID = buildId();
 const indexSha = manifest.find(([rel]) => rel === 'index.html')?.[1];
 if (!indexSha) { console.error('the build has no index.html'); dropBuild(); process.exit(4); }
 const totalMB = Math.round(manifest.reduce((s, m) => s + m[2], 0) / 104857.6) / 10;
@@ -248,6 +249,7 @@ const release = async () => {
   if (!held || released) return;
   released = true;
   const r = await ps(rig, releaseScript(WHO, RUN_ID));
+  try { writeFileSync(join(MAIN, '.rig-queue', `${rig.name}.released`), new Date().toISOString()); } catch {}
   log(`${rig.name}: ${r.code === 0 ? r.lines.join(' ') : `the lock could not be given back (${r.err.trim()}): run rig-bench.mjs unlock ${rig.name}`}`);
 };
 // (stopped by hand: the laptop is given back; a lock taken in the moment before is given back by the next waiter)
@@ -264,7 +266,7 @@ const dropTickets = () => { for (const f of Object.values(tickets)) rmSync(f, { 
 process.on('exit', dropTickets);
 const firstInLine = (n) => {
   const dir = dirname(tickets[n]);
-  const live = readdirSync(dir).filter((t) => {
+  const live = readdirSync(dir).filter((t) => /^\d{15}-\d+$/.test(t)).filter((t) => {
     try { if (Date.now() - statSync(join(dir, t)).mtimeMs < 180000) return true; rmSync(join(dir, t), { force: true }); } catch {}
     return false;
   }).sort();
@@ -281,6 +283,10 @@ for (;;) {
   for (const n of names) {
     const r = rigs[n];
     if (!firstInLine(n)) { usable++; why.push(`${n}: earlier Corso sittings first`); continue; }
+    // (3 minutes after a Corso sitting gave this laptop back, the next one leaves it to the other project's waiters)
+    let gap = Infinity;
+    try { gap = Date.now() - statSync(join(MAIN, '.rig-queue', `${n}.released`)).mtimeMs; } catch {}
+    if (gap < 180000) { usable++; why.push(`${n}: 3-minute gap after a Corso sitting`); continue; }
     const p = await probe(r, ownerLine());
     touchTickets();
     if (p.down) { note(`down-${n}`, `${n}: NOT ANSWERING (${p.why}): asleep or off the network; tell the owner`); why.push(`${n} not answering`); continue; }
@@ -302,18 +308,28 @@ const lockWaitS = secs(tWait);
 log(`${rig.name}: lock taken after ${lockWaitS} s; free memory ${got.free} GB, ${got.power}, node ${got.node}, C: ${got.cfree} GB free`);
 
 // ---- ship: the runner, this sitting's settings, and the objects the laptop does not hold, as one tar stream
+// (the worktree's public files may have changed while this sitting waited, the shared ones through their links most
+// of all: they go as they are now)
+let changed = 0;
+for (const m of manifest) {
+  let st;
+  try { st = statSync(m[3]); } catch { await fail(9, `${m[0]} is gone from the worktree since the build: run again`); }
+  if (st.size !== m[2] || st.mtimeMs !== m[4]) { m[1] = hashOf({ p: m[3], st }); m[2] = st.size; m[4] = st.mtimeMs; changed++; }
+}
+if (changed) { writeFileSync(cacheFile, JSON.stringify(cache)); BUILD_ID = buildId(); log(`${changed} files changed in the worktree while waiting: build ${WORKTREE}-${BUILD_ID}`); }
 const need = new Map();
 for (const [, h, size, p] of manifest) if (got.have.get(h) !== size && !need.has(h)) need.set(h, { p, size });
 const needBytes = [...need.values()].reduce((s, o) => s + o.size, 0);
 if (got.cfree && needBytes / 1073741824 + 3 > got.cfree) await fail(12, `REFUSED: ${rig.name} has ${got.cfree} GB free on C:, the build needs ${Math.round(needBytes / 1048576)} MB more and 3 GB room`);
 const tokenText = `${ROOT} ${process.pid} ${randomBytes(8).toString('hex')}`;
-const run = {
+const runOf = () => ({
   rig: rig.name, who: WHO, root: ROOT, site: `${WORKTREE}-${BUILD_ID}`, query: new URLSearchParams(query).has('lite') ? query : (query ? `${query}&lite=0` : 'lite=0'),
   manifest: manifest.map(([rel, h, size]) => [rel, h, size]), indexSha, token: `rig-token-${RUN_ID}.txt`, tokenText, jobs, freeGB: got.free,
   build: { worktree: WORKTREE, commit, changedFiles: dirty, id: BUILD_ID, files: manifest.length, MB: totalMB },
   expectGpu: rig.gpu, events: true, pin: process.env.CORSO_RIG_PIN !== '0', gpuDefault: process.env.CORSO_RIG_GPU === 'default',
   readyS: Number(process.env.CORSO_RIG_READY_S ?? 300),
-};
+});
+let run = null;
 const header = (name, size) => {
   const b = Buffer.alloc(512);
   b.write(name, 0, 100, 'utf8');
@@ -333,8 +349,15 @@ const shipped = await sh(rig, 'tar -xf - -C corso-rig', {
     const put = (buf) => new Promise((res, rej) => { stdin.write(buf, (e) => (e ? rej(e) : res())); });
     const entry = async (name, data) => { await put(header(name, data.length)); await put(data); const pad = (512 - (data.length % 512)) % 512; if (pad) await put(Buffer.alloc(pad)); };
     await entry('.bin/rig-run.mjs', readFileSync(join(HERE, 'rig-run.mjs')));
+    for (const [h, o] of need) {
+      // (each object named by the hash of the bytes sent: a file that changed in this moment goes under its new hash)
+      const data = readFileSync(o.p), real = createHash('sha256').update(data).digest('hex');
+      if (real !== h) for (const m of manifest) if (m[3] === o.p) { m[1] = real; m[2] = data.length; }
+      await entry(`.incoming/${RUN_ID}/${real}`, data);
+    }
+    BUILD_ID = buildId();
+    run = runOf();
     await entry(`.runs/${RUN_ID}/run.json`, Buffer.from(JSON.stringify(run)));
-    for (const [h, o] of need) await entry(`.incoming/${RUN_ID}/${h}`, readFileSync(o.p));
     await put(Buffer.alloc(1024));
   },
 });
@@ -381,7 +404,7 @@ const pullS = secs(tPull);
 
 // ---- out.json: the laptop's results as live-bench shapes them, with the sitting's own account
 const out = {
-  ...(results ?? { query: run.query, root: ROOT, jobs: [], error: `no results came back from ${rig.name} (sitting exit ${ran.code}${pulled.code ? `, pull failed: ${pulled.err.trim()}` : ''})` }),
+  ...(results ?? { query: run?.query ?? query, root: ROOT, jobs: [], error: `no results came back from ${rig.name} (sitting exit ${ran.code}${pulled.code ? `, pull failed: ${pulled.err.trim()}` : ''})` }),
   laptop: VISUAL, rig: rig.name, exit: ran.code, files: moved,
   timing: { buildS, lockWaitS, shipS, shippedMB: Math.round(needBytes / 104857.6) / 10, sittingS: runS, pullS, totalS: secs(t0) },
 };

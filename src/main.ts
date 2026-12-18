@@ -499,7 +499,8 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
   // the posts the car you drive meets as solids: the kit's posts, bollards and bins, and the trees' trunks
   const { grid: drivePosts, sources: postSources } = drivePostsFrom({ tall: kitTall, kerb: kitKerb, poles: furniture.poles, lampPosts, trees: build.trees, avenue: avenueTreesAt, built: (m) => culler.all(m), under: (x, y) => world.surface.isUnder(x, y) });
   // (the bins, bollards and signs it knocks over, flung and left lying: the world's, so drawn with the effects off too)
-  const knocked = new KnockedProps(culler, postSources);
+  const groundAt = { h: 0, nx: 0, ny: 0 };
+  const knocked = new KnockedProps(culler, postSources, (x, z) => { const g = world.manual.ground; if (!g) return 0; g.wheel(x, z, 1, 0, 0.02, 0.02, groundAt); return groundAt.h; });
   mark('boot: posts for the car you drive', `${drivePosts.count}`);
   // (?v=next) the hero's contact shadow: a soft dark pool under the car, so it sits on the street in sun and in shade
   let contact: THREE.Mesh | null = null;

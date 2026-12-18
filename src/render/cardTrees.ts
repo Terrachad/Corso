@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { WIND as WIND_U, WIND_GLSL } from './wind';
 
 // Trees of the redesign (?v=next): a trunk with a few limbs, and a crown made of leaf cards. Every card is a
 // small square of painted leaves, cut out by alpha; the cards sit on and inside the crown's volume and are lit
@@ -182,25 +183,30 @@ function leafTexture() {
 }
 
 const WIND = /* glsl */ `
-        // wind: the whole crown sways a little, each spray flutters on its own beat (trunks stand still)
+        // wind (src/render/wind.ts, as the grown trees take it): the crown leans and rocks with the city's gusts, the
+        // taller the more, and each spray flutters on its own beat (trunks stand still)
         if (uv.x >= 0.0) {
-          vec3 wp0 = position;
+          mat4 tm = modelMatrix;
           #ifdef USE_INSTANCING
-          wp0 = (instanceMatrix * vec4(position, 1.0)).xyz;
+          tm = modelMatrix * instanceMatrix;
           #endif
-          float gust = sin(uTime * 0.7 + wp0.x * 0.05 + wp0.z * 0.04) * 0.6 + sin(uTime * 1.9 + wp0.x * 0.3) * 0.4;
-          float lift = smoothstep(3.0, 12.0, position.y);
-          transformed.x += (gust * 0.09 + sin(uTime * 3.1 + position.x * 2.3 + position.z * 1.7 + wp0.x) * 0.035) * lift;
-          transformed.z += (gust * 0.06 + cos(uTime * 2.6 + position.y * 2.1 + wp0.z) * 0.035) * lift;
-          transformed.y += sin(uTime * 3.7 + position.x * 3.1 + wp0.z * 0.7) * 0.025 * lift;
+          vec3 o = tm[3].xyz;
+          float ph = dot(o.xz, vec2(0.37, 0.23));
+          float s = uWind.y * windGust(o.xz) * (0.62 + 0.38 * sin(uTime * 0.31 + ph * 0.4));
+          float lift = clamp(position.y / 14.0, 0.0, 1.2), leaves = smoothstep(1.5, 5.0, position.y) * s * 2.0;
+          transformed.xz += windDir(tm) * (s * lift * (0.11 + 0.05 * sin(uTime * 0.83 + ph) + 0.1 * sin(uTime * 1.27 + ph + dot(position.xz, vec2(0.45, 0.31)))));
+          transformed.x += sin(uTime * 3.1 + position.x * 2.3 + position.z * 1.7 + o.x) * 0.035 * leaves;
+          transformed.z += cos(uTime * 2.6 + position.y * 2.1 + o.z) * 0.035 * leaves;
+          transformed.y += sin(uTime * 3.7 + position.x * 3.1 + o.z * 0.7) * 0.025 * leaves;
         }`;
+const WIND_UNIFORMS = `\nuniform float uTime;\nuniform vec3 uWind;\n${WIND_GLSL}\n`;
 
 export function leafMaterials(sunDir: { value: THREE.Vector3 }, time: { value: number } = { value: 0 }) {
   const map = leafTexture();
   const material = new THREE.MeshStandardMaterial({ vertexColors: true, map, side: THREE.DoubleSide, roughness: 0.8, metalness: 0 });
   material.onBeforeCompile = (s) => {
-    s.uniforms.uSunDir = sunDir; s.uniforms.uTime = time;
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float uTime;\nvarying vec3 vLeafN;\nvarying vec3 vBarkP;').replace('#include <begin_vertex>', '#include <begin_vertex>' + WIND + '\nvBarkP = position;\nvec3 leafN = normal;\n#ifdef USE_INSTANCING\nleafN = mat3(instanceMatrix) * leafN;\n#endif\nvLeafN = normalize(mat3(modelMatrix) * leafN);');
+    s.uniforms.uSunDir = sunDir; s.uniforms.uTime = time; s.uniforms.uWind = WIND_U;
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>' + WIND_UNIFORMS + 'varying vec3 vLeafN;\nvarying vec3 vBarkP;').replace('#include <begin_vertex>', '#include <begin_vertex>' + WIND + '\nvBarkP = position;\nvec3 leafN = normal;\n#ifdef USE_INSTANCING\nleafN = mat3(instanceMatrix) * leafN;\n#endif\nvLeafN = normalize(mat3(modelMatrix) * leafN);');
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', `#include <common>
         uniform vec3 uSunDir; varying vec3 vLeafN; varying vec3 vBarkP;
@@ -251,8 +257,8 @@ export function leafMaterials(sunDir: { value: THREE.Vector3 }, time: { value: n
   // a crown is not a lid: the sun finds its way through in flecks. The gaps are a pattern on the plane square to the
   // sun, so every card along one ray agrees on it and the fleck reaches the ground whatever the crown's depth
   depth.onBeforeCompile = (s) => {
-    s.uniforms.uSunDir = sunDir; s.uniforms.uTime = time;
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vSunP;\nuniform vec3 uSunDir;\nuniform float uTime;')
+    s.uniforms.uSunDir = sunDir; s.uniforms.uTime = time; s.uniforms.uWind = WIND_U;
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vSunP;\nuniform vec3 uSunDir;' + WIND_UNIFORMS)
       .replace('#include <begin_vertex>', `#include <begin_vertex>${WIND}
         vec4 dwp = vec4(transformed, 1.0);
         #ifdef USE_INSTANCING

@@ -1827,3 +1827,25 @@ House windows are as they were. `review/look/sheet-step2-shop-glass.jpg`.
 - **Frame rate after the shop glass**: the three frame jobs timed out (the window gave no frames), so there is no
   reading for this step.
 - A lid or a trench can still be cut by a joint on a bend (nothing keeps them clear of a run's end).
+
+### Handover (2026-12-18, end of the eighteenth sitting)
+
+The order since changed (the owner's frames in `F:/corso-captures/owner-1218/`); nothing of it is started here:
+
+1. **The roofs** (`src/city/roofs.ts`, from da9a386) are held back in the try build: roofs past their walls over
+   courtyards, flat-coloured slabs, z-fighting at joins, ridges that do not meet. To fix: every roof inside its own
+   footprint, courtyard blocks sloped round their inner ring, no coplanar overlap with a neighbour or a party wall,
+   a flat or simple roof where the insets fail; proved by a count of roof triangles outside their footprint or over
+   a neighbour (before, and none after) and from his two views.
+2. **Kerb oddities** in his street frames: a kink in the kerb with an empty diamond tree pit (`6-kerb-pit.webp`),
+   a post lying flat by the kerb (`5-tram-street.webp`).
+3. **This step's open proofs** (above), then the **stone strip at the wall's foot**, then the **street kit**
+   (scooters, bicycles and racks, café tables and chairs, planters, A-frame signs: modelled, with LODs, instanced,
+   placed by rule from the shop bytes the fronts already carry so nothing stands at a shut roller). Not begun.
+4. After those: roof dressing, street identity (lamps on wires, Metro signs, the Ventotto), landmarks.
+
+Tools left for the next sitting (untracked, `review/look/`): `spec-pv.mjs` (the street cameras, extra ones with
+`EXTRA=1`, a job that lists every shader that did not link, the frame jobs), `step.py` (a step's sheet beside the
+last step's kept frames in `prev/`). GLSL ES 3 reserves `patch`, `sample`, `filter`, `input`, `output` and more:
+the first pavement shader did not link for two sittings because of one, and the frames looked plausible (the
+ground map's own paving showed through).

@@ -441,8 +441,9 @@ export const WALLS_COLOR = /* glsl */ `#include <color_fragment>
               // (at night its front is in its own shade, its top under the lamps: a dark shape against the lit wall)
               if (tc < tr && cpnt.y < 1.0 && abs(cpnt.x) > oh.x * 0.36) { room = mix(vec3(0.2, 0.15, 0.1), paint * 0.9, step(0.92, cpnt.y) + 0.4 * step(0.5, hash12(floor(cpnt.xy * vec2(2.0, 3.0)) + C.gb))); tr = tc; lit = 0.16 + 0.9 * step(0.92, cpnt.y); }
             }
-            if (shop) room *= mix(1.0, lit, uNight);
-            float fall = exp(-tr * (shop ? 0.16 : 0.42));
+            // (a shop keeps its lamps on through the day: half of their pools and scallops show under the street's own light)
+            if (shop) room *= mix(mix(1.0, lit, 0.5), lit, uNight);
+            float fall = exp(-tr * (shop ? 0.1 : 0.42));
             // what hangs behind the glass, by the bay's own byte: lace across it all, drapes drawn part way in
             // from both sides, a blind part way down, or nothing
             float lace = (!shop && C.g > 200.0) ? 1.0 : 0.0;
@@ -456,24 +457,24 @@ export const WALLS_COLOR = /* glsl */ `#include <color_fragment>
             float hung = clamp(max(max(lace * 0.8, drape), blind), 0.0, 1.0) * (1.0 - smoothstep(0.1, 0.4, aa) * 0.5);
             // by day a room is far darker than the street; a shop has its lights on; at night some rooms are lit
             float litRoom = step(0.55, hash12(vec2(bay, s) + seedRow * 1.7));
-            float day = shop ? 0.24 : 0.12;
+            float day = shop ? 0.5 : 0.12;
             float lamp = shop ? 0.42 : litRoom * (0.9 + 0.8 * h2);    // (a shop's light is laid by its lamps above: evenly lit, the pane is a white sheet)
             // (at night a shop is a warm room under its lamps, not a grey sheet: lamp-white of about 2800 K, and the
             // depth of the room kept, since its lamps light the back as much as the front)
             if (shop) fall = mix(fall, exp(-tr * 0.06), uNight);
-            vec3 inside = room * fall * (day * (1.0 - uNight) + lamp * uNight * 1.6) * mix(vec3(1.0), shop ? vec3(1.0, 0.78, 0.52) : vec3(1.0, 0.82, 0.6), shop ? mix(0.12, 0.8, uNight) : uNight);
+            vec3 inside = room * fall * (day * (1.0 - uNight) + lamp * uNight * 1.6) * mix(vec3(1.0), shop ? vec3(1.0, 0.78, 0.52) : vec3(1.0, 0.82, 0.6), shop ? mix(0.5, 0.8, uNight) : uNight);
             // (lit cloth glows from the room at night)
             // (what the glass mirrors it does not let through: the room fades as the pane is seen more along itself)
             float fres = pow(1.0 - clamp(-Vt.z, 0.0, 1.0), 5.0);
             openEmit = (inside * (1.0 - hung) * (1.0 - 0.9 * fres) + cloth * hung * lamp * uNight * 0.9 * vec3(1.0, 0.82, 0.6)) * glass;
             // a pane is a mirror (with metalness 1 its colour is the mirror's strength, and it has no diffuse);
             // cloth behind it takes the sun as cloth does
-            openCol = mix(frameCol * ao, mix(vec3(shop ? 0.13 : 0.2), cloth * ao, hung), glass);
+            openCol = mix(frameCol * ao, mix(vec3(shop ? 0.07 : 0.2), cloth * ao, hung), glass);
             openRough = mix(0.5, mix(mix(0.05, 0.45, smoothstep(0.08, 0.5, aa)), 0.85, hung * 0.9), glass);
             openMetal = glass * (1.0 - hung);
             // old glass is never flat: each pane leans its own way and ripples
             vec2 paneId = vec2(bay * 2.0 + step(0.0, g.x), s * 2.0 + step(yT, g.y)) + seedRow;
-            vec2 lean = (vec2(hash12(paneId), hash12(paneId + 5.0)) - 0.5) * 0.012 + 0.0015 * vec2(sin(R.y * 7.0 + paneId.x), cos(R.x * 6.0 + paneId.y));
+            vec2 lean = (vec2(hash12(paneId), hash12(paneId + 5.0)) - 0.5) * (shop ? 0.003 : 0.012) + (shop ? 0.0003 : 0.0015) * vec2(sin(R.y * 7.0 + paneId.x), cos(R.x * 6.0 + paneId.y));
             openN = normalize(vec3(lean * glass * (1.0 - hung) * (1.0 - smoothstep(0.05, 0.25, aa)), 1.0));
             openEnv = 1.0;
             // the street in the glass. The probe was taken beside the car, not at this pane: the mirror ray is
@@ -593,6 +594,14 @@ export const WALLS_COLOR = /* glsl */ `#include <color_fragment>
       clay *= mix(1.0, 0.74, smoothstep(0.6, 1.0, darkR));
       clay = mix(clay, clay * vec3(1.14, 0.94, 0.8), step(famR, 0.15) * 0.7);` : ''}
       clay *= mix(vec3(lumw(rel)), rel, 0.35) * mix(1.0, t.aux, 0.6);
+      ${LOOK.roofs ? `// what a tiled slope keeps once its rows have gone to their mean: runs of tiles of another firing or another
+      // year, under a metre wide and many metres up the slope, and broader bands along it. Without them a roof seen
+      // from a hundred metres and more was one flat colour. They give way in their turn before they can beat
+      if (kind < 20.5) {
+        float fwS = max(fwidth(c.x), fwidth(c.y));
+        float runS = rnoise(vec2(c.x * 1.3, c.y * 0.09) + bseed * 53.0) - 0.5, bandS = rnoise(vec2(c.x * 0.33, c.y * 0.55) + bseed * 17.0) - 0.5;
+        clay *= 1.0 + 0.24 * runS * (1.0 - smoothstep(0.3, 0.8, fwS)) + 0.14 * bandS * (1.0 - smoothstep(0.8, 2.0, fwS));
+      }` : ''}
       // relaid patches in a fresher clay; soot and lichen in drifts, heavier toward the eave where water stands
       float relaid = smoothstep(0.62, 0.7, rnoise(vWorld.xz * 0.16 + bseed * 11.0));
       clay = mix(clay, clay * vec3(1.16, 1.03, 0.9), relaid * 0.6);
@@ -616,6 +625,19 @@ export const WALLS_COLOR = /* glsl */ `#include <color_fragment>
         }
       }` : ''}
     } else if (kind < 22.5) {
+      // a terrace: warm gravel, or (a red tint, src/city/buildingsNext.ts COTTO_ROOFS) square cotto paving, 30 cm
+      // tiles each of its own firing with pale joints, set to the house's own turn
+      if (diffuseColor.r > diffuseColor.g * 2.15) {
+        float turn = bseed * 1.5708;
+        vec2 ct = mat2(cos(turn), -sin(turn), sin(turn), cos(turn)) * vWorld.xz / 0.3;
+        float fwC = max(fwidth(ct.x), fwidth(ct.y)), keepC = 1.0 - smoothstep(0.25, 0.6, fwC);
+        vec2 jt = abs(fract(ct) - 0.5);
+        float joint = (1.0 - smoothstep(0.45 - fwC, 0.47, max(jt.x, jt.y))) ;
+        float fired = hash12(floor(ct) + bseed * 91.0);
+        diffuseColor.rgb *= weather * mix(1.0, (0.86 + 0.26 * fired) * mix(0.62, 1.0, joint), keepC) * mix(0.95, 1.0, keepC);
+        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.8, 0.84, 0.8), 0.5 * smoothstep(0.55, 0.8, rnoise(vWorld.xz * 0.35 + bseed * 11.0)));
+        gRough = 0.8;
+      } else
       diffuseColor.rgb *= weather * (0.95 + 0.08 * (1.0 - smoothstep(0.25, 0.5, fwM * 2.7)) * (rnoise(vWorld.xz * 2.7) - 0.5));
     } else if (kind < 23.5) {
       float seam = fract(vWorld.x / 0.6);

@@ -4,7 +4,7 @@ export const NEXT = new URLSearchParams(location.search).get('v') !== 'classic';
 
 /**
  * A switch of the look work that is read before the look's own kit loads (the build's workers take it in their
- * request): on under ?v=next unless ?lw= turns it off (?lw=-roofs), names others only (?lw=setts), or is none.
+ * request): on unless ?lw= turns it off (?lw=-roofs), names others only (?lw=setts), or is none.
  */
 export function lookSwitch(key: string) {
   const asked = new Set((new URLSearchParams(location.search).get('lw') ?? '').split(',').filter(Boolean));

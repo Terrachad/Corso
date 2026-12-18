@@ -4,6 +4,7 @@ import {
   SMAAEffect, ToneMappingEffect, ToneMappingMode, BloomEffect, BlendFunction, SMAAPreset,
 } from 'postprocessing';
 import { N8AOPostPass } from 'n8ao';
+import { CloudShadowEffect } from './world/cloudShadows';
 import { GpuTimer } from './gpuTimer';
 import { FrameStats } from './frameStats';
 import { EdgeFadeEffect } from './edgeFade';
@@ -73,6 +74,8 @@ export class Stage {
   /** unit vector towards the sun, shared with the materials that shade their own relief */
   readonly sunUniform = { value: this.sunDir };
   private air: AirEffect | null = null;
+  /** (?v=next) the drifting clouds' shadows, in the air pass */
+  clouds: CloudShadowEffect | null = null;
   private look: Look = LOOKS.afternoon;
   private grade = new GradeEffect();
   private skyU = {
@@ -214,7 +217,12 @@ export class Stage {
     // occlusion off them: the road layer, the skirts and the gutters lie on the ground and take the ground's)
     if (this.next && CULL.post) { (this.ao as any).autoDetectTransparency = false; this.ao.configuration.transparencyAware = false; }
     this.composer.addPass(this.ao);
-    if (this.next) { this.air = new AirEffect(this.camera); this.composer.addPass(new EffectPass(this.camera, this.air)); }
+    if (this.next) {
+      this.air = new AirEffect(this.camera);
+      // (the clouds' shadows go in the same pass, before the haze: ./world/cloudShadows.ts)
+      this.clouds = new CloudShadowEffect(this.camera, this.sunUniform, this.uniforms.uTime, this.uniforms.uNight);
+      this.composer.addPass(new EffectPass(this.camera, this.clouds, this.air));
+    }
     this.tilt = new TiltShiftEffect({ offset: 0.04, focusArea: 0.7, feather: 0.3, kernelSize: 2 });
     // (the redesign blooms only what is far brighter than a sunlit wall: the sun's disc, its glint on glass, rails and paint)
     this.bloom = new BloomEffect({ intensity: 0, luminanceThreshold: this.next ? 2.6 : 0.92, luminanceSmoothing: this.next ? 0.5 : 0.2, mipmapBlur: true, radius: this.next ? 0.72 : 0.6 });

@@ -11,7 +11,8 @@ import { kerbDistance, settle, offRoad, neighbours, type Mouth } from './streetR
 import { Footprints, withFootprints, fitTree, type BuildingLayer, FOREST_CROWNS, forestKind, forestTurn, forestStretch, TREE_FOOT } from './placement';
 import { replacedBuildings } from './landmarkSites';
 import { passageFloors, passageShape, passageHeight, wallRuns, passagePieces } from './passages';
-import { buildBuildingsNext, buildDetail, stationNames, type DetailMesh } from './buildingsNext';
+import { buildBuildingsNext, buildDetail, stationNames, ROOF_MEASURES, type DetailMesh } from './buildingsNext';
+import { roofKey, unpackRoofs } from './roofBake';
 import { buildPavement, pavementSwitches, type Pavement } from './pavement';
 import { F32 as NextF32 } from './geomUtil';
 import { buildRoadMarks, groundAux, type RoadMarks } from './roadMarks';
@@ -1104,10 +1105,12 @@ function wallSegments(f: CityFile) {
 let kept: CityFile | null = null;
 /** what a worker builds when the build is shared between three (`only` in the request): the pieces of one CityBuild */
 export type BuildShare = 'buildings' | 'ground' | 'pavement' | 'trees';
+/** the houses were built with the ridged roofs: their relief keeps the same eaves */
+let keptRoofs = false;
 self.onmessage = async (e: MessageEvent<{ url?: string; next?: boolean; detail?: string; chunk?: number; world?: string[]; only?: BuildShare; tile?: number; roofs?: boolean }>) => {
   if (e.data.detail !== undefined) {
     if (!kept) return;
-    const mesh = buildDetail(kept, e.data.detail);
+    const mesh = buildDetail(kept, e.data.detail, { roofs: keptRoofs });
     post({ type: 'detail', mesh }, [mesh.position.buffer, mesh.normal.buffer, mesh.color.buffer, mesh.matl.buffer, mesh.uv.buffer, mesh.index.buffer]);
     return;
   }
@@ -1120,6 +1123,8 @@ self.onmessage = async (e: MessageEvent<{ url?: string; next?: boolean; detail?:
     let partAt = performance.now();
     const part = (name: string) => { const n = performance.now(); post({ type: 'part', name, ms: Math.round(n - partAt) }); partAt = n; };
     if (does('buildings')) post({ type: 'progress', stage: 'Downloading map', value: 0.05 });
+    // (the roofs worked out for this map, if a file of them lies beside it: ./roofBake.ts)
+    const roofFile = next && e.data.roofs && does('buildings') ? fetch(new URL('roofs.bin', e.data.url!).href).then((r) => (r.ok ? r.arrayBuffer() : null)).catch(() => null) : null;
     const res = await fetch(e.data.url!);
     if (!res.ok) throw new Error(`Map data failed to load (${res.status})`);
     const f: CityFile = await res.json();
@@ -1143,7 +1148,10 @@ self.onmessage = async (e: MessageEvent<{ url?: string; next?: boolean; detail?:
       if (next) {
         kept = f;
         nextChimneys = new NextF32();
-        const b = buildBuildingsNext(f, nextChimneys, e.data.chunk, { roofs: e.data.roofs });
+        keptRoofs = !!e.data.roofs;
+        const file = roofFile ? await roofFile : null, baked = file ? unpackRoofs(file, roofKey(f, ROOF_MEASURES)) : null;
+        stats.roofsKept = baked ? baked.size : 0;
+        const b = buildBuildingsNext(f, nextChimneys, e.data.chunk, { roofs: e.data.roofs, baked });
         built = b; build.detailCells = b.cells; build.occluders = b.occluders; build.passageCam = b.passages; build.stationNames = stationNames(f);
       } else built = buildBuildings(f);
       const { chunks, tris, pitched } = built;

@@ -18,7 +18,7 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 argv = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
 PREVIEWS = argv[argv.index('--previews') + 1] if '--previews' in argv else None
 # (the kit's parts are drawn many at a time from one mesh: rounder than needed costs every copy)
-LIGHT = '--kit' in argv
+LIGHT = '--kit' in argv or '--kit2' in argv
 OUT = os.path.join(ROOT, 'public', 'models', 'furniture.glb')
 BLEND = os.path.join(ROOT, 'tools', 'blender', 'furniture.blend')
 
@@ -429,7 +429,9 @@ def kit_emit(mat, target, colour, grime, images=None):
     nt.links.new(last, em.inputs[0])
     t = nt.nodes.new('ShaderNodeTexImage'); t.image = target; nt.nodes.active = t; t.select = True
 
-def build_kit():
+def build_kit(make=None, stem='street-kit', paint=()):
+    """`make`: another kit's parts (tools/blender/street_kit2.py), written under `stem`; `paint`: the materials whose
+    faces the mask's blue marks, for the app to colour copy by copy."""
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import car_atlas as ca
     np = ca.np
@@ -439,7 +441,7 @@ def build_kit():
     def sq(s): return [(-s, -s), (s, -s), (s, s), (-s, s)]
     def ngon(r, n, turn=0.0): return [(r * math.cos(turn + 2 * math.pi * i / n), r * math.sin(turn + 2 * math.pi * i / n)) for i in range(n)]
     lampione = lamp(); lampione.name = 'lampione'
-    parts = [tram_pole(), hung_lamp(), lampione, signal(), shelter(), bollard(), panettone(), litter_bin(), rack(), edicola(pics),
+    parts = make(pics) if make else [tram_pole(), hung_lamp(), lampione, signal(), shelter(), bollard(), panettone(), litter_bin(), rack(), edicola(pics),
              sign('stop', ngon(0.325 / 0.9239, 8, math.pi / 8), pics), sign('precedenza', [(0.45, 0.26), (-0.45, 0.26), (0.0, -0.52)], pics),
              sign('sosta', ngon(0.3, 16), pics), sign('pedoni', sq(0.3), pics), sign('trenta', ngon(0.3, 16), pics), sign('dritto', ngon(0.3, 16), pics)]
     names = [o.name for o in parts]
@@ -490,15 +492,16 @@ def build_kit():
         r, me_, glow, op, grime = FIN[m.name]; ca.emit_tree(m, img_props, colour=(1.0, r, me_))
     ca.run_bake(whole)
     for m in mats:
-        r, me_, glow, op, grime = FIN[m.name]; ca.emit_tree(m, img_mask, colour=(glow, op, 0.0))
+        r, me_, glow, op, grime = FIN[m.name]; ca.emit_tree(m, img_mask, colour=(glow, op, 1.0 if m.name in paint else 0.0))
     ca.run_bake(whole)
     base, props, mask, ao = (ca.pixels(i) for i in (img_base, img_props, img_mask, img_ao))
     bpy.data.objects.remove(floor)
     out_dir = os.path.join(ROOT, 'public', 'models')
+    os.makedirs(os.path.dirname(os.path.join(out_dir, stem)), exist_ok=True)
     sizes = {
-        'base': ca.save_texture(os.path.join(out_dir, 'street-kit.base'), ca.resized(base, 1024), True),
-        'fx': ca.save_texture(os.path.join(out_dir, 'street-kit.fx'), ca.resized(np.dstack([ao[:, :, 0], props[:, :, 1], props[:, :, 2]]), 512), False),
-        'mask': ca.save_texture(os.path.join(out_dir, 'street-kit.mask'), ca.resized(mask, 256), False),
+        'base': ca.save_texture(os.path.join(out_dir, stem + '.base'), ca.resized(base, 1024), True),
+        'fx': ca.save_texture(os.path.join(out_dir, stem + '.fx'), ca.resized(np.dstack([ao[:, :, 0], props[:, :, 1], props[:, :, 2]]), 512), False),
+        'mask': ca.save_texture(os.path.join(out_dir, stem + '.mask'), ca.resized(mask, 256), False),
     }
     one = bpy.data.materials.new('street_kit'); one.use_nodes = True
     me = whole.data
@@ -519,14 +522,19 @@ def build_kit():
     bpy.data.objects.remove(whole)
     bpy.ops.object.select_all(action='DESELECT')
     for o in keep: o.select_set(True)
-    out = os.path.join(out_dir, 'street-kit.glb')
+    out = os.path.join(out_dir, stem + '.glb')
     bpy.ops.export_scene.gltf(filepath=out, export_format='GLB', use_selection=True, export_apply=True, export_yup=True,
                               export_normals=True, export_texcoords=True, export_image_format='NONE', export_materials='EXPORT')
     sizes['glb'] = os.path.getsize(out)
     print('KIT bytes', sizes)
 
+KIT2 = '--kit2' in argv
+if KIT2: exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'street_kit2.py'), encoding='utf8').read())
 bpy.ops.wm.read_factory_settings(use_empty=True)
 MAT_LIST = materials()
+if KIT2:
+    build_kit(KIT2_PARTS, 'v2/street-kit2', KIT2_PAINT)
+    sys.exit(0)
 if KIT:
     build_kit()
     sys.exit(0)

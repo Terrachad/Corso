@@ -17,7 +17,8 @@ import { setupLikeApp, tramLines } from './sim/appSetup';
 import { createFacadeAtlas } from './render/facadeAtlas';
 import { CameraRig } from './render/cameraRig';
 import { CameraClear } from './render/cameraClear';
-import { kitBatches, loadStreetKit, streetKit } from './render/models/streetKit';
+import { kit2Batches, kitBatches, loadKit, loadStreetKit, streetKit } from './render/models/streetKit';
+import { streetScene, type StreetData } from './render/streetScene';
 import { Fleet, heroMesh, loadCarModels, loadHeroModel, poseBody, poseDriveWheels, poseWheels, WHEEL_R } from './render/vehicles';
 import { setCarNight } from './render/carLamps';
 import { loadTreeModels } from './render/props';
@@ -56,6 +57,7 @@ import { auditPlacements } from './render/world/placementAudit';
 import { dressPits } from './render/world/treePits';
 import { loadPlaneTrees, type PlaneTrees } from './render/planeTrees';
 import { streetLife, mappedEdicole } from './render/streetLife';
+import { Pigeons, FLOCK_SITES } from './render/pigeons';
 import { photoSetsReady } from './render/textures';
 import { lookTextures } from './render/look/lookKit';
 import { assetsReady } from './render/look/assets';
@@ -145,6 +147,10 @@ const brainPromise = awaited('brain', fetch(new URL(`brains/${previewBrain ?? 'm
 const carsPromise = awaited('cars', loadCarModels(new URL('models/cars.glb', document.baseURI).href).catch(() => 0));
 const furniturePromise = awaited('furniture', loadCarModels(new URL('models/furniture.glb', document.baseURI).href).catch(() => 0));
 // (?v=next) Milan's street furniture on one atlas; without it (?kit=0, or its files missing) the older props stand in
+// (the second kit and the map's bars, shops and stands: held back until its models are good enough, ?scene=1 shows it)
+const scenePromise = NEXT && params.get('kit') !== '0' && params.get('scene') === '1'
+  ? Promise.all([loadKit(new URL('models/v2/', document.baseURI).href, 'street-kit2'), fetch(new URL('data/street.json', document.baseURI).href).then((r) => (r.ok ? (r.json() as Promise<StreetData>) : null)).catch(() => null)])
+  : null;
 const kitPromise = NEXT && params.get('kit') !== '0' ? awaited('street kit', loadStreetKit(new URL('models/', document.baseURI).href)) : null;
 const heroPromise = awaited('hero', loadHeroModel(new URL('models/hero.glb', document.baseURI).href).catch(() => false));
 const treesPromise = awaited('trees', loadTreeModels(new URL('models/trees.glb', document.baseURI).href).catch(() => 0));
@@ -505,6 +511,20 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
   // (models: the ground's surface and the bus stops, so a kiosk stands on paving and clear of a shelter)
   const life = nextCity ? streetLife(world.streets, placeOn, trunks, kit, build.walls, (x, z) => groundMap.surfAt(x, z), build.furniture.busStops, mappedEdicole(build.houses, (x, z) => placeOn.isRoad(x, z))) : null;
   if (life) { stage.scene.add(life.group); for (const mesh of life.meshes) culler.add(mesh, 0.55); }
+  // (what makes the pavements lived in: scooters, bicycles, the bars' tables, vases, benches)
+  let sceneStats: ReturnType<typeof streetScene> | null = null;
+  const sceneMeshes: THREE.InstancedMesh[] = [];
+  const [kit2, streetData] = (nextCity && build.walls && scenePromise ? await scenePromise : null) ?? [null, null];
+  if (kit2 && streetData && build.walls) {
+    await breathe();
+    mark('boot: street scene');
+    const b2 = kit2Batches(kit2, stage.uniforms.uNight);
+    sceneStats = streetScene(world.streets, placeOn, b2, streetData, { walls: build.walls, surfAt: (x, z) => groundMap.surfAt(x, z), trunks, taken: life?.taken, busStops: build.furniture.busStops, crossings: build.roadMarks?.crossings });
+    for (const [name, b, reach] of [['kit2-motor', b2.motor, 0.6], ['kit2-bikes', b2.bikes, 0.5], ['kit2-cafe', b2.cafe, 0.55], ['kit2-street', b2.street, 0.55]] as const) { const mesh = b.build(name); furniture.group.add(mesh); culler.add(mesh, reach); sceneMeshes.push(mesh); }
+  }
+  // (pigeons on a few of the squares: one draw, near the view only)
+  const pigeons = nextCity ? new Pigeons(FLOCK_SITES, placeOn) : null;
+  if (pigeons) stage.scene.add(pigeons.mesh);
   // (the kit's two draws: what stands tall, what stands at the kerb)
   let kitTall: THREE.InstancedMesh | null = null, kitKerb: THREE.InstancedMesh | null = null;
   if (kit) { const tall = (kitTall = kit.tall.build('kit-tall')), kerb = (kitKerb = kit.kerb.build('kit-kerb')); furniture.group.add(tall, kerb); culler.add(tall); culler.add(kerb, 0.55); }
@@ -547,6 +567,7 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
   if (city.detail) probeSkips.push(city.detail.group);
   if (overhead) probeSkips.push(overhead.group);
   if (life) probeSkips.push(life.group);
+  if (pigeons) probeSkips.push(pigeons.mesh);
   /** what the probe leaves out, gathered once (not an array a face) */
   const probeHides: THREE.Object3D[] = [hero, skids.mesh, halo.mesh, routeLine.mesh, rays.lines, beacon.group, ...(contact ? [contact] : []), ...(CULL.probe ? probeSkips : [])];
   /** house blocks before the ground, the sky after everything solid (or as it was) */
@@ -1496,6 +1517,7 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
       const mem = (performance as any).memory;
       if (mem) st.cpu('n.heapMB', mem.usedJSHeapSize / 1048576);
     }
+    pigeons?.update(stage.uniforms.uTime.value, pose.x, pose.z, rig.target.x, rig.target.z, rig.distance, night);
     if (planeTrees) { const sc = stage.sun.shadow.camera; planeTrees.uniforms.uShadowSpan.value = sc.far - sc.near; }
     stage.render(dt);
     if (starting) { mark('present: drawn', programCount()); starting = false; }
@@ -2049,6 +2071,8 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
         { part: 'lampione', mesh: lampPosts as THREE.InstancedMesh, foot: 0.25 },
         { part: 'tram_pole', mesh: overhead?.poles, foot: 0.3 },
         ...(life?.meshes ?? []).map((m, i) => ({ part: i ? 'bin' : 'bollard', mesh: m, foot: i ? 0.3 : 0.12 })),
+        // (the second kit, each batch by its name: a foot of 0.2 m, as its smallest part's)
+        ...sceneMeshes.map((m) => ({ part: m.name, mesh: m, foot: 0.2 })),
         ...plain.map((m) => (box(m) > 2.5 ? { part: 'shelter', mesh: m, foot: 0, box: [3.7, 1.6] as [number, number] } : { part: 'signal or sign', mesh: m, foot: 0.2 })),
       ],
       wires: overhead?.wires ?? null, parked: world.parked?.spots, parkedHouses: new Footprints(build.houses),
@@ -2202,5 +2226,5 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
     };
     requestAnimationFrame(tick);
   });
-  (window as any).__milano = { draws, flat, flatLayers, cull: CULL, view, world, stage, rig, city, build, perf, setMode, ui, advance, hold, capture, shot, place, bench, census, ab, abDrive, trial, worstFrames, spreadOf, audit, avenueRows: avenue, hero, THREE_: THREE, VIEWS, ROAD, roadLayer, LOOKS, overhead, life, parked, modelTraffic, tramView, groundMap, furniture, lampPosts, culler, avenue, avenueStats, drivePlay, driveSound: () => sound, driveExtras, houses, drivePosts, driveFx: fx, knocked, skids };
+  (window as any).__milano = { draws, flat, flatLayers, cull: CULL, view, world, stage, rig, city, build, perf, setMode, ui, advance, hold, capture, shot, place, bench, census, ab, abDrive, trial, worstFrames, spreadOf, audit, avenueRows: avenue, hero, THREE_: THREE, VIEWS, ROAD, roadLayer, LOOKS, overhead, life, parked, modelTraffic, tramView, groundMap, furniture, lampPosts, culler, avenue, avenueStats, drivePlay, driveSound: () => sound, driveExtras, houses, drivePosts, driveFx: fx, knocked, skids, pigeons, sceneStats };
 }

@@ -6,6 +6,7 @@ import { readFileSync } from 'node:fs';
 import type { CityFile } from '../../src/city/data';
 import { F32 } from '../../src/city/geomUtil';
 import { buildBuildingsNext } from '../../src/city/buildingsNext';
+import { roofFallbacks } from '../../src/city/roofs';
 
 const f: CityFile = JSON.parse(readFileSync(process.env.MAP_FILE ?? 'public/data/milano.json', 'utf8'));
 for (const roofs of [false, true]) {
@@ -13,3 +14,4 @@ for (const roofs of [false, true]) {
   const b = buildBuildingsNext(f, new F32(), 400, { roofs });
   console.log(roofs ? 'ridged roofs' : 'level tops  ', `${Math.round(performance.now() - t0)} ms`, `${b.tris} triangles`, `${b.pitched} pitched`);
 }
+console.log(roofFallbacks);

@@ -7,7 +7,7 @@
 //     string courses, bed moulds and modillions under the cornice, gutters and downpipes), built on request
 //     for one 120 m cell at a time, so only the streets near the camera carry it.
 import earcut from 'earcut';
-import { hipRoof, type HipRoof } from './roofs';
+import { planeRoof, regionPieces, roofRegion, RS, type HipRoof, type Path } from './roofs';
 import type { CityFile } from './data';
 import { replacedBuildings, sempioneSites, PAVILION_ROOF, type Sempione } from './landmarkSites';
 import { F32, U8, U32, rand, hex, offsetRing, signedArea, ringsTangle, pushUp, type Ring } from './geomUtil';
@@ -33,7 +33,10 @@ const WALLS = [0xd8b26a, 0xe1c287, 0xcf9f68, 0xe6d7ba, 0xdcc49c, 0xd39c7e, 0xc88
 const MODERN = [0xc9cdcf, 0xb8bec2, 0xd6d4ce, 0xa9b1b8, 0xcfc9bf].map(hex);
 const TERRACOTTA = [0xb4603f, 0xa85a3c, 0xbd6c48, 0x9e5540, 0xae6a4e, 0x93574a, 0xb87a5c, 0xa04a32, 0x8f6152, 0xc27a55].map(hex);
 const BRICK = [0xa65c42, 0x9b5440, 0xb0664a].map(hex);
-const FLAT_ROOFS = [0x8f8a82, 0x9b968d, 0x86827c, 0xa39d92].map(hex);
+// (a flat roof is a warm terrace, never a cream or white slab: river gravel gone tawny, or square cotto paving, whose
+// red the roofs' shader reads as tiles laid as a floor, src/render/look/wallsGlsl.ts; a tower's is gravel)
+const FLAT_ROOFS = [0x8c7358, 0x96795a, 0x846a50, 0x9a7f62].map(hex);
+const COTTO_ROOFS = [0xa8603f, 0x9c5a3c, 0xb06a45, 0xa4654a].map(hex);
 const LANDMARK_WALL = hex(0xeee7da);
 const STONE: [number, number, number] = [214, 205, 190];
 /** the grey serizzo of a fortress's round towers */
@@ -509,6 +512,96 @@ class Sites {
     }
     return best;
   }
+  /** every building that stands (not replaced, not a roof on posts, not a kiosk): its outline as it is built, holes
+   *  after the outer ring, and the box round it; by 32 m cell */
+  private feet: ({ rings: Ring[]; x0: number; x1: number; z0: number; z1: number; h: number; mh: number } | null)[] | null = null;
+  private feetGrid = new Map<number, number[]>();
+  foot(bi: number) {
+    if (!this.feet) {
+      const B = this.f.buildings, C = B.coords;
+      this.feet = [];
+      for (const s of this.list) {
+        const kind = B.kind[s.bi] & 7;
+        if (this.replaced.has(s.bi) || kind === 5 || kind === 6) { this.feet.push(null); continue; }
+        const rings: Ring[] = [];
+        let st = s.start, x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
+        for (const len of [s.outerLen, ...s.holeLens]) {
+          let rr: Ring = { x: [], z: [] };
+          for (let k = 0; k < len; k++) { rr.x.push(C[(st + k) * 2] / 10); rr.z.push(C[(st + k) * 2 + 1] / 10); }
+          // (as `prep` draws it in, by the same hand's width)
+          if (B.kind[s.bi] & 32) { let sign = signedArea(rr) > 0 ? 1 : -1; if (rings.length) sign = -sign; rr = offsetRing(rr, sign, -0.08); }
+          rings.push(rr);
+          st += len;
+        }
+        for (let k = 0; k < rings[0].x.length; k++) { x0 = Math.min(x0, rings[0].x[k]); x1 = Math.max(x1, rings[0].x[k]); z0 = Math.min(z0, rings[0].z[k]); z1 = Math.max(z1, rings[0].z[k]); }
+        this.feet.push({ rings, x0, x1, z0, z1, h: B.height[s.bi] / 10, mh: B.minHeight[s.bi] / 10 });
+        for (let cx = Math.floor(x0 / 32); cx <= Math.floor(x1 / 32); cx++) for (let cz = Math.floor(z0 / 32); cz <= Math.floor(z1 / 32); cz++) {
+          const key = (cx + 4096) * 8192 + (cz + 4096);
+          let l = this.feetGrid.get(key);
+          if (!l) this.feetGrid.set(key, (l = []));
+          l.push(s.bi);
+        }
+      }
+    }
+    return this.feet[bi];
+  }
+  /** the other buildings whose box comes within `d` of this one's */
+  around(bi: number, d: number) {
+    const me = this.foot(bi), out: number[] = [];
+    if (!me) return out;
+    for (let cx = Math.floor((me.x0 - d) / 32); cx <= Math.floor((me.x1 + d) / 32); cx++) for (let cz = Math.floor((me.z0 - d) / 32); cz <= Math.floor((me.z1 + d) / 32); cz++) {
+      for (const b of this.feetGrid.get((cx + 4096) * 8192 + (cz + 4096)) ?? []) {
+        if (b === bi || out.includes(b)) continue;
+        const o = this.feet![b]!;
+        if (o.x0 <= me.x1 + d && o.x1 >= me.x0 - d && o.z0 <= me.z1 + d && o.z1 >= me.z0 - d) out.push(b);
+      }
+    }
+    return out;
+  }
+  /** the top of the tallest other building standing at (x, z) with its foot under `under` (0: none; a courtyard is open air) */
+  topAt(x: number, z: number, self: number, under = Infinity) {
+    this.foot(self);
+    let best = 0;
+    for (const b of this.feetGrid.get((Math.floor(x / 32) + 4096) * 8192 + (Math.floor(z / 32) + 4096)) ?? []) {
+      if (b === self) continue;
+      const o = this.feet![b]!;
+      if (o.h <= best || o.mh >= under || x < o.x0 || x > o.x1 || z < o.z0 || z > o.z1) continue;
+      let inside = false;
+      for (const r of o.rings) for (let k = 0, j = r.x.length - 1; k < r.x.length; j = k++) {
+        if ((r.z[k] > z) !== (r.z[j] > z) && x < ((r.x[j] - r.x[k]) * (z - r.z[k])) / (r.z[j] - r.z[k]) + r.x[k]) inside = !inside;
+      }
+      if (inside) best = o.h;
+    }
+    return best;
+  }
+  /** with the ridged roofs (`ridged`, as the build was asked for) the cornice and the eave stand out only over open
+   *  air: how far, edge by edge of each ring. An edge of the outer ring keeps its EAVE where no other building stands
+   *  within it at any height; a courtyard's edges (the holes) carry none. Null: every edge as before */
+  ridged = false;
+  private eaveOut = new Map<number, number[][] | null>();
+  eaveEdges(P: Prep): number[][] | null {
+    if (!this.ridged || P.crenel || P.cathedral || P.sempione || P.monument) return null;
+    let e = this.eaveOut.get(P.bi);
+    if (e !== undefined) return e;
+    e = P.rings.map((rr, ri) => {
+      const n = rr.x.length, d: number[] = [];
+      for (let k = 0; k < n; k++) {
+        const j = (k + 1) % n, ex = rr.x[j] - rr.x[k], ez = rr.z[j] - rr.z[k], l = Math.hypot(ex, ez) || 1;
+        let out = ri === 0 && P.corniceH > 0 ? EAVE : 0;
+        if (out) {
+          const nx = (P.signs[ri] * ez) / l, nz = (-P.signs[ri] * ex) / l, m = Math.max(3, Math.ceil(l / 1.2));
+          look: for (let q = 0; q < m; q++) {
+            const t = 0.02 + (0.96 * q) / (m - 1);
+            for (const o of [0.15, 0.48]) if (this.topAt(rr.x[k] + ex * t + nx * o, rr.z[k] + ez * t + nz * o, P.bi) > 0) { out = 0; break look; }
+          }
+        }
+        d.push(out);
+      }
+      return d;
+    });
+    this.eaveOut.set(P.bi, e);
+    return e;
+  }
   /** a wall is blind where a neighbour at least 70% as tall stands right against it along its whole length */
   party(p: Prep, ax: number, az: number, bx: number, bz: number, nx: number, nz: number) {
     return this.against(p, ax, az, bx, bz, nx, nz) > 0;
@@ -525,6 +618,23 @@ class Sites {
     return tallest;
   }
 
+  /** `prep`, kept: a roof asks for its neighbours' eaves before their turn comes */
+  private preps = new Map<number, Prep | null>();
+  prepOf(s: Site): Prep | null {
+    let p = this.preps.get(s.bi);
+    if (p === undefined) this.preps.set(s.bi, (p = this.prep(s)));
+    return p;
+  }
+  /** the line of a building's eave: its outer ring carried out where an edge has an overhang (null: it has none, or keeps the older eaves) */
+  private eaveLines = new Map<number, Ring | null>();
+  eaveLine(bi: number): Ring | null {
+    let r = this.eaveLines.get(bi);
+    if (r !== undefined) return r;
+    const P = this.prepOf(this.list[bi]), e = P ? this.eaveEdges(P) : null;
+    r = P && e && e[0].some((d) => d > 0) ? offsetRingEdges(P.rings[0], P.signs[0], e[0]) : null;
+    this.eaveLines.set(bi, r);
+    return r;
+  }
   prep(s: Site): Prep | null {
     const B = this.f.buildings, C = B.coords, bi = s.bi;
     if (this.replaced.has(bi)) return null;
@@ -797,19 +907,35 @@ const canopyLook = (col: number): SlabLook => {
  *  the ground, as high as the house), and each passage's floor under its ceiling (the ceiling's height, the count of
  *  points, then x, z each). */
 /** the roofs' pitch (rise per metre of run: 26 degrees, coppi laid on a Lombard roof) and the furthest a slope runs in from its eave (m) */
-const ROOF_PITCH = 0.5, ROOF_RUN = 7.5;
+const ROOF_PITCH = 0.5, ROOF_RUN = 9.5;
+/** the runs tried in turn for a block deeper than the last left room for, and half the width of the jogs taken out of a roof's outline (m) */
+const ROOF_RUNS = [ROOF_RUN, 14, 20, 30], ROOF_CALM = 0.75;
+/** a neighbour this much lower than the eave, or lower still, is no wall to end the roof against: the roof slopes down toward it */
+const GABLE_DROP = 2.5;
 
 /** `opts.roofs`: pitched roofs meet in ridges, hips and gables (./roofs.ts); without it, a slope round a level top */
-export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK, opts: { roofs?: boolean } = {}): { chunks: NextChunk[]; tris: number; pitched: number; cells: string[]; occluders: Float32Array; passages: { walls: Float32Array; rooms: Float32Array } } {
+/** the measures the ridged roofs are built to: with the map's buildings, the key of a file of roofs (./roofBake.ts) */
+export const ROOF_MEASURES = [ROOF_PITCH, ...ROOF_RUNS, ROOF_CALM, GABLE_DROP, EAVE];
+/** what a building's roof came to, for tools/world/check-roofs.ts: each kind's run of indices in its chunk's mesh */
+export interface RoofProbe { bi: number; h: number; mh: number; rings: Ring[]; pos: F32; idx: U32; runs: [string, number, number][]; region?: Ring[]; gabled?: boolean; planes?: number[]; pitch?: number; fort?: boolean }
+export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK, opts: { roofs?: boolean; probe?: RoofProbe[]; baked?: Map<number, HipRoof | null> | null; collect?: Map<number, HipRoof | null> } = {}): { chunks: NextChunk[]; tris: number; pitched: number; cells: string[]; occluders: Float32Array; passages: { walls: Float32Array; rooms: Float32Array } } {
   const S = sitesOf(f);
+  S.ridged = !!opts.roofs;
   const kiosks = pavedKiosks(f);
   const occ = new F32(), passWalls = new F32(), passRooms = new F32();
   type Acc = { p: F32; nrm: F32; col: U8; fac: F32; f2: F32; idx: U32; minX: number; maxX: number; minZ: number; maxZ: number };
   const acc = new Map<string, Acc>();
   let tris = 0, pitched = 0;
 
+  let openProbe: RoofProbe | null = null;
+  const closeProbe = () => {
+    const last = openProbe?.runs[openProbe.runs.length - 1];
+    if (last && last[2] < 0) last[2] = openProbe!.idx.n;
+    openProbe = null;
+  };
   for (const site of S.list) {
-    const P = S.prep(site);
+    closeProbe();
+    const P = S.prepOf(site);
     // (a statue on the arch is the arch's own; a toll house's outline is the ground its pavilion stands on: its podium
     // is the pavilion's, drawn below)
     if (!P || P.sempione?.kind === 'statue' || P.sempione?.kind === 'plinth') continue;
@@ -1146,7 +1272,7 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK, op
       let short = 0, perim = 0;
       for (let k = 0; k < n; k++) { const l = Math.hypot(rr.x[(k + 1) % n] - rr.x[k], rr.z[(k + 1) % n] - rr.z[k]); perim += l; if (l < 3.4) short += l; }
       const round = P.crenel && short > perim * 0.6;
-      const eave = P.crenel ? CORBEL_OUT : EAVE;
+      const eave = P.crenel ? CORBEL_OUT : EAVE, eaveOut = S.eaveEdges(P)?.[ri];
       let along = 0;
       for (let k = 0; k < n; k++) {
         const j = (k + 1) % n;
@@ -1225,12 +1351,13 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK, op
         }
         g0 = g1 = g2 = g3 = 0;
         if (corniceH > 0) {
-          const o = eave;
+          // (flush with the wall where it carries no eave: against a neighbour, round a courtyard)
+          const o = eaveOut ? eaveOut[k] : eave;
           const cax = ax + nx * o, caz = az + nz * o, cbx = bx + nx * o, cbz = bz + nz * o;
           // (the Castello's is the corbel table its merlons stand on, in the wall's own brick)
           quad([[cax, wallTop, caz], [cbx, wallTop, cbz], [cbx, h, cbz], [cax, h, caz]], [nx, 0, nz], P.crenel ? wall : STONE,
             [[along, 0, 0], [along + len, 0, 0], [along + len, corniceH, 0], [along, corniceH, 0]], 30);
-          quad([[ax, wallTop, az], [bx, wallTop, bz], [cbx, wallTop, cbz], [cax, wallTop, caz]], [0, -1, 0], P.crenel ? [wall[0] * 0.6, wall[1] * 0.6, wall[2] * 0.6] : STONE_DARK,
+          if (o > 0) quad([[ax, wallTop, az], [bx, wallTop, bz], [cbx, wallTop, cbz], [cax, wallTop, caz]], [0, -1, 0], P.crenel ? [wall[0] * 0.6, wall[1] * 0.6, wall[2] * 0.6] : STONE_DARK,
             [[along, 0, 0], [along + len, 0, 0], [along + len, o, 0], [along, o, 0]], 30);
         }
         if (P.crenel && len > 3.4 && !round) {
@@ -1441,6 +1568,16 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK, op
     }
 
     // ---- roof (the classic builder's rules, with the wider eaves)
+    const probed: RoofProbe | null = opts.probe ? { bi, h, mh, fort: P.crenel, rings, pos: A.p, idx: A.idx, runs: [] } : null;
+    if (probed) { opts.probe!.push(probed); openProbe = probed; }
+    /** from here on the triangles are of this kind (the roof's checker reads them by kind) */
+    const mark = (kind: string) => {
+      if (!probed) return;
+      const last = probed.runs[probed.runs.length - 1];
+      if (last) last[2] = A.idx.n;
+      probed.runs.push([kind, A.idx.n, -1]);
+    };
+    mark('other');
     const seed = rand(bi * 31 + 1);
     const tileCol = TERRACOTTA[Math.floor(rand(bi * 5 + 3) * TERRACOTTA.length)];
     let area = Math.abs(signedArea(rings[0]));
@@ -1498,14 +1635,44 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK, op
       }
       continue;
     }
+    mark('none');
     const styleOld = P.sacred || P.kind === 4 ? 30 : P.tall ? 3 : rand(bi + 77) < 0.16 ? 2 : 0;
+    // (with the ridged roofs a plain modern front is roofed in tiles like its neighbours, and no house is flat by
+    // chance: one roof in four was a pale slab. Flat stay the towers and the glass offices, a building's parts and
+    // what the map gives as flat)
     // (flag 64: the map says the roof is flat: OSM's roof:shape, or a large block of offices, shops or transport, or a
     // station hall of unknown height, tools/build-map.mjs; Porta Garibaldi's read as houses with tiles)
-    const wantPitch = !P.sempione && !P.monument && !P.cathedral && !(P.crenel && P.bare === 4) && !P.tall && !P.isPart && !(P.flags & 64) && h >= 6 && styleOld !== 2 && !(P.sacred && h > 30) && thickness > 2.2 && rand(bi + 41) < 0.92;
+    // (a plain front that carries a part of its own on its top, a lantern on a pavilion, keeps the flat roof the part stands on)
+    const me = S.foot(bi);
+    const carries = !!opts.roofs && styleOld === 2 && !!me && S.around(bi, 0).some((b) => { const o = S.foot(b)!; return o.mh >= h - 0.05 && o.mh <= h + 0.5 && o.x0 >= me.x0 && o.x1 <= me.x1 && o.z0 >= me.z0 && o.z1 <= me.z1; });
+    const wantPitch = !carries && !P.sempione && !P.monument && !P.cathedral && !(P.crenel && P.bare === 4) && !P.tall && !P.isPart && !(P.flags & 64) && h >= (opts.roofs ? 2.8 : 6) && (opts.roofs || styleOld !== 2) && !(P.sacred && h > 30) && thickness > 2.2 && (opts.roofs || rand(bi + 41) < 0.92);
     const overhang = corniceH > 0 ? EAVE : 0;
+    // ---- with the ridged roofs: the plan this roof may cover. Its own outline, less a taller building the map draws
+    // through it (of two as tall, the first keeps the ground), and its eave's overhang only over open air
+    const eaveOut = opts.roofs ? S.eaveEdges(P) : null;
+    const ox = Math.round(x0), oz = Math.round(z0);
+    let region: Path[] | null = null;
+    // (a roof kept from an earlier build, ./roofBake.ts: its plan is not needed again)
+    const kept = wantPitch && eaveOut && !opts.probe ? opts.baked?.get(bi) : undefined;
+    if (eaveOut && !kept) {
+      const path = (rr: Ring): Path => rr.x.map((x, k) => ({ X: Math.round((x - ox) * RS), Y: Math.round((rr.z[k] - oz) * RS) }));
+      const through: Path[][] = [], all: Path[][] = [], mine = S.eaveLine(bi);
+      for (const b of S.around(bi, 1.2)) {
+        const o = S.foot(b)!;
+        if (o.mh >= h - 0.05) continue;
+        const fp = o.rings.map(path);
+        all.push(fp);
+        if (o.h > h + 0.01 || (o.h >= h - 0.01 && b < bi)) through.push(fp);
+        // (where two eaves would hang over the same air, at an inner corner between two houses, the first keeps it)
+        const theirs = mine && b < bi ? S.eaveLine(b) : null;
+        if (theirs) all.push([path(theirs)]);
+      }
+      region = roofRegion(rings.map(path), mine ? path(mine) : null, through, all);
+    }
     // (no eave over a neighbour whose roof stands within 2 m of this one's: the overhang lay on its roof, the two drawn
     // in one plane, and where a pitched roof met a flat one they fought in stripes along the join)
     const eaves = rings.map((rr, ri) => {
+      if (eaveOut) return offsetRingEdges(rr, signs[ri], eaveOut[ri]);
       if (!overhang) return rr;
       const n = rr.x.length, d: number[] = [];
       for (let k = 0; k < n; k++) {
@@ -1517,20 +1684,54 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK, op
       }
       return d.every((x) => x === overhang) ? offsetRing(rr, signs[ri], overhang) : offsetRingEdges(rr, signs[ri], d);
     });
+    if (opts.roofs && !eaveOut) {
+      // (a fortress keeps its corbel table's overhang on every ring, a monument its cornice's; what the map draws
+      // through them is still taken out, and of two such overhangs over the same air the first keeps it)
+      const path = (rr: Ring): Path => rr.x.map((x, k) => ({ X: Math.round((x - ox) * RS), Y: Math.round((rr.z[k] - oz) * RS) }));
+      const through: Path[][] = [], all: Path[][] = [];
+      for (const b of S.around(bi, 1.2)) {
+        const o = S.foot(b)!;
+        if (o.mh >= h - 0.05) continue;
+        all.push(o.rings.map(path));
+        if (o.h > h + 0.01 || (o.h >= h - 0.01 && b < bi)) through.push(all[all.length - 1]);
+        if (overhang && b < bi) all.push([path(offsetRing(o.rings[0], signedArea(o.rings[0]) > 0 ? 1 : -1, EAVE + 0.02))]);
+      }
+      region = roofRegion(rings.map(path), overhang ? eaves.map(path) : null, through, all);
+    }
     let depth = 0;
     let inset: Ring[] = [];
     let hip: HipRoof | null = null;
-    if (wantPitch && opts.roofs) {
-      // (an edge with a neighbour's wall against most of it, as high as this eave or higher, ends the roof in a gable)
-      hip = hipRoof(eaves, (ax, az, bx, bz, nx, nz) => {
+    if (kept) hip = { ...kept, tri: kept.tri.slice(), walls: kept.walls.slice(), ridges: kept.ridges.slice() };
+    else if (wantPitch && eaveOut && region && region.length && kept !== null) {
+      // (an edge with a neighbour's wall against three fifths of it, as high as this eave less a storey or higher,
+      // ends the roof in a gable)
+      // (looked for 1.1 m out: the roof's outline may run that far inside a jog of the wall)
+      const gable = (ax: number, ay: number, bx: number, by: number, nx: number, ny: number) => {
+        const l = Math.hypot(bx - ax, by - ay) / RS, m = Math.max(3, Math.min(12, Math.round(l)));
         let n = 0;
-        for (const t of [0.25, 0.5, 0.75]) if (S.heightAt(ax + (bx - ax) * t + nx * 0.5, az + (bz - az) * t + nz * 0.5, bi) > h - 2) n++;
-        return n >= 2;
-      }, ROOF_PITCH, ROOF_RUN);
+        for (let q = 0; q < m; q++) {
+          const t = (q + 0.5) / m;
+          if (S.topAt(ox + (ax + (bx - ax) * t - nx * 1100) / RS, oz + (ay + (by - ay) * t - ny * 1100) / RS, bi, h) > h - GABLE_DROP) n++;
+        }
+        return n >= 0.6 * m;
+      };
+      // (a deep block's slopes run on until they meet, at a lower pitch so its ridge stands no higher than a
+      // house's: left level past 9.5 m its middle was a slab. Only past 30 m from every eave is a terrace left)
+      for (const run of ROOF_RUNS) {
+        hip = planeRoof(region, gable, Math.min(ROOF_PITCH, Math.max(0.22, (ROOF_PITCH * ROOF_RUN) / run)), run, false, ROOF_CALM);
+        if (!hip || hip.terrace < 4) break;
+      }
+      if (probed) { probed.region = region.map((q) => ({ x: q.map((v) => ox + v.X / RS), z: q.map((v) => oz + v.Y / RS) })); probed.gabled = hip?.gabled; probed.pitch = hip?.pitch; probed.planes = hip ? hip.planes.map((v, i) => (i % 4 === 2 ? v + hip!.planes[i - 2] * ox + hip!.planes[i - 1] * oz : v)) : undefined; }
+      if (opts.collect) opts.collect.set(bi, hip ? { ...hip, tri: hip.tri.slice(), walls: hip.walls.slice(), ridges: hip.ridges.slice() } : null);
+    }
+    {
+      // (metres in the city's own frame)
+      if (hip) for (const a of [hip.tri, hip.walls, hip.ridges]) { const w = a === hip.tri ? 3 : a === hip.walls ? 8 : 9; for (let k = 0; k < a.length; k += w) { a[k] += ox; a[k + 2] += oz; if (w > 3) { a[k + 3] += ox; a[k + 5] += oz; } } }
     }
     if (hip) {
-      const mat = 10 + (rand(bi + 3) < 0.7 ? 0 : 1), sl = Math.hypot(1, ROOF_PITCH), T = hip.tri;
-      const slopes: number[] = [];
+      const mat = 10 + (rand(bi + 3) < 0.7 ? 0 : 1), sl = Math.hypot(1, hip.pitch), T = hip.tri;
+      const slopes: number[] = [], terrace = FLAT_ROOFS[Math.floor(rand(bi + 9) * FLAT_ROOFS.length)];
+      mark('slope');
       for (let k = 0; k < T.length; k += 9) {
         const p = [[T[k], h + T[k + 1], T[k + 2]], [T[k + 3], h + T[k + 4], T[k + 5]], [T[k + 6], h + T[k + 7], T[k + 8]]];
         const e1 = [p[1][0] - p[0][0], p[1][1] - p[0][1], p[1][2] - p[0][2]], e2 = [p[2][0] - p[0][0], p[2][1] - p[0][1], p[2][2] - p[0][2]];
@@ -1539,19 +1740,28 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK, op
         if (ny < 0) { nx = -nx; ny = -ny; nz = -nz; }
         nx /= nl; ny /= nl; nz /= nl;
         const flatLen = Math.hypot(nx, nz);
-        if (flatLen < 0.02) { tri3(p, [0, 1, 0], tileCol, p.map((q) => [q[0], q[2], seed]), 21); continue; }
+        // (level: a ledge at the eave where a jog was left off the roof, in the cornice's stone; or, past the longest
+        // run from every eave, a terrace in gravel)
+        if (flatLen < 0.02) {
+          // (a ridge left a pace wide where the slopes all but met stays in tiles)
+          if (p[0][1] > h + 0.02 && hip.terrace < 4) tri3(p, [0, 1, 0], tileCol, p.map((q) => [q[0], q[2], seed]), 21);
+          else tri3(p, [0, 1, 0], p[0][1] < h + 0.02 ? STONE : terrace, p.map((q) => [q[0], q[2], seed]), 22);
+          continue;
+        }
         // (the tiles' rows run along the slope's own level line, counted up the slope from the eave)
         const tx = -nz / flatLen, tz = nx / flatLen;
-        tri3(p, [nx, ny, nz], tileCol, p.map((q) => [(q[0] - x0) * tx + (q[2] - z0) * tz, ((q[1] - h) / ROOF_PITCH) * sl, seed]), mat);
+        tri3(p, [nx, ny, nz], tileCol, p.map((q) => [(q[0] - x0) * tx + (q[2] - z0) * tz, ((q[1] - h) / hip!.pitch) * sl, seed]), mat);
         if ((T[k + 1] + T[k + 4] + T[k + 7]) / 3 > hip.top * 0.45) slopes.push(k);
       }
       // ---- the gables: the wall carried up under the roof's edge where it stands against a neighbour
+      mark('gable');
       for (let k = 0, W = hip.walls; k < W.length; k += 8) {
         quad([[W[k], h, W[k + 2]], [W[k + 3], h, W[k + 5]], [W[k + 3], h + W[k + 4], W[k + 5]], [W[k], h + W[k + 1], W[k + 2]]], [W[k + 6], 0, W[k + 7]], wall, Z4, 30);
       }
       // ---- the ridge and hip tiles: a course of coppi laid over each line where two slopes part, 0.34 m wide, bedded
       // in mortar a hand above the slopes and a shade paler than them
       const capCol: [number, number, number] = [Math.min(255, tileCol[0] * 1.1 + 8), Math.min(255, tileCol[1] * 1.1 + 8), Math.min(255, tileCol[2] * 1.1 + 8)];
+      mark('cap');
       for (let k = 0, R = hip.ridges; k < R.length; k += 9) {
         const ax = R[k], ay = h + R[k + 1], az = R[k + 2], bx = R[k + 3], by = h + R[k + 4], bz = R[k + 5], nx = R[k + 6], ny = R[k + 7], nz = R[k + 8];
         const dx = bx - ax, dy = by - ay, dz = bz - az;
@@ -1574,7 +1784,7 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK, op
         chimneys.p4(cx, h + cr - 0.35, cz, 1.1 + rand(bi + c) * 1.1);
         chimneys.p4(Math.atan2(nx, -nz), 0, 0, 0);
       }
-    } else if (wantPitch) {
+    } else if (wantPitch && !opts.roofs) {
       // (then a shallow slope 1.6 or 1.1 m deep, where a narrow wing allows no deeper one)
       for (const k of [0.42, 0.28, 0.16, -1.6, -1.1]) {
         const d = k < 0 ? Math.min(-k, thickness * 0.16) : Math.min(5.5, thickness * k);
@@ -1589,6 +1799,7 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK, op
       // (laid above)
     } else if (depth > 0) {
       const ridge = h + (depth + overhang) * 0.62;
+      mark('slope0');
       const mat = 10 + (rand(bi + 3) < 0.7 ? 0 : 1);
       for (let ri = 0; ri < rings.length; ri++) {
         const e = eaves[ri], t = inset[ri], n = e.x.length;
@@ -1612,6 +1823,7 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK, op
         if (ri > 0) holesIdx.push(flat.length / 2);
         for (let k = 0; k < inset[ri].x.length; k++) flat.push(inset[ri].x[k], inset[ri].z[k]);
       }
+      mark('top0');
       const tri = earcut(flat, holesIdx, 2);
       const base = A.p.n / 3;
       for (let k = 0; k < flat.length / 2; k++) v(flat[k * 2], ridge, flat[k * 2 + 1], 0, 1, 0, tileCol, flat[k * 2], flat[k * 2 + 1], seed, 21);
@@ -1631,12 +1843,26 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK, op
         if (ri > 0) holesIdx.push(flat.length / 2);
         for (let k = 0; k < eaves[ri].x.length; k++) flat.push(eaves[ri].x[k], eaves[ri].z[k]);
       }
-      const tri = earcut(flat, holesIdx, 2);
+      mark('flat');
+      let tri = earcut(flat, holesIdx, 2);
+      if (region) {
+        // (the plan the roof may cover, piece by piece)
+        flat.length = 0;
+        tri = [];
+        for (const piece of regionPieces(region)) {
+          const base = flat.length / 2;
+          for (let k = 0; k < piece.flat.length; k += 2) flat.push(ox + piece.flat[k] / RS, oz + piece.flat[k + 1] / RS);
+          for (const i of piece.tri) tri.push(base + i);
+        }
+      }
       // (a roof the map gives as flat, flag 64, in gravel or metal like a modern block's, not terracotta)
       // (the Duomo's terraces are marble slabs, as its nave's roof)
-      const mat = P.cathedral || P.sempione ? 22 : P.sacred ? 23 : P.tall || style === 2 || P.isPart || P.flags & 64 ? (rand(bi + 19) < 0.7 ? 22 : 23) : 21;
+      // (with the ridged roofs: sheet metal only on a tower or a glass office, three in ten; every other flat roof a
+      // terrace, half of them in cotto, the rest in warm gravel)
+      const mat = P.cathedral || P.sempione ? 22 : P.sacred ? 23 : opts.roofs ? (P.tall && rand(bi + 19) >= 0.7 ? 23 : 22) : P.tall || style === 2 || P.isPart || P.flags & 64 ? (rand(bi + 19) < 0.7 ? 22 : 23) : 21;
       const base = A.p.n / 3;
-      const roofTint: [number, number, number] = P.cathedral || P.sempione ? [228, 224, 214] : mat === 21 ? tileCol : FLAT_ROOFS[Math.floor(rand(bi + 9) * FLAT_ROOFS.length)];
+      const cotto = opts.roofs && mat === 22 && !P.tall && rand(bi + 57) < 0.5;
+      const roofTint: [number, number, number] = P.cathedral || P.sempione ? [228, 224, 214] : mat === 21 ? tileCol : cotto ? COTTO_ROOFS[Math.floor(rand(bi + 9) * COTTO_ROOFS.length)] : FLAT_ROOFS[Math.floor(rand(bi + 9) * FLAT_ROOFS.length)];
       for (let k = 0; k < flat.length / 2; k++) v(flat[k * 2], h, flat[k * 2 + 1], 0, 1, 0, roofTint, flat[k * 2], flat[k * 2 + 1], seed, mat);
       pushUp(A.idx, tri, flat, base);
       tris += tri.length / 3;
@@ -1646,6 +1872,7 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK, op
       // 700 m2. About 85,000 triangles in all, a twelfth of the houses'. Each set square to the roof's longest edge,
       // where the roof is clear for it (1 m from every edge, apart from each other)
       if (area >= 250 && !P.cathedral && !P.sempione && !P.monument && !P.station && !P.sacred && !P.crenel) {
+        mark('dress');
         const y = h + 0.05;
         for (let ri = 0; ri < eaves.length; ri++) {
           const e = eaves[ri], n = e.x.length, inner = offsetRing(e, signs[ri], -0.4);
@@ -1724,6 +1951,7 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK, op
       }
     }
   }
+  closeProbe();
   // ---- the stations' platforms (src/city/stationSites.ts): raised over the yard to their top, their sides in concrete,
   // on top the paving, a white edge 0.4 m wide and the yellow line 0.9 m in from it
   for (const pl of platformsOf(f)) {
@@ -1784,8 +2012,9 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK, op
 /** detail material kinds (matl.x) */
 export const enum DK { Stone = 0, Metal = 1, Railing = 2, Awning = 3, Sign = 4, Plaster = 5 }
 
-export function buildDetail(f: CityFile, key: string): DetailMesh {
+export function buildDetail(f: CityFile, key: string, opts: { roofs?: boolean } = {}): DetailMesh {
   const S = sitesOf(f);
+  S.ridged = !!opts.roofs;
   const Pp = new F32(), Nn = new F32(), Cc = new U8(), Mm = new U8(), Uv = new F32(), I = new U32();
   // a wall's frame: o = the end where the bay coordinate is 0, t along the wall, n outward
   let ox = 0, oz = 0, tx = 0, tz = 0, nx = 0, nz = 0, by = 0;
@@ -1824,7 +2053,7 @@ export function buildDetail(f: CityFile, key: string): DetailMesh {
   };
 
   for (const site of cellIndex.get(key) ?? []) {
-    const P = S.prep(site);
+    const P = S.prepOf(site);
     if (!P) continue;
     const { bi, h, mh, rings, signs, plan, style, corniceH, wallTop, wall } = P;
     by = mh;
@@ -1904,10 +2133,13 @@ export function buildDetail(f: CityFile, key: string): DetailMesh {
           // gutter along the eave, in weathered copper, from eave corner to eave corner (it ran EAVE past both ends of
           // every wall: past each corner of a building it stood out as a dark stroke, at an inner corner it ran into the
           // roof, and along a bow window it stood in short crossed pieces)
-          const [g0u, g1u] = eaveSpan(rr, sign, k, len, forward);
-          box(g0u, g1u, h - mh - 0.11, h - mh + 0.02, EAVE, EAVE + 0.13, COPPER, DK.Metal, 0.45, 0.8);
+          const eo = S.eaveEdges(P)?.[ri], hung = !eo || eo[k] > 0;
+          let [g0u, g1u] = eaveSpan(rr, sign, k, len, forward);
+          // (no further than the wall's own end where the next wall carries no eave)
+          if (eo) { const before = eo[(k + n - 1) % n] > 0, after = eo[j] > 0; if (!(forward ? before : after)) g0u = Math.max(g0u, 0); if (!(forward ? after : before)) g1u = Math.min(g1u, len); }
+          if (hung) box(g0u, g1u, h - mh - 0.11, h - mh + 0.02, EAVE, EAVE + 0.13, COPPER, DK.Metal, 0.45, 0.8);
           // (none where the wall's foot is a passage's mouth: cut short at its top it hung in the air)
-          if (len > 5 && rand(bi * 131 + k * 7 + ri) < 0.45 && !inMouth(0.16, 0.27, 0)) {
+          if (hung && len > 5 && rand(bi * 131 + k * 7 + ri) < 0.45 && !inMouth(0.16, 0.27, 0)) {
             box(0.16, 0.27, 0, top - 0.36, 0.02, 0.13, COPPER, DK.Metal, 0.45, 0.8);
             box(0.16, 0.27, top - 0.36, h - mh - 0.11, 0.1, EAVE + 0.1, COPPER, DK.Metal, 0.45, 0.8);
           }

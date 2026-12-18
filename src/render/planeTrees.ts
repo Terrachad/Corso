@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { WIND as CITY_WIND, WIND_GLSL } from './wind';
 
 // The avenue trees grown by tools/blender/plane_trees.py (public/models/trees-next): plane trees in three habits
 // (free, leaning, grown over the street), a young plane and limes. A tree is wood (stem, limbs, branches, twigs:
@@ -85,10 +86,20 @@ export function crownExtentOf(v: TreeVariant, scale = 1) {
 const WIND = /* glsl */ `
   uniform float uTime; uniform vec3 uWind;
   attribute vec4 _wind; attribute vec4 _tree;
+  ${WIND_GLSL}
+  mat4 treeMatrix() {
+    #ifdef USE_INSTANCING
+    return modelMatrix * instanceMatrix;
+    #else
+    return modelMatrix;
+    #endif
+  }
   vec3 treeWind(vec3 p, vec3 n, vec3 origin) {
     float ph = dot(origin.xz, vec2(0.37, 0.23));
-    float s = uWind.y * (0.62 + 0.38 * sin(uTime * 0.31 + ph * 0.4));
-    vec2 dir = uWind.xz;
+    // (the city's gusts, src/render/wind.ts, and this tree's own rocking on them)
+    float s = uWind.y * windGust(origin.xz) * (0.62 + 0.38 * sin(uTime * 0.31 + ph * 0.4));
+    // (the wind's world direction in the tree's own frame: every tree in a street leans the same way)
+    vec2 dir = windDir(treeMatrix());
     // the whole tree leans with the gust and rocks a little
     p.xz += dir * (s * _wind.x * (0.11 + 0.05 * sin(uTime * 0.83 + ph)));
     // each limb on its own beat
@@ -112,6 +123,30 @@ const WIND = /* glsl */ `
 const WIND_APPLY = /* glsl */ `
   #include <begin_vertex>
   transformed = treeWind(transformed, normal, treeOrigin());`;
+
+/**
+ * The impostor's card leans with the wind as the grown tree's stem does (its mean over the crown: limbs and leaves
+ * rock about it), its foot held, so a tree handed over to its card in the distance keeps moving. Wraps an impostor
+ * material (its vertex code places the card as `wp` from the tree's foot `o` and scale `sc`).
+ */
+function withSway<T extends THREE.Material>(m: T, u: TreeUniforms): T {
+  const inner = m.onBeforeCompile, key = m.customProgramCacheKey;
+  m.onBeforeCompile = (s, r) => {
+    inner.call(m, s, r);
+    s.uniforms.uTime = u.uTime; s.uniforms.uWind = u.uWind;
+    s.vertexShader = s.vertexShader
+      .replace('void main() {', `uniform float uTime; uniform vec3 uWind;\n${WIND_GLSL}\nvoid main() {`)
+      .replace('vec4 mvPosition = viewMatrix * vec4(wp, 1.0);', `{
+          float ph = dot(o.xz, vec2(0.37, 0.23));
+          float gust = uWind.y * windGust(o.xz) * (0.62 + 0.38 * sin(uTime * 0.31 + ph * 0.4));
+          float up = clamp((wp.y - o.y) / max((uFrame.w + 0.5 * uFrame.z) * sc, 1.0), 0.0, 1.0);
+          wp.xz += uWind.xz * (gust * up * (0.11 + 0.05 * sin(uTime * 0.83 + ph)));
+        }
+        vec4 mvPosition = viewMatrix * vec4(wp, 1.0);`);
+  };
+  m.customProgramCacheKey = () => key.call(m) + '-sway';
+  return m;
+}
 
 function deinterleave(g: THREE.BufferGeometry) {
   for (const name of Object.keys(g.attributes)) {
@@ -418,7 +453,7 @@ export async function loadPlaneTrees(opts: LoadOptions = {}): Promise<PlaneTrees
   const geos = await Promise.all([0, 1, 2].map(async (lod) => (want.includes(lod) ? parseTreeGlb(await (await fetch(base + man.lods.files[lod])).arrayBuffer()) : null)));
   const uniforms: TreeUniforms = {
     uTime: opts.uniforms?.uTime ?? { value: 0 },
-    uWind: opts.uniforms?.uWind ?? { value: new THREE.Vector3(0.8, 0.5, 0.6) },
+    uWind: opts.uniforms?.uWind ?? CITY_WIND,
     uSunDir: opts.uniforms?.uSunDir ?? { value: new THREE.Vector3(0.4, 0.5, 0.3).normalize() },
     uShadowSpan: opts.uniforms?.uShadowSpan ?? { value: 890 },
   };
@@ -465,10 +500,11 @@ export async function loadPlaneTrees(opts: LoadOptions = {}): Promise<PlaneTrees
       geometry: new THREE.PlaneGeometry(1, 1),
       material: (variant) => {
         let m = cache.get(variant.name);
-        if (!m) { m = impostorMaterial(a, n, info, variant.impostor?.frames ?? []); cache.set(variant.name, m); }
+        if (!m) { m = withSway(impostorMaterial(a, n, info, variant.impostor?.frames ?? []), uniforms); cache.set(variant.name, m); }
         return m;
       },
-      fresh: (variant) => impostorMaterial(a, n, info, variant.impostor?.frames ?? []),
+      // (swayed with the city's wind like the rest, so a far tree does not stand still; the shadow's card below is not)
+      fresh: (variant) => withSway(impostorMaterial(a, n, info, variant.impostor?.frames ?? []), uniforms),
       depth: (variant) => {
         let m = depths.get(variant.name);
         if (!m) { m = impostorDepthMaterial(a, info, variant.impostor?.frames ?? [], uniforms.uSunDir); depths.set(variant.name, m); }
@@ -478,7 +514,7 @@ export async function loadPlaneTrees(opts: LoadOptions = {}): Promise<PlaneTrees
     const faded = new Map<string, THREE.Material>();
     fadeImpostor = (variant) => {
       let m = faded.get(variant.name);
-      if (!m) { m = withFade(impostorMaterial(a, n, info, variant.impostor?.frames ?? []), bands[3]); faded.set(variant.name, m); }
+      if (!m) { m = withFade(withSway(impostorMaterial(a, n, info, variant.impostor?.frames ?? []), uniforms), bands[3]); faded.set(variant.name, m); }
       return m;
     };
   }

@@ -3537,3 +3537,10 @@ console.log({
   paths: paths.length, trams: trams.length, stoneStreets: surfaces.length, asphaltPolys: asphalt.length, sidewalkPolys: sidewalk.length, areas: areas.length, trees: trees.length, bytes: s.length,
   landmarks: landmarks.map((l) => l[0] + ' ' + (l[1] / 10).toFixed(0) + ',' + (l[2] / 10).toFixed(0)).join(' | '),
 });
+
+// ---------- the roofs of this map, worked out once and kept beside it (tools/world/bake-roofs.ts; ROOFS=0: not now) ----------
+if (process.env.ROOFS !== '0') {
+  const { spawnSync } = await import('node:child_process');
+  const baked = spawnSync(process.execPath, ['node_modules/tsx/dist/cli.mjs', 'tools/world/bake-roofs.ts'], { stdio: 'inherit', env: { ...process.env, MAP_FILE: OUT } });
+  if (baked.status !== 0) { console.error('the roofs were not written: the page will work every roof out itself until `npm run roofs` succeeds'); process.exitCode = 1; }
+}

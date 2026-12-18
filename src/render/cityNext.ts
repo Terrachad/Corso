@@ -52,7 +52,9 @@ export function groundDepth(bounds: number[]) {
   return m;
 }
 
-/** Pavement tops in poured asphalt, kerbs and pavement edges in pale granite, jointed stone by stone along the kerb. */
+/** a kerb stone's depth from its arris to the paving behind it (m: src/city/pavement.ts, KERB_W) */
+const KERB_TOP = 0.3;
+/** Pavement tops in poured asphalt (kind 0) and, in the old city, in stone slabs (kind 6), kerbs and pavement edges in pale granite, jointed stone by stone along the kerb. */
 function pavementMaterial(asphalt: PhotoSet, offset: boolean) {
   // (a physical material, so the mirror strength can be held down: looking into a low sun a dry pavement keeps its tone)
   const m = new THREE.MeshPhysicalMaterial({ roughness: 0.85, metalness: 0, specularIntensity: 0.4, polygonOffset: offset, polygonOffsetFactor: -1, polygonOffsetUnits: -2 });
@@ -61,7 +63,7 @@ function pavementMaterial(asphalt: PhotoSet, offset: boolean) {
   m.onBeforeCompile = (s) => {
     s.uniforms.uAsph = asphalt.diff; s.uniforms.uAsphN = asphalt.nor; s.uniforms.uAsphA = asphalt.arm;
     s.uniforms.uSkyFill = ROAD.uSkyFill;
-    if (LOOK.paving || LOOK.stone) { s.uniforms.uGroundC = LOOK_TEX.groundC; s.uniforms.uGroundN = LOOK_TEX.groundN; }
+    if (LOOK.paving || LOOK.stone) { s.uniforms.uGroundC = LOOK_TEX.groundC; s.uniforms.uGroundN = LOOK_TEX.groundN; s.uniforms.uDecalC = LOOK_TEX.decalC; }
     s.vertexShader = s.vertexShader
       .replace('#include <common>', '#include <common>\nattribute float pk;\nattribute vec2 puv;\nvarying float vPk;\nvarying vec2 vPuv;\nvarying vec3 vWorld;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPk = pk;\nvPuv = puv;\nvWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;');
@@ -73,39 +75,148 @@ function pavementMaterial(asphalt: PhotoSet, offset: boolean) {
         float lum3p(vec3 c) { return dot(c, vec3(0.3, 0.59, 0.11)); }
         float ph(vec2 i) { i = mod(i, 1024.0); vec3 p3 = fract(vec3(i.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
         float pn(vec2 p) { vec2 i = floor(p), f = fract(p); vec2 u = f * f * (3.0 - 2.0 * f); return mix(mix(ph(i), ph(i + vec2(1.0, 0.0)), u.x), mix(ph(i + vec2(0.0, 1.0)), ph(i + vec2(1.0, 1.0)), u.x), u.y); }
-        ${LOOK.paving || LOOK.stone ? `uniform sampler2DArray uGroundC; uniform sampler2DArray uGroundN; ${LOOK_GLSL}` : ''}`)
+        ${LOOK.paving || LOOK.stone ? `uniform sampler2DArray uGroundC; uniform sampler2DArray uGroundN; uniform sampler2DArray uDecalC; ${LOOK_GLSL}` : ''}`)
       .replace('#include <color_fragment>', /* glsl */ `#include <color_fragment>
         float k = floor(vPk + 0.5);
         vec2 xz = vWorld.xz;
         float big = pn(xz * 0.07), mid = pn(xz * 0.6);
         #ifdef LOOK_PAVING
-        if (k < 0.5) {
-          // (the look work) poured asphalt from the packed array, laid on the hexagon lattice so no repeat shows;
-          // grey with a little warmth, darker where it was cut and relaid, stained at the scale of a doorway
-          LookSample a = lookHex(uGroundC, uGroundN, vec2(xz.x, -xz.y) / 3.0, 4.0, 4.0);
-          float repair = smoothstep(0.56, 0.6, pn(xz * 0.16 + 11.0));
-          float stain = lum3p(texture(uGroundC, vec3(vec2(xz.y, xz.x) / 9.0, 5.0)).rgb) / 0.1;
-          diffuseColor.rgb = lookTint(a.color, vec3(0.31, 0.2688, 0.2149), vec3(0.165, 0.158, 0.148), 0.3) * mix(1.0, a.aux, 0.6)
-            * (0.84 + 0.26 * big + 0.1 * (mid - 0.5)) * mix(1.0, 0.7, repair) * mix(1.0, clamp(stain, 0.6, 1.4), 0.5);
-          gRough = clamp(a.rough + 0.28 - 0.08 * repair, 0.0, 1.0);
-          gNxz = a.normal.xy / max(a.normal.z, 0.3) * 0.8;
+        if (k < 0.5 || k > 5.5) {
+          // (the look work) a pavement's top, laid out against its kerb: vPuv is metres along the kerb line and
+          // metres behind it (behind < 0: no kerb within reach, and nothing here follows one)
+          float u = vPuv.x, v = vPuv.y;
+          float aa = max(max(fwidth(u), fwidth(v)), 1e-4);
+          float nearK = 1.0 - smoothstep(0.03, 0.12, aa);
+          vec3 col;
+          if (k > 5.5) {
+            // the old city's stone: courses 70 cm wide square to the kerb, each of slabs of its own length, no
+            // two slabs of one tone or quite level, the joints a finger wide and dark with what is trodden into them
+            float course = floor(u / 0.7);
+            float len = mix(1.0, 1.7, ph(vec2(course, 3.0)));
+            float vv = v + len * ph(vec2(course, 9.0));
+            vec2 id = vec2(course, floor(vv / len));
+            float jd = min((0.5 - abs(fract(u / 0.7) - 0.5)) * 0.7, (0.5 - abs(fract(vv / len) - 0.5)) * len);
+            float joint = (1.0 - smoothstep(0.007, 0.007 + aa, jd)) * (1.0 - smoothstep(0.05, 0.22, aa));
+            float h1 = ph(id), h2 = ph(id + 17.0);
+            LookSample gr = lookOne(uGroundC, uGroundN, vec2(u, v) * 0.8 + vec2(h1, h2) * 7.0, 9.0);
+            // (grey granite warmed by the city's dust, one slab in three the pink of Baveno)
+            vec3 pal = mix(vec3(0.27, 0.249, 0.223), vec3(0.3, 0.253, 0.215), step(0.66, h2));
+            col = lookTint(gr.color, vec3(0.4902, 0.469, 0.4437), pal, 0.4) * (0.91 + 0.18 * h1) * (0.86 + 0.24 * big);
+            col *= 1.0 - 0.22 * (1.0 - smoothstep(0.0, 0.08, jd)) * (1.0 - smoothstep(0.05, 0.22, aa));
+            col *= 1.0 - 0.22 * smoothstep(0.45, 0.8, pn(xz * 0.9 + 3.0));
+            col *= 1.0 - 0.62 * joint;
+            gRough = 0.6 + 0.16 * h2;
+            gNxz = ((vec2(ph(id + 5.0), ph(id + 11.0)) - 0.5) * 0.07 + gr.normal.xy * 0.25) * nearK;
+          } else {
+            // poured asphalt from the packed array, laid on the hexagon lattice so no repeat shows; grey with a
+            // little warmth, stained at the scale of a doorway
+            LookSample a = lookHex(uGroundC, uGroundN, vec2(xz.x, -xz.y) / 3.0, 4.0, 4.0);
+            float stain = lum3p(texture(uGroundC, vec3(vec2(xz.y, xz.x) / 9.0, 5.0)).rgb) / 0.1;
+            // where it was cut and relaid: a trench along the kerb for a cable or a pipe, one across for a house's
+            // connection, each a strip of newer or older asphalt with a sealed edge (away from any kerb, a patch)
+            float relaid = 0.0, tone = 0.72, seal = 0.0;
+            if (v > -0.5) {
+              float wob = 0.03 * (pn(xz * 7.0) - 0.5);
+              float c = floor(u / 17.0);
+              vec3 h = vec3(ph(vec2(c, 21.0)), ph(vec2(c, 22.0)), ph(vec2(c, 23.0)));
+              if (h.x < 0.6) {
+                float run = 4.0 + 6.0 * h.z, w = 0.42 + 0.3 * h.y;
+                float d = max(abs(u - (c * 17.0 + 1.0 + 6.0 * h.y + run * 0.5)) - run * 0.5, abs(v - (0.52 + 1.15 * h.z + w * 0.5)) - w * 0.5) + wob;
+                relaid = 1.0 - smoothstep(-aa, aa, d);
+                seal = 1.0 - smoothstep(0.01, 0.01 + aa, abs(d));
+                tone = h.x < 0.38 ? 0.7 : 1.16;
+              }
+              float c2 = floor(u / 11.0);
+              vec3 g = vec3(ph(vec2(c2, 31.0)), ph(vec2(c2, 32.0)), ph(vec2(c2, 33.0)));
+              if (g.x < 0.34) {
+                float d = abs(u - (c2 * 11.0 + 1.5 + 8.0 * g.y)) - (0.24 + 0.16 * g.z) + wob;
+                float p2 = 1.0 - smoothstep(-aa, aa, d);
+                if (p2 > relaid) { relaid = p2; tone = g.x < 0.2 ? 0.74 : 1.13; }
+                seal = max(seal, 1.0 - smoothstep(0.01, 0.01 + aa, abs(d)));
+              }
+              seal *= nearK * 0.7;
+            } else relaid = smoothstep(0.56, 0.6, pn(xz * 0.16 + 11.0));
+            col = lookTint(a.color, vec3(0.31, 0.2688, 0.2149), vec3(0.165, 0.158, 0.148), 0.3) * mix(1.0, a.aux, 0.6)
+              * (0.84 + 0.26 * big + 0.1 * (mid - 0.5)) * mix(1.0, tone, relaid) * mix(1.0, clamp(stain, 0.6, 1.4), 0.5) * (1.0 - 0.45 * seal);
+            gRough = clamp(a.rough + 0.28 - 0.08 * relaid - 0.2 * seal, 0.0, 1.0);
+            gNxz = a.normal.xy / max(a.normal.z, 0.3) * 0.8;
+          }
+          // an iron lid every so often, square to the kerb: the photographed ones the roadway carries
+          if (v > 0.75) {
+            float c = floor(u / 13.0);
+            vec3 h = vec3(ph(vec2(c, 41.0)), ph(vec2(c, 42.0)), ph(vec2(c, 43.0)));
+            if (h.x < 0.56) {
+              float kind = h.x < 0.16 ? 0.0 : h.x < 0.3 ? 1.0 : h.x < 0.46 ? 2.0 : 3.0;
+              vec2 size = kind < 1.5 ? vec2(0.62) : kind < 2.5 ? vec2(0.6) : vec2(1.0, 0.7);
+              vec2 d = vec2(u - (c * 13.0 + 1.5 + 10.0 * h.y), v - (1.0 + 0.9 * h.z)), uv = d / size + 0.5;
+              if (uv.x > 0.0 && uv.y > 0.0 && uv.x < 1.0 && uv.y < 1.0) {
+                vec4 lid = textureGrad(uDecalC, vec3(uv, kind), dFdx(d) / size, dFdy(d) / size);
+                if (lid.a > 0.004) {
+                  vec3 lc = lid.rgb / lid.a;
+                  if (kind < 1.5) lc = mix(vec3(lum3p(lc)) * vec3(1.08, 0.97, 0.86), lc, kind < 0.5 ? 0.5 : 0.15);
+                  col = mix(col, lc * (kind < 1.5 ? 0.82 : 0.5), lid.a);
+                  gRough = mix(gRough, kind < 1.5 ? 0.38 : 0.55, lid.a);
+                  gNxz *= 1.0 - lid.a;
+                }
+              }
+            }
+          }
+          diffuseColor.rgb = col;
         } else if (k < 4.5) {
-          // granite kerbs and edges: the photographed grain, grey rather than white, a joint every metre, each
-          // stone its own tone, the foot dark with what the street leaves there. (The picture is of a polished
-          // slab; a kerb is flamed and worn, so its roughness is set here.)
-          float stoneId = floor(vPuv.x / 1.0);
+          // granite kerbs and edges: the photographed grain, grey rather than white. A kerb is laid of stones of
+          // uneven length (0.6 to 1.8 m, a joint at a 0.6 m mark where the stones' own numbers say so), each its own
+          // tone, a street's length from one quarry (Montorfano's grey, Baveno's pink). What the street does to it:
+          // the arris worn pale, chipped beside a joint; the face rubbed black by tyres and dark at its foot, grit
+          // lying there; damp and green in the joints of the face; dirt in the joint behind the stone; rust and oil
+          // on the top. (The picture is of a polished slab; a kerb is flamed and worn, so its roughness is set here.)
           float aa = fwidth(vPuv.x);
-          float jd = 0.5 - abs(fract(vPuv.x) - 0.5);
-          float joint = (1.0 - smoothstep(0.006, 0.006 + aa, jd)) * (1.0 - smoothstep(0.02, 0.08, aa));
+          float seen = 1.0 - smoothstep(0.02, 0.08, aa);
+          float stoneId, jd;
+          if (k < 3.5) {
+            float seg = floor(vPuv.x / 0.6), along = fract(vPuv.x / 0.6) * 0.6;
+            float j0 = step(0.42, ph(vec2(seg, 11.0))), j1 = step(0.42, ph(vec2(seg + 1.0, 11.0)));
+            jd = min(mix(9.0, along, j0), mix(9.0, 0.6 - along, j1));
+            stoneId = seg;
+            if (j0 < 0.5) { stoneId -= 1.0; if (ph(vec2(seg - 1.0, 11.0)) < 0.42) stoneId -= 1.0; }
+          } else {
+            stoneId = floor(vPuv.x);
+            jd = 0.5 - abs(fract(vPuv.x) - 0.5);
+          }
+          float joint = (1.0 - smoothstep(0.005, 0.005 + aa, jd)) * seen;
           LookSample gr = lookOne(uGroundC, uGroundN, (xz + vWorld.y) / 1.0 + ph(vec2(stoneId, 7.0)), 9.0);
-          vec3 g = lookTint(gr.color, vec3(0.49, 0.4692, 0.4436), vec3(0.335, 0.33, 0.318), 0.5) * (0.82 + 0.3 * ph(vec2(stoneId, 3.0))) * (0.88 + 0.2 * big);
-          if (k < 2.5) g *= 0.5 + 0.5 * smoothstep(0.0, 0.13, vWorld.y);
-          g *= 1.0 - 0.25 * smoothstep(0.5, 0.8, pn(xz * 1.7 + 5.0));
-          diffuseColor.rgb = g * (1.0 - 0.65 * joint);
+          vec3 quarry = mix(vec3(0.305, 0.298, 0.282), vec3(0.335, 0.288, 0.262), smoothstep(0.48, 0.66, pn(xz * 0.011 + 3.0)));
+          vec3 g = lookTint(gr.color, vec3(0.49, 0.4692, 0.4436), quarry, 0.5) * (0.8 + 0.34 * ph(vec2(stoneId, 3.0))) * (0.88 + 0.2 * big);
+          float stain = smoothstep(0.5, 0.8, pn(xz * 1.7 + 5.0));
+          g *= 1.0 - 0.25 * stain;
           gRough = k > 2.5 ? 0.6 : 0.68;
+          if (k < 2.5) {
+            // a face: dark at the foot, grit and dry leaves lying against it, tyres' rubber in runs along it
+            g *= 0.5 + 0.5 * smoothstep(0.0, 0.13, vWorld.y);
+            float rub = smoothstep(0.55, 0.75, pn(vec2(vPuv.x * 0.35, 3.0) + floor(xz * 0.02))) * smoothstep(0.03, 0.06, vWorld.y) * (1.0 - smoothstep(0.1, 0.14, vWorld.y)) * (0.6 + 0.4 * pn(vec2(vPuv.x * 9.0, vWorld.y * 60.0)));
+            g = mix(g, vec3(0.03, 0.029, 0.028), 0.7 * rub * step(1.5, k));
+            float grit = smoothstep(0.52, 0.7, pn(vec2(vPuv.x * 0.8, 17.0))) * (1.0 - smoothstep(0.0, 0.035, vWorld.y)) * seen;
+            g = mix(g, vec3(0.085, 0.066, 0.045) * (0.7 + 0.6 * ph(floor(vec2(vPuv.x * 30.0, vWorld.y * 80.0)))), 0.8 * grit);
+            float damp = (1.0 - smoothstep(0.0, 0.05, jd)) * smoothstep(0.35, 0.7, pn(vec2(stoneId * 1.7, 5.0))) * seen;
+            g = mix(g, g * vec3(0.5, 0.6, 0.42), 0.6 * damp);
+            gRough = mix(gRough, 0.5, rub);
+          } else if (k < 3.5) {
+            // a top (vPuv.y: metres back from the arris): worn pale along its front, a chip out of it beside one
+            // joint in three, dirt packed in the joint against the paving, rust and oil in blots
+            float back = vPuv.y, aw = fwidth(vPuv.y);
+            float worn = 1.0 - smoothstep(0.0, 0.07, back);
+            g *= 1.0 + 0.16 * worn;
+            float chip = (1.0 - smoothstep(0.02, 0.05, jd + back * 0.8)) * step(0.66, ph(vec2(floor(vPuv.x / 0.6 + 0.5), 23.0))) * seen;
+            g = mix(g, g * 0.42, chip);
+            float seam = (1.0 - smoothstep(0.004, 0.004 + aw, ${KERB_TOP.toFixed(3)} - back)) * (1.0 - smoothstep(0.02, 0.08, aw));
+            g = mix(g, vec3(0.05, 0.043, 0.036), 0.8 * seam);
+            float blot = smoothstep(0.7, 0.82, pn(xz * 0.9 + 31.0));
+            g = mix(g, g * mix(vec3(0.42, 0.4, 0.38), vec3(0.78, 0.5, 0.3), step(0.5, ph(floor(xz * 0.35)))), 0.55 * blot);
+            gRough = mix(gRough, 0.46, max(worn * 0.7, blot * 0.6));
+          }
+          diffuseColor.rgb = g * (1.0 - 0.7 * joint);
         } else
         #endif
-        if (k < 0.5) {
+        if (k < 0.5 || k > 5.5) {
           // poured asphalt, as Milan's pavements are: fine, warm grey, patched and stained
           vec2 uv1 = vec2(xz.x, -xz.y) / 2.3, uv2 = vec2(xz.y, xz.x) / 5.3 + 0.41;
           float mean = dot(textureLod(uAsph, vec2(0.5), 10.0).rgb, vec3(0.3, 0.59, 0.11)) + 1e-3;
@@ -116,7 +227,7 @@ function pavementMaterial(asphalt: PhotoSet, offset: boolean) {
           diffuseColor.rgb = vec3(0.128, 0.122, 0.115) * clamp(lum, 0.5, 1.6) * (0.82 + 0.3 * big + 0.12 * (mid - 0.5)) * mix(1.0, 0.72, repair);
           gRough = clamp(mix(0.84, 0.98, a.g) - 0.08 * repair, 0.0, 1.0);
           gNxz = n.xy * 0.7;
-        } else if (k > 4.5) {
+        } else if (k > 4.5 && k < 5.5) {
           // masselli: granite blocks laid across the track, courses staggered, dark beside the rails
           float course = floor(vPuv.x / 0.4);
           float vv = vPuv.y + mod(course, 2.0) * 0.31;
@@ -156,9 +267,9 @@ function pavementMaterial(asphalt: PhotoSet, offset: boolean) {
       // (tops only: the open sky lies over a pavement as it does over the street)
       .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n if (vPk < 0.5 || vPk > 2.5) reflectedLight.indirectDiffuse *= uSkyFill;')
       .replace('#include <normal_fragment_maps>', /* glsl */ `#include <normal_fragment_maps>
-        if (vPk < 0.5) normal = normalize((viewMatrix * vec4(normalize(vec3(gNxz.x, 1.0, -gNxz.y)), 0.0)).xyz);`);
+        if (vPk < 0.5 || vPk > 5.5) normal = normalize((viewMatrix * vec4(normalize(vec3(gNxz.x, 1.0, -gNxz.y)), 0.0)).xyz);`);
   };
-  m.customProgramCacheKey = () => `pavement-next-v3-${offset}${LOOK.paving ? '-look' : ''}${LOOK.stone ? '-stone' : ''}`;
+  m.customProgramCacheKey = () => `pavement-next-v5-${offset}${LOOK.paving ? '-look' : ''}${LOOK.stone ? '-stone' : ''}`;
   return m;
 }
 

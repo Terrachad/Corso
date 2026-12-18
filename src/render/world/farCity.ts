@@ -250,8 +250,8 @@ float farLamps(vec2 p) {
     float lum = dot(c, vec3(0.3, 0.5, 0.2)), chroma = max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b));
     street = (1.0 - smoothstep(0.06, 0.09, lum)) * (1.0 - smoothstep(0.008, 0.016, chroma));
   }
-  // (a pool of light on the roadway, as the map's own lamps lay: six metres across from near, a pixel from far)
-  float r = max(6.0, 1.0 * fine), d = distance(p, at);
+  // (a pool of light on the roadway, as the map's own lamps lay: eleven metres across from near, a pixel from far)
+  float r = max(11.0, 1.0 * fine), d = distance(p, at);
   return street * (1.0 - smoothstep(0.12 * r, r, d)) * (0.7 + 0.3 * farRand(h + 3)) * (1.0 - smoothstep(18.0, 30.0, fine));
 }
 vec3 farGround(vec2 p) {

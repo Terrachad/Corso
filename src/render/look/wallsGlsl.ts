@@ -625,6 +625,19 @@ export const WALLS_COLOR = /* glsl */ `#include <color_fragment>
         }
       }` : ''}
     } else if (kind < 22.5) {
+      // a terrace: warm gravel, or (a red tint, src/city/buildingsNext.ts COTTO_ROOFS) square cotto paving, 30 cm
+      // tiles each of its own firing with pale joints, set to the house's own turn
+      if (diffuseColor.r > diffuseColor.g * 2.15) {
+        float turn = bseed * 1.5708;
+        vec2 ct = mat2(cos(turn), -sin(turn), sin(turn), cos(turn)) * vWorld.xz / 0.3;
+        float fwC = max(fwidth(ct.x), fwidth(ct.y)), keepC = 1.0 - smoothstep(0.25, 0.6, fwC);
+        vec2 jt = abs(fract(ct) - 0.5);
+        float joint = (1.0 - smoothstep(0.45 - fwC, 0.47, max(jt.x, jt.y))) ;
+        float fired = hash12(floor(ct) + bseed * 91.0);
+        diffuseColor.rgb *= weather * mix(1.0, (0.86 + 0.26 * fired) * mix(0.62, 1.0, joint), keepC) * mix(0.95, 1.0, keepC);
+        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.8, 0.84, 0.8), 0.5 * smoothstep(0.55, 0.8, rnoise(vWorld.xz * 0.35 + bseed * 11.0)));
+        gRough = 0.8;
+      } else
       diffuseColor.rgb *= weather * (0.95 + 0.08 * (1.0 - smoothstep(0.25, 0.5, fwM * 2.7)) * (rnoise(vWorld.xz * 2.7) - 0.5));
     } else if (kind < 23.5) {
       float seam = fract(vWorld.x / 0.6);

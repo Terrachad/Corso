@@ -11,7 +11,7 @@ import type { CityFile } from './data';
 import type { HipRoof } from './roofs';
 
 /** raised by hand whenever the roofs' rules change (src/city/roofs.ts, the roof's part of buildingsNext.ts) */
-export const ROOF_REV = 2;
+export const ROOF_REV = 3;
 const MAGIC = 0x46524f43;
 
 /** the key of a map's roofs: its buildings as the roofs read them, the roofs' own measures and their revision */

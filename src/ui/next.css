@@ -97,6 +97,17 @@
   transition: transform var(--t-lift) var(--curve-lift), visibility var(--t-lift);
 }
 .v-next .c-loader.done { transform: translateY(-100%); visibility: hidden; }
+.v-next .c-loader-plan {
+  position: absolute; inset: 0; overflow: hidden; pointer-events: none; opacity: 0.11;
+  transition: transform 900ms cubic-bezier(0.7, 0, 0.84, 0), opacity 900ms cubic-bezier(0.7, 0, 0.84, 0);
+}
+.v-next .c-loader-plan canvas { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+.v-next .c-loader-plan.in { animation: c-plan-in 900ms cubic-bezier(0.16, 1, 0.3, 1) both; }
+.v-next .c-loader > p, .v-next .c-loader > .c-loader-word { position: relative; z-index: 1; }
+.v-next .c-kerb-goal { fill: none; stroke: var(--c-ink); stroke-width: var(--c-kerb); opacity: 0; transition: opacity 400ms ease; }
+.v-next .c-kerb-goal.on { opacity: 0.55; }
+@keyframes c-plan-in { from { opacity: 0; } }
+@media (max-width: 760px) { .v-next .c-loader-plan { opacity: 0.13; } }
 .v-next .c-loader-place { margin: 0; font: 500 var(--s-label)/1.3 var(--f-sans); color: var(--c-ink); }
 .v-next .c-loader-place span { margin-left: 14px; font-weight: 400; color: var(--c-ink-3); }
 .v-next .c-loader-word {

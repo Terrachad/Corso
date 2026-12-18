@@ -39,6 +39,7 @@ import { Brain, useInputs } from './sim/brain';
 import { RAY_ANGLES, RAY_LEN, Fate, SENSORS } from './sim/agent';
 import type { Route } from './sim/route';
 import { buildHud, fmtDistance } from './ui/hud';
+import { planOnLoader } from './ui/loaderPlan';
 import { NetworkView } from './ui/networkView';
 import { LAMPS } from './render/facadeMaterial';
 import { streetLamps, Headlights } from './render/nightLights';
@@ -227,7 +228,11 @@ const onWorker = (from: Worker, tag: string) => async (e: MessageEvent<WorkerMsg
   else if (m.type === 'part') mark(`worker${tag} part: ${m.name}`, `${m.ms} ms`);
   else if (m.type === 'error') { mark('worker failed', m.message); setLoad(`Could not load the map: ${m.message}`, 1); ui.loader.classList.add('failed'); }
   else if (m.type === 'detail') onDetail?.(m.mesh);
-  else if (m.type === 'map') { mark('map in'); gotMap(m.map); farEarly(m.map); }
+  else if (m.type === 'map') {
+    mark('map in'); gotMap(m.map); farEarly(m.map);
+    // (?v=next: the city's plan drawn on the loader, out from where the car starts)
+    if (NEXT) { try { planOnLoader(m.map, [HERO_START[0], HERO_START[1]], stage.phone, ui.loader, ui.loadBar); } catch (e) { console.error(e); } }
+  }
   else {
     if (from !== worker || !nextCity) from.terminate();
     if (m.share) { mark(`worker${tag} done`); shares.push(m.build); if (shares.length < crew.length) return; }

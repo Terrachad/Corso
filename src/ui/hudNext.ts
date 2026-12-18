@@ -20,10 +20,11 @@ const SOURCES = `
 export function nextMarkup() {
   return `
   <div class="c-loader" data-ref="loader">
+    <div class="c-loader-plan" data-ref="loaderPlan" aria-hidden="true"></div>
     <p class="c-loader-place">${BRAND.place}<span>${BRAND.coordinates}</span></p>
     <div class="c-loader-word" aria-hidden="true"><span>${BRAND.name}</span></div>
     <svg class="c-kerb" data-ref="kerb" aria-hidden="true" focusable="false">
-      <path class="c-kerb-bed" pathLength="1"/><path class="c-kerb-line" pathLength="1"/><circle class="c-kerb-car" r="7"/>
+      <path class="c-kerb-bed" pathLength="1"/><path class="c-kerb-line" pathLength="1"/><circle class="c-kerb-goal" r="6"/><circle class="c-kerb-car" r="7"/>
     </svg>
     <p class="c-loader-meta">
       <span data-ref="loadStage">Downloading the map</span>

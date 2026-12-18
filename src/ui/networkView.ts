@@ -15,8 +15,9 @@ const LIVE_IN = 34, LIVE_OUT = 14;
 /** a signal's pulse runs its line in this many seconds, trailing what it ran in the last tenth of a second (the app
  * draws the card some 13 to 24 times a second: the trail carries the eye from one drawing to the next) */
 const PULSE_S = 1.6, TRAIL_S = 0.1;
-/** how much of the gap to a new answer the read-out closes at each drawing (the app draws about 24 times a second) */
-const SETTLE = 0.35;
+/** the read-out follows the network's answers with this time constant (s): the raw steering swings by a fifth from
+ * one drawing to the next, which as words is a flicker, not a reading */
+const SETTLE_S = 0.3;
 
 const rgba = (c: number[], a: number) => `rgba(${c[0]},${c[1]},${c[2]},${a.toFixed(3)})`;
 const pct = (v: number) => `${Math.round(Math.abs(v) * 100)}%`;
@@ -53,6 +54,7 @@ export class NetworkView {
   private order = new Uint16Array(0);
   /** the answers as last shown, eased toward the network's */
   private shown: number[] = [];
+  private shownAt = 0;
 
   constructor() {
     this.canvas.className = 'net-canvas';
@@ -240,7 +242,9 @@ export class NetworkView {
 
     // the answers as shown: eased toward the network's, so the words do not flicker from one drawing to the next
     const outs = override ?? brain.act[L.length - 1], shown = this.shown;
-    for (let i = 0; i < shown.length; i++) shown[i] += (Math.max(-1, Math.min(1, outs[i])) - shown[i]) * SETTLE;
+    const k = this.shownAt ? 1 - Math.exp(-Math.min(1, t - this.shownAt) / SETTLE_S) : 1;
+    this.shownAt = t;
+    for (let i = 0; i < shown.length; i++) shown[i] += (Math.max(-1, Math.min(1, outs[i])) - shown[i]) * k;
 
     // the nodes, lit by their activation (the answers' by the answer as shown, so a node never disagrees with its words)
     for (let l = 0; l < L.length; l++) {

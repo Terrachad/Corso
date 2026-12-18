@@ -45,6 +45,10 @@ export class CameraRig {
   bounds = { minX: -2500, maxX: 2500, minZ: -2500, maxZ: 2500 };
   /** the city's walls, which the following camera keeps out of (src/render/cameraClear.ts) */
   clear: CameraClear | null = null;
+  /** what the drive camera must stand over at (x, z): a bus shelter's roof (m), 0 where nothing is (src/main.ts) */
+  propTop: ((x: number, z: number) => number) | null = null;
+  /** how far it stands risen over one now, and how fast it rises (m, m/s) */
+  private overProp = 0; private overPropV = 0;
   /** where the walls have moved the camera from where the rig would have it, eased */
   private clearOff = new THREE.Vector3();
   private clearVel = new THREE.Vector3();
@@ -394,6 +398,17 @@ export class CameraRig {
     }
     this.camera.position.add(this.clearOff).add(this.dShake);
     this.camera.position.x += this.carry.x; this.camera.position.z += this.carry.y;
+    // (over a bus shelter's roof, never in it: where the camera comes over one, a spring lifts it a little over the
+    // roof, quickly, and lets it down again once past; the walls' clearance keeps it from the houses, not from these)
+    const top = this.propTop ? this.propTop(this.camera.position.x, this.camera.position.z) : 0;
+    const need = Math.max(0, top - this.camera.position.y), up = need > this.overProp;
+    const pom = 2 / (up ? 0.12 : 0.5), px = pom * dt, pe = 1 / (1 + px + 0.48 * px * px + 0.235 * px * px * px);
+    const pch = this.overProp - need, ptemp = (this.overPropV + pom * pch) * dt;
+    this.overPropV = (this.overPropV - pom * ptemp) * pe;
+    this.overProp = Math.max(up ? 0 : need, need + (pch + ptemp) * pe);
+    this.camera.position.y += this.overProp;
+    // (and never under the roof while the spring catches up: `top` is asked a metre round it, 0.4 m over it)
+    if (top > 0) this.camera.position.y = Math.max(this.camera.position.y, top - 0.3);
     // (the lead: to the car's left as it turns left, in the scene's x, z: heading h points along (cos h, sin h))
     const lx = -Math.sin(heading) * this.lead, lz = Math.cos(heading) * this.lead;
     this.camera.lookAt(this.target.x + this.dShake.x * 0.5 + this.carry.x * 0.5 + lx, lookY * 0.6 + this.lift * this.driveScale + this.raise + this.dShake.y * 0.5, this.target.z + this.dShake.z * 0.5 + this.carry.y * 0.5 + lz);

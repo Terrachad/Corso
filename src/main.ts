@@ -556,6 +556,23 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
   const rig = new CameraRig(stage.camera, canvas);
   // (the follow camera keeps out of the houses: their walls, as for the view)
   if (nextCity && build.occluders) rig.clear = new CameraClear(build.occluders, build.passageCam);
+  // (the drive camera over the bus shelters' roofs, never in them: 0.4 m over a roof, asked within a metre of it)
+  {
+    const B = furniture.shelterBoxes, grid = new Map<number, number[]>(), key = (i: number, j: number) => (i + 4096) * 8192 + j + 4096;
+    for (let n = 0; n < B.length; n += 5) {
+      const i = Math.floor(B[n] / 8), j = Math.floor(B[n + 1] / 8);
+      for (let di = -1; di <= 1; di++) for (let dj = -1; dj <= 1; dj++) { const k = key(i + di, j + dj); let l = grid.get(k); if (!l) grid.set(k, (l = [])); l.push(n); }
+    }
+    rig.propTop = (x, z) => {
+      const l = grid.get(key(Math.floor(x / 8), Math.floor(z / 8)));
+      let top = 0;
+      if (l) for (const n of l) {
+        const dx = x - B[n], dz = z - B[n + 1], a = dx * B[n + 2] + dz * B[n + 3], b = dx * B[n + 3] - dz * B[n + 2];
+        if (a > -1.75 && a < 1.85 && b > -2.9 && b < 2.9) top = Math.max(top, B[n + 4] + 0.4);
+      }
+      return top;
+    };
+  }
   if (NEXT) {
     rig.lift = 1.7;
     // foliage sits in the late light as dusty olive, not as fresh paint

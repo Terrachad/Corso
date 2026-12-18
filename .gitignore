@@ -29,3 +29,8 @@ data-raw/*
 !data-raw/drives/
 !data-raw/champions/
 !data-raw/dbt/
+
+# local settings and keys, never in git
+.env
+.env.*
+!.env.example

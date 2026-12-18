@@ -1976,3 +1976,39 @@ To be looked at with the worker's own part times.
   facade materials, bases, cornices, shopfronts, shops lit and windows alive toward dusk, the street kit. He allowed
   every texture download (credits in `licenses/` and `public/textures/CREDITS.md`, new files under `v2/`). The
   laptops take the frames now (`tools/rig/rig-bench.mjs` on main); the desktop's bench is for timings.
+
+### Second pass, the same day: calmer outlines, deep blocks closed (what stands now; the counts above the line are the first pass's)
+
+Looked at again on his own view (the cameras of the first sheet were near it, not on it) and on the old city from close:
+
+- **The level terrace was the shape he rejected**, a slope round a level top, in gravel. A block deeper than 9.5 m from
+  its eaves is now built again with a longer run (14, 20, 30 m) at a lower pitch (0.34, 0.24, 0.22; the ridge stands
+  no higher than a house's 4.75 m) until its slopes meet: 523, 115 and 26 roofs. Only past 30 m from every eave is a
+  terrace left, in gravel; a level ridge under 4 m2 stays in tiles (549 m2 of level top in 162 roofs, all told).
+- **Jogs made the old city busy**: every bump and notch of an outline was a hip, a valley or a gablet. A roof is built
+  to its outline with the jogs under 1.5 m taken out (drawn in by 0.75 m, out by 1.5 m, in again). A bump left off
+  keeps a level ledge at the eave in the cornice's stone (1,926 m2 in all); a notch is roofed across, the roof's edge
+  standing above it on its own wall. Nothing leaves the house's plan: the faces are still cut to it.
+- **Order of trials**: gables on the calmer outline; every edge an eave on it; then the same two on the house's own
+  outline; then flat. 341 roofs failed with gables and were hipped, 197 failed hipped on the calmer outline and were
+  built on their own; none failed there (14 of the 9,994 that wanted a pitched roof are flat: they have no free
+  edge). A face whose ring fills twice over (it touches itself) now fails the roof instead of being drawn.
+- **Counts now** (`tools/world/check-roofs.ts`): 9,980 pitched roofs (7,517 with gables), 2,314 flat; beyond the
+  eave's room or over a courtyard 0; pairs over a neighbour 0 (in one plane 0); a place covered twice 0; off its
+  planes 0; level inside a roof below its top 0. Of 309,514 sloped triangles 260,678 lie on planes from an edge of
+  their own house, 44,364 on an eave carried past a gable or along the calmer outline, 4,472 on the turn of an inward
+  corner. The eave over open air: 206,503 triangles reach into it, 377,359 m2; the Castello's courts as before.
+- **The file** (`npm run roofs`): 9,993 roofs, 9.7 MB; the bake now builds the houses from it and compares them with
+  the worked-out ones corner for corner (the furthest 7.9 mm apart: the file's centimetre), so the count above holds
+  for what the page draws. The houses' build in node: 19 to 27 s worked out on a busy PC, 2.6 s from the file;
+  1,458,174 triangles. `ROOF_REV` is 2; nothing raises it by itself, so a file from older rules is used silently
+  until it is raised or the file is written again.
+- **Frames**: `review/look/sheet-roofs.jpg` again, from the laptops (`review/look/spec-rg.mjs`): his frame 9 beside
+  the same streets now (Via Statuto runs from -425, -859 to -257, -602 in the map; the camera `-330, -700, 330, 0.5,
+  -90` has north up and the street on his diagonal), his frame 3 beside a courtyard block there (his place is not
+  known), then six cameras with the level tops beside the roofs now, the old city from close among them. No shader
+  failed to link (`[]`). The frame rates and the page's time above are the first pass's: not taken again.
+- **Shared with the facades' work** (branch `facades`, cut from 0faa4ff, before this pass): in `buildingsNext.ts` the
+  roof's part of `buildBuildingsNext` (from "---- roof" to the flat roofs' dressing), `Sites.foot`, `around`, `topAt`,
+  `eaveEdges`, `eaveLine`, `prepOf`, the cornice's `o` per edge in the walls and the gutter in `buildDetail`;
+  `build.worker.ts` where the roofs' file is fetched.

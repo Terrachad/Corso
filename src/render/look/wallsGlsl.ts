@@ -653,7 +653,7 @@ ${TYPED_BODY}
       diffuseColor.rgb = clay * weather;
       gTn = normalize(vec3(t.normal.xy * 1.2 * nearT, 1.0));
       gRough = clamp(t.rough + 0.1 * (1.0 - nearT), 0.65, 1.0);
-      ${LOOK.roofs ? `// roof lights in the slopes of the attics that are lived in (two roofs in five): a pane of 0.8 by 1.2 m in a
+      ${LOOK.rooflights ? `// roof lights in the slopes of the attics that are lived in (two roofs in five): a pane of 0.8 by 1.2 m in a
       // lead frame, one to a few along the slope, between the rafters. They mirror the sky
       if (kind < 20.5 && fract(bseed * 17.3) > 0.6) {
         vec2 cellL = vec2(3.9, 3.2), gL = c / cellL, idL = floor(gL), fL = (fract(gL) - 0.5) * cellL;

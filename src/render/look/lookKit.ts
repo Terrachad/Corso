@@ -23,6 +23,9 @@ const on = (k: string) => NEXT && !asked.has('none') && !asked.has('-' + k) && (
 const on2 = (k: string) => NEXT && !asked.has('none') && asked.has(k);
 export const LOOK = {
   values: on('values'), hot: on('hot') || on2('hotb'), hotb: on2('hotb'), setts: on('setts'), tarmac: on('tarmac'), paving: on('paving'), stone: on('stone'), park: on('park'), decals: on('decals'), walls: on('walls'), roofs: on('roofs'), trees: on('trees'),
+  // (the roof lights painted in the slopes, only by name, ?lw=rooflights: from a moving camera they shimmered like
+  // windows fighting the roof)
+  rooflights: on2('rooflights'),
   // (what each building is, src/city/facadeTypes.ts: read by the workers through src/flags.ts, USES_FILE; here for the list)
   types: on('types'),
   // (walls without openings are part of the wall shader: nothing without it)

@@ -1799,3 +1799,10 @@ other builders' jobs running: Via Manzoni driving 102 a second (the card's share
 115 (8.5 ms), Cadorna from above 82 (10.2 ms); the sitting before, with the pavement's material not drawn, read
 119, 120 and 101 (8.0, 8.1, 9.8 ms), and the first slice 114, 117 and 93. A reading, not a measurement. The asphalt's
 trenches were not looked at from close by: the Cadorna cameras stand over the square's own paving.
+
+### The tarmac's tone (`src/render/streetMaterial.ts`)
+
+The binder's albedo from 0.076 to 0.1: on Piazzale Cadorna the roadway read near black. In the frame the same
+piece of roadway goes from 65, 50, 37 to 75, 59, 45 (of 255); its red over blue from 1.75 to 1.66, the whole frame's
+unchanged at 1.73. The lids and breaks still read. `review/look/sheet-step3-tarmac.jpg`. No shader reported an error
+(the sittings now ask the renderer for every program that did not link).

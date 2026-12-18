@@ -1849,3 +1849,13 @@ Tools left for the next sitting (untracked, `review/look/`): `spec-pv.mjs` (the 
 last step's kept frames in `prev/`). GLSL ES 3 reserves `patch`, `sample`, `filter`, `input`, `output` and more:
 the first pavement shader did not link for two sittings because of one, and the frames looked plausible (the
 ground map's own paving showed through).
+
+- The frame jobs that timed out ran after the extra cameras; `spec-pv.mjs` now runs them before. The extra cameras'
+  coordinates were guessed and all five missed: pick them in node from `streetFrame`'s runs (a stone run on a line
+  that turns, a run outside the 900 m, a small island) and pin the camera (`cam`), since both `at` with `follow`
+  shots came back from the same street. One of those frames (row 3, left) shows olive ground with lane dashes from
+  under a balcony: seen, not attributed.
+- "Slabs in the centre" was read as the city's centre. If the middle of each pavement was meant, it is a change in
+  the shader on the metres behind the kerb.
+- Word that Google's imagery may now be used for reference and measurement came through the coordinator, not from
+  the owner to this sitting: have him confirm it before anything is taken from it. Keys stay with him.

@@ -39,10 +39,14 @@ sweep() { local t; for t in "$QDIR"/*; do [ -e "$t" ] || continue; [ "$(age "$t"
 first() { ls -1 "$QDIR" 2>/dev/null | sort | head -1; }
 others() { local f; while IFS= read -r f; do [ -n "$f" ] && [ -e "$f" ] && [ "$(age "$f")" -lt 1800 ] && { echo "$f: $(cat "$f" 2>/dev/null)"; return 0; }; done <<< "$ALSO"; return 1; }
 # (one try at the lock: the line goes into a file of our own, which is then linked to the lock's name in one step)
+# (the line is read back before the link is made, and a link that does not read as ours is undone while it is still
+# our own file: a short write, a full disk, never leaves an empty or ownerless lock behind)
 take() {
-  local tmp="$LOCK.$who.$$.tmp" ok=1
-  echo "$who $(date -u +%FT%TZ)" > "$tmp" || return 1
-  ln "$tmp" "$LOCK" 2>/dev/null && ours && ok=0
+  local tmp="$LOCK.$who.$$.tmp" ok=1 l
+  echo "$who $(date -u +%FT%TZ)" > "$tmp" && l=$(head -c 200 "$tmp" 2>/dev/null) && [ "${l%% *}" = "$who" ] || { rm -f "$tmp"; return 1; }
+  if ln "$tmp" "$LOCK" 2>/dev/null; then
+    if ours; then ok=0; elif [ "$LOCK" -ef "$tmp" ]; then rm -f "$LOCK"; fi
+  fi
   rm -f "$tmp"
   return $ok
 }

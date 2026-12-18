@@ -41,6 +41,7 @@ const marks: RoadMarks = await new Promise((done) => {
   import('../../src/city/build.worker' as string).then(() => g.self.onmessage({ data: { url: 'milano.json', next: true, only: 'ground' } }));
 });
 console.log(`worker ground share ${((performance.now() - t0) / 1000).toFixed(1)} s`);
+const ground = groundOut as GroundBuffers | null;
 
 // ---------------------------------------------------------------------------------------------------------------
 // the city: its drawn streets, roadway, stone, tracks, houses
@@ -354,6 +355,37 @@ for (const q of arrows) {
   for (const z of zebras) if (Math.hypot(z.x - q.x, z.z - q.z) < z.hw + 3 && Math.abs((z.x - q.x) * z.dx + (z.z - q.z) * z.dz) < 2.5) why.push('onZebra');
   for (const w of why) inc(`arrow.${w}`);
 }
+// paving: a block of a street (its ways joined end to end where no other way meets them, up to the junctions) is a
+// patchwork when, 10 m clear of its junctions and off its tracks, both setts or stone and asphalt cover 8 m of it or more
+{
+  const gm = ground ? new GroundMap(ground) : null;
+  const per = new Map<number, [number, number]>();
+  for (let i = 0, r = 0; gm && ground && i < R.length; r++) {
+    const cls = R[i], flags = R[i + 2], n = R[i + 4], ids = R.slice(i + 5, i + 5 + n);
+    i += 5 + n;
+    if (flags & (32 | 2048) || cls > 5) continue;
+    let d0 = 0;
+    const len: number[] = [0];
+    for (let k = 0; k + 1 < n; k++) { d0 += Math.hypot(N[ids[k + 1] * 2] - N[ids[k] * 2], N[ids[k + 1] * 2 + 1] - N[ids[k] * 2 + 1]) / 10; len.push(d0); }
+    const jn = ids.map((id, k) => ((degree.get(id)?.size ?? 0) >= 3 ? len[k] : -1e9));
+    const m = per.get(chain[r]) ?? [0, 0];
+    for (let k = 0; k + 1 < n; k++) {
+      const ax = N[ids[k] * 2] / 10, az = N[ids[k] * 2 + 1] / 10, bx = N[ids[k + 1] * 2] / 10, bz = N[ids[k + 1] * 2 + 1] / 10, l = len[k + 1] - len[k];
+      for (let s0 = 1; s0 < l; s0 += 2) {
+        const x = ax + ((bx - ax) * s0) / l, z = az + ((bz - az) * s0) / l;
+        if (jn.some((d) => Math.abs(d - (len[k] + s0)) < 10) || trackNear(x, z, 2.2)) continue;
+        const t = gm.top(x, z);
+        if (t < 0) continue;
+        const sf = ground.surf[ground.index[t]];
+        if (sf === 1) m[0] += 2; else if (sf >= 6 && sf <= 8) m[1] += 2;
+      }
+    }
+    per.set(chain[r], m);
+  }
+  let blocks = 0, mixed = 0;
+  for (const [tar, stn] of per.values()) { if (tar + stn < 16) continue; blocks++; if (tar >= 8 && stn >= 8) mixed++; }
+  inc('paving.blocks', blocks); inc('paving.mixedBlocks', mixed);
+}
 console.log(Object.entries(stat).sort(([a], [b]) => a.localeCompare(b)).map(([k, v]) => `${k} ${v}`).join('\n'));
 console.log('builder stats', JSON.stringify(marks.stats));
 if (outJson) { mkdirSync(outJson.replace(/[\\/][^\\/]*$/, "") || ".", { recursive: true }); } if (outJson) writeFileSync(outJson, JSON.stringify({ map: MAP_FILE, stat, builder: marks.stats, recs }, null, 1));
@@ -368,7 +400,6 @@ const PLAN_DIR = process.env.PLAN_DIR ?? 'review/marks';
 /** GROUND=1: the ground as laid (its vertex colours: asphalt, setts, wheel strips, beds), with the strips over it
  *  (green where they carry lane lines, blue where not) */
 const GROUND = process.env.GROUND === '1';
-const ground = groundOut as GroundBuffers | null;
 const gmap = GROUND && ground ? new GroundMap(ground) : null;
 /** MARKS_ONLY=1: the paint and the real crossings alone on black (to lay over an aerial picture) */
 const ONLY = process.env.MARKS_ONLY === '1';

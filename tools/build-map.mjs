@@ -1681,7 +1681,27 @@ const packPolys = (polys) => {
 
 // ---------- street furniture from OSM: signals, stop and give-way signs, crossings ----------
 // Only nodes that sit on the drivable graph are kept (their graph index is stored).
+// A crossing's second number says how it is controlled and what is painted on it: 1 lights; 2 nothing painted (OSM's
+// crossing=unmarked|informal or crossing:markings=no); 4 a cycle crossing's own marks only, no zebra. Read from the
+// node and from the footway or cycleway crossing through it (most of the city's crossings carry their tags on the way).
 const furniture = { signals: [], stops: [], giveWays: [], crossings: [], busStops: [] };
+const crossingWaysAt = new Map();
+for (const w of ways.values()) {
+  const t = w.tags;
+  if (!t || !(t.footway === 'crossing' || t.cycleway === 'crossing' || (t.crossing && /^(footway|cycleway|path)$/.test(t.highway ?? '')))) continue;
+  for (const id of w.nodes) { if (!crossingWaysAt.has(id)) crossingWaysAt.set(id, []); crossingWaysAt.get(id).push(t); }
+}
+const crossingPaint = (node, through) => {
+  const all = [node, ...through];
+  const get = (k) => { for (const t of all) if (t[k] !== undefined) return t[k]; return undefined; };
+  const cr = get('crossing'), mk = get('crossing:markings'), ref = get('crossing_ref');
+  if (mk === 'no' || cr === 'unmarked' || cr === 'informal' || cr === 'no') return 2;
+  if (ref === 'zebra' || mk === 'zebra' || cr === 'zebra' || mk === 'yes') return 0;
+  const foot = through.some((t) => t.footway === 'crossing' || t.highway === 'footway');
+  if (mk && /^(dots|dashes|pictograms|lines)$/.test(mk) && !foot) return 4;
+  if (!foot && through.length && through.every((t) => t.cycleway === 'crossing' || t.highway === 'cycleway')) return 4;
+  return 0;
+};
 {
   const fr = JSON.parse(readFileSync('data-raw/furniture.json', 'utf8'));
   for (const e of fr.elements) {
@@ -1696,7 +1716,7 @@ const furniture = { signals: [], stops: [], giveWays: [], crossings: [], busStop
     if (hw === 'traffic_signals' || (cr === 'traffic_signals' && hw !== 'crossing')) furniture.signals.push(gi2);
     else if (hw === 'stop') furniture.stops.push(gi2);
     else if (hw === 'give_way') furniture.giveWays.push(gi2);
-    if (hw === 'crossing' || (cr && cr !== 'no')) furniture.crossings.push(gi2, cr === 'traffic_signals' ? 1 : 0);
+    if (hw === 'crossing' || (cr && cr !== 'no')) furniture.crossings.push(gi2, (cr === 'traffic_signals' ? 1 : 0) | crossingPaint(e.tags, crossingWaysAt.get(e.id) ?? []));
   }
 }
 

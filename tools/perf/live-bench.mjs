@@ -1,5 +1,5 @@
 // Live frame-interval run of Corso in a real, on-screen Chrome window (fresh profile, vsync on, nothing uncapped).
-// Starts the review server (vite, port 5191, no hot reload) if it is not already up, opens one Chrome window at
+// Starts its own review server (vite, no hot reload) on a port no other server holds, opens one Chrome window at
 // 1891x884, loads the page once (a new window, never a reload), runs the jobs in order, writes the results, closes
 // Chrome and the server it started.
 //
@@ -16,6 +16,7 @@ import { readFileSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
+import { createServer } from 'node:net';
 
 const [query, jobsFile, outFile] = process.argv.slice(2);
 if (!query || !jobsFile || !outFile) { console.error('usage: node live-bench.mjs <query> <jobs.json> <out.json>'); process.exit(2); }
@@ -26,13 +27,19 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..').split('\\
 const MAIN = resolve(spawnSync('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'], { cwd: ROOT, encoding: 'utf8' }).stdout.trim(), '..').split('\\').join('/');
 const WORKTREE = ROOT.toLowerCase() !== MAIN.toLowerCase();
 const CHROME = 'C:/Program Files/Google/Chrome/Application/chrome.exe';
-const SITE = WORKTREE ? Number(process.env.CORSO_PORT ?? 5198) : 5191;
+// (the page's port: CORSO_PORT if given, else one derived from this checkout's path, so two checkouts never share
+// one; a port another server already holds is never used, the next free one is: a server this run did not start
+// may be another checkout's, serving other code)
+const pathPort = 5300 + [...ROOT.toLowerCase()].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % 500;
+const portFree = (port) => Promise.all(['127.0.0.1', '::1'].map((host) => new Promise((res) => {
+  const srv = createServer().once('error', (e) => res(e.code === 'EADDRNOTAVAIL' || e.code === 'EAFNOSUPPORT')).once('listening', () => srv.close(() => res(true)));
+  srv.listen(port, host);
+}))).then((a) => a.every(Boolean));
+let SITE = Number(process.env.CORSO_PORT ?? pathPort);
 // (the debugging port is the one this Chrome picks for itself, read from its own profile: a fixed port can be held
 // by something else, such as an adb forward to a phone, and the harness would drive that instead)
 let PORT = 0;
-// (one profile per port: a second Chrome given a profile already open hands its window to the first, and the run
-// would drive another checkout's page)
-const profile = join(tmpdir(), `corso-live-bench-profile-${SITE}`);
+
 const jobs = JSON.parse(readFileSync(jobsFile, 'utf8'));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
@@ -61,15 +68,27 @@ log(`commit headroom ${head} GB, bf6 processes ${bf6}`);
 if (!(head >= 6)) { console.error(`REFUSED: commit headroom ${head} GB < 6 after 30 minutes`); release(); process.exit(3); }
 if (bf6 !== '0') { console.error('REFUSED: bf6.exe is running'); release(); process.exit(3); }
 
-// ---- the review server
-const up = async () => { try { const r = await fetch(`http://localhost:${SITE}/`); return r.ok; } catch { return false; } };
-let vite = null;
-if (!(await up())) {
-  log('starting the review server');
-  vite = spawn(process.execPath, WORKTREE ? [`${ROOT}/node_modules/vite/bin/vite.js`, '--config', `${ROOT}/tools/perf/vite.config.ts`] : [`${ROOT}/node_modules/vite/bin/vite.js`, ROOT, '--config', `${ROOT}/vite.review.config.ts`], { cwd: ROOT, stdio: 'ignore' });
-  for (let i = 0; i < 120 && !(await up()); i++) await sleep(500);
-  if (!(await up())) { console.error('the review server did not come up'); vite.kill(); process.exit(4); }
+// ---- the review server: always this run's own, on a free port, and proven to serve this checkout
+for (let i = 0; i < 50 && !(await portFree(SITE)); i++) {
+  if (process.env.CORSO_PORT) { console.error(`REFUSED: port ${SITE} (CORSO_PORT) is held by another server`); release(); process.exit(4); }
+  SITE++;
 }
+if (!(await portFree(SITE))) { console.error('REFUSED: no free port for the review server'); release(); process.exit(4); }
+// (one profile per port: a second Chrome given a profile already open hands its window to the first, and the run
+// would drive another checkout's page)
+const profile = join(tmpdir(), `corso-live-bench-profile-${SITE}`);
+// (a file only this run knows, written into the checkout it serves: the server and then the page must hand it back)
+const TOKEN = `bench-token-${process.pid}-${Date.now()}.txt`, tokenText = `${ROOT} ${process.pid} ${Math.random()}`;
+mkdirSync(join(ROOT, 'review'), { recursive: true });
+writeFileSync(join(ROOT, 'review', TOKEN), tokenText);
+const dropToken = () => { try { rmSync(join(ROOT, 'review', TOKEN), { force: true }); } catch {} };
+const up = async () => { try { const r = await fetch(`http://localhost:${SITE}/`); return r.ok; } catch { return false; } };
+const ours = async () => { try { const r = await fetch(`http://localhost:${SITE}/review/${TOKEN}`); return r.ok && (await r.text()) === tokenText; } catch { return false; } };
+log(`starting the review server on ${SITE}`);
+const vite = spawn(process.execPath, [`${ROOT}/node_modules/vite/bin/vite.js`, ...(WORKTREE ? [] : [ROOT]), '--config', `${ROOT}/${WORKTREE ? 'tools/perf/vite.config.ts' : 'vite.review.config.ts'}`, '--port', String(SITE), '--strictPort'], { cwd: ROOT, stdio: 'ignore', env: { ...process.env, CORSO_PORT: String(SITE) } });
+for (let i = 0; i < 120 && !(await up()); i++) await sleep(500);
+if (!(await up())) { console.error('the review server did not come up'); vite.kill(); dropToken(); release(); process.exit(4); }
+if (!(await ours())) { console.error(`REFUSED: the server on ${SITE} does not serve this checkout (${ROOT})`); vite.kill(); dropToken(); release(); process.exit(4); }
 
 // ---- Chrome
 // (CORSO_KEEP_PROFILE=1: the profile of the run before is kept, with its shader cache: a second visit)
@@ -90,7 +109,8 @@ const finish = async (code) => {
   try { await cdp('Browser.close', {}, true); } catch {}
   await sleep(1500);
   spawnSync('taskkill', ['/PID', String(chrome.pid), '/T', '/F'], { stdio: 'ignore' });
-  if (vite) vite.kill();
+  vite.kill();
+  dropToken();
   release();
   log(`wrote ${outFile}`);
   process.exit(code);
@@ -143,6 +163,10 @@ const ev = async (expr, timeoutS = 120, gesture = false) => {
 let ready = false;
 for (let i = 0; i < 360 && !ready; i++) { await sleep(500); try { ready = await ev("document.body?.classList.contains('ready') && !!window.__milano", 5); } catch {} }
 results.loadS = Math.round((Date.now() - t0) / 100) / 10;
+// (the page itself, from its own origin, hands the token back: it is this checkout's page)
+let served = false;
+try { served = (await ev(`fetch('/review/${TOKEN}').then((r) => r.text())`, 10)) === tokenText; } catch {}
+if (!served) { results.error = `the page at ${SITE} is not this checkout's`; log(`STOPPED: ${results.error}`); await finish(4); }
 if (!ready) { results.error = 'the page did not become ready in 180 s'; await finish(6); }
 log(`ready after ${results.loadS} s`);
 const readyAt = Date.now();

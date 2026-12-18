@@ -749,8 +749,8 @@ function buildGround(f: CityFile) {
     quad(...offset(ax, az, bx, bz, off + (off > 0 ? 0.025 : -0.025)), 0.06, G.steel, 0.05);
   });
   // granite wheel strips (trottatoie) along porphyry streets without trams: two per lane, under the wheels. Only
-  // along a stone street, block by block: a run with setts under every metre, no more setts either side (a square's
-  // paving), that goes on to a junction, a track or the end of the street at both ends. Never a stub on a paved table
+  // along a stone street, block by block: a run of 25 m or more with setts under every metre, no more setts either side
+  // (a square's paving), that goes on to a junction, a track or the end of the street at both ends. Never a stub on a paved table
   // or a patch in the middle of a block (where a short one crosses an asphalt street the road layer carries the lane
   // lines over), and they stop short of real junctions
   if (settRoad.rings.length) {
@@ -762,7 +762,7 @@ function buildGround(f: CityFile) {
       for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) if (TC.has(tk(x + i * 9, z + j * 9))) return true;
       return false;
     };
-    const RUN = 12, STEP = 1;
+    const RUN = 25, STEP = 1;
     SURF = 8;
     for (const r of roads) {
       if (r.cls > 5) continue;

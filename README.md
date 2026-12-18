@@ -156,7 +156,7 @@ by what it is: its OpenStreetMap tags and the shops, offices and banks mapped in
 house, offices, a bank, a school, a hospital, a store, a hotel, a church and others), and set how much of its ground
 floor is shops (`npm run uses`, `public/data/uses.json`). Past the map the city carries on: greater Milan for 12 km
 each way, painted from OpenStreetMap, with the real houses along the map's side standing as solids, under a ground
-mist and a distance haze. The camera is eased back from any view that would show where the modelled city ends.
+mist and a distance haze. The camera is eased back from any view that would show where the modelled city ends. The pavements carry what Milan leaves on them, placed by rule from the bars, shops and stops OpenStreetMap maps: scooters and motorbikes in rows at the kerb, bicycles against walls and at BikeMi docks, café terraces, bins, posts, panettoni, the green drinking fountains and tram shelters (models credited in `licenses/street-kit3.md`; `?scene=0` leaves the pavements bare).
 
 Of two warm afternoon lights, the app picks the one whose sun lies closer to the street's axis, so it rakes the
 facades. Night swaps it for street lamps, lit windows and headlights. On the machine it was built on (an RTX 2070,

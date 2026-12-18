@@ -1859,3 +1859,120 @@ ground map's own paving showed through).
   the shader on the metres behind the kerb.
 - Word that Google's imagery may now be used for reference and measurement came through the coordinator, not from
   the owner to this sitting: have him confirm it before anything is taken from it. Keys stay with him.
+
+## Nineteenth sitting (2026-12-18): the roofs, built again from their eaves
+
+Branch `look`, on 2a02c8f. Render-side and the build worker only: no map build, nothing in `src/sim`. The owner on the
+build before, of both roofs it could show: "New z fighting on the roofs, roofs got mangled in new build, there is the
+bordeur issues where it sticks out z fighting too", "all roofs got mangled", and of the level tops his build fell back
+to, "roofs are still mangled". His frames: `F:/corso-captures/owner-1218/3-roofs.webp`, `9-roofs-overview.webp`.
+
+### What was wrong (`tools/world/check-roofs.ts`, on the roofs as they were)
+
+- **Slabs and broken hips.** The roof was laid as bands between mitred insets of the outline, each band filled by
+  earcut from the two outlines' corners alone. A triangle with its three corners on one outline is a level slab; one
+  that joins two edges' corners lies on neither edge's slope. 69,439 level triangles (674,210 m2) stood inside the
+  ridged roofs below their tops, and 192,347 of 259,814 sloped triangles lay on no plane that rises from an edge of
+  their house.
+- **Past the walls.** The eave's half metre was carried round every ring, the courtyards' too, and the cornice with
+  it on every wall, a party wall's as well: 221,958 roof triangles had a part outside their own outline (507,669 m2).
+- **On the neighbour.** 272,061 pairs of roof triangles of two buildings overlapped in plan, 9,049 of them in one
+  plane (within 5 cm: these fight for the same pixels). Eaves over the next roof, and outlines the map draws through
+  each other with both roofs laid in full.
+- The level tops (`?lw=-roofs`) read 171,004 outside, 110,632 pairs (1,933 in one plane) and 120,272 off their planes
+  by the same count.
+
+### The roofs now (`src/city/roofs.ts`, the roof's part of `buildingsNext.ts`)
+
+- **One plane to an eave.** Every free edge has one plane, rising from the edge at 26.6 degrees (0.5), and holds it
+  over the ground square in from the edge, on to the bisector where the outline turns inward (a valley; a turn past
+  100 degrees is taken in steps). The roof is the lowest plane at each point; past 9.5 m from every eave it is level, a
+  terrace in gravel in the middle of a deep block, not tiles. Each face is cut out of its plane's ground in floating
+  point as convex pieces, the pieces joined again, corners within 3 mm made one: no face is fitted, and none can
+  leave the plan it was cut from.
+- **Gables.** An edge with a neighbour's wall against three fifths of it, no more than 2.5 m lower than the eave,
+  carries no slope. The roof with gables is the roof of a wider outline (the eaves either side of a run of gable
+  walls carried straight on past it) cut back to the house; the wall under the roof's edge is drawn wherever the
+  roof ends above the eave.
+- **The plan a roof may cover.** Its own outline, less any taller building the map draws through it (of two as tall
+  the first keeps the ground), with the eave's overhang only along the outer ring and only where no building at all
+  stands under it; where two eaves would hang over the same air the first keeps it. The cornice, the gutter and the
+  downpipe's head follow the same edges: flush with the wall against a neighbour and round a courtyard.
+- **Looked over.** A roof is kept only if its faces cover the plan once (to 0.3%) and no two meet at different
+  heights. One with gables that fails (212 roofs) is built again with every edge an eave; one that fails so (4), or
+  that has no free edge to rise from, keeps a flat roof (27 of the 9,994 that wanted a pitched one).
+- **What is pitched.** A house of 2.8 m and more (was 6 m: the low buildings in the courtyards were flat slabs in tile
+  colour); a modern front keeps a flat roof only on a compact house without a courtyard (under 1,200 m2); no house is
+  flat by chance (one in twelve was); a flat roof is gravel or metal, never tiles laid level. The 320 the map gives as
+  flat stay flat. 9,967 pitched roofs (7,652 with gables), 2,327 flat.
+- **Ridge and hip tiles** stop a hand short of the roof's edge and keep their own width clear of it.
+- **Far slopes** (`look/wallsGlsl.ts`): runs of tiles of another firing up the slope and broader bands along it stay
+  when the rows have gone to their mean; a roof past a hundred metres was one flat colour.
+
+### The count, before and after (the same checker; a triangle is drawn in by 3 cm before it is measured)
+
+| | ridged, as they were | level tops | now |
+|---|---|---|---|
+| roof triangles with a part over their own courtyard, or more than the eave's 0.5 m outside the outer wall | (221,958 outside at all) | (171,004 outside at all) | 0 |
+| pairs of two buildings' roof triangles that overlap in plan | 272,061 | 110,632 | 0 |
+| of those, in one plane | 9,049 | 1,933 | 0 |
+| pairs of one roof's triangles covering a place twice | 1,092 | 1,541 | 0 |
+| sloped triangles off every plane of their roof, or on a plane from no edge | 192,347 + 66,382 off the pitch | 120,272 + 24,565 | 0 |
+| level triangles inside a ridged roof below its top | 69,439 | n/a | 0 |
+
+Still outside their own outline, by design: the eave over open air along the streets (200,948 triangles reach into it,
+380,325 m2 in all), and the Castello's corbel table round its own courts (81 triangles, 483 m2: a fortress's wall-walk
+does stand out; counted apart). Of the 297,461 sloped triangles 250,327 lie on planes from an edge of their own house,
+42,361 on an eave carried on past a gable, 4,773 on the turn of an inward corner.
+
+### Cost
+
+The houses' build in node: 3.3 s with the level tops, about 7 s with the roofs as they were, 15.6 to 19 s with these
+worked out in place (1,394,353 triangles against 1,097,675 and 1,675,257). So they are worked out once:
+`npm run roofs` (`tools/world/bake-roofs.ts`) writes `public/data/roofs.bin` beside the map (8.6 MB, 3.2 MB gzipped,
+not tracked), keyed to the map's buildings, the roofs' measures and `ROOF_REV` (`src/city/roofBake.ts`: raise it when
+the roofs' rules change). The worker takes its roofs from the file where the key is this map's (the houses' build
+2.8 s) and works out any it does not find, all of them without the file.
+
+**For the map build (not done here: listed).** `npm run roofs` after every `npm run map`, and before a production
+build; better, the roofs' file written by the map build itself.
+
+### Frames and frame rate
+
+`review/look/sheet-roofs.jpg` (untracked): his two frames of the roofs held back, then seven cameras with the level
+tops (his build now, `?lw=-roofs`) beside the roofs as they are, under `sera` on the plain address. The cameras are
+pinned (`review/look/spec-rf.mjs`) over the blocks west of Via Statuto, a courtyard block there, straight above,
+toward Brera, the centre and round the Duomo; they are near his two views, not the same ones (his frames carry no
+coordinates). No shader failed to link in either sitting (`[]`). Offline, `review/look/roofs/plan.ts` and `plan.py`
+draw any part of the city's roofs from straight above without a browser.
+
+The page's own frames over 6 s at 1891 x 884, vsync, full quality, one browser, the roofs and the level tops loaded
+in turn twice under one hold of the lock (other builders' work on the PC throughout: a reading):
+
+| | the roofs now | level tops |
+|---|---|---|
+| Via Manzoni, driving | 99 and 96 a second (the card 8.4, 8.5 ms) | 97 and 101 (8.3, 8.6 ms) |
+| Piazzale Cadorna, street | 103 and 104 (8.5, 8.7 ms) | 109 and 111 (8.4, 8.3 ms) |
+| Cadorna from above | 91 and 92 (10.7, 10.5 ms) | 92 (10.4 ms; the second run's job gave none) |
+| the page ready | 21.7 and 22.0 s | 19.7 and 19.4 s |
+
+The page is ready some 2.3 s later with the roofs, their file in place (27.3 s against these in an earlier, busier
+sitting without it). In node the houses build faster from the file than with the level tops, so the time is not the
+worker's roofs: not attributed (the file's 8.6 MB read into plain arrays, 297,000 more triangles handed to the page).
+To be looked at with the worker's own part times.
+
+### Not done, and what is left
+
+- **The roofs' exact places in his frames**, and the roofs at night and in motion: not looked at.
+- **Flat roofs.** 2,327 remain: the map's 320, the towers and modern offices, parts of buildings, compact modern
+  fronts. West of Via Statuto several large blocks with courtyards are among the map's 320 and read as pale slabs
+  beside the tiles; whether they are flat is the map's to say (the measured roof forms, when they come).
+- **Small wings and jogs** give small hips and gablets, true to the outline and busy from above in the old city; an
+  outline drawn smoother for the roof alone would calm them.
+- The Duomo's and the Castello's own roofs are as they were (only cut where the map draws their parts through each
+  other).
+- The order after this: the kerb's kink and the empty tree pit (`6-kerb-pit.webp`), the post lying by the kerb
+  (`5-tram-street.webp`), then, by the owner's word since, textures and models before the pavements' close proofs:
+  facade materials, bases, cornices, shopfronts, shops lit and windows alive toward dusk, the street kit. He allowed
+  every texture download (credits in `licenses/` and `public/textures/CREDITS.md`, new files under `v2/`). The
+  laptops take the frames now (`tools/rig/rig-bench.mjs` on main); the desktop's bench is for timings.

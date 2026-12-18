@@ -60,7 +60,7 @@ function inside(r: Ring): [number, number] {
 }
 
 // ---- the map's buildings
-interface House { bi: number; ring: Ring; at: [number, number]; area: number; perim: number; h: number; kind: number; flags: number }
+interface House { bi: number; ring: Ring; at: [number, number]; area: number; perim: number; h: number; mh: number; kind: number; flags: number }
 const houses: House[] = [];
 {
   const B = f.buildings;
@@ -70,7 +70,7 @@ const houses: House[] = [];
     const ring = B.coords.slice(start * 2, (start + len) * 2);
     let perim = 0;
     for (let k = 0, j = ring.length - 2; k < ring.length; j = k, k += 2) perim += Math.hypot(ring[k] - ring[j], ring[k + 1] - ring[j + 1]);
-    houses.push({ bi, ring, at: inside(ring), area: ringArea(ring) / 100, perim: perim / 10, h: (B.height[bi] - B.minHeight[bi]) / 10, kind: B.kind[bi] & 7, flags: B.kind[bi] });
+    houses.push({ bi, ring, at: inside(ring), area: ringArea(ring) / 100, perim: perim / 10, h: (B.height[bi] - B.minHeight[bi]) / 10, mh: B.minHeight[bi] / 10, kind: B.kind[bi] & 7, flags: B.kind[bi] });
     i += 3 + hc; bi++;
   }
 }
@@ -123,10 +123,32 @@ for (const t of tagged) {
     a.push(t);
   }
 }
+// (a roof on posts or a piece raised over the ground, mapped inside a building, is not the building's own outline for
+// a house standing on the ground: Palazzo Lombardia's wings took the tags of the glass dome over their court, a roof,
+// and stood as flats with shutters under tiles)
+const aloft = (t: Tagged) => t.tags.building === 'roof' || Number(t.tags.min_height) > 0 || Number(t.tags['building:min_level']) > 0;
 for (const h of houses) {
   let best: Tagged | null = null;
-  for (const t of tgrid.get(cellKey(h.at[0], h.at[1])) ?? []) if (inRing(t.ring, h.at[0], h.at[1]) && (!best || t.area < best.area)) best = t;
+  const grounded = h.kind !== 5 && h.mh === 0;
+  for (const t of tgrid.get(cellKey(h.at[0], h.at[1])) ?? []) if (inRing(t.ring, h.at[0], h.at[1]) && !(grounded && aloft(t)) && (!best || t.area < best.area)) best = t;
   if (best) own.set(h.bi, best);
+}
+// (a part of a building, its own tags as well: a tower or a pavilion mapped as a part of a larger outline)
+const partTags = new Map<number, Record<string, string>>();
+{
+  const pgrid2 = new Map<number, Tagged[]>();
+  for (const t of tagged) {
+    if (!t.part) continue;
+    let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+    for (let i = 0; i < t.ring.length; i += 2) { x0 = Math.min(x0, t.ring[i]); x1 = Math.max(x1, t.ring[i]); y0 = Math.min(y0, t.ring[i + 1]); y1 = Math.max(y1, t.ring[i + 1]); }
+    for (let gx = Math.floor(x0 / CELL); gx <= Math.floor(x1 / CELL); gx++) for (let gy = Math.floor(y0 / CELL); gy <= Math.floor(y1 / CELL); gy++) { const k = gx * 100003 + gy; let a = pgrid2.get(k); if (!a) pgrid2.set(k, (a = [])); a.push(t); }
+  }
+  // (a building drawn whole where a part stands over most of it, the Torre dei Carceres' foot, is that part too)
+  for (const h of houses) {
+    let best: Tagged | null = null;
+    for (const t of pgrid2.get(cellKey(h.at[0], h.at[1])) ?? []) if (inRing(t.ring, h.at[0], h.at[1]) && (!best || t.area < best.area)) best = t;
+    if (best && ((h.flags & 16) || best.area / 100 >= h.area * 0.5)) partTags.set(h.bi, best.tags);
+  }
 }
 
 // ---- what is mapped inside each house, and the grounds it stands in
@@ -164,12 +186,75 @@ const NAME_BANK = /\b(banca|banco|credito|cassa di risparmio|mediobanca|unicredi
 // since the map's tags give a material to three of them. The others are stone or plaster, or a stone front on brick.
 const NAME_BRICK = /basilica di sant.ambrogio|sant.eustorgio|san simpliciano|\bsan marco\b|santa maria del carmine|santa maria delle grazie$|san nazaro|san babila|san vincenzo in prato|san calimero|sant.eufemia|san sepolcro|santa maria incoronata|san pietro in gessate|santa maria della pace|chiesa di san celso|san bernardino alle monache|sacro cuore di ges|san gregorio magno|san cristoforo/i;
 const NAME_STORE = /\b(rinascente|coin|upim|oviesse|ovs|standa|esselunga|galleria|mercato|centro commerciale)\b/i;
+// A stadium's ring: the outline round every building of a stadium's stands (tagged grandstand, stadium or sports
+// centre) within 200 m of a stadium mapped as a point, 6 m wider. A building in it that says nothing of itself, the
+// Arena's grass-roofed bank, its Carceri and their towers, its gates, is the stadium's own.
+const STANDS_TAG = /^(stadium|grandstand|sports_centre|sports_hall|riding_hall)$/;
+const rings: Ring[] = [];
+for (const p of usesRaw.uses) {
+  if (p.tags.leisure !== 'stadium') continue;
+  const [sx, sy] = project(p.lat, p.lon), pts: [number, number][] = [];
+  for (const h of houses) {
+    if (Math.hypot(h.at[0] - sx, h.at[1] - sy) > 2000 || !STANDS_TAG.test(own.get(h.bi)?.tags.building ?? '')) continue;
+    for (let i = 0; i < h.ring.length; i += 2) pts.push([h.ring[i], h.ring[i + 1]]);
+  }
+  if (pts.length < 3) continue;
+  // (the hull, Andrew's monotone chain, then each corner pushed 60 dm out from the middle)
+  pts.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const cross = (o: number[], a: number[], b: number[]) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const lo: number[][] = [], hi: number[][] = [];
+  for (const q of pts) { while (lo.length >= 2 && cross(lo[lo.length - 2], lo[lo.length - 1], q) <= 0) lo.pop(); lo.push(q); }
+  for (const q of [...pts].reverse()) { while (hi.length >= 2 && cross(hi[hi.length - 2], hi[hi.length - 1], q) <= 0) hi.pop(); hi.push(q); }
+  const hull = [...lo.slice(0, -1), ...hi.slice(0, -1)];
+  let cx = 0, cy = 0; for (const q of hull) { cx += q[0]; cy += q[1]; } cx /= hull.length; cy /= hull.length;
+  rings.push(hull.flatMap(([x, y]) => { const d = Math.hypot(x - cx, y - cy) || 1; return [x + ((x - cx) / d) * 60, y + ((y - cy) / d) * 60]; }));
+}
+const stationAt = new Set((f.buildings.stations ?? []).filter((q) => q.name || q.grand).map((q) => q.b));   // (as `prep` draws them)
+const inStadium = (h: House) => rings.some((r) => inRing(r, h.at[0], h.at[1]));
+// Porta Nuova, Milan's district of today (2009 to 2015, and Gioia's offices since): its towers draw as glass already;
+// every other building in it is modern too, whatever OSM calls it: the podiums round Piazza Gae Aulenti, Torri
+// Garibaldi's complex and the residences on Via De Castillia; the Varesine with its towers, villas and pavilions;
+// Bosco Verticale and the Casa della Memoria; Palazzo Lombardia's wings; the towers of offices on Via Melchiorre Gioia
+// and Via Pirelli with their podiums. Metres east and south, as the map's; old Isola, Garibaldi and the Guardia di
+// Finanza's barracks are left out. A historic building in them stays what it is.
+const PORTA_NUOVA: number[][][] = [
+  // Gae Aulenti, the Torri Garibaldi, Corso Como's new court
+  [[-255, -1745], [-45, -1745], [55, -1640], [205, -1525], [235, -1440], [120, -1395], [30, -1420], [-45, -1382], [-115, -1378], [-125, -1440], [-205, -1505], [-265, -1600]],
+  // the Varesine
+  [[195, -1395], [300, -1420], [530, -1300], [505, -1185], [420, -1178], [300, -1213], [225, -1255], [185, -1330]],
+  // Bosco Verticale and the Casa della Memoria
+  [[-20, -1800], [120, -1860], [140, -1800], [60, -1735], [0, -1730]],
+  // Via Melchiorre Gioia's offices: the Comune's tower and its podium, Gioia 20, the Giardini d'Inverno
+  [[330, -1645], [565, -1650], [565, -1500], [380, -1500]],
+  // Palazzo Lombardia
+  [[400, -1995], [545, -1995], [545, -1760], [470, -1735], [400, -1790]],
+].map((poly) => poly.map(([x, z]) => [x * 10, z * 10]));
+const inPortaNuova = (h: House) => PORTA_NUOVA.some((poly) => inRing(poly.flat(), h.at[0], h.at[1]));
+/** the year a building was begun, as OSM gives it (0: not given) */
+const begun = (t: Record<string, string>) => { const m = /^(?:c\.?\s*)?(\d{4})/.exec(t.start_date ?? ''); return m ? +m[1] : 0; };
+// a use that fills a house when it is the only one mapped inside it (shops on its ground floor aside). A clinic, a
+// gallery, a gym, a club, a hall for events or a charity's rooms is a tenant on a floor of a palazzo: not here
+const FILLS: [RegExp, number][] = [
+  [/^(sports_hall|swimming_pool|ice_rink|stadium)$/, FT.Sports],
+  [/^(hotel)$/, FT.Hotel],
+  [/^(school|kindergarten|college)$/, FT.School],
+  [/^(hospital)$/, FT.Hospital],
+  [/^(university|museum|theatre|cinema|library)$/, FT.Institution],
+  [/^(courthouse|townhall|police|fire_station|prison)$/, FT.Civic],
+  [/^(fuel)$/, FT.Works],
+];
+const fillOf = (p: Record<string, string>) => {
+  for (const k of ['leisure', 'amenity', 'tourism', 'healthcare'] as const) { const v = p[k]; if (v) for (const [re, ty] of FILLS) if (re.test(v)) return ty; }
+  return -1;
+};
 let brickChurches = 0;
 const census = new Array(TYPES).fill(0), why: Record<string, number> = {};
 const use: number[] = [];
 const typeAt: number[] = [];
 for (const h of houses) {
-  const o = own.get(h.bi), t = o?.tags ?? {}, w = within.get(h.bi), g = groundOf(h);
+  const o = own.get(h.bi), w = within.get(h.bi), g = groundOf(h);
+  // (a part's own use and name over its outline's: never its building key, which a part has not)
+  const pt = partTags.get(h.bi), t: Record<string, string> = pt ? { ...(o?.tags ?? {}), ...Object.fromEntries(Object.entries(pt).filter(([k]) => /^(amenity|man_made|tower:type|name|start_date|historic|leisure|tourism)$/.test(k))) } : o?.tags ?? {};
   const gm = o ? google[String(o.id)] : undefined;
   const fam = gm && gm[12] !== 255 ? gm[12] : -1, glassShare = gm ? gm[11] : -1, baseDiffers = gm ? gm[13] === 1 : false;
   const b = t.building ?? '', am = t.amenity ?? '', name = t.name ?? '';
@@ -178,18 +263,34 @@ for (const h of houses) {
   let type: number = FT.House, by = '';
   const set = (ty: number, reason: string) => { if (!by) { type = ty; by = reason; } };
   // (what the city's builder already draws its own way keeps it: stations, roofs on posts, kiosks, towers, fortresses)
-  if (h.kind === 2 || h.kind === 5 || h.kind === 6 || h.h < 4.5) set(FT.House, 'special or low');
+  const home = /^(apartments|residential|house|detached|semidetached_house|terrace|dormitory)$/.test(b);
+  // (a stadium's stands are low by their nature, and a stand mapped as a part is the stadium's all the same)
+  const sports = h.kind !== 1 && h.kind !== 4 && !home && (STANDS_TAG.test(b) || /^(stadium|sports_centre|sports_hall|swimming_pool|ice_rink)$/.test(t.leisure ?? '') || inStadium(h));
+  // (a station building the railway's sites do not draw as one, Porta Genova's of the 1870s, is a public building)
+  if (h.kind === 2 && !stationAt.has(h.bi)) set(FT.Institution, 'institution: a station\'s building');
+  else if (h.kind === 2 || h.kind === 5 || h.kind === 6) set(FT.House, 'special or low');
+  else if (sports) set(FT.Sports, STANDS_TAG.test(b) || t.leisure ? 'sports: tagged' : 'sports: in a stadium\'s ring');
+  else if (h.h < 4.5) set(FT.House, 'special or low');
   else if (h.kind === 1 || /^(church|chapel|cathedral|basilica|synagogue|temple)$/.test(b) || (am === 'place_of_worship' && !/^(apartments|residential|house)$/.test(b))) set(FT.Church, 'church');
   else if (h.kind === 4 && h.h > 30) set(FT.House, 'special or low');
   if (!by) {
     if (b === 'hotel' || /^(hotel|hostel)$/.test(t.tourism ?? '')) set(FT.Hotel, 'hotel: tagged');
-    else if (/^(school|kindergarten|college)$/.test(b) || /^(school|kindergarten|college)$/.test(am)) set(FT.School, 'school: tagged');
+    else if (/^(school|kindergarten|college)$/.test(b) || /^(school|kindergarten|college|childcare)$/.test(am)) set(FT.School, 'school: tagged');
     else if (/^(hospital)$/.test(b) || /^(hospital|clinic)$/.test(am) || t.healthcare === 'hospital') set(FT.Hospital, 'hospital: tagged');
     else if (b === 'university' || am === 'university' || /^(museum|theatre|library)$/.test(b) || /^(museum|gallery)$/.test(t.tourism ?? '') || /^(theatre|library|arts_centre|cinema|community_centre|conference_centre|events_venue|music_school|college)$/.test(am)) set(FT.Institution, 'institution: tagged');
     else if (/^(public|civic|government|fire_station|barracks|prison|guardhouse)$/.test(b) || /^(townhall|courthouse|police|fire_station|post_office|prison|public_building)$/.test(am) || t.office === 'government' || t.government) set(FT.Civic, 'civic: tagged');
     else if (am === 'bank' || NAME_BANK.test(name)) set(FT.Bank, 'bank: tagged or named');
     else if (/^(retail|supermarket|mall|department_store)$/.test(b) || /^(department_store|mall|supermarket)$/.test(t.shop ?? '') || am === 'marketplace' || NAME_STORE.test(name) && b !== 'apartments') set(FT.Store, 'store: tagged');
     else if (/^(garages|garage|industrial|warehouse|service|parking|hangar|transformer_tower|depot|manufacture)$/.test(b) || am === 'fuel') set(FT.Works, 'works: tagged');
+    // (what OSM says of the building itself that none of the above reads: a parish's halls, a convent, a charity's or a
+    // religious order's house; a kiosk, or a café or a restaurant that is a pavilion of its own; a station's building
+    // the railway's sites do not draw; a bell tower or an old tower; the Monumentale's buildings; one being built)
+    else if (!home && (b === 'parish' || /^(social_facility|monastery)$/.test(am) || /^(ngo|religion|association|foundation)$/.test(t.office ?? ''))) set(FT.Institution, 'institution: tagged');
+    else if (b === 'kiosk' || (!home && /^(cafe|restaurant|bar|pub|fast_food|ice_cream|biergarten)$/.test(am))) set(FT.Store, 'store: a kiosk or a pavilion');
+    else if (/^(train_station|transportation)$/.test(b)) set(FT.Institution, 'institution: a station\'s building');
+    else if (!home && (/^(tower|bell_tower|campanile)$/.test(b) || (t.man_made === 'tower' && t['tower:type'] !== 'communication') || /^campanile\b/i.test(name))) set(FT.Church, 'church: a bell tower or an old tower');
+    else if (/^(cimitero|famedio)\b/i.test(name)) set(FT.Church, 'church: a cemetery\'s monument');
+    else if (b === 'construction') set(FT.Modern, 'modern: being built');
   }
   if (!by && !tallGlass) {
     const plain = /^(yes|commercial|office|)$/.test(b), notHome = !/^(apartments|residential|house|detached|dormitory)$/.test(b);
@@ -206,6 +307,15 @@ for (const h of houses) {
     else if (w && all.some((p) => /^(museum)$/.test(p.tourism ?? '') || /^(theatre|library|courthouse|townhall)$/.test(p.amenity ?? '')) && plain && w.street <= 2 && h.area > 500) set(all.some((p) => /^(courthouse|townhall)$/.test(p.amenity ?? '')) ? FT.Civic : FT.Institution, 'institution: one inside');
     else if (w && (w.banks > 0 || w.finance > 0) && notHome && h.area >= 700 && w.shops <= 2 && (w.banks + w.finance) * 2 >= all.length) set(FT.Bank, 'bank: a bank fills it');
     else if (w && w.shops >= 6 && /^(retail|commercial)$/.test(g) && plain && w.shops >= all.length * 0.7) set(FT.Store, 'store: a hall of shops');
+    // (one use mapped inside that fills a building, a sports hall, a school, a clinic, a theatre, a fire station, and
+    // nothing else inside but a few shops: the building is that)
+    // (in a building that says nothing of itself: one tagged as offices is offices with a gym in it; a pool or a hall
+    // is no tower)
+    else if (w && notHome) {
+      const uses = all.filter((p) => !p.shop && !p.craft && !STREET.test(p.amenity ?? ''));
+      const ty = uses.length ? fillOf(uses[0]) : -1;
+      if (ty >= 0 && /^(yes|)$/.test(b) && uses.every((p) => fillOf(p) === ty) && (ty !== FT.Sports || h.h <= 20)) set(ty, 'one use fills it');
+    }
   }
   if (!by) {
     // offices: tagged so, or a plain building in a business district, or one measured as glass or as grey stone with
@@ -220,11 +330,20 @@ for (const h of houses) {
     }
   }
   if (!by) by = 'house';
+  // ---- Porta Nuova's buildings, and those begun since 1990, are modern (what is drawn its own way, a church, a glass
+  // block, a stadium and a historic building aside)
+  // (a listed office or shop of the modern movement, Gio Ponti's Montedoria, is modern too: a listed palazzo of offices
+  // stays a palazzo)
+  if (h.kind === 4 && h.h >= 4.5 && h.h <= 30 && begun(t) >= 1930 && (type === FT.OfficeGrid || type === FT.OfficeRibbon || type === FT.Store)) { type = FT.Modern; by = 'modern: listed, begun since 1930'; }
+  else if (h.kind !== 1 && h.kind !== 2 && h.kind !== 4 && h.kind !== 5 && h.kind !== 6 && h.h >= 4.5 && type !== FT.Church && type !== FT.Glass && type !== FT.Sports) {
+    if (inPortaNuova(h)) { type = FT.Modern; by = 'modern: Porta Nuova'; }
+    else if (begun(t) >= 1990 && (type === FT.House || type === FT.OfficeGrid || type === FT.OfficeRibbon)) { type = FT.Modern; by = 'modern: begun since 1990'; }
+  }
   // ---- the ground floor's shops: by what is mapped at the house's doors, and by how busy its street is
   const bays = Math.max(2, (h.perim * 0.5) / 3.3);
   const street = w?.street ?? 0, round = busy(h.at[0], h.at[1]);
   let share = street > 0 ? Math.min(1, 0.34 + (street * 1.7) / bays) : round >= 12 ? 0.5 : round >= 4 ? 0.34 : 0.2;
-  if (type === FT.Bank || type === FT.Civic || type === FT.School || type === FT.Hospital || type === FT.Institution || type === FT.Works || type === FT.Church) share = street >= 3 && type !== FT.Church ? Math.min(share, 0.35) : 0;
+  if (type === FT.Bank || type === FT.Civic || type === FT.School || type === FT.Hospital || type === FT.Institution || type === FT.Works || type === FT.Church || type === FT.Sports) share = street >= 3 && type !== FT.Church ? Math.min(share, 0.35) : 0;
   if (type === FT.Store) share = 1;
   const shops = Math.round(share * 15);
   let look = GOOGLE && fam >= 0 ? (fam + 1) | (baseDiffers ? 8 : 0) | (Math.max(0, Math.min(15, Math.round((glassShare / 100) * 15))) << 4) : 0;

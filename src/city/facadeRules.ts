@@ -60,7 +60,8 @@ export interface TypeRule {
   /** the glazing: 0 two leaves under a transom, 1 a grid of panes, 2 a ribbon (uprights only), 3 one pane */
   mull: number;
   /** the ground floor: 0 by the bay's byte (door, shop, barred window), 1 display windows in every bay, 2 a portal
-   *  and barred windows, 3 roller doors and a high window, 4 a glazed hall */
+   *  and barred windows, 3 roller doors and a high window, 4 a glazed hall, 5 an arcade: round-headed openings to the
+   *  ground into dark passages behind iron gates, plain wall between (a stadium's ring) */
   ground: number;
   /** the base: 0 as the style's, 1 rusticated through two storeys, 2 polished stone slabs, 3 none */
   base: number;
@@ -89,6 +90,8 @@ export const TYPE_RULES: (TypeRule | null)[] = [
   /* hotel              */ rule(true, 0.45, 0.6, 0.95, 0.5, 2.75, 0.22, 150, 36, 1, 256, 0, 0, 4, 0, 0, 0.3, 4.8, 3.3, 0.5),
   /* works              */ rule(false, 0.6, 1.2, 1.7, 0.45, 2.6, 0.12, 0, 0, 0, 150, 0, 1, 3, 3, 2, 0.34, 4.6, 3.6, 0.05),
   null,
+  /* stadium, sports    */ rule(false, 0.6, 1.2, 1.0, 0.5, 3.4, 0.3, 0, 0, 0, 256, 2, 1, 5, 3, 0, 0.4, 5.5, 4.2, 0.05),
+  /* modern block       */ rule(false, 0.3, 1.45, 0.35, 0.45, 3.0, 0.16, 0, 50, 2, 256, 0, 3, 4, 2, 1, 0.3, 5.0, 3.4, 0.3),
 ];
 /** the shop limit of a ground floor's share of shops in fifteenths (-1: not known) */
 export const shopLimit = (shops: number) => (shops < 0 ? 190 : 36 + Math.round((shops * 214) / 15));
@@ -114,6 +117,18 @@ export function storeysOf(type: number, wallHeight: number): number {
 /** an office block of this many storeys and more ends in a parapet and a flat roof, as a glass block does; every
  *  other typed building keeps its tiles (src/city/buildingsNext.ts `prep`, the far city, the roofs' bake) */
 export const FLAT_OFFICE_STOREYS = 7;
+/**
+ * Whether a building of this type ends in a flat roof whatever the map says (src/city/buildingsNext.ts `prep`, the far
+ * city, the roofs' bake): an office of seven storeys and more, a modern block, and a stadium's ring, stands and halls,
+ * but for a gate or a lodge in the ring (under 150 m2 and 15 m), which keeps its own roof (the Arena's Porta Trionfale).
+ * `wallHeight` from the wall's foot, `area` m2.
+ */
+export function flatByType(type: number, wallHeight: number, area: number): boolean {
+  if (type === 1 || type === 2) return storeysOf(type, wallHeight) >= FLAT_OFFICE_STOREYS;
+  if (type === 14) return true;
+  if (type === 13) return !(area < 150 && wallHeight < 15);
+  return false;
+}
 
 export const wallSalt = (bi: number, ring: number, edge: number) => (bi * 7 + ring * 29 + edge * 17) & (TABLE - 1);
 
@@ -130,7 +145,7 @@ export interface Opening {
   c: [number, number, number, number];
   k: [number, number, number, number];
   /** a shopfront that is no shop: 1 the glass of a hall or a display (no name over it, no stock on shelves), 2 the
-   *  way in through it, 3 a workshop's roller door */
+   *  way in through it, 3 a workshop's roller door, 4 an arcade's arch: a dark passage behind an iron gate */
   sub?: number;
 }
 
@@ -148,6 +163,7 @@ function typedOpening(p: FacadePlan, R: TypeRule, bayW: number, s: number, k: [n
     if (R.ground === 2) return k[2] < 30 ? door : k[2] < p.shopLim && H >= 3.0 ? shop : { kind: 5, hw: 0.55, y0: 1.3, y1: Math.min(H - 0.6, 3.1), depth: 0.3, closed: false, awning: false, c, k };
     if (R.ground === 3) return k[2] < 100 ? { kind: 3, hw: bayW / 2 - 0.25, y0: 0.03, y1: Math.min(H - 0.5, 3.6), depth: 0.2, closed: true, awning: false, c, k, sub: 3 }
       : k[2] < 130 ? { ...door, hw: Math.min(1.05, bayW / 2 - 0.4), y1: Math.min(H - 0.55, 3.3), depth: 0.45 } : { kind: 5, hw: 0.7, y0: 1.9, y1: Math.min(H - 0.5, 2.7), depth: 0.15, closed: false, awning: false, c, k };
+    if (R.ground === 5) return k[2] < 140 ? { kind: 3, hw: Math.min(1.6, bayW / 2 - 0.45), y0: 0.03, y1: Math.min(H - 0.6, 4.2), depth: 0.6, closed: false, awning: false, c, k, sub: 4 } : NONE;
     if (R.ground === 4) return k[2] < 30 ? { ...glass, hw: Math.min(1.25, bayW / 2 - 0.4), y0: 0.03, y1: Math.min(H - 0.6, 3.2), sub: 2 } : k[2] < p.shopLim && H >= 3.0 ? shop : glass;
     return k[2] < 36 ? { ...door, hw: Math.min(1.05, bayW / 2 - 0.4), y1: Math.min(H - 0.55, 3.3), depth: 0.45 } : k[2] < p.shopLim && H >= 3.0 ? shop : { kind: 5, hw: 0.5, y0: 1.25, y1: Math.min(H - 0.6, 2.85), depth: 0.22, closed: false, awning: false, c, k };
   }

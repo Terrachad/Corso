@@ -12,7 +12,7 @@ import type { HipRoof } from './roofs';
 import { USE_STRIDE } from './facadeTypes';
 
 /** raised by hand whenever the roofs' rules change (src/city/roofs.ts, the roof's part of buildingsNext.ts) */
-export const ROOF_REV = 4;
+export const ROOF_REV = 5;
 const MAGIC = 0x46524f43;
 
 /** the key of a map's roofs: its buildings as the roofs read them (what each is used for with them, where the uses

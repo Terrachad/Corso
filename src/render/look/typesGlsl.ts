@@ -70,7 +70,8 @@ export const TYPED_OPENING = /* glsl */ `
           if (H >= 2.6) {
             float gm = TC.y;
             bool isShop = K.b < shopLim && H >= 3.0;
-            if (gm > 0.5 && gm < 1.5) { okind = 3.0; hw = bayW * 0.5 - 0.22; y0 = K.b < 30.0 ? 0.03 : 0.1; y1 = H - 0.75; dep = 0.32; osub = K.b < 30.0 ? 2.0 : 1.0; }
+            if (gm > 4.5) { if (K.b < 140.0) { okind = 3.0; hw = min(1.6, bayW * 0.5 - 0.45); y0 = 0.03; y1 = min(H - 0.6, 4.2); dep = 0.6; osub = 4.0; } }
+            else if (gm > 0.5 && gm < 1.5) { okind = 3.0; hw = bayW * 0.5 - 0.22; y0 = K.b < 30.0 ? 0.03 : 0.1; y1 = H - 0.75; dep = 0.32; osub = K.b < 30.0 ? 2.0 : 1.0; }
             else if (gm > 2.5 && gm < 3.5) {
               if (K.b < 100.0) { okind = 3.0; hw = bayW * 0.5 - 0.25; y0 = 0.03; y1 = min(H - 0.5, 3.6); dep = 0.2; closed = 1.0; osub = 3.0; }
               else if (K.b < 130.0) { okind = 4.0; hw = min(1.05, bayW * 0.5 - 0.4); y0 = 0.03; y1 = min(H - 0.55, 3.3); dep = 0.45; }

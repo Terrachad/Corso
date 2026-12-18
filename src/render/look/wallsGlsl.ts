@@ -217,7 +217,7 @@ ${TYPED_BODY}
         // the street's own dirt: a ground floor is a shade darker than the storeys above it
         wallCol *= 0.93;
         // the fascia zone over a shopfront
-        if (okind > 2.5 && okind < 3.5 && fy > y1 + 0.1 && fy < y1 + 0.7 && abs(fu) < hw) wallCol *= 0.8;
+        if (okind > 2.5 && okind < 3.5 && osub < 3.5 && fy > y1 + 0.1 && fy < y1 + 0.7 && abs(fu) < hw) wallCol *= 0.8;
       } else if (palazzo && top - y < 0.5) {
         // frieze under the cornice
         wallCol = stone * 0.96;
@@ -235,7 +235,7 @@ ${TYPED_BODY}
 
       if (okind > 0.5) {
         // stone surround (palazzi) or a rendered band (post-war): it stands 3 cm proud, shows its edge and throws a line of shadow
-        float band = okind > 3.5 ? 0.0 : okind > 2.5 ? 0.1 : palazzo ? 0.13 : typed && TC.w > 1.5 ? 0.035 : 0.06;
+        float band = okind > 3.5 || osub > 3.5 ? 0.0 : okind > 2.5 ? 0.1 : palazzo ? 0.13 : typed && TC.w > 1.5 ? 0.035 : 0.06;
         vec2 bc = vec2(0.0, (y0 + y1) * 0.5), bh = vec2(hw + band, (y1 - y0) * 0.5 + band);
         float proud = 0.03 * (1.0 - smoothstep(0.02, 0.08, aa));
         float inFace = inRect(P - dxy * proud, bc, bh, aa), inFoot = inRect(P, bc, bh, aa);
@@ -326,7 +326,7 @@ ${TYPED_BODY}
       vec2 oc = vec2(0.0, (y0 + y1) * 0.5), oh = vec2(hw, (y1 - y0) * 0.5);
       cov = okind > 0.5 ? inRect(P, oc, oh, aa) : 0.0;
       // (a round head: the opening's top is a half circle on its full width)
-      if (typed && okind < 2.5 && (TC.z > 1.5 || (TC.z > 0.5 && s < 1.5)) && P.y > y1 - hw) cov *= clamp(0.5 - (length(P - vec2(0.0, y1 - hw)) - hw) / max(aa, 1e-4), 0.0, 1.0);
+      if (typed && ((okind < 2.5 && (TC.z > 1.5 || (TC.z > 0.5 && s < 1.5))) || osub > 3.5) && P.y > y1 - hw) cov *= clamp(0.5 - (length(P - vec2(0.0, y1 - hw)) - hw) / max(aa, 1e-4), 0.0, 1.0);
       if (cov > 0.0) {
         if (closed > 0.5 && okind < 2.5) dep = 0.06;
         // (far away the box flattens: its sides are below a pixel, and parallax would only add noise)
@@ -387,6 +387,16 @@ ${TYPED_BODY}
             openCol = wood * wl * (1.0 - 0.7 * gap) * mix(1.0, mix(0.55, 0.9, pin), panel) * ao;
             openN = vec3(wd.normal.xy * 0.5, 1.0);
             openRough = 0.4;
+          } else if (osub > 3.5) {
+            // an arcade's arch (a stadium's ring): an iron gate of bars 12 cm apart under a rail, and behind it a dark
+            // passage going back under the stands, its vault and floor lit only near the mouth
+            float keepA = 1.0 - smoothstep(0.02, 0.07, aa);
+            float barA = max(1.0 - smoothstep(0.014, 0.014 + aa, abs(fract(g.x / 0.12) - 0.5) * 0.12), 1.0 - smoothstep(0.03, 0.03 + aa, abs(g.y - (oh.y - oh.x - 0.25)))) * keepA;
+            float deepA = 0.5 + 0.5 * (1.0 - smoothstep(-oh.y, oh.y * 0.4, g.y));
+            vec3 passA = mix(tint * 0.16, vec3(0.05, 0.045, 0.04), 0.5) * deepA * ao;
+            openCol = mix(passA, vec3(0.035, 0.034, 0.032), barA * 0.92);
+            openRough = mix(0.9, 0.45, barA); openMetal = 0.5 * barA;
+            openEmit = vec3(1.0, 0.6, 0.28) * 0.04 * uNight * (1.0 - barA) * deepA;
           } else if (okind > 2.5 && okind < 3.5 && closed > 0.5) {
             // a shop shut behind its roller shutter, from the photographed ones
             float dark = step(170.0, C.g), h1s = C.b / 255.0;
@@ -673,7 +683,23 @@ ${TYPED_BODY}
     } else if (kind < 22.5) {
       // a terrace: warm gravel, or (a red tint, src/city/buildingsNext.ts COTTO_ROOFS) square cotto paving, 30 cm
       // tiles each of its own firing with pale joints, set to the house's own turn
-      if (diffuseColor.r > diffuseColor.g * 2.15) {
+      if (vFacade.z < -0.5) {
+        // a stadium's tiers (src/city/buildingsNext.ts, a stand's top): c.y metres back from the field. Steps 0.8 m
+        // deep, each tread pale stone worn darker where feet go, the riser below its edge in shade, a joint between
+        // slabs every 1.2 m along. Further off a line of shade every third step, then their mean; the tiers lighter
+        // toward the back, where they stand higher in the sun
+        float fwT = fwidth(c.y), keepT = 1.0 - smoothstep(0.12, 0.35, fwT), keep3 = 1.0 - smoothstep(0.5, 1.4, fwT);
+        float u = fract(c.y / 0.8);
+        float riser = 1.0 - smoothstep(0.26 - fwT, 0.3 + fwT, u);
+        float lip = (1.0 - smoothstep(0.0, 0.05 + fwT, abs(u - 0.3))) * keepT;
+        float slab = 1.0 - smoothstep(0.0, 0.02 + fwM, abs(fract((vWorld.x + vWorld.z) / 1.2) - 0.5) * 1.2);
+        float u3 = fract(c.y / 2.4), line3 = 1.0 - smoothstep(0.0, 0.25 + fwT, min(u3, 1.0 - u3) * 2.4);
+        float worn = 0.92 + 0.12 * rnoise(vWorld.xz * 0.7 + bseed * 13.0);
+        float stepT = mix(1.04, 0.52, riser) * (1.0 + 0.12 * lip) * (1.0 - 0.18 * slab);
+        float midT = 0.88 * (1.0 - 0.3 * line3 * keep3);
+        diffuseColor.rgb *= weather * worn * mix(midT, stepT, keepT) * (0.9 + 0.14 * smoothstep(0.0, 9.0, c.y));
+        gRough = 0.85;
+      } else if (diffuseColor.r > diffuseColor.g * 2.15) {
         float turn = bseed * 1.5708;
         vec2 ct = mat2(cos(turn), -sin(turn), sin(turn), cos(turn)) * vWorld.xz / 0.3;
         float fwC = max(fwidth(ct.x), fwidth(ct.y)), keepC = 1.0 - smoothstep(0.25, 0.6, fwC);

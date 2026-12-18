@@ -6,6 +6,7 @@
 //     GOOGLE=0               OpenStreetMap alone, as on main. With data-raw/google/buildings.json present and
 //                            GOOGLE unset the measured looks are used too and the file is uses-google.json: it
 //                            holds numbers derived from Google's tiles and stays on this PC (never committed)
+//     USES_AS=uses.json      write the measured file under the plain name (a local-only build: never commit it to main)
 //     PLACES=1               the count inside the eight proof places as well
 //
 // Sources: the map's own extract (data-raw/milano.json: the buildings and their tags) and the uses mapped inside
@@ -218,7 +219,7 @@ for (const h of houses) {
   // ---- the ground floor's shops: by what is mapped at the house's doors, and by how busy its street is
   const bays = Math.max(2, (h.perim * 0.5) / 3.3);
   const street = w?.street ?? 0, round = busy(h.at[0], h.at[1]);
-  let share = street > 0 ? Math.min(1, 0.22 + (street * 1.7) / bays) : round >= 12 ? 0.3 : round >= 4 ? 0.16 : 0.06;
+  let share = street > 0 ? Math.min(1, 0.34 + (street * 1.7) / bays) : round >= 12 ? 0.5 : round >= 4 ? 0.34 : 0.2;
   if (type === FT.Bank || type === FT.Civic || type === FT.School || type === FT.Hospital || type === FT.Institution || type === FT.Works || type === FT.Church) share = street >= 3 && type !== FT.Church ? Math.min(share, 0.35) : 0;
   if (type === FT.Store) share = 1;
   const shops = Math.round(share * 15);
@@ -229,7 +230,8 @@ for (const h of houses) {
   why[by] = (why[by] ?? 0) + 1;
 }
 
-const out = join(dirname(file), GOOGLE ? 'uses-google.json' : 'uses.json');
+// (USES_AS=uses.json: the measured file under the plain name, for a build kept on this PC whose map is the measured one)
+const out = join(dirname(file), process.env.USES_AS ?? (GOOGLE ? 'uses-google.json' : 'uses.json'));
 const body: UsesFile = { key: usesKey(f), source: `OpenStreetMap contributors, ODbL${GOOGLE ? '; looks measured in Google Photorealistic 3D Tiles (local only)' : ''}`, use };
 writeFileSync(out, JSON.stringify(body) + '\n');
 console.log(`${out}: ${houses.length} buildings, key ${body.key.toString(16)}${GOOGLE ? ', with the measured looks' : ', OpenStreetMap alone'}`);

@@ -2063,8 +2063,9 @@ flats over shops. No map build; nothing in `src/sim`.
   then what is mapped inside it (a hotel, a department store, a school, a bank that fills it); then offices (tagged,
   or a plain building in a business district, or measured as glass). The rest are houses.
 - **The ground floor** is its own axis: the share of shop bays follows the street uses mapped at the house's doors
-  (a point within 6 m of its wall), and where none are, how busy the street is within about 75 m (6%, 16% or 30%).
-  It was six bays in ten everywhere.
+  (a point within 6 m of its wall), and where none are, how busy the street is within about 75 m (20%, 34% or 50%;
+  first 6, 16 and 30%, which left ordinary streets bare beside the frames before: raised after the sittings, not yet
+  seen in a frame). It was six bays in ten everywhere.
 
 ### The census (12,512 buildings; before: every one a house)
 
@@ -2084,8 +2085,8 @@ flats over shops. No map build; nothing in `src/sim`.
 | works and garages | 128 | 128 |
 | church | 156 | 156 |
 
-1,515 buildings (12%) are no longer drawn as flats; among the houses 675 are the special or low ones. Ground floors
-by share of shops: 737 with none, 2,694 at 6%, 3,005 at 16%, 3,627 at 30%, 2,449 by their own mapped shops.
+1,515 buildings (12%) are no longer drawn as flats; among the houses 675 are the special or low ones. Ground floors:
+737 with no shops (banks, schools, churches and the like), the rest by their street or their own mapped shops.
 
 ### The types (`src/city/facadeRules.ts` `TYPE_RULES`, `src/render/look/typesGlsl.ts`)
 
@@ -2181,7 +2182,22 @@ from 12 to 18 ms in both runs, not attributed. Download: 10.4 MB for the array, 
 
 ### Handover
 
-- Next: the bank's upper wall and the ribbon office's yellow by eye on a fresh sheet; a second look at the night's
+- **Not seen in any frame yet** (compiled and built only): the churches' windows, portal and rose and the choice of
+  their front; civic, institution, works and garages, the glass blocks; the raised shop shares on ordinary streets;
+  the hall lamps and the ashlar as last changed. One sitting with a pinned camera per type, with and without the
+  types, day and night, before any of it is called done.
+- **Lit panes read white, not warm**, at night (houses' too): bring the lamps under the clip until the tint holds.
+- **Dusk**: not shown. The app's night is on or off and eases between; a job that presses the night button and
+  takes frames during the ease would show it.
+- **The try build**: its map is the measured one, so main's `uses.json` does not fit it (the key differs: every
+  front a house, with a warning). On the local-only branch, after its map is in place:
+  `USES_AS=uses.json npm run uses` (with `data-raw/google` present), and never carry that file to main.
+- **Cost again at the tip** (Via Manzoni driving, with and without), on Haiku: the table above is from before the
+  brick fix.
+- The lite tier and `?lw=-walls` draw the older wall shader: relief and wall colours follow the type there, the
+  openings do not. Not looked at.
+- `tools/look/write-credits.mjs` rewrites `CREDITS.md` whole and would drop the typed fronts' section.
+- Next after those: the bank's upper wall and the ribbon office's yellow by eye on a fresh sheet; a second look at the night's
   white in lit panes (houses too); Via Manzoni's p95 with the brick test as it is now.
 - Tools (untracked, `review/facades/`): `cams.ts` (the cameras), `jobs.mjs <tag> <look>` (the jobs, with the
   shaders' list first and last), `smoke.ts [uses file]` (the houses built in node).

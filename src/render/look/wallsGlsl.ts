@@ -594,6 +594,14 @@ export const WALLS_COLOR = /* glsl */ `#include <color_fragment>
       clay *= mix(1.0, 0.74, smoothstep(0.6, 1.0, darkR));
       clay = mix(clay, clay * vec3(1.14, 0.94, 0.8), step(famR, 0.15) * 0.7);` : ''}
       clay *= mix(vec3(lumw(rel)), rel, 0.35) * mix(1.0, t.aux, 0.6);
+      ${LOOK.roofs ? `// what a tiled slope keeps once its rows have gone to their mean: runs of tiles of another firing or another
+      // year, under a metre wide and many metres up the slope, and broader bands along it. Without them a roof seen
+      // from a hundred metres and more was one flat colour. They give way in their turn before they can beat
+      if (kind < 20.5) {
+        float fwS = max(fwidth(c.x), fwidth(c.y));
+        float runS = rnoise(vec2(c.x * 1.3, c.y * 0.09) + bseed * 53.0) - 0.5, bandS = rnoise(vec2(c.x * 0.33, c.y * 0.55) + bseed * 17.0) - 0.5;
+        clay *= 1.0 + 0.24 * runS * (1.0 - smoothstep(0.3, 0.8, fwS)) + 0.14 * bandS * (1.0 - smoothstep(0.8, 2.0, fwS));
+      }` : ''}
       // relaid patches in a fresher clay; soot and lichen in drifts, heavier toward the eave where water stands
       float relaid = smoothstep(0.62, 0.7, rnoise(vWorld.xz * 0.16 + bseed * 11.0));
       clay = mix(clay, clay * vec3(1.16, 1.03, 0.9), relaid * 0.6);

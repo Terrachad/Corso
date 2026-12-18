@@ -89,6 +89,8 @@ the surface of its own level, so a car on a bridge never collides with the stree
 running a red light or a stop sign, making no progress for 6 s with nothing in the way and drifting 9 m off the lane
 are incidents too. The app captions each one, counts it and restarts the car a few metres back.
 
+The car you drive yourself (Drive) has its own handling model, stepped at 240 Hz: four tyres with load, slip and grip, a steering rate that slows with speed, and a roll centre that keeps it on its wheels in a hard corner. It slides only when pushed: the handbrake, a flick at full lock, a corner taken far too fast. Its contacts with walls, posts, parked cars and kerbs are solved together, so a hit never adds energy; bins, bollards and signs are knocked over and lie where they fall, and a car left on its roof is set back on the nearest lane. The networks keep the kinematic car above, so this model changes nothing they learn.
+
 The other cars follow rules: Stanley steering, a speed profile from the curvature ahead and the Intelligent Driver
 Model for the gap in front. At a junction each car projects its next 24 m, and whoever reaches the conflict point
 first goes, so both sides agree. Lights are actuated: a green lasts 10 to 45 s and is held while a car approaches

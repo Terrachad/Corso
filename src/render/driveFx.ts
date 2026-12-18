@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import type { Car } from '../sim/carPhysics';
 import type { DriveEvents } from '../sim/handling';
 
-const SMOKE = 420, SPARKS = 360, CHIPS = 140;
+const SMOKE = 420, SPARKS = 640, CHIPS = 140;
 const smooth = (a: number, b: number, v: number) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
 
 /** a soft, uneven puff for the smoke (made once on a canvas) */
@@ -52,6 +52,9 @@ export class DriveFx {
   private kNext = 0;
   private sparkGeo = new THREE.BufferGeometry();
   private headGeo = new THREE.BufferGeometry();
+  /** the glow where metal grinds (a hot patch that flickers while it scrapes) and a hit's flash: a sprite each */
+  private grind!: THREE.Sprite; private flash!: THREE.Sprite;
+  private grindOn = 0; private flashT = 1;
   // chips: position, velocity, spin axis and rate, age, size, floor
   private cp = new Float32Array(CHIPS * 3); private cv = new Float32Array(CHIPS * 3); private cq: THREE.Quaternion[] = [];
   private cw = new Float32Array(CHIPS * 3); private cAge = new Float32Array(CHIPS).fill(1e9); private cSize = new Float32Array(CHIPS); private cFloor = new Float32Array(CHIPS);
@@ -106,8 +109,14 @@ export class DriveFx {
     const gg = glow.getContext('2d')!, gr = gg.createRadialGradient(16, 16, 0, 16, 16, 16);
     gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.25, 'rgba(255,255,255,0.65)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
     gg.fillStyle = gr; gg.fillRect(0, 0, 32, 32);
-    const heads = new THREE.Points(this.headGeo, new THREE.PointsMaterial({ size: 0.07, sizeAttenuation: true, map: new THREE.CanvasTexture(glow), vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
+    const glowMap = new THREE.CanvasTexture(glow);
+    const heads = new THREE.Points(this.headGeo, new THREE.PointsMaterial({ size: 0.11, sizeAttenuation: true, map: glowMap, vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
     heads.frustumCulled = false; heads.renderOrder = 5; heads.name = 'spark heads';
+    // (in daylight a spark a few pixels across is lost on a lit wall: the patch where the metal grinds glows and
+    // flickers, and a hard hit flashes for a moment, so the eye finds the sparks at once)
+    const sprite = (color: number) => { const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowMap, color, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, opacity: 0 })); m.renderOrder = 6; m.frustumCulled = false; return m; };
+    this.grind = sprite(0xffb347); this.grind.name = 'grind glow';
+    this.flash = sprite(0xffe2b0); this.flash.name = 'hit flash';
     // ---- chips
     const chipGeo = new THREE.BoxGeometry(1, 0.35, 0.7);
     this.chips = new THREE.InstancedMesh(chipGeo, new THREE.MeshStandardMaterial({ roughness: 0.45, metalness: 0.2 }), CHIPS);
@@ -115,7 +124,7 @@ export class DriveFx {
     this.chips.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(CHIPS * 3), 3);
     this.chips.count = 0; this.chips.frustumCulled = false; this.chips.castShadow = false; this.chips.name = 'chips';
     for (let i = 0; i < CHIPS; i++) this.cq.push(new THREE.Quaternion());
-    this.group.add(smoke, sparks, heads, this.chips);
+    this.group.add(smoke, sparks, heads, this.chips, this.grind, this.flash);
   }
 
   /** the car's paint, for the chips a hit knocks off it */
@@ -158,19 +167,35 @@ export class DriveFx {
         this.kv[k * 3] = along[0] * sp + out[0] * (Math.random() * 3) + (Math.random() - 0.5) * 2.5;
         this.kv[k * 3 + 1] = along[1] * sp + 0.6 + Math.random() * 2.8;
         this.kv[k * 3 + 2] = along[2] * sp + out[1] * (Math.random() * 3) + (Math.random() - 0.5) * 2.5;
-        this.kAge[k] = 0; this.kLife[k] = 0.18 + Math.random() * 0.45; this.kFloor[k] = floor;
+        this.kAge[k] = 0; this.kLife[k] = 0.25 + Math.random() * 0.55; this.kFloor[k] = floor;
       }
     };
     if (met.scrape > 1 && met.scrapeForce > 400 && met.scrapeKind !== 'parked' && met.scrapeKind !== 'car') {
       // (thrown along the way the body slides over what it grinds, and off it)
       const sl = Math.hypot(car.vx, car.vy) || 1;
-      this.sparkOwe += Math.min(220, met.scrape * Math.sqrt(met.scrapeForce) * 0.55) * dt;
+      this.sparkOwe += Math.min(360, met.scrape * Math.sqrt(met.scrapeForce) * 0.9) * dt;
       const n = Math.floor(this.sparkOwe); this.sparkOwe -= n;
       if (n) fire(n, met.sx, met.sz + 0.05, met.sy, [car.vx / sl, 0, car.vy / sl], [met.snx, met.sny], Math.min(12, met.scrape * 0.8), groundY);
-    } else this.sparkOwe = 0;
+      // (the hot patch: as bright as the grind is hard, a little off the wall toward the car)
+      this.grind.position.set(met.sx + met.snx * 0.06, met.sz + 0.05, met.sy + met.sny * 0.06);
+      this.grindOn = Math.min(1, 0.35 + Math.sqrt(met.scrape * met.scrapeForce) / 160);
+    } else { this.sparkOwe = 0; this.grindOn = 0; }
+    {
+      const g = this.grind.material as THREE.SpriteMaterial, flick = 0.7 + Math.random() * 0.6;
+      g.opacity += (this.grindOn * flick - g.opacity) * Math.min(1, dt * 30);
+      const size = 0.35 + 0.35 * this.grindOn * flick;
+      this.grind.scale.set(size, size, 1);
+    }
     if (met.impact > 4 && met.impactKind !== 'sill') {
       const sl = Math.hypot(car.vx, car.vy) || 1;
-      fire(Math.min(60, Math.round(met.impact * 3)), met.ix, met.iz, met.iy, [car.vx / sl, 0, car.vy / sl], [met.inx, met.iny], Math.min(10, met.impact * 0.5), groundY);
+      fire(Math.min(90, Math.round(met.impact * 4.5)), met.ix, met.iz, met.iy, [car.vx / sl, 0, car.vy / sl], [met.inx, met.iny], Math.min(10, met.impact * 0.5), groundY);
+      // (and a flash where it struck, the harder the bigger, for a tenth of a second)
+      if (met.impact > 6 && met.impactKind !== 'ground') { this.flash.position.set(met.ix + met.inx * 0.1, met.iz, met.iy + met.iny * 0.1); this.flashT = 0; this.flash.userData.size = Math.min(1.6, 0.5 + met.impact * 0.06); }
+    }
+    {
+      this.flashT += dt;
+      const f = Math.max(0, 1 - this.flashT / 0.11), m = this.flash.material as THREE.SpriteMaterial, sz = (this.flash.userData.size ?? 1) * (0.7 + 0.3 * f);
+      m.opacity = f * f; this.flash.scale.set(sz, sz, 1);
     }
     // ---- a bin, a bollard or a sign knocked over: a few bits of it, and a spark or two off a bollard's iron
     for (let i = 0; i + 7 < met.knocks.length; i += 8) {

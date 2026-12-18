@@ -215,3 +215,8 @@ Total downloaded: 21 files, 43.04 MB (Poly Haven 20, ambientCG 1).
 
 - `public/models/v2/street-kit2.glb` with `street-kit2.base/.fx/.mask.webp` (0.85 MB in all): scooter, motorbike, bicycle, BikeMi post, bistro table and chair, parasols, vase, planter, pavement board, crates, stop pole, bench, drinking fountain. Modelled and baked here from code (`tools/blender/street_kit2.py`, through `tools/blender/furniture.py --kit2`); nothing downloaded, no photographs.
 - `public/data/street.json` (bars, shops, stands, benches, fountains and stops inside the map's box): © OpenStreetMap contributors, ODbL 1.0, fetched by `tools/fetch-street.mjs` from the Overpass API.
+
+## The third street kit (2026-12-18)
+
+- `public/models/v2/street-kit3-motor.*` and `street-kit3-life.*`: scooters, motorbikes, bicycles, a bar's chair, tables and parasol, crates. Sketchfab models under CC BY 4.0, listed with their authors in `licenses/street-kit3.md`; built by `tools/blender/street_kit3.py` from `../corso-assets/street-kit3/src`.
+- `public/models/v2/street-kit4-motor.*` and `street-kit4-life.*`: the same Sketchfab sources as the third kit (CC BY 4.0, authors in `licenses/street-kit3.md`), built again by `tools/blender/street_kit4.py`; the hired bicycle is modelled in this project. `street-kit4-milano.*` (bin, post, concrete dome, drinking fountain, stop pole, shelter, hire stand and terminal, chalkboard, planter, bay tree, bench): modelled and textured in this project, `tools/blender/street_kit4_milano.py`, no outside source.

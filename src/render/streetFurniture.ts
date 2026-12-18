@@ -150,6 +150,8 @@ export class StreetFurniture {
       }
       q.setFromAxisAngle(UP, Math.atan2(ox, oz));
       p.set(spot[0], kit?.kit.parts.has('shelter') ? KIT_Y : 0, spot[1]);
+      // (the finer kit's shelter where it loaded: open steel, a bench, the route board)
+      if (kit?.fine?.has('shelter')) { kit.fine.add('shelter', new THREE.Matrix4().compose(p, q, s)); continue; }
       shelters.push(new THREE.Matrix4().compose(p, q, s));
       this.shelterBoxes.push(spot[0], spot[1], ox, oz, p.y);
     }

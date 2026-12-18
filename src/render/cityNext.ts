@@ -321,6 +321,16 @@ export function pavements(build: CityBuild, kit: NextKit) {
   add(pv.pave, false, -4.2);
   add(pv.kerb, true, -4.1);
   add(pv.bed, true, -4.45);
+  // the tram bed's depth over its rails' grooves (pulled toward the eye as the bed is) and down its aprons, nothing in
+  // the colour (src/city/pavement.ts, `trackBed`), so the ambient occlusion reads no rail as a trench and no edge of the
+  // bed as a step. Drawn after the blended layers on the roadway (-4.5 to -4.3), so what they lay there stays as it was
+  const depthOnly = (b: PaveBuffers | undefined, pulled: boolean) => {
+    if (!b?.index.length) return;
+    const m = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: true, transparent: true, side: THREE.DoubleSide, forceSinglePass: true, polygonOffset: pulled, polygonOffsetFactor: -1, polygonOffsetUnits: -2 });
+    tiled(b.position, b.index, [['position', new THREE.BufferAttribute(b.position, 3)]], m, (t) => { t.renderOrder = -4.25; group.add(t); }, kit.view);
+  };
+  depthOnly(pv.bedDepth, true);
+  depthOnly(pv.bedApron, false);
   // gutters: a soft dark band on the roadway at the kerb's foot
   const G = pv.gutter;
   const gm = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide });

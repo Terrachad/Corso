@@ -1269,7 +1269,7 @@ self.onmessage = async (e: MessageEvent<{ url?: string; next?: boolean; detail?:
       for (const m of [pavement.pave, pavement.kerb]) transfer.push(m.position.buffer, m.normal.buffer, m.uv.buffer, m.kind.buffer, m.index.buffer);
       transfer.push(pavement.gutter.position.buffer, pavement.gutter.alpha.buffer, pavement.gutter.index.buffer);
       if (tile) {
-        for (const name of ['pave', 'kerb', 'bed', 'gutter'] as const) keepTiles(name, byCentroid(pavement[name].position, pavement[name].index, tile, true));
+        for (const name of ['pave', 'kerb', 'bed', 'bedDepth', 'bedApron', 'gutter'] as const) keepTiles(name, byCentroid(pavement[name].position, pavement[name].index, tile, true));
         part('tiles');
       }
     }

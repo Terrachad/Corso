@@ -27,7 +27,7 @@ const GUTTER_W = 0.3, GUTTER_V = 0.64;
 
 export interface PaveBuffers { position: Float32Array; normal: Float32Array; uv: Float32Array; kind: Uint8Array; index: Uint32Array }
 export interface GutterBuffers { position: Float32Array; alpha: Uint8Array; index: Uint32Array }
-export interface Pavement { pave: PaveBuffers; kerb: PaveBuffers; bed: PaveBuffers; gutter: GutterBuffers; stats: { paveTris: number; kerbTris: number; kerbSpikes: number } }
+export interface Pavement { pave: PaveBuffers; kerb: PaveBuffers; bed: PaveBuffers; bedDepth: PaveBuffers; bedApron: PaveBuffers; gutter: GutterBuffers; stats: { paveTris: number; kerbTris: number; kerbSpikes: number } }
 
 type Pt = { X: number; Y: number };
 
@@ -1036,9 +1036,9 @@ export function buildPavement(f: CityFile, tramLines: number[][], crossings: num
     }
   }
   const pv = pave.out(), kb = kerb.out();
-  const flat = trackBed(tramLines).mesh;
+  const tb = trackBed(tramLines), flat = tb.mesh;
   squareBands(f, flat, onTrack);
-  return { pave: pv, kerb: kb, bed: flat.out(), gutter: { position: gp.out(), alpha: ga.out(), index: gi.out() }, stats: { paveTris: pv.index.length / 3, kerbTris: kb.index.length / 3, kerbSpikes } };
+  return { pave: pv, kerb: kb, bed: flat.out(), bedDepth: tb.depth.out(), bedApron: tb.apron.out(), gutter: { position: gp.out(), alpha: ga.out(), index: gi.out() }, stats: { paveTris: pv.index.length / 3, kerbTris: kb.index.length / 3, kerbSpikes } };
 }
 
 /** a square's stone band: its width (m), and how near the roadway an edge may run and still take one (there the kerb is) */
@@ -1115,6 +1115,8 @@ function squareBands(f: CityFile, mesh: Mesh, onBed: (ax: number, az: number, bx
  *  its groove and its head as the ground draws them (0.67 to 0.7775 m from the track's centre, src/city/build.worker.ts:
  *  a wider band bared the ground's own paving beside every rail, and twice over where two rails cross) */
 const BED_HW = 1.5, BED_CLOSE = 1.0, RAIL_OFF = 0.7238, RAIL_HW = 0.0558;
+/** the apron round a tram bed's edge in the depth: its width, and how far under the street its outer edge lies (m) */
+const APRON_W = 0.6, APRON_Y = -0.03;
 
 /**
  * One track as one line: the map draws a track in pieces that end where another begins (a way per block). Where
@@ -1526,5 +1528,29 @@ export function trackBed(pieces: number[][]) {
       stats.fillM2 += lay(one, segs[owner], BED_CLOSE);
     }
   }
-  return { mesh: bed, stats };
+  // ---- the bed's depth where the bed itself leaves the ground's (for the depth alone: src/render/cityNext.ts,
+  // `pavements`). The ground writes its depth 2 cm under the street (cityNext.ts, `groundDepth`) and the bed 4 mm over
+  // it, so every rail's groove, cut out of the bed for the street's rails to show, was a slot a few centimetres deep
+  // and a pixel wide, and every edge of the bed a step as deep: the ambient occlusion shaded each a little differently
+  // from one frame to the next, and seen from above the rails and the bed's edges crawled. So each piece's two grooves
+  // are laid at the bed's height, mitre to mitre as the bed's own strips (`depth`, drawn as the bed is, pulled toward
+  // the eye by as much), and from each of its edges an apron runs down from the bed's height to under the ground's
+  // depth (`apron`), so the occlusion meets a slope of three centimetres over 60 cm
+  const depth = new Mesh(), apron = new Mesh();
+  /** a strip between two edges given as (u, o, y) lists of the same length */
+  const strip = (into: Mesh, s: Seg, a: [number, number, number][], b: [number, number, number][]) => {
+    const ia = a.map(([u, o, y]) => { const [x, z] = at(s, u, o); return into.v(Math.fround(x), y, Math.fround(z), 0, 1, 0, 0, 0, 5); });
+    const ib = b.map(([u, o, y]) => { const [x, z] = at(s, u, o); return into.v(Math.fround(x), y, Math.fround(z), 0, 1, 0, 0, 0, 5); });
+    for (let k = 0; k + 1 < a.length; k++) { into.idx.p3(ia[k], ia[k + 1], ib[k + 1]); into.idx.p3(ia[k], ib[k + 1], ib[k]); }
+  };
+  for (let si = 0; si < segs.length; si++) {
+    const s = segs[si];
+    for (const side of [-1, 1]) {
+      const g0 = side * (RAIL_OFF - RAIL_HW), g1 = side * (RAIL_OFF + RAIL_HW);
+      strip(depth, s, [[0, g0, 0.004], [1, g0, 0.004]], [[0, g1, 0.004], [1, g1, 0.004]]);
+      const e = edgeOf(si, side > 0 ? 1 : 0);
+      strip(apron, s, e.map(([u, o]) => [u, side * o, 0.004]), e.map(([u, o]) => [u, side * (o + APRON_W), APRON_Y]));
+    }
+  }
+  return { mesh: bed, depth, apron, stats };
 }

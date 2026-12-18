@@ -121,5 +121,5 @@ export function keepBuildTiles(build: CityBuild) {
   keepTiles(build.skirt.index, T.skirt);
   keepTiles(build.roadMarks?.strip.index, T.strip);
   keepTiles(build.roadMarks?.paint.index, T.paint);
-  for (const name of ['pave', 'kerb', 'bed', 'gutter'] as const) keepTiles(build.pavement?.[name].index, T[name]);
+  for (const name of ['pave', 'kerb', 'bed', 'bedDepth', 'bedApron', 'gutter'] as const) keepTiles(build.pavement?.[name]?.index, T[name]);
 }

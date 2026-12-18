@@ -62,6 +62,10 @@ g.self = { postMessage() {} };
 g.fetch = async () => ({ ok: true, json: async () => readCity() });
 await import('../../src/city/build.worker' as string);
 const built = await runWorker('buildings');
+// (the trees are a share of their own where the build is shared: the roofs took their place beside the houses)
+const planted = await runWorker('trees');
+Object.assign(built, { trees: planted.trees, streetTrees: planted.streetTrees });
+Object.assign(built.stats, planted.stats);
 const ground = await runWorker('ground');
 console.log(`worker: ${secs()} s`);
 

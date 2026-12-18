@@ -1,5 +1,7 @@
 // Writes public/textures/CREDITS.md from the download log (models/textures-src/downloads.json) and from the
-// Poly Haven files that were already in public/textures before the log existed.
+// Poly Haven files that were already in public/textures before the log existed. Sections of the file that this
+// script does not write itself (the typed fronts' sets, the street kit, whatever a later step adds under its own
+// `## ` heading) are kept as they stand, after the ones written here.
 //   node tools/look/write-credits.mjs
 import fs from 'node:fs';
 import path from 'node:path';
@@ -49,5 +51,19 @@ L.push('| sharp 0.34.5 with its prebuilt libvips | https://www.npmjs.com/package
 L.push('', '## Notes', '');
 L.push('- Downloaded but in no built file yet: `ManholeCover002` (a German gas cover, its lettering too large to pass), `ceramic_roof_01` (mossier than a Milan roof), `Leaking003`, `Leaking006`, `Leaking009` (spare streak and damp masks).');
 L.push('- `ManholeCover001` and `ManholeCover008` are in the decal array and carry foundry lettering that is not Italian. From the driving camera a cover is some 40 pixels across and the letters are under one. A cover of our own replaces them if a close camera ever shows one.');
-fs.writeFileSync(path.join(tex, 'CREDITS.md'), L.join('\n') + '\n');
-console.log(`before ${before.length} files ${mb(sum(before))} MB; downloaded ${log.length} files ${mb(sum(log))} MB; built ${built.length} files ${mb(sum(built))} MB`);
+// ---- the sections others wrote: every `## ` heading that is not one of this script's, in the file's own order
+const file = path.join(tex, 'CREDITS.md');
+const mine = new Set(L.filter((l) => l.startsWith('## ')));
+const kept = [];
+if (fs.existsSync(file)) {
+  let keep = false;
+  for (const line of fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n').split('\n')) {
+    if (line.startsWith('## ') || line.startsWith('# ')) keep = line.startsWith('## ') && !mine.has(line);
+    if (keep) kept.push(line);
+  }
+  while (kept.length && kept[kept.length - 1] === '') kept.pop();
+}
+const keptSections = kept.filter((l) => l.startsWith('## ')).length;
+fs.writeFileSync(file, L.join('\n') + '\n' + (kept.length ? '\n' + kept.join('\n') + '\n' : ''));
+
+console.log(`kept ${keptSections} sections written elsewhere; before ${before.length} files ${mb(sum(before))} MB; downloaded ${log.length} files ${mb(sum(log))} MB; built ${built.length} files ${mb(sum(built))} MB`);

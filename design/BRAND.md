@@ -12,6 +12,8 @@ base on every screen, phones and desktop. The app now runs that interface, with 
   running toward the answers, fading in and out as they join or leave that set; the answers are words, "Steering 12%
   left" and "Throttle 94%" or "Brake", in Bodoni when open. Inputs are named only where their rows have room. A
   drawing reads no layout (its size comes from an observer); its cost has been timed on the desktop only.
+- **the open card on a turned phone** (844 x 390, 780 x 360) stood over the drive's help and the places and covered
+  most of the street; it now keeps under them, a little shorter and without its note (`src/ui/next.css`, heights only).
 - **the loader's kerb line never stands its dot on an empty path** (`src/ui/kerb.ts`), which would stop the page
   for a visitor who asks for reduced motion.
 

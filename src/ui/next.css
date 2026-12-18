@@ -403,6 +403,12 @@
   .v-next { --s-figure: 84px; }
   .v-next .c-net.c-open .c-net-host { height: 44vh; }
 }
+/* (a turned phone: the open card stood up over the drive's help and the places, and covered most of the street; it
+   keeps under them, without its note) */
+@media (max-height: 540px) and (min-width: 761px) {
+  .v-next .c-net.c-open .c-net-host { height: min(44vh, calc(100vh - 240px)); height: min(44dvh, calc(100dvh - 240px)); }
+  .v-next .c-net.c-open .c-net-note { display: none; }
+}
 
 @media (max-width: 760px) {
   .v-next { --c-edge: 16px; --s-figure: 76px; --s-title: 26px; --s-display: 40px; }

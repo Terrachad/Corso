@@ -26,7 +26,7 @@ interface Drive { steer: (t: number) => number; dev: 'keys' | 'stick'; gas?: (t:
 const key = (s: number) => (t: number) => (t < s ? 1 : 0);
 
 /** OLD=1: G as it was before its steering was fixed (its own spec values; the code otherwise the same) */
-export const OLD_G = { feel: 1.2, feelAhead: false, ackermann: 0, keyReach: 0, stickGrip: 0, feelGive: false, brakeFeel: 0 };
+export const OLD_G = { feel: 1.2, feelAhead: false, ackermann: 0, keyReach: 0, stickGrip: 0, feelGive: false, brakeFeel: 0, rollCentre: 0 };
 const SPEC = process.env.OLD ? { ...PRESETS[0], ...OLD_G } : PRESETS[+(process.env.SETUP ?? 0)];
 export function run(kmh: number, d: Drive, secs = 2.5, spec = SPEC) {
   const hand = new HandDrive();

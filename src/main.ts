@@ -74,6 +74,7 @@ import { drawCensus } from './render/perf/drawCensus';
 import { flatBlended, singlePass } from './render/perf/singlePass';
 import { hyp } from './sim/fmath';
 import { FlatBatches } from './render/perf/flatBatches';
+import { slabLast } from './render/perf/slabLast';
 import { PERF } from './render/perf/registry';
 import { FrameGovernor, FramePacer, GOVERN, PACE_MS } from './render/perf/governor';
 import { lodSheet, type Rung } from './render/perf/lodSheet';
@@ -403,6 +404,9 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
   const batches = nextCity && params.get('batches') !== '0' ? new FlatBatches([city.group, roadLayer?.group], build.ground.index) : null;
   PERF.batches = batches;
   if (batches && params.get('batches') === 'all') batches.always = true;
+  // (the ground's base slab laid last, where nothing covers it, src/render/perf/slabLast.ts; ?slab=0 as before)
+  if (nextCity) slabLast(city.group, params.get('slab') !== '0');
+  PERF.slabLast = (on: boolean) => slabLast(city.group, on);
   // (?v=next: from the city view, a draw a district of house cells in place of one a cell, src/render/perf/districts.ts;
   // ?districts=0 as before)
   const districts = city.stream && params.get('districts') !== '0' ? new HouseDistricts(city.group, city.stream.meshes) : null;

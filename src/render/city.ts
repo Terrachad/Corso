@@ -326,6 +326,7 @@ export function createCity(build: CityBuild, u: Uniforms, atlas: { albedo: THREE
     g.setIndex(new THREE.BufferAttribute(GI.slice(0, lead), 1));
     const slab = new THREE.Mesh(g, groundMat(u.uTime, { value: new THREE.Vector4(-1e9, -1e9, 1e9, 1e9) }));
     slab.receiveShadow = true; slab.renderOrder = -6; slab.frustumCulled = false; slab.matrixAutoUpdate = false;
+    slab.userData.groundSlab = true;
     group.add(slab);
   }
   // (split by the worker where it sent the split, src/city/tiles.ts: the same tiles in the same order)
@@ -357,6 +358,7 @@ export function createCity(build: CityBuild, u: Uniforms, atlas: { albedo: THREE
     const ground = new THREE.Mesh(g, gm);
     ground.receiveShadow = true;
     ground.renderOrder = -5;
+    ground.userData.groundTile = true;
     ground.matrixAutoUpdate = false;
     group.add(ground);
     view?.add(ground, rect.x, rect.y, rect.z, rect.w, 0.3);

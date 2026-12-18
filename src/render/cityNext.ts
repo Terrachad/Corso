@@ -47,6 +47,7 @@ export function groundDepth(bounds: number[]) {
   const g = new THREE.PlaneGeometry(x1 - x0 + pad * 2, z1 - z0 + pad * 2).rotateX(-Math.PI / 2).translate((x0 + x1) / 2, -0.02, (z0 + z1) / 2);
   const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: true, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 8 }));
   m.renderOrder = -4.9;
+  m.userData.groundDepth = true;
   m.frustumCulled = false;
   m.matrixAutoUpdate = false;
   return m;

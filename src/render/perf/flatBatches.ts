@@ -78,6 +78,7 @@ export class FlatBatches {
           whole.castShadow = false;
           whole.matrixAutoUpdate = false;
           whole.userData.kind = tiles[0].userData.kind;
+          if (tiles[0].userData.groundTile) whole.userData.groundTile = true;
           // (the tiles go into a group of their own, so the height switches them as one; the view goes on deciding
           // tile by tile within it)
           const group = new THREE.Group();

@@ -131,10 +131,17 @@ export function buildRoadMarks(f: CityFile, ground: GroundBuffers, tramLines: nu
   const nb = neighbours(st);
   const gm = new GroundMap(ground);
   const C = ground.color;
-  const stats: Record<string, number> = { stripKm: 0, tramStripKm: 0, tramStations: 0, beddedStations: 0, freeStations: 0, okBedded: 0, laneLineKm: 0, zebras: 0, zebraAtSignals: 0, zebraAtCrossings: 0, crossingNodes: 0, crossingNoRoom: 0, crossingOpen: 0, crossingTaken: 0, zebraSkew: 0, zebraOverStreet: 0, zebraOverlap: 0, zebraStacked: 0, stopOffBed: 0, stopTaken: 0, stopInBox: 0, zebraInBox: 0, zebraAligned: 0, zebraSameCrossing: 0, zebraTracksPast2: 0, zebraOverTracks: 0, zebraMoved: 0, zebraEndAtCorner: 0, zebraBesideAnother: 0, crossingUnpainted: 0, crossingAtJunctionNode: 0, crossingOffStreet: 0, stopBeforeZebra: 0, busTurned: 0, stopLines: 0, arrows: 0, busBoxes: 0, teeth: 0 };
+  const stats: Record<string, number> = { stripKm: 0, tramStripKm: 0, tramStations: 0, beddedStations: 0, freeStations: 0, okBedded: 0, laneLineKm: 0, zebras: 0, zebraAtSignals: 0, zebraAtCrossings: 0, crossingNodes: 0, crossingNoRoom: 0, crossingOpen: 0, crossingTaken: 0, zebraSkew: 0, zebraOverStreet: 0, zebraOverlap: 0, zebraStacked: 0, stopOffBed: 0, stopTaken: 0, stopInBox: 0, zebraInBox: 0, zebraAligned: 0, zebraSameCrossing: 0, zebraTracksPast2: 0, zebraOverTracks: 0, zebraMoved: 0, zebraEndAtCorner: 0, stoneBridged: 0, stoneBridges: 0, zebraBesideAnother: 0, crossingUnpainted: 0, crossingAtJunctionNode: 0, crossingOffStreet: 0, stopBeforeZebra: 0, busTurned: 0, stopLines: 0, arrows: 0, busBoxes: 0, teeth: 0 };
 
   /** exact distance to the kerb along a ray (the raster march finds the step, the outline the crossing) */
   const kerb = (x: number, y: number, dx: number, dy: number, max = 25) => { const d = road.ray(x, y, dx, dy, max); return d >= max ? max : Math.max(0, d - 0.25); };
+  /** a stone street's paving on top here (setts, cobbles or slabs: src/city/build.worker.ts, OSM's surface tags) */
+  const stoneAt = (x: number, z: number) => {
+    const t = gm.top(x, z);
+    if (t < 0) return false;
+    const s = ground.surf[ground.index[t]];
+    return s === 6 || s === 7 || s === 8;
+  };
   /** tarmac on top here (or the old paint written over it) */
   const tarmac = (x: number, z: number) => {
     const t = gm.top(x, z);
@@ -325,6 +332,18 @@ export function buildRoadMarks(f: CityFile, ground: GroundBuffers, tramLines: nu
       if (free[k]) stats.freeStations++;
       if (ok[k] && bedded[k]) stats.okBedded++;
     }
+    // A short stretch of stone in a street that is tarmac either side of it (a paved table across the street, a
+    // square's paving carried over it: up to 35 m) carries the street's lines over it, painted on the stone, and none of
+    // the tarmac's wear: the lines go on across, the trench, the patches and the covers stop at the seam. Longer stone
+    // streets carry granite wheel strips instead (src/city/build.worker.ts)
+    const stone = new Uint8Array(m);
+    for (let k = 0; k < m; ) {
+      if (ok[k] || !base[k] || !stoneAt(X[k], Z[k]) || tramWithin(X[k], Z[k], half + 1.2)) { k++; continue; }
+      let e = k;
+      while (e + 1 < m && !ok[e + 1] && base[e + 1] && stoneAt(X[e + 1], Z[e + 1]) && !tramWithin(X[e + 1], Z[e + 1], half + 1.2)) e++;
+      if (k > 0 && ok[k - 1] && e + 1 < m && ok[e + 1] && U[e] - U[k] <= 35) for (let q = (stats.stoneBridges++, k); q <= e; q++) { stone[q] = 1; ok[q] = 1; nOk++; nOpenL += openL[q]; nOpenR += openR[q]; stats.stoneBridged++; }
+      k = e + 1;
+    }
     // What carries wear. A station with a tram bed in it carries a ribbon on the tarmac beside the bed: the wider
     // side all along this street (`main`, one run with the stretches that have no bed), and the other side as a
     // run of its own. A side needs 1.6 m of tarmac: a cover is never cut by the bed's edge.
@@ -369,7 +388,7 @@ export function buildRoadMarks(f: CityFile, ground: GroundBuffers, tramLines: nu
       for (let k = m - 2; k >= 0; k--) D[k] = Math.min(D[k], D[k + 1] + (U[k + 1] - U[k]));
       return D;
     };
-    const D = away((k) => !mode[k] || (k > 0 && !joinsMain(k)) || (k + 1 < m && !joinsMain(k + 1)));
+    const D = away((k) => !mode[k] || stone[k] === 1 || (k > 0 && !joinsMain(k)) || (k + 1 < m && !joinsMain(k + 1)));
     // (lines run only where they carry on for RUN_MIN at least: a shorter run leaves a stub of a dash or two)
     const lineOk = new Uint8Array(m);
     let nLine = 0;

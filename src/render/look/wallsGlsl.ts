@@ -1,7 +1,7 @@
 import { LOOK_GLSL } from './lookGlsl';
 import { LOOK } from './lookKit';
 import { BARE_PARS, BARE_WALL, TOWER_WALL, STATION_WALL, GRAND_HALL_WALL, BRICK_HALL_WALL } from './bareGlsl';
-import { TYPES_PARS, TYPED_HEAD, TYPED_OPENING, TYPED_BODY, TYPED_BASE } from './typesGlsl';
+import { TYPES_PARS, TYPED_HEAD, TYPED_OPENING, TYPED_BODY, TYPED_BASE, CHURCH_WALL } from './typesGlsl';
 
 /**
  * The house fronts of the look work (?lw=walls): the wall shader of src/render/facadeMaterial.ts written again on
@@ -273,7 +273,7 @@ ${TYPED_BODY}
           vec2 q = P + sunSlope * 0.11;
           wallSun *= 1.0 - inRect(q, vec2(0.0, y0 - 0.04), vec2(hw + 0.16, 0.04), aa) * 0.92;
         }
-        if (palazzo && s > 0.5 && s < 1.5 && okind < 2.5) {
+        if (palazzo && s > 0.5 && s < 1.5 && okind < 2.5 && !(typed && TC.z > 0.5 && TC.z < 1.5)) {
           vec2 q = P + sunSlope * 0.13;
           wallSun *= 1.0 - inRect(q, vec2(0.0, y1 + 0.25), vec2(hw + 0.24, 0.05), aa) * 0.92;
         }
@@ -281,9 +281,9 @@ ${TYPED_BODY}
       // a balcony slab's shadow on the wall beneath it
       if (s < floors - 0.5 && bayW >= 2.0 && St.y > 0.02 && floors > 0.5) {
         float sa = s + 1.0;
-        float limA = kind > 1.5 ? 64.0 : kind > 0.5 ? (sa < 1.5 ? 180.0 : 105.0) : 30.0;
+        float limA = typed ? (K.r < TC.x ? (sa < 1.5 ? TB.z : floor(TB.z * 0.5)) : 0.0) : kind > 1.5 ? 64.0 : kind > 0.5 ? (sa < 1.5 ? 180.0 : 105.0) : 30.0;
         if (K.g < limA) {
-          float hwA = kind > 1.5 ? min(bayW * 0.5 - 0.45, 1.25) : (bayW < 2.6 ? 0.5 : 0.58);
+          float hwA = typed ? min(bayW * 0.5 - TA.x, TA.y) : kind > 1.5 ? min(bayW * 0.5 - 0.45, 1.25) : (bayW < 2.6 ? 0.5 : 0.58);
           float t = (H - 0.1 - P.y) / St.y;            // metres along the sun ray to the slab's underside
           float outAt = St.z * t, xAt = P.x + St.x * t;
           float hit = step(0.0, outAt) * (1.0 - smoothstep(0.86, 0.94, outAt)) * (1.0 - smoothstep(hwA + 0.46, hwA + 0.54, abs(xAt)));
@@ -530,7 +530,12 @@ ${TYPED_BODY}
         float bareMat = kind < 2.5 ? 0.0 : floor((vFac2.x + 0.5) / 64.0);
         float bareLen = kind < 2.5 ? mod(pk, 2048.0) / 8.0 : vFac2.w;
         float bareFrom = kind < 2.5 ? floor(pk / 2048.0) / 4.0 : 0.0;
+        // (a church's walls, 6 brick and 7 stone: the bare wall of that brick or stone, then its windows, portal and rose)
+        bool church = bareMat > 5.5;
+        if (church) bareMat -= 5.0;
         ${BARE_WALL}
+        if (church && vFac2.z > 50000.0) {${CHURCH_WALL}
+        }
       } else if (kind > 2.5 && kind < 3.5 && abs(Nw.y) < 0.5 && vFac2.y < -2.5) {
         ${BRICK_HALL_WALL}
       } else if (kind > 2.5 && kind < 3.5 && abs(Nw.y) < 0.5 && vFac2.y < -1.5) {

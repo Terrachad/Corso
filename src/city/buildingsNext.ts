@@ -104,6 +104,9 @@ interface Prep {
    *  a palazzo's (courses, hoods, brackets), and the type and the ground floor's shops as the wall's attribute carries
    *  them above the table's row and the wall's salt */
   type: number; classic: boolean; hi: number;
+  /** a church whose walls take windows, a portal and a rose (src/render/look/typesGlsl.ts, CHURCH_WALL); the edge of
+   *  its outline that is its front (-1: none found) */
+  church: boolean; churchFront: number;
 }
 
 interface Site { start: number; outerLen: number; holeLens: number[]; bi: number }
@@ -710,6 +713,7 @@ class Sites {
     const castello = fortress && !low && this.castle.some((q) => this.within(q, rings[0].x[0], rings[0].z[0], 45));
     const corniceH = station === 1 || brick || tall || h < 6 ? 0 : castello ? CORBEL_H : CORNICE_H;
     const wallTop = h - corniceH;
+    const church = style === 30 && sacred && kind === 1 && !cathedral && !spire && !monument && !sem && !fortress && wallTop - mh >= 7.5 && use === FT.Church;
     const plan = planFacade(bi, style, wallTop - mh, isPart, historic ? 0 : use, shopsOf(this.f, bi));
     return {
       bi, h, mh, kind, flags, wall, style, rings, signs, corniceH, wallTop,
@@ -718,8 +722,35 @@ class Sites {
       // (a church given a red wall by the map is brick like a fortress)
       crenel: castello,
       station, stationRow: stn ? stn.row : -1, cathedral, monument, sempione: sem, brick,
-      bare: greyFort ? (castello ? 4 : 2) : fortress || (sacred && wall[0] > wall[2] * 1.5 && wall[1] < wall[0] * 0.72) ? 1 : sacred || monument || sem || stone ? 2 : 3,
+      // (a church's brick and stone are 6 and 7: the wall shader draws its openings over them)
+      bare: (church ? 5 : 0) + (greyFort ? (castello ? 4 : 2) : fortress || (sacred && wall[0] > wall[2] * 1.5 && wall[1] < wall[0] * 0.72) ? 1 : sacred || monument || sem || stone ? 2 : 3),
+      church, churchFront: church ? this.churchFront(bi, rings[0], signs[0]) : -1,
     };
+  }
+  /**
+   * A church's front: of the outline's edges 7 to 36 m long with open ground before them, the one that faces a
+   * square most, a short end of the building before a long side (the edge's index, -1: none).
+   */
+  churchFront(bi: number, r: Ring, sign: number): number {
+    const n = r.x.length;
+    let longest = 0;
+    for (let k = 0; k < n; k++) longest = Math.max(longest, Math.hypot(r.x[(k + 1) % n] - r.x[k], r.z[(k + 1) % n] - r.z[k]));
+    let best = -1, bs = 0.5;
+    for (let k = 0; k < n; k++) {
+      const j = (k + 1) % n, ax = r.x[k], az = r.z[k], dx = r.x[j] - ax, dz = r.z[j] - az, len = Math.hypot(dx, dz);
+      if (len < 7 || len > 36) continue;
+      const nx = (sign * dz) / len, nz = (-sign * dx) / len;
+      let probes = 0, built = 0, squared = 0;
+      for (const t of [0.25, 0.5, 0.75]) for (const d of [4, 10, 18]) {
+        const x = ax + dx * t + nx * d, z = az + dz * t + nz * d;
+        probes++;
+        if (this.standing(x, z, bi) === 2) built++; else if (this.square(x, z)) squared++;
+      }
+      if (built * 3 > probes) continue;
+      const score = (2 * squared + (probes - built)) / probes + (len <= longest * 0.7 ? 0.6 : 0);
+      if (score > bs) { bs = score; best = k; }
+    }
+    return best;
   }
 }
 
@@ -1310,6 +1341,8 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK, op
           // plain wall: metres along and up, for the plaster and stone detail. What it is built of rides with the
           // building's row (1 bare brick, 2 dressed stone, 3 a low rendered wall); the shader of the older look reads none of it
           g0 = plan.seedRow + 64 * P.bare; g1 = g2 = 0; g3 = len;
+          // (a church's wall says where it starts along the outline, and whether it is the front: its openings are laid from that)
+          if (P.church && mh === 0) g2 = (ri === 0 && k === P.churchFront ? 200000 : 100000) + along;
           const ua = forward ? along : along + len, ub = forward ? along + len : along;
           const K = P.cathedral, fd = K ? (K.hiFront ? 1 : -1) : 0;
           if (K && (nx * K.ux + nz * K.uz) * fd > 0.9 && Math.abs(((ax + bx) / 2) * K.ux + ((az + bz) / 2) * K.uz - K.front) < 3) {

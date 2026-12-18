@@ -68,7 +68,7 @@ restrictions) into one file, `public/data/milano.json`, 8.1 MB and 2.9 MB gzippe
 buffered to its width: the `width` tag where OSM has one, otherwise the gap measured between the facades on either
 side, otherwise an estimate from its lanes and class. The buffers are unioned with Clipper and closed with a 3.5 m
 radius, which rounds the kerb at every junction; the same radius draws the logo. Buildings that stand on the ground
-then cut the roadway with 40 cm to spare, so nothing placed on the road ends up inside a wall. Bridges become decks
+then cut the roadway with 40 cm to spare, so nothing placed on the road ends up inside a wall. Each street between two junctions is then redrawn with one straight kerb a side, kept 1.5 m off its facades, rounded corners and square ends that run on to the wall or the square (`tools/lib/streets.mjs`, `STREETS=0` builds without it); pedestrian streets are paved wall to wall, and parked rows stand only where cars stood on earlier city files, never on a crossing, junction, track or bus stop. Bridges become decks
 raised by what passes under them and reached by ramps no steeper than 12%. Heights come from the `height` and
 `building:levels` tags; 6,449 of the buildings have neither and get an estimate: a typical height for their type, or
 17 to 24 m for an ordinary block.

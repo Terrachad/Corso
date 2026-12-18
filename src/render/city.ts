@@ -148,7 +148,8 @@ function buildingMaterial(u: Uniforms, atlas: { albedo: THREE.Texture; detail: T
       .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
         metalnessFactor = mix(metalnessFactor, 0.35, glassMask * (1.0 - uNight));`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-        totalEmissiveRadiance += uNight * lit * vec3(1.0, 0.66, 0.34) * 2.4;`);
+        // (lamp light, held under the tone curve's clip: at 2.4 every lit pane was a white sheet)
+        totalEmissiveRadiance += uNight * lit * vec3(1.0, 0.45, 0.13) * 0.65;`);
   };
   m.customProgramCacheKey = () => 'facade-v3';
   return m;

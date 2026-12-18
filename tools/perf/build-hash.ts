@@ -1,5 +1,5 @@
 // The city build, hashed buffer by buffer, headless: the worker's own code run in this process on the shipped map.
-// It shows that a build shared between three workers (src/city/build.worker.ts, `only`) is the build of one, and
+// It shows that a build shared between workers (src/city/build.worker.ts, `only`) is the build of one, and
 // reads the ground's hashes of DIRECTION.md 9.4j (no drivable vertex moves).
 //
 //   npx tsx tools/perf/build-hash.ts [path to another build.worker.ts to compare with]
@@ -46,7 +46,8 @@ async function run(file: string, requests: Record<string, unknown>[]) {
 
 const here = 'src/city/build.worker.ts';
 const one = hashes(await run(here, [{}]));
-const three = hashes(await run(here, [{ only: 'buildings' }, { only: 'ground' }, { only: 'pavement' }]));
+// (every share the page asks for: the trees are a share of their own, src/loadEarly.ts)
+const three = hashes(await run(here, [{ only: 'buildings' }, { only: 'ground' }, { only: 'pavement' }, { only: 'trees' }]));
 // (`skip`: entries one side does not make, such as the tiles an older worker did not split)
 const compare = (name: string, a: Map<string, string>, b: Map<string, string>, skip?: RegExp) => {
   const keys = new Set([...a.keys(), ...b.keys()].filter((k) => !skip?.test(k)));
@@ -54,7 +55,7 @@ const compare = (name: string, a: Map<string, string>, b: Map<string, string>, s
   console.log(`${name}: ${keys.size} entries, ${off.length} differ`);
   for (const k of off.slice(0, 20)) console.log(`  ${k}: ${a.get(k)} | ${b.get(k)}`);
 };
-compare('one worker against three', one, three);
+compare('one worker against its shares', one, three);
 if (process.argv[2]) compare(`this worker against ${process.argv[2]}, tiles aside`, one, hashes(await run(process.argv[2], [{}])), /^build\.tiles\./);
 const g = (k: string) => one.get(`build.ground.${k}`);
 console.log(`ground: position ${g('position')}, index ${g('index')}, surface ids ${g('surf')}, colour ${g('color')}`);

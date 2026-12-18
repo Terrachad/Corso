@@ -52,6 +52,7 @@ import { auditPlacements } from './render/world/placementAudit';
 import { dressPits } from './render/world/treePits';
 import { loadPlaneTrees, type PlaneTrees } from './render/planeTrees';
 import { streetLife, mappedEdicole } from './render/streetLife';
+import { Pigeons, FLOCK_SITES } from './render/pigeons';
 import { photoSetsReady } from './render/textures';
 import { lookTextures } from './render/look/lookKit';
 import { assetsReady } from './render/look/assets';
@@ -485,6 +486,9 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
   // (models: the ground's surface and the bus stops, so a kiosk stands on paving and clear of a shelter)
   const life = nextCity ? streetLife(world.streets, placeOn, trunks, kit, build.walls, (x, z) => groundMap.surfAt(x, z), build.furniture.busStops, mappedEdicole(build.houses, (x, z) => placeOn.isRoad(x, z))) : null;
   if (life) { stage.scene.add(life.group); for (const mesh of life.meshes) culler.add(mesh, 0.55); }
+  // (pigeons on a few of the squares: one draw, near the view only)
+  const pigeons = nextCity ? new Pigeons(FLOCK_SITES, placeOn) : null;
+  if (pigeons) stage.scene.add(pigeons.mesh);
   // (the kit's two draws: what stands tall, what stands at the kerb)
   if (kit) { const tall = kit.tall.build('kit-tall'), kerb = kit.kerb.build('kit-kerb'); furniture.group.add(tall, kerb); culler.add(tall); culler.add(kerb, 0.55); }
   // (?v=next) the hero's contact shadow: a soft dark pool under the car, so it sits on the street in sun and in shade
@@ -520,6 +524,7 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
   if (city.detail) probeSkips.push(city.detail.group);
   if (overhead) probeSkips.push(overhead.group);
   if (life) probeSkips.push(life.group);
+  if (pigeons) probeSkips.push(pigeons.mesh);
   /** what the probe leaves out, gathered once (not an array a face) */
   const probeHides: THREE.Object3D[] = [hero, skids.mesh, halo.mesh, routeLine.mesh, rays.lines, beacon.group, ...(contact ? [contact] : []), ...(CULL.probe ? probeSkips : [])];
   /** house blocks before the ground, the sky after everything solid (or as it was) */
@@ -1432,6 +1437,7 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
       const mem = (performance as any).memory;
       if (mem) st.cpu('n.heapMB', mem.usedJSHeapSize / 1048576);
     }
+    pigeons?.update(stage.uniforms.uTime.value, pose.x, pose.z, rig.target.x, rig.target.z, rig.distance, night);
     if (planeTrees) { const sc = stage.sun.shadow.camera; planeTrees.uniforms.uShadowSpan.value = sc.far - sc.near; }
     stage.render(dt);
     if (starting) { mark('present: drawn', programCount()); starting = false; }
@@ -2125,5 +2131,5 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
     };
     requestAnimationFrame(tick);
   });
-  (window as any).__milano = { draws, flat, flatLayers, cull: CULL, view, world, stage, rig, city, build, perf, setMode, ui, advance, hold, capture, shot, place, bench, census, ab, abDrive, trial, worstFrames, spreadOf, audit, avenueRows: avenue, hero, THREE_: THREE, VIEWS, ROAD, roadLayer, LOOKS, overhead, life, parked, modelTraffic, tramView, groundMap, furniture, lampPosts, culler, avenue, avenueStats, drivePlay, driveSound: () => sound, driveExtras, houses };
+  (window as any).__milano = { draws, flat, flatLayers, cull: CULL, view, world, stage, rig, city, build, perf, setMode, ui, advance, hold, capture, shot, place, bench, census, ab, abDrive, trial, worstFrames, spreadOf, audit, avenueRows: avenue, hero, THREE_: THREE, VIEWS, ROAD, roadLayer, LOOKS, overhead, life, parked, modelTraffic, tramView, groundMap, furniture, lampPosts, culler, avenue, avenueStats, drivePlay, driveSound: () => sound, driveExtras, houses, pigeons };
 }

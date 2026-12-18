@@ -360,7 +360,7 @@ for (const q of arrows) {
 // along its middle, or when for 8 m or more a seam runs along it (2 m or more of each across it)
 {
   const gm = ground ? new GroundMap(ground) : null;
-  const per = new Map<number, [number, number, number]>();
+  const per = new Map<number, [number, number, number]>(), seamAt = new Map<number, [number, number]>();
   for (let i = 0, r = 0; gm && ground && i < R.length; r++) {
     const cls = R[i], flags = R[i + 2], n = R[i + 4], ids = R.slice(i + 5, i + 5 + n);
     i += 5 + n;
@@ -382,13 +382,18 @@ for (const q of arrows) {
         // (across, kerb to kerb at the street's own width: a seam running along it, setts on one side, asphalt on the other)
         let tar = 0, stn = 0;
         for (let o = -hw + 0.25; o < hw; o += 0.5) { if (trackNear(x - uz * o, z + ux * o, 2.2)) continue; const q = surfAt(x - uz * o, z + ux * o); if (q === 1) tar += 0.5; else if (q >= 6 && q <= 8) stn += 0.5; }
-        if (tar >= 2 && stn >= 2) m[2] += 2;
+        if (tar >= 2 && stn >= 2) { m[2] += 2; if (!seamAt.has(chain[r])) seamAt.set(chain[r], [+x.toFixed(1), +z.toFixed(1)]); }
       }
     }
     per.set(chain[r], m);
   }
   let blocks = 0, mixed = 0, seams = 0;
-  for (const [tar, stn, seam] of per.values()) { if (tar + stn < 16) continue; blocks++; if (tar >= 8 && stn >= 8) mixed++; if (seam >= 8) seams++; }
+  for (const [c, [tar, stn, seam]] of per) {
+    if (tar + stn < 16) continue;
+    blocks++;
+    if (tar >= 8 && stn >= 8) mixed++;
+    if (seam >= 8) { seams++; const [x, z] = seamAt.get(c)!; recs.push({ kind: 'paving', x, z, why: ['seam'] }); }
+  }
   inc('paving.blocks', blocks); inc('paving.mixedBlocks', mixed); inc('paving.seamBlocks', seams);
 }
 console.log(Object.entries(stat).sort(([a], [b]) => a.localeCompare(b)).map(([k, v]) => `${k} ${v}`).join('\n'));

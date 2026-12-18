@@ -1074,6 +1074,75 @@ if (process.env.GOOGLE !== '0' && existsSync('data-raw/google/trees.json')) {
   console.log(`mapped trees sized from the air: ${sized} of ${trees.length / 2} (the median tree ${mid / 10} m)`);
 }
 
+// ---------- no tree on a playing field ----------
+// A pitch, a running track, a stadium's field and the ground inside the ring of its stands are open ground: no mapped
+// tree stands there, and the parks the city's worker scatters trees in (src/city/build.worker.ts) are cut round them
+// (the Arena Civica's field in Parco Sempione was a wood). The field inside a ring of stands that no pitch covers is
+// drawn as a pitch. FIELDS=0: as before.
+if (process.env.FIELDS !== '0') {
+  const P = (r) => r.map(([x, y]) => ({ X: x, Y: y }));
+  const run = (type, a, b) => { const c = new Clipper.Clipper(); c.AddPaths(a, Clipper.PolyType.ptSubject, true); if (b.length) c.AddPaths(b, Clipper.PolyType.ptClip, true); const o = new Clipper.Paths(); c.Execute(type, o, Clipper.PolyFillType.pftNonZero, Clipper.PolyFillType.pftNonZero); return o; };
+  const fields = [];
+  for (const a of areas) if (a.kind === AREA.pitch) fields.push(P(a.outer), ...a.holes.map(P));
+  for (const w of ways.values()) {
+    const t = w.tags;
+    if (!t || !/^(stadium|track)$/.test(t.leisure ?? '') || w.nodes[0] !== w.nodes[w.nodes.length - 1]) continue;
+    const r = ringFromWay(w), c = r && clean(r);
+    if (c) fields.push(P(orient(c, true)));
+  }
+  // (a stadium's stands: the ground within their ring, less the stands themselves)
+  const stands = buildingPolys.filter((b) => /^(grandstand|stadium)$/.test(b.tags.building ?? b.tags['building:part'] ?? ''));
+  const groups = [];
+  for (const s of stands) {
+    const c = centroid(s.outer), g = groups.find((q) => q.some((o) => Math.hypot(centroid(o.outer)[0] - c[0], centroid(o.outer)[1] - c[1]) < 1500));
+    if (g) g.push(s); else groups.push([s]);
+  }
+  const inner = [];
+  for (const g of groups) {
+    if (g.length < 2) continue;
+    const pts = g.flatMap((s) => s.outer).sort((p, q) => p[0] - q[0] || p[1] - q[1]);
+    // (the hull round the stands, by the monotone chain)
+    const cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+    const lo = [], hi = [];
+    for (const p of pts) { while (lo.length >= 2 && cross(lo[lo.length - 2], lo[lo.length - 1], p) <= 0) lo.pop(); lo.push(p); }
+    for (const p of pts.slice().reverse()) { while (hi.length >= 2 && cross(hi[hi.length - 2], hi[hi.length - 1], p) <= 0) hi.pop(); hi.push(p); }
+    const hull = [...lo.slice(0, -1), ...hi.slice(0, -1)];
+    inner.push(...run(Clipper.ClipType.ctDifference, [P(hull)], g.map((s) => P(s.outer))));
+  }
+  fields.push(...inner);
+  const field = run(Clipper.ClipType.ctUnion, fields, []);
+  const inField = (x, y) => field.some((r) => Clipper.Clipper.PointInPolygon({ X: x, Y: y }, r) !== 0) && (() => { let n = 0; for (const r of field) if (Clipper.Clipper.PointInPolygon({ X: x, Y: y }, r) !== 0) n += Clipper.Clipper.Orientation(r) ? 1 : -1; return n > 0; })();
+  const log = { fields: field.length, trees: 0, parksCut: 0, parkArea: 0, fieldsDrawn: 0 };
+  // the mapped trees on a field
+  for (let t = trees.length - 2; t >= 0; t -= 2) if (inField(trees[t], trees[t + 1])) { trees.splice(t, 2); treeScale?.splice(t / 2, 1); log.trees++; }
+  // the parks and gardens cut round the fields
+  const bb = (ps) => { let a = Infinity, b = Infinity, c = -Infinity, d = -Infinity; for (const p of ps) for (const q of p) { a = Math.min(a, q.X); c = Math.max(c, q.X); b = Math.min(b, q.Y); d = Math.max(d, q.Y); } return [a, b, c, d]; };
+  const fb = field.map((r) => bb([r]));
+  for (let k = areas.length - 1; k >= 0; k--) {
+    const a = areas[k];
+    if (a.kind !== AREA.park && a.kind !== AREA.garden) continue;
+    const ap = [P(a.outer), ...a.holes.map(P)], b = bb(ap);
+    const near = field.filter((_, i) => fb[i][0] <= b[2] && fb[i][2] >= b[0] && fb[i][1] <= b[3] && fb[i][3] >= b[1]);
+    if (!near.length) continue;
+    const before = run(Clipper.ClipType.ctUnion, ap, []).reduce((s, r) => s + Clipper.Clipper.Area(r), 0);
+    const c = new Clipper.Clipper(); c.AddPaths(ap, Clipper.PolyType.ptSubject, true); c.AddPaths(near, Clipper.PolyType.ptClip, true);
+    const tree = new Clipper.PolyTree(); c.Execute(Clipper.ClipType.ctDifference, tree, Clipper.PolyFillType.pftNonZero, Clipper.PolyFillType.pftNonZero);
+    const parts = [];
+    const walk = (nd) => { for (const ch of nd.Childs()) { if (ch.IsHole()) { walk(ch); continue; } const outer = clean(ch.Contour().map((q) => [q.X, q.Y])); if (outer) parts.push({ kind: a.kind, outer: orient(outer, true), holes: ch.Childs().map((h) => clean(h.Contour().map((q) => [q.X, q.Y]))).filter(Boolean).map((h) => orient(h, false)) }); for (const h of ch.Childs()) walk(h); } };
+    walk(tree);
+    const after = parts.reduce((s, q) => s + Math.abs(area2(q.outer)) / 2 - q.holes.reduce((u, h) => u + Math.abs(area2(h)) / 2, 0), 0);
+    if (Math.abs(before) - after < 100) continue; // (dm2: under a square metre cut, as it was)
+    areas.splice(k, 1, ...parts); log.parksCut++; log.parkArea += Math.round((Math.abs(before) - after) / 100);
+  }
+  // (the ground inside a ring of stands that no pitch covers: a pitch)
+  const pitches = areas.filter((a) => a.kind === AREA.pitch).flatMap((a) => [P(a.outer), ...a.holes.map(P)]);
+  for (const r of run(Clipper.ClipType.ctDifference, inner, pitches)) {
+    const c = clean(r.map((q) => [q.X, q.Y]));
+    if (c && Math.abs(area2(c)) / 200 >= 50) { areas.push({ kind: AREA.pitch, outer: orient(c, true), holes: [] }); log.fieldsDrawn++; }
+  }
+  console.log('no tree on a playing field:', log);
+}
+
 // ---------- landmarks ----------
 const LANDMARKS = [
   ['Duomo di Milano', /^Duomo di Milano$|Cattedrale metropolitana/i, 45.4642, 9.1916],

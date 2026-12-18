@@ -438,13 +438,14 @@ export class Stage {
     this.renderer.setRenderTarget(target);
   }
 
-  /** a new day's capture: faded in over about two thirds of a second, from the next frames on */
-  private fadeIn() { this.fadeTo(1, this.probeRT!.texture, 'coming'); this.fadeLeft = 0.65; this.fadeFrame = 0; }
+  /** a new day's capture: faded in over about a second and a half, from the next frames on (longer than a capture
+   *  takes to come at driving speed, so the light follows the street as a running mean, never a step) */
+  private fadeIn() { this.fadeTo(1, this.probeRT!.texture, 'coming'); this.fadeLeft = 1.4; this.fadeFrame = 0; }
 
   /** each frame while a capture fades in: a share of it laid over the light, the prefilter run every third frame */
   private stepFade(dt: number) {
     if (this.fadeLeft <= 0 || !this.fadeRT || !this.pmrem) return;
-    const k = Math.min(1, dt / 0.16);
+    const k = Math.min(1, dt / 0.45);
     this.fadeLeft -= dt;
     this.fadeTo(this.fadeLeft <= 0 ? 1 : k);
     if (this.fadeLeft > 0 && this.fadeFrame++ % 3) return;

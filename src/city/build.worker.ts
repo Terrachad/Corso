@@ -11,7 +11,8 @@ import { kerbDistance, settle, offRoad, neighbours, type Mouth } from './streetR
 import { Footprints, withFootprints, fitTree, type BuildingLayer, FOREST_CROWNS, forestKind, forestTurn, forestStretch, TREE_FOOT } from './placement';
 import { replacedBuildings } from './landmarkSites';
 import { passageFloors, passageShape, passageHeight, wallRuns, passagePieces } from './passages';
-import { buildBuildingsNext, buildDetail, stationNames, ROOF_MEASURES, type DetailMesh } from './buildingsNext';
+import { buildBuildingsNext, buildDetail, frontPlan, stationNames, ROOF_MEASURES, type DetailMesh, type FrontPlan } from './buildingsNext';
+import { attachFronts } from './shopfronts';
 import { roofKey, unpackRoofs } from './roofBake';
 import { buildPavement, pavementSwitches, type Pavement } from './pavement';
 import { F32 as NextF32 } from './geomUtil';
@@ -102,6 +103,8 @@ export type WorkerMsg =
   | { type: 'map'; map: CityMap }
   | { type: 'done'; build: CityBuild; share?: BuildShare }
   | { type: 'detail'; mesh: DetailMesh }
+  /** the businesses' fronts placed in their bays (src/city/shopfronts.ts, PL), with the count of what was asked */
+  | { type: 'fronts'; place: Float32Array; stats: FrontPlan['stats'] }
   | { type: 'error'; message: string };
 
 const post = (m: WorkerMsg, t?: Transferable[]) => (self as DedicatedWorkerGlobalScope).postMessage(m, t ?? []);
@@ -1125,7 +1128,14 @@ let kept: CityFile | null = null;
 export type BuildShare = 'buildings' | 'ground' | 'pavement' | 'trees';
 /** the houses were built with the ridged roofs: their relief keeps the same eaves */
 let keptRoofs = false;
-self.onmessage = async (e: MessageEvent<{ url?: string; next?: boolean; detail?: string; chunk?: number; world?: string[]; only?: BuildShare; tile?: number; roofs?: boolean; uses?: string | null }>) => {
+self.onmessage = async (e: MessageEvent<{ url?: string; next?: boolean; detail?: string; fronts?: string | null; frontsModels?: string | null; placeFronts?: boolean; chunk?: number; world?: string[]; only?: BuildShare; tile?: number; roofs?: boolean; uses?: string | null }>) => {
+  if (e.data.placeFronts) {
+    // (the page's fronts, src/render/shopfronts.ts: the same plan the relief leaves its bays empty by)
+    const plan = kept ? frontPlan(kept) : null;
+    const place = plan ? plan.place.slice() : new Float32Array(0);
+    post({ type: 'fronts', place, stats: plan?.stats ?? { asked: 0, placed: 0, noBay: 0, skipped: 0, fallback: 0 } }, [place.buffer]);
+    return;
+  }
   if (e.data.detail !== undefined) {
     if (!kept) return;
     const mesh = buildDetail(kept, e.data.detail, { roofs: keptRoofs });
@@ -1147,6 +1157,7 @@ self.onmessage = async (e: MessageEvent<{ url?: string; next?: boolean; detail?:
     if (!res.ok) throw new Error(`Map data failed to load (${res.status})`);
     const f: CityFile = await res.json();
     await attachUses(f, e.data.url!, e.data.uses);
+    await attachFronts(f, e.data.url!, e.data.fronts, e.data.frontsModels);
     part('map fetched and parsed');
     // (the page takes these from this message and adds them to the build: they are not sent twice)
     if (does('buildings')) {

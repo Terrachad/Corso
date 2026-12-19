@@ -17,6 +17,7 @@ import { passageFloors, passageShape, passageHeight, wallRuns, passagePieces, PA
 import { pavedKiosks, ISLAND_TOP } from './placement';
 import { slabStructures, emitSlab, SLAB, RAISED, COL_R, type SlabLook, type Structure, type Profile } from './canopies';
 import { platformsOf, brickHalls, stoneHalls, canopyProfiles, yardGround, Band } from './stationSites';
+import { FRONT_STRIDE, PLACE_STRIDE } from './shopfronts';
 
 export interface NextChunk {
   position: Float32Array; normal: Float32Array; color: Uint8Array;
@@ -2120,6 +2121,107 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK, op
 /** detail material kinds (matl.x) */
 export const enum DK { Stone = 0, Metal = 1, Railing = 2, Awning = 3, Sign = 4, Plaster = 5 }
 
+/** a ground-floor bay of a building's wall: its ring, its edge and its number along the edge */
+const bayKey = (ri: number, k: number, b: number) => ri * 4194304 + k * 1024 + b;
+export interface FrontPlan {
+  /** per building the bays a business's front takes (bayKey): their fascia and awning are left out of the relief */
+  claims: Map<number, Set<number>>;
+  /** per wall (building, ring, edge) whose first bay is taken: its downpipe, which runs down that bay's pier, is left out */
+  firstBay: Set<string>;
+  /** the fronts placed, PLACE_STRIDE numbers each (src/city/shopfronts.ts, PL) */
+  place: Float32Array;
+  stats: { asked: number; placed: number; noBay: number; skipped: number; fallback: number };
+}
+let frontPlans: WeakMap<CityFile, FrontPlan> | null = null;
+/** m: how far from where the map has a business its bay may be */
+const FRONT_REACH = 18;
+
+/**
+ * Where each business of the city file (`buildings.fronts`, src/city/shopfronts.ts) opens: the shop bay of its
+ * building nearest to its point, among the ground-floor bays the facade draws as shops (`openingAt`, kind 3, the same
+ * table the shader reads); where the building has no free one, a bay with a barred window (kind 5), never its street
+ * door. One business to a bay; a business with no bay within FRONT_REACH is left out. Walls against a neighbour,
+ * bow windows, passages' mouths, raised parts, stations, churches, stadiums and halls of shops take none. Worked out
+ * once per file, by the worker that builds the relief, so the fronts and the relief agree.
+ */
+export function frontPlan(f: CityFile): FrontPlan {
+  frontPlans ??= new WeakMap();
+  const had = frontPlans.get(f);
+  if (had) return had;
+  const plan: FrontPlan = { claims: new Map(), firstBay: new Set(), place: new Float32Array(0), stats: { asked: 0, placed: 0, noBay: 0, skipped: 0, fallback: 0 } };
+  frontPlans.set(f, plan);
+  const F = f.buildings.fronts;
+  if (!F) return plan;
+  const S = sitesOf(f);
+  const by = new Map<number, number[]>();
+  for (let i = 0; i < F.length; i += FRONT_STRIDE) { let l = by.get(F[i]); if (!l) by.set(F[i], (l = [])); l.push(i); }
+  const out: number[] = [];
+  plan.stats.asked = F.length / FRONT_STRIDE;
+  for (const [bi, pts] of by) {
+    const site = S.list[bi], P = site ? S.prepOf(site) : null;
+    if (!P || P.station || P.style >= 3 || P.isPart || P.canopy || P.spire || P.church || P.monument || P.sempione || P.cathedral
+      || P.type === FT.Church || P.type === FT.Sports || P.type === FT.Store || P.plan.groundH < 3.0 || P.plan.floors < 1) { plan.stats.skipped += pts.length; continue; }
+    const { rings, signs, mh } = P;
+    const floors = mh === 0 ? passageFloors(f).get(bi) : undefined;
+    const pass = floors ? passageShape(floors, rings) : null;
+    const passH = floors ? passageHeight(P.plan, P.wallTop, Math.max(...floors.map((q) => q.clear))) : 0;
+    // the wall's bays that could take a front: shops first, barred windows after
+    interface Bay { key: number; wall: string; b: number; x: number; z: number; nx: number; nz: number; w: number; h: number; room: number; shop: boolean }
+    const bays: Bay[] = [];
+    for (let ri = 0; ri < rings.length; ri++) {
+      const rr = rings[ri], sign = signs[ri], n = rr.x.length;
+      const bows = bowRuns(rr, sign);
+      for (let k = 0; k < n; k++) {
+        if (bows[k]) continue;
+        const j = (k + 1) % n;
+        const ax = rr.x[k], az = rr.z[k], bx = rr.x[j], bz = rr.z[j];
+        const dx = bx - ax, dz = bz - az, len = Math.hypot(dx, dz);
+        if (len < 2.4) continue;
+        const nx = (sign * dz) / len, nz = (-sign * dx) / len;
+        if (S.party(P, ax, az, bx, bz, nx, nz)) continue;
+        const forward = (dx * nz - dz * nx) > 0;
+        const tx = nz, tz = -nx, ox = forward ? ax : bx, oz = forward ? az : bz;
+        const nb = Math.max(1, Math.round(len / BAY)), bayW = len / nb, salt = wallSalt(bi, ri, k);
+        if (bayW < 2.4) continue;
+        const mouthsU = (pass?.mouths.get(`${ri},${k}`) ?? []).map(([s0, s1]) => (forward ? [s0, s1] : [len - s1, len - s0]));
+        for (let b = 0; b < nb; b++) {
+          const uc = (b + 0.5) * bayW;
+          if (passH > 0 && mouthsU.some(([m0, m1]) => uc + bayW / 2 > m0 - 0.1 && uc - bayW / 2 < m1 + 0.1)) continue;
+          const o = openingAt(P.plan, bayW, b, salt, 0);
+          const shop = o.kind === 3 && !o.sub;
+          if (!shop && o.kind !== 5) continue;
+          const hw = bayW / 2 - 0.4;
+          bays.push({ key: bayKey(ri, k, b), wall: `${bi},${ri},${k}`, b, x: ox + tx * uc, z: oz + tz * uc, nx, nz, w: 2 * hw, h: shop ? o.y1 : P.plan.groundH - 0.95, room: bayW / 2 - hw, shop });
+        }
+      }
+    }
+    const taken = new Set<number>();
+    for (const i of pts) {
+      const px = F[i + 1] / 10, pz = F[i + 2] / 10;
+      let best: Bay | null = null, bd = FRONT_REACH;
+      for (const pass2 of [true, false]) {
+        for (const c of bays) {
+          if (c.shop !== pass2 || taken.has(c.key)) continue;
+          const d = Math.hypot(c.x - px, c.z - pz);
+          if (d < bd) { bd = d; best = c; }
+        }
+        if (best) break;
+      }
+      if (!best) { plan.stats.noBay++; continue; }
+      taken.add(best.key);
+      if (!best.shop) plan.stats.fallback++;
+      let cl = plan.claims.get(bi); if (!cl) plan.claims.set(bi, (cl = new Set()));
+      cl.add(best.key);
+      // (the wall's first bay: o is where the downpipe stands, u 0.16 to 0.27)
+      if (best.b === 0) plan.firstBay.add(best.wall);
+      out.push(best.x, mh, best.z, best.nx, best.nz, best.w, best.h, best.room, F[i + 3], F[i + 4], (bi * 7919 + i) % 1009);
+    }
+  }
+  plan.place = Float32Array.from(out);
+  plan.stats.placed = out.length / PLACE_STRIDE;
+  return plan;
+}
+
 export function buildDetail(f: CityFile, key: string, opts: { roofs?: boolean } = {}): DetailMesh {
   const S = sitesOf(f);
   S.ridged = !!opts.roofs;
@@ -2160,10 +2262,12 @@ export function buildDetail(f: CityFile, key: string, opts: { roofs?: boolean } 
     }
   };
 
+  const fronts = frontPlan(f);
   for (const site of cellIndex.get(key) ?? []) {
     const P = S.prepOf(site);
     if (!P) continue;
     const { bi, h, mh, rings, signs, plan, style, corniceH, wallTop, wall } = P;
+    const claimed = fronts.claims.get(bi);
     by = mh;
     // a station: only its name over the middle of its front, in letters standing on the roof set back 0.4 m from the
     // wall, or, where its own canopy stands over the front, set on the wall under the parapet (a row of the atlas is
@@ -2249,7 +2353,7 @@ export function buildDetail(f: CityFile, key: string, opts: { roofs?: boolean } 
           if (eo) { const before = eo[(k + n - 1) % n] > 0, after = eo[j] > 0; if (!(forward ? before : after)) g0u = Math.max(g0u, 0); if (!(forward ? after : before)) g1u = Math.min(g1u, len); }
           if (hung) box(g0u, g1u, h - mh - 0.11, h - mh + 0.02, EAVE, EAVE + 0.13, COPPER, DK.Metal, 0.45, 0.8);
           // (none where the wall's foot is a passage's mouth: cut short at its top it hung in the air)
-          if (hung && len > 5 && rand(bi * 131 + k * 7 + ri) < 0.45 && !inMouth(0.16, 0.27, 0)) {
+          if (hung && len > 5 && rand(bi * 131 + k * 7 + ri) < 0.45 && !inMouth(0.16, 0.27, 0) && !(claimed && !bow && fronts.firstBay.has(`${bi},${ri},${k}`))) {
             box(0.16, 0.27, 0, top - 0.36, 0.02, 0.13, COPPER, DK.Metal, 0.45, 0.8);
             box(0.16, 0.27, top - 0.36, h - mh - 0.11, 0.1, EAVE + 0.1, COPPER, DK.Metal, 0.45, 0.8);
           }
@@ -2270,6 +2374,8 @@ export function buildDetail(f: CityFile, key: string, opts: { roofs?: boolean } 
             if (bow && (uc - o.hw - 0.5 < 0 || uc + o.hw + 0.5 > len)) continue;
             const fy = s === 0 ? 0 : plan.groundH + (s - 1) * plan.floorH;
             if (inMouth(uc - bayW / 2, uc + bayW / 2, fy)) continue;
+            // (a business's own front stands in this bay, src/city/shopfronts.ts: its sign and awning are the front's)
+            if (s === 0 && claimed && !bow && claimed.has(bayKey(ri, k, b))) continue;
             if (o.kind === 1 || o.kind === 5) {
               box(uc - o.hw - 0.16, uc + o.hw + 0.16, fy + o.y0 - 0.08, fy + o.y0, 0, 0.11, trim);
               if (classic && s === 1 && TYPE_RULES[P.type]?.arch !== 1) box(uc - o.hw - 0.24, uc + o.hw + 0.24, fy + o.y1 + 0.2, fy + o.y1 + 0.3, 0, 0.13, STONE);

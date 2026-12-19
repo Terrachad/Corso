@@ -4,7 +4,7 @@
 // whatever they have said meanwhile.
 import BuildWorker from './city/build.worker?worker';
 import type { BuildShare, WorkerMsg } from './city/build.worker';
-import { NEXT, lookSwitch, USES_FILE } from './flags';
+import { NEXT, lookSwitch, USES_FILE, FRONTS_FILE } from './flags';
 import { CULL } from './render/cullFlags';
 import { mark } from './loadMarks';
 
@@ -28,6 +28,9 @@ export function startBuild(next: boolean, split: boolean): BuildCrewMember[] {
     roofs: lookSwitch('roofs'),
     // (what each building is used for, src/city/facadeTypes.ts: the file beside the map, none with ?lw=-types)
     uses: USES_FILE,
+    // (the businesses' fronts, src/city/shopfronts.ts: read only where their models are there, so without them no bay
+    // loses its sign and awning)
+    fronts: FRONTS_FILE, frontsModels: FRONTS_FILE ? new URL('models/shopfronts/fronts.json', document.baseURI).href : null,
   };
   const one = (only?: BuildShare): BuildCrewMember => {
     const worker = new BuildWorker();

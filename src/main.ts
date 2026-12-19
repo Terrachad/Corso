@@ -45,10 +45,11 @@ import { LAMPS } from './render/facadeMaterial';
 import { streetLamps, Headlights } from './render/nightLights';
 import { StreetFurniture } from './render/streetFurniture';
 import { InstanceCuller } from './render/instanceCuller';
+import { loadShopfronts, buildShopfronts } from './render/shopfronts';
 import { GroundMap } from './city/groundMap';
 import { keepBuildTiles } from './city/tiles';
 import { BRAND } from './brand';
-import { NEXT } from './flags';
+import { NEXT, FRONTS_FILE } from './flags';
 import { LOOKS } from './render/looks';
 import { tramOverhead } from './render/tramWires';
 import { avenueTrees, AvenueRows, treeFeet } from './render/avenueTrees';
@@ -158,6 +159,8 @@ const scenePromise = NEXT && !stage.lite && params.get('kit') !== '0' && params.
     fetch(new URL('data/street.json', document.baseURI).href).then((r) => (r.ok ? (r.json() as Promise<StreetData>) : null)).catch(() => null)])
   : null;
 const kitPromise = NEXT && params.get('kit') !== '0' ? awaited('street kit', loadStreetKit(new URL('models/', document.baseURI).href)) : null;
+// (the businesses' ground-floor fronts by kind, src/render/shopfronts.ts: only where the workers took them too)
+const frontsPromise = FRONTS_FILE && !stage.lite ? loadShopfronts(new URL('models/shopfronts/', document.baseURI).href) : null;
 const heroPromise = awaited('hero', loadHeroModel(new URL('models/hero.glb', document.baseURI).href).catch(() => false));
 const treesPromise = awaited('trees', loadTreeModels(new URL('models/trees.glb', document.baseURI).href).catch(() => 0));
 // (?v=next on a desktop GPU: the worker also builds the redesign's facades and pavements, and stays to stream relief)
@@ -203,6 +206,8 @@ const planeManifestPromise = nextCity
   ? awaited('plane tree manifest', fetch(new URL('models/trees-next/trees.json', document.baseURI).href).then((r) => r.json() as Promise<PlaneManifest>).then((j) => { planeManifest = j; }).catch(() => {}))
   : Promise.resolve();
 let onDetail: ((mesh: DetailMesh) => void) | null = null;
+/** the businesses' fronts as the worker placed them (src/render/shopfronts.ts) */
+let onFronts: ((place: Float32Array, stats: { asked: number; placed: number; noBay: number; skipped: number; fallback: number }) => void) | null = null;
 const shares: Partial<CityBuild>[] = [];
 let loadShown = 0;
 // (the simulation's world is built from the map alone: it is built as soon as the map is read, while the workers
@@ -228,6 +233,7 @@ const onWorker = (from: Worker, tag: string) => async (e: MessageEvent<WorkerMsg
   else if (m.type === 'part') mark(`worker${tag} part: ${m.name}`, `${m.ms} ms`);
   else if (m.type === 'error') { mark('worker failed', m.message); setLoad(`Could not load the map: ${m.message}`, 1); ui.loader.classList.add('failed'); }
   else if (m.type === 'detail') onDetail?.(m.mesh);
+  else if (m.type === 'fronts') onFronts?.(m.place, m.stats);
   else if (m.type === 'map') {
     mark('map in'); gotMap(m.map); farEarly(m.map);
     // (?v=next: the city's plan drawn on the loader, out from where the car starts)
@@ -498,6 +504,19 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
   if (stage.phone) culler.scale = 0.6;
   furniture.cullWith(culler);
   culler.add(lampPosts); culler.add(lamps); culler.add(city.chimneys, 0.8);
+  // the businesses' fronts: the worker that streams the relief placed them in the same bays it leaves bare
+  const frontModels = nextCity && frontsPromise ? await frontsPromise : null;
+  if (frontModels) {
+    const placed = new Promise<{ place: Float32Array; stats: { asked: number; placed: number; noBay: number; skipped: number; fallback: number } }>((r) => { onFronts = (place, stats) => r({ place, stats }); });
+    worker.postMessage({ placeFronts: true });
+    const { place, stats: asked } = await placed;
+    const { meshes, stats } = buildShopfronts(frontModels, place);
+    const fronts = new THREE.Group(); fronts.name = 'shopfronts';
+    for (const mesh of meshes) { fronts.add(mesh); culler.add(mesh, 0.5); }
+    stage.scene.add(fronts);
+    mark('shopfronts', `${stats.drawn} of ${asked.asked} businesses (${asked.noBay} with no bay, ${asked.skipped} in buildings that take none), ${meshes.length} meshes`);
+    (window as any).__fronts = { asked, stats };      // (for the review captures)
+  }
   if (overhead) { stage.scene.add(overhead.group); if (!kit) culler.add(overhead.poles); }
   // (?v=next) the tree rows of the viali and wide streets, fitted between kerb and house fronts
   await breathe();

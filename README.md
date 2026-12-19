@@ -53,6 +53,7 @@ The simulation has no DOM and no three.js, so its checks run in Node:
 ```bash
 npx tsx tools/world/check-map.ts           # every lane, house and placed object on the map
 npx tsx tools/check-routes.ts              # 200 random trips, and how much of each route leaves the road
+npx tsx tools/world/check-fronts.ts        # the businesses' fronts: each in a bay of its own, inside that bay
 npx tsx tools/audit/overlaps-traffic.ts    # cars, trams and parked cars that overlap, over headless drives
 ```
 
@@ -154,7 +155,10 @@ Each roof is built from its eaves, one plane to each, and baked once for the map
 (`public/data/roofs.bin`, not tracked; without it the page works the roofs out itself). A building's front is drawn
 by what it is: its OpenStreetMap tags and the shops, offices and banks mapped inside it make it one of 13 types (a
 house, offices, a bank, a school, a hospital, a store, a hotel, a church and others), and set how much of its ground
-floor is shops (`npm run uses`, `public/data/uses.json`). Past the map the city carries on: greater Milan for 12 km
+floor is shops (`npm run uses`, `public/data/uses.json`). The restaurants, bars, pharmacies, banks and shops mapped
+on a ground floor each get the front of their kind in the shop bay nearest to where the map has them, nine kinds with a
+generic trade word over each (`tools/world/build-fronts.ts`, `public/data/fronts.json`; the models in
+`public/models/shopfronts/`, not tracked; `?lw=-fronts` leaves the bays as the facade draws them). Past the map the city carries on: greater Milan for 12 km
 each way, painted from OpenStreetMap, with the real houses along the map's side standing as solids, under a ground
 mist and a distance haze. The camera is eased back from any view that would show where the modelled city ends. The pavements carry what Milan leaves on them, placed by rule from the bars, shops and stops OpenStreetMap maps: scooters and motorbikes in rows at the kerb, bicycles against walls and at BikeMi docks, café terraces, bins, posts, panettoni, the green drinking fountains and tram shelters (models credited in `licenses/street-kit3.md`; `?scene=0` leaves the pavements bare).
 

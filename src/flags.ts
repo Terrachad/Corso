@@ -17,3 +17,9 @@ export function lookSwitch(key: string) {
  * or without the redesign; ?uses=<name> names another file there (a build with measured looks kept on this PC).
  */
 export const USES_FILE: string | null = lookSwitch('types') ? ((/^[a-z0-9-]+$/.exec(new URLSearchParams(location.search).get('uses') ?? '') ?? ['uses'])[0] + '.json') : null;
+
+/**
+ * The businesses' fronts the workers read beside the map (src/city/shopfronts.ts): fronts.json, none with ?lw=-fronts
+ * or without the redesign. The page asks for it only where the fronts' models are there (models/shopfronts/).
+ */
+export const FRONTS_FILE: string | null = lookSwitch('fronts') ? 'fronts.json' : null;

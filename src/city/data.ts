@@ -20,6 +20,8 @@ export interface CityFile {
     kind: number[];
     /** per building what it is used for (src/city/facadeTypes.ts): read from the file beside the map, not in the map itself */
     use?: number[];
+    /** the businesses that open on its ground floor (src/city/shopfronts.ts): read from the file beside the map */
+    fronts?: number[];
     /** the railway's station buildings: index among the buildings, the name they bear (null: none found), and whether
      *  they are a grand station hall or one of its wings */
     stations?: { b: number; name: string | null; grand?: boolean }[];

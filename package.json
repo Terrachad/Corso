@@ -11,6 +11,7 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "map": "node tools/build-map.mjs",
+    "ground": "node tools/build-ground.mjs",
     "roofs": "tsx tools/world/bake-roofs.ts",
     "uses": "tsx tools/world/build-uses.ts",
     "train": "tsx tools/train.ts",

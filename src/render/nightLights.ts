@@ -7,6 +7,16 @@ import { kerbDistance, settle, type Raster } from '../city/streetRules';
 import { LAMP_FIELD, bakeLampField } from './world/lampField';
 import { KIT_Y, type StreetKitBatches } from './models/streetKit';
 import type { Footprints } from '../city/placement';
+import { lift } from '../city/lift';
+
+// (a pool lies on the ground where its light falls, tilted with it: the street is not level, src/city/lift.ts. On a
+// deck it lies level on the deck's base)
+const slope = { x: 0, z: 0 }, upV = new THREE.Vector3(0, 1, 0), nV = new THREE.Vector3(), tilt = new THREE.Quaternion(), poolP = new THREE.Vector3(), poolS = new THREE.Vector3();
+const poolAt = (m: THREE.Matrix4, x: number, y: number, z: number, s: number) => {
+  const deck = lift.onDeck(x, y, z);
+  if (lift.any && !deck) { lift.ground.slope(x, z, slope); tilt.setFromUnitVectors(upV, nV.set(-slope.x, 1, -slope.z).normalize()); } else tilt.identity();
+  return m.compose(poolP.set(x, y + lift.at(x, y, z), z), tilt, poolS.set(s, 1, s));
+};
 
 const glowMaterial = (color: number, uNight: { value: number }, shape: 'pool' | 'beam') =>
   new THREE.ShaderMaterial({
@@ -147,8 +157,7 @@ export function streetLamps(st: Streets, uNight: { value: number }, raster: Rast
     const lx = spots[i * 2] + Math.cos(a) * 1.9, lz = spots[i * 2 + 1] + Math.sin(a) * 1.9;
     const s = 15 + ((i * 7919) % 5);
     // just above the raised pavements (15 cm): level with them, pool and paving fought for the same depth
-    m.makeScale(s, 1, s).setPosition(lx, ys[i] + 0.2, lz);
-    pools.setMatrixAt(i, m);
+    pools.setMatrixAt(i, poolAt(m, lx, ys[i] + 0.2, lz, s));
     lights.push(lx, lz);
     q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), -a);
     p.set(spots[i * 2], ys[i], spots[i * 2 + 1]);
@@ -157,12 +166,12 @@ export function streetLamps(st: Streets, uNight: { value: number }, raster: Rast
   }
   for (let i = 0; i < nh; i++) {
     const s = 17 + ((i * 7919) % 5);
-    pools.setMatrixAt(n + i, m.makeScale(s, 1, s).setPosition(hung[i * 2], 0.06, hung[i * 2 + 1]));
+    pools.setMatrixAt(n + i, poolAt(m, hung[i * 2], 0.06, hung[i * 2 + 1], s));
     lights.push(hung[i * 2], hung[i * 2 + 1]);
   }
   // the lights fixed under the decks (src/city/decks.ts): their light on the street below, the underside and the fascia
   for (let i = 0; i < ns; i++) {
-    pools.setMatrixAt(n + nh + i, m.makeScale(14, 1, 14).setPosition(soffit[i * 2], 0.06, soffit[i * 2 + 1]));
+    pools.setMatrixAt(n + nh + i, poolAt(m, soffit[i * 2], 0.06, soffit[i * 2 + 1], 14));
     lights.push(soffit[i * 2], soffit[i * 2 + 1]);
   }
   // (the redesign's desktop tier: the lamps' light is laid by the air pass from one picture of the whole map, on
@@ -198,12 +207,14 @@ export class Headlights {
   begin() { this.mesh.count = 0; LAMP_FIELD.hero.w = 0; }
 
   /** `hero`: the followed car, whose lamps also light what the air pass finds before them */
-  /** `y`: the road's height (a deck's) */
+  /** `y`: the road's height over the datum (the ground's, or a deck's) */
   add(x: number, z: number, heading: number, hero = false, y = 0) {
     if (hero) LAMP_FIELD.hero.set(x, z, heading, 1);
     if (this.mesh.count >= this.mesh.instanceMatrix.count) return;
     this.q.setFromAxisAngle(Headlights.UP, -heading);
     this.p.set(x + Math.cos(heading) * 2.1, y + 0.18, z + Math.sin(heading) * 2.1);
+    // (on the ground, the beam tilts with it: the street is not level, src/city/lift.ts)
+    if (lift.any && Math.abs(y - lift.under(x, z)) < 0.3) { lift.ground.slope(this.p.x, this.p.z, slope); this.q.premultiply(tilt.setFromUnitVectors(upV, nV.set(-slope.x, 1, -slope.z).normalize())); }
     this.mesh.setMatrixAt(this.mesh.count++, this.m.compose(this.p, this.q, this.s));
   }
 

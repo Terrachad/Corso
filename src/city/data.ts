@@ -1,5 +1,6 @@
 // Shape of public/data/milano.json (written by tools/build-map.mjs).
 // All coordinates are integer decimetres: x east, y south.
+import type { GroundBlock } from '../sim/ground';
 
 export interface CityFile {
   v: number;
@@ -51,6 +52,8 @@ export interface CityFile {
    *  buildings drawn in exposed brick and in white stone (their indices); the roofs on posts given a shape (index,
    *  shape: src/city/canopies.ts Profile) */
   stationSites?: { platforms: number[]; brick?: number[]; stone?: number[]; profiles?: number[] };
+  /** the ground's surveyed heights (tools/lib/ground.mjs, src/sim/ground.ts); absent: level ground */
+  ground?: GroundBlock;
 }
 
 export const enum AreaKind { Plaza, Park, Water, Parking, Pitch, Garden }

@@ -73,6 +73,14 @@ raised by what passes under them and reached by ramps no steeper than 12%. Heigh
 `building:levels` tags; 6,449 of the buildings have neither and get an estimate: a typical height for their type, or
 17 to 24 m for an ordinary block.
 
+The ground is not level. `tools/fetch-dbt-ground.mjs` fetches the topographic database's spot heights, the feet of
+its building volumes, its road surfaces and its track beds for the whole box, and the build turns them into a height
+field on a 4 m grid (`tools/lib/ground.mjs`; `npm run ground` redoes only that step on a built map). The page drapes
+every street, pavement and lawn over it, stands each house on the highest ground round it with a stone plinth down
+to the lowest, and draws the cars and trams on it, pitched with the slope. Bridges keep their own line over the dips
+under them. The simulation and the network still drive on the level plan, so nothing they learned changes. Without
+the fetched file the ground comes from the Bussa extract alone and is level elsewhere.
+
 In the browser, three Web Workers build the city's geometry from that file while the loader runs.
 
 ![The city view over the centre: Parco Sempione, the Castello Sforzesco, Brera, La Scala and the Duomo, with the ring that marks the car](.github/readme/city.jpg)
@@ -186,8 +194,8 @@ research/    training plans and results
 
 Map data © OpenStreetMap contributors, under the ODbL. The Comune di Milano's topographic database (DBT 2020),
 under CC BY, gives the heights of the small buildings OpenStreetMap leaves without one, the stations' buildings,
-platforms and track beds, and the Cavalcavia Bussa's surveyed road surfaces (`licenses/DBT-Comune-di-Milano.txt`,
-`licenses/DBT-Comune-di-Milano-heights.txt`, `licenses/station-sites.txt`). The textures are CC0 sets from Poly Haven and ambientCG
+platforms and track beds, the Cavalcavia Bussa's surveyed road surfaces and the ground's heights (`licenses/DBT-Comune-di-Milano.txt`,
+`licenses/DBT-Comune-di-Milano-heights.txt`, `licenses/DBT-Comune-di-Milano-ground.txt`, `licenses/station-sites.txt`). The textures are CC0 sets from Poly Haven and ambientCG
 (`public/textures/CREDITS.md`). The models are from Sketchfab under CC BY 4.0, modified: Fiat 500 x Outlaw by Subin,
 Torre Velasca by fox_emperor, Fiat Abarth 500 by Luquita, 2011 Fiat Punto by tonielpro520 and Toyota Prius 2012 by
 Doz3; the tram is JoTrain's CAF Urbos 3, under the Sketchfab Free Standard licence, repainted. The type is Bodoni

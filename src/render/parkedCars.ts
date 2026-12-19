@@ -7,6 +7,7 @@ import { CAR_ATLAS, ModelFleet } from './modelFleet';
 import type { ParkedSpot } from '../sim/parking';
 import { CULL, type View } from './cull';
 import { NEXT } from '../flags';
+import { lift } from '../city/lift';
 
 /** (?v=next, atlas cars) where the far copy takes over from the mid one (m); ?carfar=42 as it was, for comparison */
 export const CAR_FAR_FROM = CAR_ATLAS ? Number(new URLSearchParams(location.search).get('carfar') ?? 200) : 0;
@@ -43,6 +44,10 @@ const SIZES: [number, number, number, number] = [512, 2048, 8192, 16384];
 const NEAR = 24, RADIUS = 130;
 
 type Spot = ParkedSpot;
+// (a parked car stands on the ground where it is, or on its deck's base on a deck: src/city/lift.ts; kept per spot until
+// the spot moves)
+const lifted = new WeakMap<Spot, number>();
+const ys = (s: Spot) => { let g = lifted.get(s); if (g === undefined) lifted.set(s, (g = lift.at(s.x, s.y ?? 0, s.z))); return (s.y ?? 0) + g; };
 /** a cell of the kerbside cars' grid (or a block of cells): the box round its cars (their size included), its tallest
  *  car's top, its cars (or its cells) */
 interface Box { x0: number; z0: number; x1: number; z1: number; cx: number; cz: number; r: number; top: number }
@@ -150,8 +155,8 @@ export class ParkedCars {
     const close = (b: Box) => { b.cx = (b.x0 + b.x1) / 2; b.cz = (b.z0 + b.z1) / 2; b.r = Math.hypot(b.x1 - b.x0, b.z1 - b.z0) / 2; };
     const byCell = new Map<number, Cell>(), byBlock = new Map<number, Block>();
     for (let i = 0; i < this.spots.length; i++) {
-      const s = this.spots[i], top = (s.y ?? 0) + CAR_TOP;
-      m.compose(at.set(s.x, s.y ?? 0, s.z), q.setFromAxisAngle(up, -s.h), one).toArray(this.mats, i * 16);
+      const s = this.spots[i], top = (ys(s)) + CAR_TOP;
+      m.compose(at.set(s.x, ys(s), s.z), q.setFromAxisAngle(up, -s.h), one).toArray(this.mats, i * 16);
       const k = Math.floor(s.x / CELL) * 65536 + Math.floor(s.z / CELL), kb = Math.floor(s.x / BLOCK) * 65536 + Math.floor(s.z / BLOCK);
       let c = byCell.get(k), b = byBlock.get(kb);
       if (!b) byBlock.set(kb, (b = { ...empty(), cells: [] }));
@@ -169,8 +174,9 @@ export class ParkedCars {
   moved(spot: ParkedSpot) {
     const i = this.spots.indexOf(spot);
     if (i < 0) return;
+    lifted.delete(spot);
     const m = new THREE.Matrix4(), q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -spot.h);
-    m.compose(new THREE.Vector3(spot.x, spot.y ?? 0, spot.z), q, new THREE.Vector3(1, 1, 1)).toArray(this.mats, i * 16);
+    m.compose(new THREE.Vector3(spot.x, ys(spot), spot.z), q, new THREE.Vector3(1, 1, 1)).toArray(this.mats, i * 16);
     this.fresh = true;
   }
 
@@ -288,7 +294,7 @@ export class ParkedCars {
           if (high && view.inView(c.cx, c.top / 2, c.cz, -(c.r + c.top / 2))) each = false;
         }
         for (const i of c.spots) {
-          const s = spots[i], y = s.y ?? 0, dx = s.x - E.x, dz = s.z - E.z, d2 = dx * dx + dz * dz + ey2;
+          const s = spots[i], y = ys(s), dx = s.x - E.x, dz = s.z - E.z, d2 = dx * dx + dz * dz + ey2;
           if (d2 > D2) continue;
           let seen = true;
           if (view && each) seen = high ? view.inView(s.x, y + CAR_TOP / 2, s.z, CAR_R + CAR_TOP / 2) : view.sees(s.x, s.z, CAR_R, CAR_TOP + y);
@@ -311,8 +317,8 @@ export class ParkedCars {
     for (const s of this.park) {
       const d = (s.x - fx) ** 2 + (s.z - fz) ** 2;
       if (d >= ParkedCars.PARK_RADIUS ** 2) continue;
-      if (view && d > PROBE_R * PROBE_R && !view.sees(s.x, s.z, CAR_R, CAR_TOP + (s.y ?? 0)) && !view.shadowSeen(s.x, s.z, CAR_R, CAR_TOP + (s.y ?? 0))) continue;
-      P.add(s.x, s.z, s.h, s.c, typeOf(s), 0, 0, s.y ?? 0);
+      if (view && d > PROBE_R * PROBE_R && !view.sees(s.x, s.z, CAR_R, CAR_TOP + (ys(s))) && !view.shadowSeen(s.x, s.z, CAR_R, CAR_TOP + (ys(s)))) continue;
+      P.add(s.x, s.z, s.h, s.c, typeOf(s), 0, 0, ys(s));
     }
     P.end();
   }
@@ -333,8 +339,8 @@ export class ParkedCars {
     const types = this.fleet.types;
     if (eye && view && CULL.lod) this.fleet.begin(this.camera.copy(eye)); else this.fleet.begin(this.camera.set(fx, 0, fz));
     const draw = (s: Spot, d: number) => {
-      if (view && d > 30 * 30 && !view.sees(s.x, s.z, 2.4, 1.6 + (s.y ?? 0)) && !view.shadowSeen(s.x, s.z, 2.4, 1.6 + (s.y ?? 0))) return;
-      this.fleet.add(s.x, s.z, s.h, s.c, types[Math.floor(s.t * types.length) % types.length], 0, 0, s.y ?? 0);
+      if (view && d > 30 * 30 && !view.sees(s.x, s.z, 2.4, 1.6 + (ys(s))) && !view.shadowSeen(s.x, s.z, 2.4, 1.6 + (ys(s)))) return;
+      this.fleet.add(s.x, s.z, s.h, s.c, types[Math.floor(s.t * types.length) % types.length], 0, 0, ys(s));
     };
     for (let i = 0; i < Math.min(NEAR, near.length); i++) draw(near[i].s, near[i].d);
     for (const s of this.park) { const d = (s.x - fx) ** 2 + (s.z - fz) ** 2; if (d < ParkedCars.PARK_RADIUS ** 2) draw(s, d); }

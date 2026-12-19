@@ -5,6 +5,7 @@ import { withFade, type PlaneTrees, type TreeVariant } from './planeTrees';
 import { CULL, type View } from './cull';
 import { LOOK } from './look/lookKit';
 import { forestKind, forestTurn, forestStretch } from '../city/placement';
+import { lift } from '../city/lift';
 
 // Procedural props: tree species with near/far levels of detail, Milanese lamp posts, chimneys.
 
@@ -245,7 +246,7 @@ export class Forest {
         const s = trees[i * 4 + 2], t = trees[i * 4 + 3];
         q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, forestTurn(t));
         sc.set(s, s * forestStretch(t), s);
-        p.set(trees[i * 4], 0, trees[i * 4 + 1]);
+        p.set(trees[i * 4], lift.at(trees[i * 4], 0, trees[i * 4 + 1]), trees[i * 4 + 1]);
         m4.compose(p, q, sc).toArray(mats, j * 16);
         pos[j * 2] = p.x; pos[j * 2 + 1] = p.z;
       });

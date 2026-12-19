@@ -1,0 +1,20 @@
+Comune di Milano: Database Topografico (DBT / DBGT) 2020, the ground's heights
+
+Used for: data-raw/dbt/ground.json, the heights the city stands on. tools/fetch-dbt-ground.mjs fetches it for the
+whole map box; tools/build-map.mjs (or, on a built map, tools/build-ground.mjs) turns it into the map's "ground", a
+height field on a 4 m grid (tools/lib/ground.mjs), which the page drapes its streets over and stands its houses on.
+Without that file the ground is built from the Bussa extract (data-raw/dbt/bussa.json, see DBT-Comune-di-Milano.txt)
+and held level past it.
+
+Source: Comune di Milano, Database Topografico 2020
+  Catalogue: https://dati.comune.milano.it/dataset/ds2889_database-topografico-dbt-2020-shp
+  Service:   https://gisportal.comune.milano.it/federated/rest/services/DBGT/Milano_2020_DBGT/FeatureServer
+  Layers:    5 (punto quotato), 30 (020101 unita volumetrica: the foot of each volume), 34 (ponte/viadotto/
+             cavalcavia: outlines only), 35 (binari), 37, 38, 39, 41 (aree di circolazione), 49 (muro di sostegno),
+             and the water: 43, 71, 99 (invaso artificiale), 60 (specchio d'acqua), 61 (area bagnata di corso d'acqua)
+  Fetched:   2026-12-19
+
+Licence: Creative Commons Attribution. The catalogue lists the dataset as "cc-by" (its resources carry the code
+A25_CCBY25IT, CC BY 2.5 Italia); the map service's description states CC BY 4.0. Attribution: "Comune di Milano".
+The extract keeps the features' heights and outlines, put in the map's own frame; the map holds only the height
+field worked out from them, not the survey's features.

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { Effect, EffectAttribute } from 'postprocessing';
 import { LAMP_FIELD } from './world/lampField';
+import { GROUND_GLSL, uGround, uGroundBox } from './world/groundTex';
 import { EDGE_FOG, edgeFogUniforms, setEdgeFogBounds, setEdgeFogKeep } from './edgeFog';
 
 // The sky and the air of the redesign (?v=next).
@@ -122,13 +123,14 @@ uniform vec3 uSunUv;       // where the sun stands on the screen (uv) and how fa
 uniform vec3 uRays;        // rays from the sun past what stands before it: strength, the screen's height a ray is followed for, the screen's width over its height
 ${FAR_AIR}
 ${EDGE_FOG}
+${GROUND_GLSL}
 /** the followed car's low beams at P: wide forward, cut off just above the lamps' height, brightest just under the cut */
 float heroBeam(vec3 P) {
   vec2 f = uHero.zw, sd = vec2(-f.y, f.x);
   float sum = 0.0;
   for (int k = 0; k < 2; k++) {
     vec2 at = uHero.xy + f * 1.8 + sd * (k == 0 ? 0.56 : -0.56);
-    vec3 v = P - vec3(at.x, 0.68, at.y);
+    vec3 v = P - vec3(at.x, 0.68 + fieldH(at), at.y);
     float d2 = dot(v, v), d = sqrt(d2);
     vec3 u = v / max(d, 1e-3);
     float fw = dot(u.xz, f) / max(length(u.xz), 1e-3);
@@ -194,7 +196,9 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth,
     // Cubed, a pool is bright for four metres round the spot under its lamp and gone in eight: between two lamps the
     // street is dark again, and from a car's height each lamp has its own pool)
     float pool = e * e;
-    float lamp = pool * pool * pool * (1.0 - smoothstep(5.0, 14.0, world.y));
+    // (heights over the street: the world's height less the ground's there, world/groundTex.ts)
+    float overG = world.y - fieldH(world.xz);
+    float lamp = pool * pool * pool * (1.0 - smoothstep(5.0, 14.0, overG));
     // (a surface that faces up and stands over the street, a roof, a canopy, a shelter's top, is over the lamps or
     // beside them, never under them: it takes none. Its slope from the depth round the pixel)
     vec3 nW = normalize(cross(dFdy(world), dFdx(world)));
@@ -210,11 +214,11 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth,
       float wy = 0.5 * ((1.0 - readDepth(uv - vec2(0.0, texelSize.y))) + (1.0 - readDepth(uv + vec2(0.0, texelSize.y))));
       lamp *= 1.0 - smoothstep(0.004, 0.012, max(abs(wc - wx), abs(wc - wy)) / max(wc, 1e-7));
     }
-    lamp *= 1.0 - smoothstep(0.35, 0.6, nW.y) * smoothstep(3.0, 4.5, world.y);
+    lamp *= 1.0 - smoothstep(0.35, 0.6, nW.y) * smoothstep(3.0, 4.5, overG);
     // (a house front beside a lamp takes under half of what the pavement under it does, less the higher it is and
     // none above the third storey: taken whole by its plan, a row of lit fronts was a street at dusk, not at night)
     float wall = 1.0 - smoothstep(0.35, 0.6, abs(nW.y));
-    lamp *= mix(1.0, 0.45 * (1.0 - smoothstep(1.0, 9.0, world.y)), wall);
+    lamp *= mix(1.0, 0.45 * (1.0 - smoothstep(1.0, 9.0, overG)), wall);
     // (and a little of it on its own, or the darkest tarmac would show no pool at all)
     // (what already shines, a lamp's head, a tail lamp, a lit pane, the planned line, takes none of it)
     lamp *= 1.0 - smoothstep(0.25, 0.9, max(base.r, max(base.g, base.b)));
@@ -233,7 +237,7 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth,
     float reachL = min(dist, 64.0), jl = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.00583715, 0.06711056)))), g = 0.0;
     for (int i = 0; i < 8; i++) {
       vec3 p = uCamPos + dir * (reachL * (float(i) + jl) / 8.0);
-      float e = texture2D(uLamps, (p.xz - uLampBox.xy) * uLampBox.zw).r, h = max(p.y, 0.0) / 8.5;
+      float e = texture2D(uLamps, (p.xz - uLampBox.xy) * uLampBox.zw).r, h = max(p.y - fieldH(p.xz), 0.0) / 8.5;
       // (brighter toward the lamp's head, gone a little above it; squared, as the pools are shaped, so the haze glows
       // under each lamp and not along the whole street)
       float L = e * e;
@@ -335,6 +339,7 @@ export class AirEffect extends Effect {
         ['uEdge', new THREE.Uniform(new THREE.Vector2(1e8, 2e8))],
         ['uHigh', new THREE.Uniform(0)], ['uFarAir', new THREE.Uniform(0)],
         ['uMist', new THREE.Uniform(new THREE.Vector2(0, 1 / 30))], ['uSunAir', new THREE.Uniform(new THREE.Color(0, 0, 0))], ['uDust', new THREE.Uniform(0.003)],
+        ['uGround', uGround], ['uGroundBox', uGroundBox],
         ['uLamps', new THREE.Uniform(null)], ['uLampBox', new THREE.Uniform(new THREE.Vector4(0, 0, 1, 1))], ['uLampCol', new THREE.Uniform(new THREE.Color(0, 0, 0))],
         ['uLampK', new THREE.Uniform(new THREE.Vector2(0, 0))], ['uHero', new THREE.Uniform(new THREE.Vector4(0, 0, 1, 0))], ['uHeroCol', new THREE.Uniform(new THREE.Vector4(0, 0, 0, 0))], ['uSunUv', new THREE.Uniform(new THREE.Vector3())], ['uRays', new THREE.Uniform(new THREE.Vector3(0, 0.45, 1))],
         // (no bank until the map's edges are given: setEdgeFog)

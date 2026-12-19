@@ -16,6 +16,7 @@ import { FT, typeOf, shopsOf, lookOf, lookFamily, typeWall, churchWall, brickTon
 import { passageFloors, passageShape, passageHeight, wallRuns, passagePieces, PASSAGE_SHADE, SURROUND } from './passages';
 import { pavedKiosks, ISLAND_TOP } from './placement';
 import { slabStructures, emitSlab, SLAB, RAISED, COL_R, type SlabLook, type Structure, type Profile } from './canopies';
+import type { Lift } from './lift';
 import { platformsOf, brickHalls, stoneHalls, canopyProfiles, yardGround, Band } from './stationSites';
 
 export interface NextChunk {
@@ -993,8 +994,29 @@ const GABLE_DROP = 2.5;
 export const ROOF_MEASURES = [ROOF_PITCH, ...ROOF_RUNS, ROOF_CALM, GABLE_DROP, EAVE];
 /** what a building's roof came to, for tools/world/check-roofs.ts: each kind's run of indices in its chunk's mesh */
 export interface RoofProbe { bi: number; h: number; mh: number; rings: Ring[]; pos: F32; idx: U32; runs: [string, number, number][]; region?: Ring[]; gabled?: boolean; planes?: number[]; pitch?: number; fort?: boolean }
-export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK, opts: { roofs?: boolean; probe?: RoofProbe[]; baked?: Map<number, HipRoof | null> | null; collect?: Map<number, HipRoof | null> } = {}): { chunks: NextChunk[]; tris: number; pitched: number; cells: string[]; occluders: Float32Array; passages: { walls: Float32Array; rooms: Float32Array } } {
+/**
+ * Where a house stands on the ground (src/city/lift.ts): on the highest ground round its outline, so no door is ever
+ * under the pavement, with a plinth of dressed stone down to the lowest, where the ground falls away along it (`low`,
+ * the plinth's foot, PLINTH_FOOT under the lowest ground). A roof on posts (a canopy) is laid on the ground post by
+ * post instead (`each`). Level ground: all 0.
+ */
+export function houseGround(L: Lift | undefined, P: { rings: Ring[]; canopy: boolean }) {
+  if (!L || !L.any) return { lift: 0, low: 0, each: false };
+  if (P.canopy) return { lift: 0, low: 0, each: true };
+  const r = P.rings[0], flat: number[] = [];
+  for (let k = 0; k < r.x.length; k++) flat.push(r.x[k], r.z[k]);
+  const [lo, hi] = L.ground.span(flat, 2);
+  return { lift: hi, low: lo - PLINTH_FOOT, each: false };
+}
+/** how far a plinth reaches under the lowest ground (m), and the least fall along a house that gets one */
+const PLINTH_FOOT = 0.3, PLINTH_MIN = 0.03;
+/** the houses that stood on a plinth in the last build, and the tallest plinth (m) */
+export const plinthStats = { houses: 0, plinths: 0, tallest: 0, over1m: 0 };
+
+export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK, opts: { roofs?: boolean; probe?: RoofProbe[]; baked?: Map<number, HipRoof | null> | null; collect?: Map<number, HipRoof | null>; lift?: Lift } = {}): { chunks: NextChunk[]; tris: number; pitched: number; cells: string[]; occluders: Float32Array; passages: { walls: Float32Array; rooms: Float32Array } } {
   const S = sitesOf(f);
+  const L = opts.lift;
+  plinthStats.houses = plinthStats.plinths = plinthStats.tallest = plinthStats.over1m = 0;
   S.ridged = !!opts.roofs;
   const kiosks = pavedKiosks(f);
   const occ = new F32(), passWalls = new F32(), passRooms = new F32();
@@ -1031,8 +1053,10 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK, op
     if (!a) acc.set(key, (a = { p: new F32(), nrm: new F32(), col: new U8(), fac: new F32(), f2: new F32(), idx: new U32(), minX: 1e9, maxX: -1e9, minZ: 1e9, maxZ: -1e9 }));
     const A = a;
     let g0 = 0, g1 = 0, g2 = 0, g3 = 0;
+    // (on the ground: the house lifted whole, or a roof on posts post by post)
+    const gr = houseGround(L, P), lift = gr.lift, each = gr.each;
     const v = (x: number, y: number, z: number, nx: number, ny: number, nz: number, c: [number, number, number], fx: number, fy: number, fz: number, fw: number) => {
-      A.p.p3(x, y, z); A.nrm.p3(nx, ny, nz); A.col.push3(c); A.fac.p4(fx, fy, fz, fw); A.f2.p4(g0, g1, g2, g3);
+      A.p.p3(x, y + (each ? L!.under(x, z) : lift), z); A.nrm.p3(nx, ny, nz); A.col.push3(c); A.fac.p4(fx, fy, fz, fw); A.f2.p4(g0, g1, g2, g3);
       if (x < A.minX) A.minX = x; if (x > A.maxX) A.maxX = x;
       if (z < A.minZ) A.minZ = z; if (z > A.maxZ) A.maxZ = z;
       return A.p.n / 3 - 1;
@@ -1068,6 +1092,28 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK, op
     }
     // (an edicola, kind 6 from the map: the street kit draws it, src/render/streetLife.ts)
     if (P.kind === 6) continue;
+
+    // a plinth of dressed stone where the ground falls away along the house: from under the lowest ground up to its
+    // foot, round every ring of its outline (a house standing on another, or on posts, has none)
+    if (L?.any) {
+      plinthStats.houses++;
+      const fall = lift - gr.low - PLINTH_FOOT;
+      if (!each && mh === 0 && fall > PLINTH_MIN) {
+        plinthStats.plinths++; plinthStats.tallest = Math.max(plinthStats.tallest, fall); if (fall > 1) plinthStats.over1m++;
+        const yb = gr.low - lift, H = -yb;
+        for (let ri = 0; ri < rings.length; ri++) {
+          const rr = rings[ri], sign = signs[ri], n = rr.x.length;
+          for (let k = 0; k < n; k++) {
+            const j = (k + 1) % n, ax = rr.x[k], az = rr.z[k], bx = rr.x[j], bz = rr.z[j], dx = bx - ax, dz = bz - az, len = Math.hypot(dx, dz);
+            if (len < 0.05) continue;
+            const nx = (sign * dz) / len, nz = (-sign * dx) / len;
+            g0 = plan.seedRow + 64 * 2; g1 = g2 = 0; g3 = len;
+            quad([[ax, yb, az], [bx, yb, bz], [bx, 0, bz], [ax, 0, az]], [nx, 0, nz], PLINTH_STONE, [[0, 0, H], [len, 0, H], [len, H, H], [0, H, H]], 30);
+          }
+        }
+        g0 = g1 = g2 = g3 = 0;
+      }
+    }
 
     const sem = P.sempione;
     if (sem && sem.kind === 'arch') {
@@ -1359,8 +1405,8 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK, op
         const mouths = pass?.mouths.get(`${ri},${k}`);
         // (an occluder from the ground up: a wall with a passage's mouth in it, only beside the mouth)
         if (mh === 0) for (const [s0, s1, open] of wallRuns(len, mouths)) {
-          if (!open) { occ.p4(ax + (dx * s0) / len, az + (dz * s0) / len, ax + (dx * s1) / len, az + (dz * s1) / len); occ.p2(wallTop, 0); }
-          else { passWalls.p4(ax + (dx * s0) / len, az + (dz * s0) / len, ax + (dx * s1) / len, az + (dz * s1) / len); passWalls.p2(wallTop, passH); }
+          if (!open) { occ.p4(ax + (dx * s0) / len, az + (dz * s0) / len, ax + (dx * s1) / len, az + (dz * s1) / len); occ.p2(wallTop + lift, 0); }
+          else { passWalls.p4(ax + (dx * s0) / len, az + (dz * s0) / len, ax + (dx * s1) / len, az + (dz * s1) / len); passWalls.p2(wallTop + lift, passH + lift); }
         }
         const nx = (sign * dz) / len, nz = (-sign * dx) / len;
         const forward = (dx * nz - dz * nx) > 0;
@@ -1474,8 +1520,8 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK, op
       const red = wall[0] > wall[2] * 1.5 && wall[1] < wall[0] * 0.72, base = style < 2 && !red;
       const stone = base ? STONE : style === 2 ? k(wall, 1.06) : k(wall, 0.9), stoneBare = base ? 2 : style < 2 ? 0 : style === 2 ? 3 : P.bare;
       const side = k(wall, PASSAGE_SHADE), ceil = k(wall, PASSAGE_SHADE * 0.72), wallBare = style === 30 ? P.bare : 0;
-      for (const w of pass.walls) { passWalls.p4(w.ax, w.az, w.bx, w.bz); passWalls.p2(wallTop, 0); }
-      for (const r of pass.ceilings) { passRooms.p2(passH, r.x.length); for (let q = 0; q < r.x.length; q++) passRooms.p2(r.x[q], r.z[q]); }
+      for (const w of pass.walls) { passWalls.p4(w.ax, w.az, w.bx, w.bz); passWalls.p2(wallTop + lift, -1e6); }
+      for (const r of pass.ceilings) { passRooms.p2(passH + lift, r.x.length); for (let q = 0; q < r.x.length; q++) passRooms.p2(r.x[q], r.z[q]); }
       for (const pc of passagePieces(pass, passH, wallTop, frame)) {
         const col = pc.part === 'stone' ? stone : pc.part === 'ceiling' ? ceil : side;
         g0 = plan.seedRow + 64 * (pc.part === 'stone' ? stoneBare : wallBare); g2 = 0; g3 = 1.5;
@@ -1860,7 +1906,7 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK, op
         // (the slope's level line, from the triangle's own lie)
         const e1x = T[k + 3] - T[k], e1y = T[k + 4] - T[k + 1], e1z = T[k + 5] - T[k + 2], e2x = T[k + 6] - T[k], e2y = T[k + 7] - T[k + 1], e2z = T[k + 8] - T[k + 2];
         const nx = e1y * e2z - e1z * e2y, nz = e1x * e2y - e1y * e2x;
-        chimneys.p4(cx, h + cr - 0.35, cz, 1.1 + rand(bi + c) * 1.1);
+        chimneys.p4(cx, h + cr - 0.35 + lift, cz, 1.1 + rand(bi + c) * 1.1);
         chimneys.p4(Math.atan2(nx, -nz), 0, 0, 0);
       }
     } else if (wantPitch && !opts.roofs) {
@@ -1913,7 +1959,7 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK, op
       for (let c = 0; c < nChim; c++) {
         const k = Math.floor(rand(bi * 13 + c) * t0.x.length);
         const j = (k + 1) % t0.x.length, u = 0.2 + rand(bi * 17 + c) * 0.6;
-        chimneys.p4(t0.x[k] + (t0.x[j] - t0.x[k]) * u, ridge - 0.35, t0.z[k] + (t0.z[j] - t0.z[k]) * u, 1.1 + rand(bi + c) * 1.1);
+        chimneys.p4(t0.x[k] + (t0.x[j] - t0.x[k]) * u, ridge - 0.35 + lift, t0.z[k] + (t0.z[j] - t0.z[k]) * u, 1.1 + rand(bi + c) * 1.1);
         chimneys.p4(Math.atan2(t0.z[j] - t0.z[k], t0.x[j] - t0.x[k]), 0, 0, 0);
       }
     } else {
@@ -2067,8 +2113,9 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK, op
     let A = acc.get(key);
     if (!A) acc.set(key, (A = { p: new F32(), nrm: new F32(), col: new U8(), fac: new F32(), f2: new F32(), idx: new U32(), minX: 1e9, maxX: -1e9, minZ: 1e9, maxZ: -1e9 }));
     const Ac = A;
+    // (a platform runs a yard's length: laid on the ground corner by corner)
     const v = (x: number, y: number, z: number, nx: number, ny: number, nz: number, c: [number, number, number], fx: number, fy: number, fz: number, fw: number) => {
-      Ac.p.p3(x, y, z); Ac.nrm.p3(nx, ny, nz); Ac.col.push3(c); Ac.fac.p4(fx, fy, fz, fw); Ac.f2.p4(0, 0, 0, 0);
+      Ac.p.p3(x, y + (L?.any ? L.under(x, z) : 0), z); Ac.nrm.p3(nx, ny, nz); Ac.col.push3(c); Ac.fac.p4(fx, fy, fz, fw); Ac.f2.p4(0, 0, 0, 0);
       if (x < Ac.minX) Ac.minX = x; if (x > Ac.maxX) Ac.maxX = x;
       if (z < Ac.minZ) Ac.minZ = z; if (z > Ac.maxZ) Ac.maxZ = z;
       return Ac.p.n / 3 - 1;
@@ -2120,7 +2167,7 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK, op
 /** detail material kinds (matl.x) */
 export const enum DK { Stone = 0, Metal = 1, Railing = 2, Awning = 3, Sign = 4, Plaster = 5 }
 
-export function buildDetail(f: CityFile, key: string, opts: { roofs?: boolean } = {}): DetailMesh {
+export function buildDetail(f: CityFile, key: string, opts: { roofs?: boolean; lift?: Lift } = {}): DetailMesh {
   const S = sitesOf(f);
   S.ridged = !!opts.roofs;
   const Pp = new F32(), Nn = new F32(), Cc = new U8(), Mm = new U8(), Uv = new F32(), I = new U32();
@@ -2164,7 +2211,7 @@ export function buildDetail(f: CityFile, key: string, opts: { roofs?: boolean } 
     const P = S.prepOf(site);
     if (!P) continue;
     const { bi, h, mh, rings, signs, plan, style, corniceH, wallTop, wall } = P;
-    by = mh;
+    by = mh + houseGround(opts.lift, P).lift;
     // a station: only its name over the middle of its front, in letters standing on the roof set back 0.4 m from the
     // wall, or, where its own canopy stands over the front, set on the wall under the parapet (a row of the atlas is
     // eight times as wide as tall: 1 to 1.8 m tall, at most eight tenths of the wall)

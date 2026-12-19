@@ -2,6 +2,7 @@
 // on the ground under it, segment by segment. One instanced draw; the oldest marks are laid over first (a ring).
 import * as THREE from 'three';
 import type { Car } from '../sim/carPhysics';
+import { lift } from '../city/lift';
 
 const N = 3000;
 
@@ -33,7 +34,8 @@ export class SkidMarks {
       if (Number.isNaN(L.x)) { L.x = w.cx; L.y = w.cy; L.z = w.cz; return; }
       const dx = w.cx - L.x, dy = w.cy - L.y, len = Math.hypot(dx, dy);
       if (len < 0.25) return;
-      this.p.set((w.cx + L.x) / 2, (w.cz + L.z) / 2 + 0.012, (w.cy + L.y) / 2);
+      const mx = (w.cx + L.x) / 2, mz = (w.cy + L.y) / 2, my = (w.cz + L.z) / 2;
+      this.p.set(mx, my + 0.012 + lift.at(mx, my, mz), mz);
       this.q.setFromAxisAngle(this.up, -Math.atan2(dy, dx));
       this.s.set(len + 0.04, 1, 0.19 * Math.min(1, 0.5 + 0.25 * w.slip));
       this.m.compose(this.p, this.q, this.s);

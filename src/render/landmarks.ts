@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { LANDMARK_SITES } from '../city/landmarkSites';
+import { lift } from '../city/lift';
 
 export function placeLandmarks(parent: THREE.Object3D) {
   const loader = new GLTFLoader();
@@ -12,7 +13,10 @@ export function placeLandmarks(parent: THREE.Object3D) {
   for (const s of LANDMARK_SITES) {
     loader.loadAsync(new URL(`models/landmarks/${s.file}`, document.baseURI).href).then((gltf) => {
       const m = gltf.scene;
-      m.position.set(s.x, 0, s.z);
+      // (a model is rigid: it stands on the lowest ground round its middle, so no corner of it floats, src/city/lift.ts)
+      let foot = lift.under(s.x, s.z);
+      if (lift.any) for (const f of [0.35, 0.7]) for (let a = 0; a < 12; a++) foot = Math.min(foot, lift.under(s.x + Math.cos((a * Math.PI) / 6) * s.replace.r * f, s.z + Math.sin((a * Math.PI) / 6) * s.replace.r * f));
+      m.position.set(s.x, foot, s.z);
       m.rotation.y = s.rotY;
       m.scale.setScalar(s.scale);
       m.traverse((o) => {

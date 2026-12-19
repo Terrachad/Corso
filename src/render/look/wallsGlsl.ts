@@ -1,3 +1,4 @@
+import { GROUND_GLSL } from '../world/groundTex';
 import { LOOK_GLSL } from './lookGlsl';
 import { LOOK } from './lookKit';
 import { BARE_PARS, BARE_WALL, TOWER_WALL, STATION_WALL, GRAND_HALL_WALL, BRICK_HALL_WALL } from './bareGlsl';
@@ -25,6 +26,7 @@ import { TYPES_PARS, TYPED_HEAD, TYPED_OPENING, TYPED_BODY, TYPED_BASE, CHURCH_W
  * of a wrong mip runs round a reveal.
  */
 export const WALLS_PARS = /* glsl */ `
+${GROUND_GLSL}
   uniform sampler2DArray uBuildC; uniform sampler2DArray uBuildN; uniform sampler2D uGrime;
   ${LOOK_GLSL}
   // the five renders of the building array: mean colour (linear) and metres a repeat
@@ -97,7 +99,8 @@ export const WALLS_COLOR = /* glsl */ `#include <color_fragment>
     float grain = lumw(rel);
     // dirt masks: blotches a storey wide; runs and damp read once along the foot (r, g runs; b damp)
     float blot = textureGrad(uGrime, wuv / 9.0 + house * 5.0, gdx / 9.0, gdy / 9.0).a;
-    float foot = vWorld.y;
+    // (the foot's height over the ground where it is: the street is not level, world/groundTex.ts)
+    float foot = vWorld.y - fieldH(vWorld.xz);
     vec3 footM = textureGrad(uGrime, vec2(um / 3.4 + house * 3.0, 1.0 - clamp(foot / 2.4, 0.004, 0.996)), vec2(gdx.x / 3.4, -gdx.y / 2.4), vec2(gdy.x / 3.4, -gdy.y / 2.4)).rgb;
     vec3 wallCol = tint * mix(vec3(grain), rel, 0.3);
     vec3 wallN = vec3(pl.normal.xy * 0.8 * RKEEP[li], 1.0);
@@ -532,11 +535,11 @@ ${TYPED_BODY}
               vec3 nG = normalize(Tw * openN.x + Bw * openN.y + Nw * openN.z);
               vec3 Rw = reflect(Vw, nG);
               float across = clamp(2.0 * dot(uFocus - vWorld, Nw), 9.0, 44.0);
-              float tH = min(across / max(dot(Rw, Nw), 0.02), Rw.y < -1e-3 ? vWorld.y / -Rw.y : 1e6);
+              float tH = min(across / max(dot(Rw, Nw), 0.02), Rw.y < -1e-3 ? (vWorld.y - fieldH(vWorld.xz)) / -Rw.y : 1e6);
               vec3 hit = vWorld + Rw * tH;
-              vec3 seen = normalize(hit - vec3(uFocus.x, 1.6, uFocus.z));
+              vec3 seen = normalize(hit - vec3(uFocus.x, uFocus.y + 0.1, uFocus.z));
               // (far from the car the probe says nothing about this street: there the ray's own direction again)
-              gMirror = normalize(mix(seen, Rw, max(smoothstep(14.0, 24.0, hit.y), smoothstep(70.0, 130.0, distance(vWorld.xz, uFocus.xz)))));
+              gMirror = normalize(mix(seen, Rw, max(smoothstep(14.0, 24.0, hit.y - uFocus.y + 1.5), smoothstep(70.0, 130.0, distance(vWorld.xz, uFocus.xz)))));
             }
             // a grille over a ground-floor window
             if (okind > 4.5) {

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { CameraClear } from './cameraClear';
+import { lift } from '../city/lift';
 
 /** the least the Drive camera's lens takes in across, in a window taller than wide (degrees) */
 const PORTRAIT_H = 40;
@@ -97,7 +98,15 @@ export class CameraRig {
     const r = this.el.getBoundingClientRect();
     const ndc = new THREE.Vector2(((cx - r.left) / r.width) * 2 - 1, -((cy - r.top) / r.height) * 2 + 1);
     this.ray.setFromCamera(ndc, this.camera);
-    return this.ray.ray.intersectPlane(this.plane, this.hit);
+    // the ground is not level: start from the height under the focus and settle on the height under the hit
+    this.plane.constant = -lift.under(this.target.x, this.target.z);
+    let hit: THREE.Vector3 | null = null;
+    for (let i = 0; i < (lift.any ? 4 : 1); i++) {
+      hit = this.ray.ray.intersectPlane(this.plane, this.hit);
+      if (!hit) break;
+      this.plane.constant = -lift.under(hit.x, hit.z);
+    }
+    return hit;
   }
 
   private down = (e: PointerEvent) => {

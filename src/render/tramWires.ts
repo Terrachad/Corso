@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { offRoad, type Raster } from '../city/streetRules';
 import { KIT_Y, type StreetKitBatches } from './models/streetKit';
 import type { Footprints } from '../city/placement';
+import { lift } from '../city/lift';
 
 /**
  * Milan's tram overhead, by rule from the tracks the trams run on (?v=next), hung as one network:
@@ -360,6 +361,9 @@ export function tramOverhead(lines: number[][], raster: Raster, taken: [number, 
   }
 
   const group = new THREE.Group();
+  // (built over level ground; every point of the wires hung over the ground where it is, src/city/lift.ts. The poles
+  // and lanterns are lifted where they are drawn, src/render/instanceCuller.ts)
+  if (lift.any) for (let i = 0; i < seg.length; i += 3) seg[i + 1] += lift.under(seg[i], seg[i + 2]);
   const wireGeo = new THREE.BufferGeometry();
   wireGeo.setAttribute('position', new THREE.Float32BufferAttribute(seg, 3));
   const wireMat = new THREE.LineBasicMaterial({ color: 0x15171a, transparent: true, opacity: 0.85 });

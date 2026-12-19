@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { Raster } from '../city/streetRules';
+import { lift } from '../city/lift';
 
 /**
  * Pigeons on a few of the old city's squares. A flock keeps to its patch of paving a little off a street, pecking
@@ -252,7 +253,7 @@ export class Pigeons {
   private place(F: Flock, b: number, id: number, u: number, v: number, t: number, time: number, out: THREE.Vector3) {
     // its spot on the paving, shuffled about slowly
     const hx = F.home[b * 2] + Math.sin(time * 0.13 + id * 1.7) * 0.35, hz = F.home[b * 2 + 1] + Math.cos(time * 0.11 + id * 2.3) * 0.35;
-    out.set(hx, GROUND, hz);
+    out.set(hx, GROUND + lift.under(hx, hz), hz);
     if (t < 0) return 0;
     // each a moment after the first, up into the flock; down to its own spot at the end
     const tb = t - u * 0.5, left = F.len - t - v * 1.4;
@@ -266,7 +267,7 @@ export class Pigeons {
     const wob = 1 + 0.3 * Math.sin(t * 1.7 + id);
     const fx = gx + (u - 0.5) * 5 * wob + Math.sin(t * 0.9 + id * 2.1) * 0.6, fz = gz + (v - 0.5) * 5 * wob + Math.cos(t * 0.8 + id * 1.3) * 0.6;
     out.x = hx + (fx - hx) * k; out.z = hz + (fz - hz) * k;
-    out.y = GROUND + k * (7.5 + 2.5 * Math.sin(t * 0.6) + (hash(id + 4242) - 0.5) * 2.4);
+    out.y = GROUND + lift.under(out.x, out.z) + k * (7.5 + 2.5 * Math.sin(t * 0.6) + (hash(id + 4242) - 0.5) * 2.4);
     return Math.min(1, Math.min(tb, left) * 2.5);
   }
 }

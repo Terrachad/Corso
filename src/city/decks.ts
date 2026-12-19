@@ -10,6 +10,7 @@ import ClipperLib from 'clipper-lib';
 import earcut from 'earcut';
 import { DECK_MOUTH } from '../sim/decks';
 import type { DeckGround } from '../sim/driveGround';
+import type { Ground } from '../sim/ground';
 
 export const DECK_FLAG = 2048;
 /** the deck's depth under its top (m), and below what height it is an embankment, walled to the ground */
@@ -92,6 +93,85 @@ export class Decks {
   }
 
   get any() { return this.S.length > 0; }
+
+  // ---- the ground a deck rises from (src/sim/ground.ts): the decks' heights are over the street at their feet, and a
+  // deck spans what lies under it (a rail yard, a street in a dip), so what is on a deck stands on its own base: the
+  // ground at its feet, blended along the deck by the distance to each foot (as tools/build-map.mjs blends the
+  // surveyed feet for the deck's own heights), not on the ground under it
+  /** per graph node of a deck: its base (m over the datum) */
+  private baseOf: Float32Array | null = null;
+  private ground: Ground | null = null;
+  /** sets the ground the decks rise from: every deck node's base from its feet (the deck nodes a street meets) */
+  setGround(ground: Ground, g: DeckGraph) {
+    this.ground = ground;
+    if (!ground.any || !this.S.length) return;
+    const n = g.nodes.length / 2, R = g.roads, base = (this.baseOf = new Float32Array(n));
+    const street = new Uint8Array(n), adj = new Map<number, [number, number][]>();
+    const nx = (i: number) => g.nodes[i * 2] / 10, nz = (i: number) => g.nodes[i * 2 + 1] / 10;
+    for (let i = 0; i < R.length; ) {
+      const f = R[i + 2], k = R[i + 4];
+      for (let j = 0; j < k; j++) {
+        const a = R[i + 5 + j];
+        if (!(f & DECK_FLAG)) { if (!(f & 32)) street[a] = 1; continue; }
+        if (j + 1 < k) {
+          const b = R[i + 6 + j], l = Math.hypot(nx(b) - nx(a), nz(b) - nz(a));
+          for (const [u, v] of [[a, b], [b, a]]) { let x = adj.get(u); if (!x) adj.set(u, (x = [])); x.push([v, l]); }
+        }
+      }
+      i += 5 + k;
+    }
+    const seen = new Set<number>();
+    for (const start of adj.keys()) {
+      if (seen.has(start)) continue;
+      const comp: number[] = [start];
+      seen.add(start);
+      for (let q = 0; q < comp.length; q++) for (const [v] of adj.get(comp[q]) ?? []) if (!seen.has(v)) { seen.add(v); comp.push(v); }
+      const feet = comp.filter((i) => street[i]);
+      if (!feet.length) { let m = 0; for (const i of comp) m += ground.at(nx(i), nz(i)); for (const i of comp) base[i] = m / comp.length; continue; }
+      const sw = new Float64Array(comp.length), sh = new Float64Array(comp.length), at = new Map(comp.map((i, k) => [i, k]));
+      for (const f of feet) {
+        const hf = ground.at(nx(f), nz(f)), d = new Map<number, number>([[f, 0]]), queue = [f];
+        while (queue.length) {
+          queue.sort((p, q) => d.get(q)! - d.get(p)!);
+          const u = queue.pop()!;
+          for (const [v, l] of adj.get(u) ?? []) if (!d.has(v) || d.get(u)! + l < d.get(v)!) { d.set(v, d.get(u)! + l); queue.push(v); }
+        }
+        for (const [i, dist] of d) { const k = at.get(i)!, w = 1 / Math.max(1e-3, dist); sw[k] += w; sh[k] += w * hf; }
+      }
+      comp.forEach((i, k) => { base[i] = sw[k] > 0 ? sh[k] / sw[k] : ground.at(nx(i), nz(i)); });
+    }
+    // (each segment's bases at its ends, beside its heights)
+    this.SB = [];
+    for (let o = 0; o < this.S.length; o += 7) this.SB.push(0, 0);
+    let s = 0;
+    for (let i = 0; i < R.length; ) {
+      const f = R[i + 2], k = R[i + 4];
+      if (f & DECK_FLAG) for (let j = 0; j + 1 < k; j++) { this.SB[s * 2] = base[R[i + 5 + j]]; this.SB[s * 2 + 1] = base[R[i + 6 + j]]; s++; }
+      i += 5 + k;
+    }
+  }
+  private SB: number[] = [];
+
+  /** whether a deck's centre line lies within REACH of (x, z) */
+  reaches(x: number, z: number) { return this.grid.has(Math.floor(x / Decks.CELL) * 65536 + Math.floor(z / Decks.CELL)); }
+
+  /** the base a deck's things stand on at (x, z) (m over the datum): the nearest deck centre line's, between its two
+   *  nodes' bases; the ground's own height where no deck is within reach */
+  baseAt(x: number, z: number) {
+    const g = this.ground;
+    if (!g || !g.any) return 0;
+    const l = this.baseOf ? this.grid.get(Math.floor(x / Decks.CELL) * 65536 + Math.floor(z / Decks.CELL)) : undefined;
+    if (!l) return g.at(x, z);
+    const S = this.S;
+    let best = Infinity, b = 0;
+    for (const s of l) {
+      const o = s * 7, ax = S[o], az = S[o + 1], dx = S[o + 2] - ax, dz = S[o + 3] - az;
+      const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+      const d = Math.hypot(ax + dx * t - x, az + dz * t - z);
+      if (d < best) { best = d; b = this.SB[s * 2] + (this.SB[s * 2 + 1] - this.SB[s * 2]) * t; }
+    }
+    return best <= Decks.REACH ? b : g.at(x, z);
+  }
 
   /** the deck's centre-line segments: ax, az, bx, bz, height at a, height at b, half width */
   segments() {

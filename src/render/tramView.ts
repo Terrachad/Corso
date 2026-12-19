@@ -6,6 +6,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { TRAM_MODULES, type Tram, type Trams } from '../sim/trams';
 import type { View } from './cull';
 import { NEXT } from '../flags';
+import { lift } from '../city/lift';
 
 /**
  * (?v=next) Milan's livery on the model's own: the source is painted for Kaohsiung, white with orange chevrons.
@@ -56,6 +57,9 @@ export class TramView {
   private tmp = new THREE.Matrix4();
 
   constructor(private capacity: number) { this.group.name = 'trams'; }
+  private slope = { x: 0, z: 0 };
+  private qp = new THREE.Quaternion();
+  private side = new THREE.Vector3(0, 0, 1);
 
   async load(url: string) {
     const gltf = await new GLTFLoader().loadAsync(url);
@@ -117,7 +121,8 @@ export class TramView {
       if (this.view) {
         // (five modules in a row: a column round the middle one that holds them all)
         const c = t.modules[2] ?? t.modules[0];
-        if (c && !this.view.sees(c.x, c.y, 19, 3.7) && !this.view.shadowSeen(c.x, c.y, 19, 3.7)) continue;
+        const top = 3.7 + (c ? lift.under(c.x, c.y) : 0);
+        if (c && !this.view.sees(c.x, c.y, 19, top) && !this.view.shadowSeen(c.x, c.y, 19, top)) continue;
       }
       // (from where it stood before the step, unless it was put where it is)
       let b = this.before.get(t) ?? null;
@@ -126,10 +131,13 @@ export class TramView {
       d.id = t.bodies[0].id;
       t.modules.forEach((pose, i) => {
         const x = b ? lerp(b[i * 3], pose.x, a) : pose.x, y = b ? lerp(b[i * 3 + 1], pose.y, a) : pose.y, h = b ? lerpAngle(b[i * 3 + 2], pose.h, a) : pose.h;
+        // (on the ground where it is, pitched with it along its heading: src/city/lift.ts)
+        const gy = lift.under(x, y);
         this.q.setFromAxisAngle(this.up, -h);
-        this.m.compose(this.p.set(x, 0, y), this.q, this.one);
+        if (lift.any) { lift.ground.slope(x, y, this.slope); this.q.multiply(this.qp.setFromAxisAngle(this.side, Math.atan(this.slope.x * Math.cos(h) + this.slope.z * Math.sin(h)))); }
+        this.m.compose(this.p.set(x, gy, y), this.q, this.one);
         for (const part of this.modules[i]) part.mesh.setMatrixAt(n, this.tmp.multiplyMatrices(this.m, part.local));
-        const o = d.mods[i]; o[0] = x; o[1] = y; o[2] = 0; o[3] = h;
+        const o = d.mods[i]; o[0] = x; o[1] = y; o[2] = gy; o[3] = h;
       });
       n++;
     }

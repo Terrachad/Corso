@@ -15,6 +15,10 @@
 //    placers called in the order main.ts calls them (furniture, tram overhead, lamps, tree rows, street life),
 //    with the street kit's batches recording each part. Feet in houses, crowns, arms and spans into walls at their
 //    height, anything on a lane's swept path, parked cars in houses or on a lane or a track.
+//  - Heights (src/sim/ground.ts, src/city/lift.ts), when the map has a ground: every triangle of the ground, the
+//    pavements, kerbs and tram beds on the field (none cutting through it, none off it), every house's foot on or
+//    over the ground all round it and its plinth reaching under it, and the decks over the streets that pass under
+//    them no lower than they were built over level ground.
 // Writes review/map-check.json and review/map-check.png (the map at 2 m a pixel, a dot per finding).
 import './pageEnv';
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
@@ -41,6 +45,8 @@ import { Decks, withDecks } from '../../src/city/decks';
 import { ON_STREET as ON_STREET_ONLY, ON_DECK, ON_BOTH } from '../../src/sim/surface';
 import { levelsMeet, LEVEL } from '../../src/sim/decks';
 import { passageFloors, inPassage } from '../../src/city/passages';
+import { lift } from '../../src/city/lift';
+import { houseGround, plinthStats } from '../../src/city/buildingsNext';
 
 const t0 = performance.now();
 const secs = () => ((performance.now() - t0) / 1000).toFixed(1);
@@ -66,7 +72,9 @@ const built = await runWorker('buildings');
 const planted = await runWorker('trees');
 Object.assign(built, { trees: planted.trees, streetTrees: planted.streetTrees });
 Object.assign(built.stats, planted.stats);
+const houseLift = { ...plinthStats };
 const ground = await runWorker('ground');
+const paved = await runWorker('pavement');
 console.log(`worker: ${secs()} s`);
 
 // ------------------------------------------------------------------ the world, as the app builds it
@@ -118,6 +126,97 @@ const discOnLane = (x: number, z: number, r: number) => {
   return false;
 };
 
+// ------------------------------------------------------------------ heights: what stands on the ground stands on it
+const heights: Record<string, number | string> = {};
+if (lift.any) {
+  const G = lift.ground;
+  // the field over the map's box, every 4 m (m over the datum; the datum's own height over the sea: G.base)
+  let lo = Infinity, hi = -Infinity, loAt = [0, 0], hiAt = [0, 0];
+  for (let z = B[1]; z <= B[3]; z += 4) for (let x = B[0]; x <= B[2]; x += 4) {
+    const h = G.at(x, z);
+    if (h < lo) { lo = h; loAt = [x, z]; }
+    if (h > hi) { hi = h; hiAt = [x, z]; }
+  }
+  Object.assign(heights, { source: G.source + (G.sample ? ' (sample)' : ''), datum: +G.base.toFixed(2), low: +(G.base + lo).toFixed(2), high: +(G.base + hi).toFixed(2), range: +(hi - lo).toFixed(2), lowAt: loAt.map(Math.round).join(','), highAt: hiAt.map(Math.round).join(','), leaves: G.count() });
+  // a layer laid on the field: every vertex `lo..hi` m over the ground (on a deck, over its base), and every
+  // triangle that is not a face (a kerb's, a bed's) running with the ground: its middle as far over the ground as its
+  // corners are on average, to 2 cm
+  const onField = (name: string, m: { position: Float32Array; index: Uint32Array | Uint16Array } | undefined, vlo: number, vhi: number) => {
+    if (!m) return;
+    const P = m.position, I = m.index, n = P.length / 3, d = new Float32Array(n);
+    let off = 0, cut = 0, worstCut = 0, worstOff = 0;
+    for (let i = 0; i < n; i++) {
+      const x = P[i * 3], y = P[i * 3 + 1], z = P[i * 3 + 2];
+      const deck = lift.decks?.reaches(x, z) && y - G.at(x, z) > 0.3;
+      d[i] = y - (deck ? lift.decks!.baseAt(x, z) : G.at(x, z));
+      if (!deck && (d[i] < vlo || d[i] > vhi)) { off++; const e = d[i] < vlo ? vlo - d[i] : d[i] - vhi; if (e > worstOff) worstOff = e; if (off <= 200) flag(`height.${name}Off`, x, z, e); }
+    }
+    for (let t = 0; t < I.length; t += 3) {
+      const a = I[t], b = I[t + 1], c = I[t + 2];
+      const ax = P[a * 3], ay = P[a * 3 + 1], az = P[a * 3 + 2], bx = P[b * 3], by = P[b * 3 + 1], bz = P[b * 3 + 2], cx = P[c * 3], cy = P[c * 3 + 1], cz = P[c * 3 + 2];
+      // (a face: its plan has no area)
+      const area = Math.abs((bx - ax) * (cz - az) - (cx - ax) * (bz - az)) / 2;
+      if (area < 0.02) continue;
+      const mx = (ax + bx + cx) / 3, my = (ay + by + cy) / 3, mz = (az + bz + cz) / 3;
+      if (lift.decks?.reaches(mx, mz) && my - G.at(mx, mz) > 0.3) continue;
+      const e = Math.abs(my - G.at(mx, mz) - (d[a] + d[b] + d[c]) / 3);
+      if (e > 0.02) { cut++; if (e > worstCut) worstCut = e; if (cut <= 200) flag(`height.${name}Cuts`, mx, mz, e); }
+    }
+    heights[`${name} vertices off the field`] = off;
+    heights[`${name} triangles cutting the field`] = cut;
+    if (off) heights[`${name} worst off (m)`] = +worstOff.toFixed(3);
+    if (cut) heights[`${name} worst cut (m)`] = +worstCut.toFixed(3);
+  };
+  onField('ground', ground.ground, -0.05, 0.4);
+  const pv = paved.pavement;
+  if (pv) for (const name of ['pave', 'kerb', 'bed', 'bedApron'] as const) onField(name, pv[name], -0.05, 0.45);
+  // houses: the foot at the highest ground round the outline (none of it above the foot), the plinth's foot under the
+  // lowest; read every half metre round the outline, four times as close as the builder reads it
+  const R = city.buildings.rings, C = city.buildings.coords;
+  let houses = 0, sunk = 0, floating = 0, worstSunk = 0, worstFloat = 0;
+  for (let i = 0, bi = 0; i < R.length; bi++) {
+    const start = R[i], len = R[i + 1], hc = R[i + 2];
+    i += 3 + hc;
+    if (city.buildings.minHeight[bi] > 0 || (city.buildings.kind[bi] & 7) === 5) continue;
+    const ring = { x: [] as number[], z: [] as number[] };
+    for (let k = 0; k < len; k++) { ring.x.push(C[(start + k) * 2] / 10); ring.z.push(C[(start + k) * 2 + 1] / 10); }
+    const gr = houseGround(lift, { rings: [ring], canopy: false });
+    const plinth = gr.lift - gr.low > 0.33;
+    houses++;
+    let up = 0, gap = 0, gx = 0, gz = 0;
+    for (let k = 0; k < len; k++) {
+      const j = (k + 1) % len, ax = ring.x[k], az = ring.z[k], dx = ring.x[j] - ax, dz = ring.z[j] - az, n = Math.max(1, Math.ceil(Math.hypot(dx, dz) / 0.5));
+      for (let s2 = 0; s2 < n; s2++) {
+        const x = ax + (dx * s2) / n, z = az + (dz * s2) / n, h = G.at(x, z);
+        if (h - gr.lift > up) { up = h - gr.lift; gx = x; gz = z; }
+        if (!plinth && gr.lift - h > gap) gap = gr.lift - h;
+        if (plinth && h - gr.low < 0.25 && 0.25 - (h - gr.low) > gap) gap = 0.25 - (h - gr.low);
+      }
+    }
+    if (up > 0.03) { sunk++; worstSunk = Math.max(worstSunk, up); flag('height.houseSunk', gx, gz, up); }
+    if (gap > 0.06) { floating++; worstFloat = Math.max(worstFloat, gap); flag('height.houseFloats', ring.x[0], ring.z[0], gap); }
+  }
+  Object.assign(heights, { houses, 'houses on a plinth': houseLift.plinths, 'tallest plinth (m)': +houseLift.tallest.toFixed(2), 'plinths over 1 m': houseLift.over1m, 'houses sunk over 3 cm': sunk, 'houses floating over 6 cm': floating });
+  if (sunk) heights['worst sunk (m)'] = +worstSunk.toFixed(3);
+  if (floating) heights['worst float (m)'] = +worstFloat.toFixed(3);
+  // the decks: built over level ground at their feet, each now stands on its feet's ground (src/city/decks.ts
+  // setGround). Where a street passes under one, the ground there may stand higher than its feet: the clearance lost
+  let squeezed = 0, worstSqueeze = 0, deckM = 0;
+  if (lift.decks) for (const [ax, az, bx, bz, ha, hb] of lift.decks.segments()) {
+    const L2 = Math.hypot(bx - ax, bz - az), n = Math.max(1, Math.ceil(L2 / 2));
+    for (let k = 0; k <= n; k++) {
+      const x = ax + ((bx - ax) * k) / n, z = az + ((bz - az) * k) / n, hz = ha + ((hb - ha) * k) / n;
+      if (hz < 2.5 || !seen.isRoad(x, z)) continue;
+      deckM += L2 / n;
+      const lost = G.at(x, z) - lift.decks.baseAt(x, z);
+      if (lost > 0.3) { squeezed++; worstSqueeze = Math.max(worstSqueeze, lost); flag('height.deckSqueezed', x, z, lost); }
+    }
+  }
+  Object.assign(heights, { 'deck metres over a street': Math.round(deckM), 'deck points 30 cm lower over the street than built': squeezed });
+  if (squeezed) heights['worst clearance lost (m)'] = +worstSqueeze.toFixed(2);
+  for (const [k, v] of Object.entries({ ...built.stats, ...ground.stats, ...paved.stats })) if (k.startsWith('draped.')) heights[`triangles added, ${k.slice(7)}`] = v as number;
+  console.log('\nheights:', JSON.stringify(heights, null, 1));
+} else console.log('\nheights: the map has no ground (level)');
 // ------------------------------------------------------------------ parked cars, for the lane sweep's collisions
 const spots = world.parked?.spots ?? [];
 const parkedGrid = new Map<number, number[]>();
@@ -640,7 +739,7 @@ console.log('\nfindings (items, spots within 15 m):');
 for (const cat of cats) console.log(`  ${cat.padEnd(24)} ${String(summary[cat].items).padStart(6)} ${String(summary[cat].spots).padStart(6)}   ${clusters[cat].slice(0, 3).map((c) => `${c.at.join(',')} ${c.street}${c.worst ? ` (${c.worst})` : ''}`).join(' | ')}`);
 console.log('  by part:', JSON.stringify(byPart));
 mkdirSync('review', { recursive: true });
-writeFileSync(`${OUT}.json`, JSON.stringify({ map: MAP, when: new Date().toISOString(), counted: counts, summary, byPart, clusters }, null, 1));
+writeFileSync(`${OUT}.json`, JSON.stringify({ map: MAP, when: new Date().toISOString(), counted: counts, heights, summary, byPart, clusters }, null, 1));
 
 // ------------------------------------------------------------------ the overview picture: 2 m a pixel
 {
@@ -657,6 +756,7 @@ writeFileSync(`${OUT}.json`, JSON.stringify({ map: MAP, when: new Date().toISOSt
     'building.onAsphalt': [90, 40, 20], 'building.roadThrough': [200, 0, 120], 'tree.foot': [0, 120, 0], 'tree.crown': [40, 200, 40], 'tree.onLane': [0, 90, 60], 'tree.lowCrownOverLane': [150, 200, 120],
     'avenue.foot': [0, 80, 120], 'avenue.crown': [60, 170, 170], 'avenue.onLane': [0, 60, 90], 'parked.building': [255, 200, 0], 'parked.offAsphalt': [255, 170, 120],
     'pole.foot': [20, 20, 20], 'pole.onLane': [90, 90, 0], 'pole.arm': [120, 60, 0], 'pole.span': [255, 0, 255],
+    'height.houseSunk': [120, 70, 0], 'height.houseFloats': [0, 200, 255], 'height.deckSqueezed': [255, 60, 160],
   };
   for (const it of items) {
     // (what no trip drives, and the map's edge: the kind's colour, paler)
@@ -669,7 +769,7 @@ writeFileSync(`${OUT}.json`, JSON.stringify({ map: MAP, when: new Date().toISOSt
   const legend = Object.keys(COL);
   legend.forEach((k, n) => { for (let a = 0; a < 18; a++) for (let b = 0; b < 18; b++) set(8 + a, 8 + n * 22 + b, COL[k]); });
   writeFileSync(`${OUT}.png`, png(W, H, img));
-  writeFileSync(`${OUT}.json`, JSON.stringify({ map: MAP, when: new Date().toISOString(), counted: counts, summary, byPart, legend: legend.map((k) => [k, COL[k]]), clusters }, null, 1));
+  writeFileSync(`${OUT}.json`, JSON.stringify({ map: MAP, when: new Date().toISOString(), counted: counts, heights, summary, byPart, legend: legend.map((k) => [k, COL[k]]), clusters }, null, 1));
 }
 console.log(`\nwrote ${OUT}.json and ${OUT}.png in ${secs()} s`);
 process.exit(0);

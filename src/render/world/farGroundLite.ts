@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { lift } from '../../city/lift';
 
 /** how far each painted sheet reaches from the map's centre (m), and how far the ground does */
 const NEAR_HALF = 5120, WIDE_HALF = 12288, REACH = 29000;
@@ -74,6 +75,8 @@ export class FarGroundLite {
     const mesh = this.mesh = new THREE.Mesh(geo, m);
     mesh.name = 'far ground (lite)';
     mesh.frustumCulled = false;
+    // (past the map the ground is the plane the city's own ground comes to, src/sim/ground.ts: the far ground sheared onto it)
+    const G = lift.ground; mesh.matrix.set(1, 0, 0, 0, G.tiltX, 1, G.tiltZ, G.edge, 0, 0, 1, 0, 0, 0, 0, 1);
     mesh.matrixAutoUpdate = false;
     mesh.renderOrder = 0.9;
     scene.add(mesh);

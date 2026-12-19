@@ -49,7 +49,7 @@ export class CameraClear {
   constructor(walls: Float32Array, passages?: { walls: Float32Array; rooms: Float32Array }) {
     const m = walls.length / 5, extra = passages ? passages.walls.length / 6 : 0, n = m + extra;
     this.walls = new Float32Array(n * 6);
-    for (let i = 0; i < m; i++) { for (let c = 0; c < 5; c++) this.walls[i * 6 + c] = walls[i * 5 + c]; this.walls[i * 6 + 5] = 0; }
+    for (let i = 0; i < m; i++) { for (let c = 0; c < 5; c++) this.walls[i * 6 + c] = walls[i * 5 + c]; this.walls[i * 6 + 5] = -1e6; }
     if (passages) this.walls.set(passages.walls, m * 6);
     const R = passages?.rooms ?? [];
     for (let i = 0; i < R.length; ) {

@@ -5,6 +5,7 @@
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import Clipper from 'clipper-lib';
 import { redrawStreets, widenWalks } from './lib/streets.mjs';
+import { buildGroundField, sampleLayers } from './lib/ground.mjs';
 
 const RAW = 'data-raw/milano.json';
 const OUT = process.env.MAP_OUT ?? 'public/data/milano.json';
@@ -915,8 +916,11 @@ const blockSurf = (() => {
 // under its 1 m depth (4.5 m: CAR_CLEAR below); each node nearest such a crossing is raised to hold it, and the deck
 // comes back down to its surveyed height along its next segment. BUSSA_DBT=0: the rules' heights, as before.
 const dbt = (() => {
-  if (process.env.BUSSA_DBT === '0' || !deckLog.roads || !existsSync('data-raw/dbt/bussa.json')) return null;
-  const src = JSON.parse(readFileSync('data-raw/dbt/bussa.json', 'utf8')).layers;
+  // (the whole box's survey where it has been fetched, tools/fetch-dbt-ground.mjs: every deck that has its surfaces in
+  // it takes its surveyed heights; otherwise the Bussa's own box)
+  const file = existsSync('data-raw/dbt/ground.json') && process.env.GROUND !== 'sample' ? 'data-raw/dbt/ground.json' : 'data-raw/dbt/bussa.json';
+  if (process.env.BUSSA_DBT === '0' || !deckLog.roads || !existsSync(file)) return null;
+  const src = JSON.parse(readFileSync(file, 'utf8')).layers;
   // (each surface: its rings in dm, its vertices' heights in m; the road surfaces carry traffic, the bridge's outline
   // its deck; level '01' is a surface in an underpass, under something, '02' the rest)
   const polys = [];
@@ -3931,6 +3935,43 @@ for (const pts of trams) tOut.push(pts.length / 2, ...pts);
 
 const [minX, minY] = project(BBOX.n, BBOX.w);
 const [maxX, maxY] = project(BBOX.s, BBOX.e);
+
+// ---------- the ground: the city's real heights (tools/lib/ground.mjs) ----------
+// Milan is not flat: it falls gently from north to south, its streets dip under bridges and into underpasses, its
+// canals lie below their banks. The Comune di Milano's topographic database (DBT 2020) surveys all of it in 3D, and
+// the city stands on a field of those heights (`ground`): its streets, kerbs, tram beds and squares lie on it, its
+// houses stand on it, each on a plinth down to its lowest corner, and its cars drive on it (src/sim/ground.ts). The
+// whole box's survey is data-raw/dbt/ground.json (node tools/fetch-dbt-ground.mjs); without it the field is built from
+// what the repository holds of the survey, the Cavalcavia Bussa's box and the stations' sites, and is level elsewhere.
+// The decks and the tunnels are levels of their own: the survey is kept off them. Along the other streets the ground
+// is held to the street's own level. GROUND=0: a flat city, as before;
+// GROUND=sample: the repository's survey even where the whole box's is fetched; GROUND_TEST=<m>: a made-up relief of
+// that amplitude on top, for reviewing the drawing on slopes, never for a map that is kept.
+let ground = null;
+if (process.env.GROUND !== '0') {
+  const full = existsSync('data-raw/dbt/ground.json') && process.env.GROUND !== 'sample';
+  const layers = full ? JSON.parse(readFileSync('data-raw/dbt/ground.json', 'utf8')).layers
+    : sampleLayers(existsSync('data-raw/dbt/bussa.json') ? JSON.parse(readFileSync('data-raw/dbt/bussa.json', 'utf8')) : null, existsSync('data-raw/stations/dbt.json') ? JSON.parse(readFileSync('data-raw/stations/dbt.json', 'utf8')) : null);
+  // (a road's segments with half its width, dm: the decks and the tunnels at least 4.4 m wide; flag 0, the other streets)
+  const segs = (flag) => {
+    const o = [];
+    roads.forEach(([, w, f, , ids]) => { if (flag ? !(f & flag) : f & (2048 | 32)) return; for (let k = 0; k + 1 < ids.length; k++) o.push([gNodes[ids[k] * 2], gNodes[ids[k] * 2 + 1], gNodes[ids[k + 1] * 2], gNodes[ids[k + 1] * 2 + 1], (flag ? Math.max(w, 44) : w) / 2]); });
+    return o;
+  };
+  const water = [
+    ...areas.filter((a) => a.kind === AREA.water).map((a) => ({ rings: [a.outer] })),
+    ...paths.filter(([w]) => w < 0).map(([w, pts]) => ({ line: pts, width: -w / 10 })),
+  ];
+  const test = Number(process.env.GROUND_TEST) || 0;
+  const f = buildGroundField({ bounds: [minX, minY, maxX, maxY], layers, decks: segs(2048), tunnels: segs(32), streets: segs(0), water, sample: !full, test,
+    source: full ? 'Comune di Milano, DBT 2020 (CC BY): the whole box' : 'Comune di Milano, DBT 2020 (CC BY): the Cavalcavia Bussa and the stations only, level elsewhere' });
+  if (f) {
+    ground = f.block;
+    console.log('the ground:', JSON.stringify(f.stats));
+    if (test) console.warn(`GROUND_TEST=${test}: a made-up relief is in this map; rebuild without it before keeping the map`);
+  } else console.log('the ground: no survey, the city is flat');
+}
+
 const out = {
   v: 1,
   attribution: '© OpenStreetMap contributors, ODbL 1.0',
@@ -3950,6 +3991,7 @@ const out = {
   surfaces: (() => { const k = [], pk = packPolys(surfaces); for (const p of surfaces) k.push(p.kind); return { kind: k, coords: pk.coords, rings: pk.rings }; })(),
   trees,
   landmarks,
+  ...(ground ? { ground } : {}),
 };
 if (passageOut.length) out.buildings.openings = passageOut;
 if (bRidge) { out.buildings.ridge = bRidge; out.buildings.roofForm = bRoofForm; }

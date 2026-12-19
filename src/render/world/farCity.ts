@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { lift } from '../../city/lift';
 import type { FarCity as FarBuffers } from './farCityBuild';
 import { FAR } from './farCityBuild';
 import { USES_FILE } from '../../flags';
@@ -64,6 +65,8 @@ export class FarCity {
       mesh.name = 'far city';
       mesh.frustumCulled = false;
       mesh.matrixAutoUpdate = false;
+      // (past the map the ground is the plane the city's own ground comes to, src/sim/ground.ts: the far ground sheared onto it)
+      const G = lift.ground; mesh.matrix.set(1, 0, 0, 0, G.tiltX, 1, G.tiltZ, G.edge, 0, 0, 1, 0, 0, 0, 0, 1);
       // (after the city's own blocks: where they stand, the prisms inside them are never shaded)
       mesh.renderOrder = 0.9;
       scene.add(mesh);

@@ -11,7 +11,7 @@ import { kerbDistance, settle, offRoad, neighbours, type Mouth } from './streetR
 import { Footprints, withFootprints, fitTree, type BuildingLayer, FOREST_CROWNS, forestKind, forestTurn, forestStretch, TREE_FOOT } from './placement';
 import { replacedBuildings } from './landmarkSites';
 import { passageFloors, passageShape, passageHeight, wallRuns, passagePieces } from './passages';
-import { buildBuildingsNext, buildDetail, stationNames, ROOF_MEASURES, type DetailMesh } from './buildingsNext';
+import { buildBuildingsNext, buildDetail, stationNames, houseGround, ROOF_MEASURES, type DetailMesh } from './buildingsNext';
 import { roofKey, unpackRoofs } from './roofBake';
 import { buildPavement, pavementSwitches, type Pavement } from './pavement';
 import { F32 as NextF32 } from './geomUtil';
@@ -22,6 +22,10 @@ import { slabStructures, emitSlab, SLAB, type Profile } from './canopies';
 import { canopyProfiles } from './stationSites';
 import { attachUses, FT, typeOf, lookOf, lookFamily, typeWall, churchWall, brickTone } from './facadeTypes';
 import { TYPE_RULES } from './facadeRules';
+import { MAX_ERROR, LITE_ERROR } from '../sim/ground';
+import { Lift, setLift, lift as groundLift } from './lift';
+import type { GroundBlock } from '../sim/ground';
+import { drapeGround, drapeSkirt, drapeMarks, drapePave, drapeGutter, drapeDeckTop, drapeDeckStructure, drapeStats } from './groundDrape';
 
 export interface BuildingChunk {
   position: Float32Array;
@@ -91,9 +95,11 @@ export interface CityBuild {
   passageCam?: { walls: Float32Array; rooms: Float32Array };
   /** the flat layers split into the page's tiles (src/city/tiles.ts), by layer: ground, skirt, strip, paint, pave, kerb, bed, gutter */
   tiles?: Record<string, Tiles>;
+  /** the ground's height field (the city file's `ground`, src/sim/ground.ts): what everything drawn stands on */
+  field?: GroundBlock;
 }
 /** the parts of a build that come straight from the city file: the simulation's world is built from them */
-export type CityMap = Pick<CityBuild, 'meta' | 'graph' | 'asphalt' | 'furniture' | 'trams' | 'houses'>;
+export type CityMap = Pick<CityBuild, 'meta' | 'graph' | 'asphalt' | 'furniture' | 'trams' | 'houses' | 'field'>;
 export type WorkerMsg =
   | { type: 'progress'; stage: string; value: number }
   /** how long a part of the build took, for the load marks (src/loadMarks.ts) */
@@ -239,6 +245,9 @@ function ringsTangle(rings: Ring[]) {
 }
 
 const CHIM = new F32();
+/** the plinth under a house on falling ground (the lite tier): the least fall that gets one with its 30 cm under the
+ *  lowest ground (m), and its stone */
+const LITE_PLINTH = 0.33, LITE_PLINTH_STONE: [number, number, number] = [176, 166, 150];
 function buildBuildings(f: CityFile): { chunks: BuildingChunk[]; tris: number; pitched: number } {
   const B = f.buildings;
   const C = B.coords;
@@ -303,8 +312,10 @@ function buildBuildings(f: CityFile): { chunks: BuildingChunk[]; tris: number; p
       acc.set(key, a);
     }
     const A = a;
+    // (on the ground, src/city/lift.ts: the house lifted whole to the highest ground round it, a roof on posts post by post)
+    let upB = 0, each = false;
     const v = (x: number, y: number, z: number, nx: number, ny: number, nz: number, c: [number, number, number], fx: number, fy: number, fz: number, fw: number) => {
-      A.p.p3(x, y, z); A.nrm.p3(nx, ny, nz); A.col.push3(c); A.fac.p4(fx, fy, fz, fw);
+      A.p.p3(x, y + (each ? groundLift.under(x, z) : upB), z); A.nrm.p3(nx, ny, nz); A.col.push3(c); A.fac.p4(fx, fy, fz, fw);
       if (x < A.minX) A.minX = x; if (x > A.maxX) A.maxX = x;
       if (z < A.minZ) A.minZ = z; if (z > A.maxZ) A.maxZ = z;
       return A.p.n / 3 - 1;
@@ -336,6 +347,23 @@ function buildBuildings(f: CityFile): { chunks: BuildingChunk[]; tris: number; p
     }
     // a part inside an outline that is still drawn sits 8 cm inside it: no coplanar walls, no z-fighting
     if (B.kind[bi] & 32) for (let ri = 0; ri < rings.length; ri++) rings[ri] = offsetRing(rings[ri], signs[ri], -0.08);
+    {
+      const gr = houseGround(groundLift, { rings, canopy: (B.kind[bi] & 7) === 5 });
+      upB = gr.lift; each = gr.each;
+      // a plinth of dressed stone where the ground falls away along the house, as the redesign's builder lays it
+      if (groundLift.any && !each && mh === 0 && gr.lift - gr.low > LITE_PLINTH) {
+        const yb = gr.low - gr.lift, H = -yb;
+        for (let ri = 0; ri < rings.length; ri++) {
+          const rr = rings[ri], sign = signs[ri], n = rr.x.length;
+          for (let k = 0; k < n; k++) {
+            const j = (k + 1) % n, ax = rr.x[k], az = rr.z[k], bx = rr.x[j], bz = rr.z[j], dx = bx - ax, dz = bz - az, len = Math.hypot(dx, dz);
+            if (len < 0.05) continue;
+            const nx = (sign * dz) / len, nz = (-sign * dx) / len;
+            quad([[ax, yb, az], [bx, yb, bz], [bx, 0, bz], [ax, 0, az]], [nx, 0, nz], LITE_PLINTH_STONE, [[0, 0, H], [len, 0, H], [len, H, H], [0, H, H]], 30);
+          }
+        }
+      }
+    }
     // roofs on posts (building=roof): a slab with its fascia, on the columns and beams that hold it up
     // (src/city/canopies.ts), as the redesign's builder draws them
     if ((B.kind[bi] & 7) === 5) {
@@ -511,7 +539,7 @@ function buildBuildings(f: CityFile): { chunks: BuildingChunk[]; tris: number; p
         for (let c = 0; c < nChim; c++) {
           const k = Math.floor(rand(bi * 13 + c) * t0.x.length);
           const j = (k + 1) % t0.x.length, u = 0.2 + rand(bi * 17 + c) * 0.6;
-          CHIM.p4(t0.x[k] + (t0.x[j] - t0.x[k]) * u, ridge - 0.35, t0.z[k] + (t0.z[j] - t0.z[k]) * u, 1.1 + rand(bi + c) * 1.1);
+          CHIM.p4(t0.x[k] + (t0.x[j] - t0.x[k]) * u, ridge - 0.35 + upB, t0.z[k] + (t0.z[j] - t0.z[k]) * u, 1.1 + rand(bi + c) * 1.1);
           CHIM.p4(Math.atan2(t0.z[j] - t0.z[k], t0.x[j] - t0.x[k]), 0, 0, 0);
         }
         roofDone = true;
@@ -1121,6 +1149,8 @@ function wallSegments(f: CityFile) {
 
 // ?v=next keeps the worker (and the city file) alive after the build, to stream facade relief cell by cell
 let kept: CityFile | null = null;
+/** the lift of the map this worker read (src/city/lift.ts): the ground every layer is laid on */
+let keptLift: Lift | null = null;
 /** what a worker builds when the build is shared between three (`only` in the request): the pieces of one CityBuild */
 export type BuildShare = 'buildings' | 'ground' | 'pavement' | 'trees';
 /** the houses were built with the ridged roofs: their relief keeps the same eaves */
@@ -1128,7 +1158,7 @@ let keptRoofs = false;
 self.onmessage = async (e: MessageEvent<{ url?: string; next?: boolean; detail?: string; chunk?: number; world?: string[]; only?: BuildShare; tile?: number; roofs?: boolean; uses?: string | null }>) => {
   if (e.data.detail !== undefined) {
     if (!kept) return;
-    const mesh = buildDetail(kept, e.data.detail, { roofs: keptRoofs });
+    const mesh = buildDetail(kept, e.data.detail, { roofs: keptRoofs, lift: keptLift ?? undefined });
     post({ type: 'detail', mesh }, [mesh.position.buffer, mesh.normal.buffer, mesh.color.buffer, mesh.matl.buffer, mesh.uv.buffer, mesh.index.buffer]);
     return;
   }
@@ -1148,11 +1178,16 @@ self.onmessage = async (e: MessageEvent<{ url?: string; next?: boolean; detail?:
     const f: CityFile = await res.json();
     await attachUses(f, e.data.url!, e.data.uses);
     part('map fetched and parsed');
+    // (the ground: every layer below is laid out on level ground and then laid onto it)
+    const L = Lift.forMap(f.ground, f.graph, f.asphalt, next ? MAX_ERROR : LITE_ERROR);
+    setLift(L);
+    keptLift = L;
+    part('ground');
     // (the page takes these from this message and adds them to the build: they are not sent twice)
     if (does('buildings')) {
       const B = f.buildings;
       const houses = { coords: Int32Array.from(B.coords), rings: Int32Array.from(B.rings), height: Int32Array.from(B.height), minHeight: Int32Array.from(B.minHeight), kind: Int32Array.from(B.kind), openings: Int32Array.from(B.openings ?? []) };
-      post({ type: 'map', map: { meta: { attribution: f.attribution, extracted: f.extracted, bounds: f.bounds, names: f.names, landmarks: f.landmarks }, graph: f.graph, asphalt: f.asphalt, furniture: f.furniture, trams: f.trams, houses } }, [houses.coords.buffer, houses.rings.buffer, houses.height.buffer, houses.minHeight.buffer, houses.kind.buffer, houses.openings.buffer]);
+      post({ type: 'map', map: { meta: { attribution: f.attribution, extracted: f.extracted, bounds: f.bounds, names: f.names, landmarks: f.landmarks }, graph: f.graph, asphalt: f.asphalt, furniture: f.furniture, trams: f.trams, houses, field: f.ground } }, [houses.coords.buffer, houses.rings.buffer, houses.height.buffer, houses.minHeight.buffer, houses.kind.buffer, houses.openings.buffer]);
     }
     const build: Partial<CityBuild> = {};
     const transfer: Transferable[] = [];
@@ -1172,7 +1207,7 @@ self.onmessage = async (e: MessageEvent<{ url?: string; next?: boolean; detail?:
         // (without the file every roof is worked out here: on a desktop about thirty seconds before the first frame)
         if (e.data.roofs && !baked) console.warn(`roofs.bin ${file ? 'is for another map, other uses or older roof rules' : 'is missing'}: every ridged roof is worked out in the page, which holds the first frame back by tens of seconds. Bake it: npm run roofs`);
         stats.roofsKept = baked ? baked.size : 0;
-        const b = buildBuildingsNext(f, nextChimneys, e.data.chunk, { roofs: e.data.roofs, baked });
+        const b = buildBuildingsNext(f, nextChimneys, e.data.chunk, { roofs: e.data.roofs, baked, lift: L });
         built = b; build.detailCells = b.cells; build.occluders = b.occluders; build.passageCam = b.passages; build.stationNames = stationNames(f);
       } else built = buildBuildings(f);
       const { chunks, tris, pitched } = built;
@@ -1212,8 +1247,9 @@ self.onmessage = async (e: MessageEvent<{ url?: string; next?: boolean; detail?:
     const groundHere = does('ground') || (only === 'pavement' && next && sw.drops);
     if (groundHere) {
       if (does('ground')) post({ type: 'progress', stage: 'Paving streets', value: 0.7 });
-      const { ground, dashes, zebras, deck } = buildGround(f);
-      const skirt = buildSkirts(f);
+      const { ground: level, dashes, zebras, deck } = buildGround(f);
+      let ground = level;
+      let skirt = buildSkirts(f);
       part('ground and skirts');
       if (!only) post({ type: 'progress', stage: 'Planting trees', value: 0.88 });
       // (the ground buffers themselves are finished above and not written again: these read them)
@@ -1223,6 +1259,13 @@ self.onmessage = async (e: MessageEvent<{ url?: string; next?: boolean; detail?:
       if (does('ground')) {
         if (next) ground.aux = groundAux(ground);
         part('ground aux');
+        // (onto the ground: the ground itself, the skirts, the markings)
+        if (L.any) {
+          ground = drapeGround(L, ground);
+          skirt = drapeSkirt(L, skirt);
+          if (roadMarks) { roadMarks.strip = drapeMarks(L, roadMarks.strip, 'strip'); roadMarks.paint = drapeMarks(L, roadMarks.paint, 'paint'); }
+          part('ground draped');
+        }
         Object.assign(build, { ground, skirt, roadMarks } satisfies Partial<CityBuild>);
         Object.assign(stats, { groundTris: ground.index.length / 3, dashes, zebras });
         // the decks' edges, undersides, embankments, piers and railings (src/city/decks.ts): piers stand clear of the
@@ -1238,7 +1281,9 @@ self.onmessage = async (e: MessageEvent<{ url?: string; next?: boolean; detail?:
             }
             return true;
           };
-          const { stats: ds, lamps: deckLamps, soffit, solids, ...decks } = deckStructure(f.asphalt.deck, new Decks(f.graph), deck, clear, f.asphalt.deckSide, f.asphalt.deckBays, f.asphalt.deckZebras);
+          const { stats: ds, lamps: deckLamps, soffit, solids, ...level } = deckStructure(f.asphalt.deck, new Decks(f.graph), deck, clear, f.asphalt.deckSide, f.asphalt.deckBays, f.asphalt.deckZebras);
+          // (the structure and the top onto the deck's base, their feet onto the ground)
+          const decks = drapeDeckStructure(L, level);
           build.deckLamps = deckLamps;
           build.deckSoffit = soffit;
           build.deckSolids = solids;
@@ -1249,10 +1294,11 @@ self.onmessage = async (e: MessageEvent<{ url?: string; next?: boolean; detail?:
           const COL = [G.asphalt, CAR_PARK, G.sidewalk, CYCLE_TRACK, G.park], SURFS = [1, 1, 3, 0, 2];
           for (let k = 0; k < n; k++) { color.set(COL[deck.kind[k]], k * 3); surf[k] = SURFS[deck.kind[k]]; }
           build.decks = decks;
-          build.deckTop = { position: deck.position, index: deck.index, color, surf };
+          build.deckTop = drapeDeckTop(L, { position: deck.position, index: deck.index, color, surf });
           stats.deckTris = decks.index.length / 3 + deck.index.length / 3;
           Object.assign(stats, { deckEdges: ds.edges, deckRailing: ds.railing, deckKerbs: ds.kerbs, deckPiers: ds.piers, deckAbutments: ds.abutments, deckSteep: ds.steep, deckSlabLamps: ds.lamps, deckBays: ds.bays, deckSoffitLights: ds.soffit });
-          transfer.push(decks.position.buffer, decks.normal.buffer, decks.color.buffer, decks.index.buffer, deck.position.buffer, deck.index.buffer, color.buffer, surf.buffer);
+          const top = build.deckTop;
+          transfer.push(decks.position.buffer, decks.normal.buffer, decks.color.buffer, decks.index.buffer, top.position.buffer, top.index.buffer, top.color.buffer, top.surf.buffer);
         }
         transfer.push(ground.position.buffer, ground.color.buffer, ground.index.buffer, ground.surf.buffer, skirt.position.buffer, skirt.alpha.buffer, skirt.index.buffer);
         if (roadMarks) for (const m of [roadMarks.strip, roadMarks.paint]) transfer.push(m.position.buffer, m.uv.buffer, m.a.buffer, m.b.buffer, m.c.buffer, m.index.buffer);
@@ -1269,6 +1315,11 @@ self.onmessage = async (e: MessageEvent<{ url?: string; next?: boolean; detail?:
       // (after the markings: the kerb drops where a zebra meets it)
       const pavement = buildPavement(f, tramLinesOf(f.trams), sw.drops ? crossings : [], sw);
       part('pavements and kerbs');
+      if (L.any) {
+        for (const name of ['pave', 'kerb', 'bed', 'bedDepth', 'bedApron'] as const) pavement[name] = drapePave(L, pavement[name], name);
+        pavement.gutter = drapeGutter(L, pavement.gutter);
+        part('pavements draped');
+      }
       build.pavement = pavement;
       for (const m of [pavement.pave, pavement.kerb]) transfer.push(m.position.buffer, m.normal.buffer, m.uv.buffer, m.kind.buffer, m.index.buffer);
       transfer.push(pavement.gutter.position.buffer, pavement.gutter.alpha.buffer, pavement.gutter.index.buffer);
@@ -1278,6 +1329,7 @@ self.onmessage = async (e: MessageEvent<{ url?: string; next?: boolean; detail?:
       }
     }
     if (Object.keys(tiles).length) build.tiles = tiles;
+    for (const [name, [a, b]] of Object.entries(drapeStats)) stats[`draped.${name}`] = b - a;
     build.stats = stats;
     // (a share is a piece of the build: the page puts them together, src/main.ts)
     post({ type: 'done', build: build as CityBuild, share: only }, transfer);

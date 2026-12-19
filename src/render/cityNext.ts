@@ -192,11 +192,12 @@ function pavementMaterial(asphalt: PhotoSet, offset: boolean) {
           gRough = k > 2.5 ? 0.6 : 0.68;
           if (k < 2.5) {
             // a face: dark at the foot, grit and dry leaves lying against it, tyres' rubber in runs along it
-            g *= 0.5 + 0.5 * smoothstep(0.0, 0.13, vWorld.y);
-            float rub = smoothstep(0.55, 0.75, pn(vec2(vPuv.x * 0.35, 3.0) + floor(xz * 0.02))) * smoothstep(0.03, 0.06, vWorld.y) * (1.0 - smoothstep(0.1, 0.14, vWorld.y)) * (0.6 + 0.4 * pn(vec2(vPuv.x * 9.0, vWorld.y * 60.0)));
+            // (its height over the street from its uv, which on a face is that height: the street is not level)
+            g *= 0.5 + 0.5 * smoothstep(0.0, 0.13, vPuv.y);
+            float rub = smoothstep(0.55, 0.75, pn(vec2(vPuv.x * 0.35, 3.0) + floor(xz * 0.02))) * smoothstep(0.03, 0.06, vPuv.y) * (1.0 - smoothstep(0.1, 0.14, vPuv.y)) * (0.6 + 0.4 * pn(vec2(vPuv.x * 9.0, vPuv.y * 60.0)));
             g = mix(g, vec3(0.03, 0.029, 0.028), 0.7 * rub * step(1.5, k));
-            float grit = smoothstep(0.52, 0.7, pn(vec2(vPuv.x * 0.8, 17.0))) * (1.0 - smoothstep(0.0, 0.035, vWorld.y)) * seen;
-            g = mix(g, vec3(0.085, 0.066, 0.045) * (0.7 + 0.6 * ph(floor(vec2(vPuv.x * 30.0, vWorld.y * 80.0)))), 0.8 * grit);
+            float grit = smoothstep(0.52, 0.7, pn(vec2(vPuv.x * 0.8, 17.0))) * (1.0 - smoothstep(0.0, 0.035, vPuv.y)) * seen;
+            g = mix(g, vec3(0.085, 0.066, 0.045) * (0.7 + 0.6 * ph(floor(vec2(vPuv.x * 30.0, vPuv.y * 80.0)))), 0.8 * grit);
             float damp = (1.0 - smoothstep(0.0, 0.05, jd)) * smoothstep(0.35, 0.7, pn(vec2(stoneId * 1.7, 5.0))) * seen;
             g = mix(g, g * vec3(0.5, 0.6, 0.42), 0.6 * damp);
             gRough = mix(gRough, 0.5, rub);
@@ -260,7 +261,7 @@ function pavementMaterial(asphalt: PhotoSet, offset: boolean) {
           vec3 g = vec3(0.47, 0.455, 0.43) * (0.86 + 0.2 * ph(vec2(stoneId, 3.0))) * (0.9 + 0.16 * big);
           g *= 1.0 + close * (speck * 1.3 - 0.3);
           // the foot of the kerb is dark with what the street leaves there
-          if (k < 2.5) g *= 0.55 + 0.45 * smoothstep(0.0, 0.12, vWorld.y);
+          if (k < 2.5) g *= 0.55 + 0.45 * smoothstep(0.0, 0.12, vPuv.y);
           diffuseColor.rgb = g * (1.0 - 0.6 * joint);
           gRough = k > 2.5 ? 0.5 : 0.62;
         }`)

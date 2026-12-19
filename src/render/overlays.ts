@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { Route } from '../sim/route';
+import { lift } from '../city/lift';
 
 /** Route as a flat ribbon with chevrons flowing toward the destination; the driven part fades out. */
 export class RouteLine {
@@ -72,8 +73,8 @@ export class RouteLine {
       let tx = route.x[b] - route.x[a], ty = route.y[b] - route.y[a];
       const l = Math.hypot(tx, ty) || 1;
       tx /= l; ty /= l;
-      // (over the road the route is on: a deck's height on a bridge)
-      const y = (route.z?.[i] ?? 0) + 0.06;
+      // (over the road the route is on: a deck's height on a bridge, on the ground's own height, src/city/lift.ts)
+      const rel = route.z?.[i] ?? 0, y = rel + lift.at(route.x[i], rel, route.y[i]) + 0.06;
       pos.set([route.x[i], y, route.y[i], route.x[i], y, route.y[i]], i * 6);
       rib.set([route.s[i], 1, route.s[i], -1], i * 4);
       across.set([-ty, tx, -ty, tx], i * 4);
@@ -214,7 +215,7 @@ export class Halo {
   update(x: number, z: number, cameraDistance: number) {
     const s = cameraDistance * 0.022;
     this.mesh.visible = cameraDistance > 360;
-    this.mesh.position.set(x, 0.3, z);
+    this.mesh.position.set(x, 0.3 + lift.under(x, z), z);
     this.mesh.scale.set(s, 1, s);
     (this.mesh.material as THREE.MeshBasicMaterial).opacity = Math.min(1, (cameraDistance - 360) / 300);
   }
@@ -251,7 +252,7 @@ export class Beacon {
     this.group.renderOrder = 1;
   }
 
-  place(x: number, z: number) { this.group.position.set(x, 0, z); this.group.visible = true; }
+  place(x: number, z: number) { this.group.position.set(x, lift.under(x, z), z); this.group.visible = true; }
   hide() { this.group.visible = false; }
 
   tick() {

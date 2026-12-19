@@ -3,6 +3,7 @@ import { TABLE, bayTable } from '../city/facadeRules';
 import type { PhotoSet } from './textures';
 import { LOOK, LOOK_TEX } from './look/lookKit';
 import { WALLS_PARS, WALLS_COLOR } from './look/wallsGlsl';
+import { GROUND_GLSL, uGround, uGroundBox } from './world/groundTex';
 import { STREAM_FADE } from './cityStream';
 import { ROAD } from './streetMaterial';
 import { WIND, WIND_GLSL } from './wind';
@@ -111,6 +112,7 @@ export function facadeMaterial(u: Uniforms, inp: FacadeInputs) {
     // (a roof sees the whole sky, as the street does: in the shade it takes the street's share of the sky's light and
     // the city's warm bounce, ROAD.uSkyFill. Lit as a wall, a roof in a tower's shadow read a flat olive-grey slab)
     s.uniforms.uRoofFill = ROAD.uSkyFill;
+    s.uniforms.uGround = uGround; s.uniforms.uGroundBox = uGroundBox;
     if (LOOK.walls) { s.uniforms.uBuildC = LOOK_TEX.buildingC; s.uniforms.uBuildN = LOOK_TEX.buildingN; s.uniforms.uGrime = LOOK_TEX.grime; if (LOOK.blind) s.uniforms.uSigns = inp.signs; }
     else {
       s.uniforms.uPlaster = inp.plaster.diff; s.uniforms.uPlasterN = inp.plaster.nor; s.uniforms.uPlasterA = inp.plaster.arm;
@@ -125,6 +127,7 @@ export function facadeMaterial(u: Uniforms, inp: FacadeInputs) {
         uniform sampler2D uBays;
         uniform vec3 uRoofFill;
         float gRoof = 0.0;     // 1 on a roof: it takes the open sky's share
+        ${LOOK.walls ? '' : GROUND_GLSL}
         ${LOOK.walls ? WALLS_PARS : 'uniform sampler2D uPlaster; uniform sampler2D uPlasterN; uniform sampler2D uPlasterA; uniform sampler2D uRoof; uniform sampler2D uRoofN; uniform sampler2D uRoofA;'}
         varying vec4 vFacade;
         varying vec4 vFac2;
@@ -258,7 +261,7 @@ export function facadeMaterial(u: Uniforms, inp: FacadeInputs) {
               wallCol = stone * 0.96;
             }
             // plinth, splash and grime at the foot; rain streaks from the top
-            float foot = vWorld.y;
+            float foot = vWorld.y - fieldH(vWorld.xz);
             if (foot < 0.6) wallCol = mix(wallCol, vec3(0.4, 0.39, 0.37) * (0.7 + 0.5 * grain), palazzo ? 0.75 : 0.5);
             wallCol *= 1.0 - (0.2 + 0.3 * age) * (1.0 - smoothstep(0.0, 1.9, foot)) * (0.5 + 0.5 * streak);
             wallCol *= 1.0 - (0.1 + 0.3 * age) * smoothstep(0.5, 0.9, streak) * smoothstep(top - 5.0, top, y);
@@ -485,7 +488,7 @@ export function facadeMaterial(u: Uniforms, inp: FacadeInputs) {
               wallCol *= 1.0 - 0.4 * clamp(line, 0.0, 1.0) * (1.0 - smoothstep(0.03, 0.1, aaY));
               wallCol *= 0.9 + 0.1 * smoothstep(0.17, 0.4, yy);
             }
-            float foot = vWorld.y;
+            float foot = vWorld.y - fieldH(vWorld.xz);
             wallCol *= 1.0 - 0.25 * (1.0 - smoothstep(0.0, 1.6, foot)) * (0.5 + 0.5 * streak);
           }
           // (a plain wall's second number, where it has one: the light a passage through the house leaves it, src/city/passages.ts)

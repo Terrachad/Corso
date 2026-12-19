@@ -5,6 +5,7 @@ import { crownExtent } from './cardTrees';
 import type { PlaneTrees } from './planeTrees';
 import { crownClash, type Crown, type Footprints } from '../city/placement';
 import { CULL, type View } from './cull';
+import { lift } from '../city/lift';
 
 /**
  * The tree rows of Milan's viali and wide streets (?v=next), by rule. The map holds single mapped trees but no
@@ -293,7 +294,7 @@ export class AvenueRows {
         // (a tree fitted into a tight spot is narrower, not shorter: under 0.95 of its height the lowest leaves on
         // the road side, grown at 5.8 m, would hang under 5.5 m, in the way of a tram's wire and a lorry's roof)
         sc.set(t.scale, Math.max(0.95, t.scale * (0.94 + ((t.seed * 7.1) % 1) * 0.12)), t.scale * (0.92 + ((t.seed * 3.3) % 1) * 0.16));
-        m4.compose(p.set(t.x, 0.15, t.z), q, sc).toArray(mats, j * 16);
+        m4.compose(p.set(t.x, 0.15 + lift.at(t.x, 0.15, t.z), t.z), q, sc).toArray(mats, j * 16);
         pos[j * 2] = t.x; pos[j * 2 + 1] = t.z;
       });
       this.mats.push(mats); this.pos.push(pos);

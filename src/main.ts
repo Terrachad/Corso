@@ -50,10 +50,13 @@ import { keepBuildTiles } from './city/tiles';
 import { BRAND } from './brand';
 import { NEXT } from './flags';
 import { LOOKS } from './render/looks';
+import { MAX_ERROR, LITE_ERROR } from './sim/ground';
+import { bakeGroundTex } from './render/world/groundTex';
 import { tramOverhead } from './render/tramWires';
 import { avenueTrees, AvenueRows, treeFeet } from './render/avenueTrees';
 import { Footprints, placementRaster, type Crown } from './city/placement';
 import { Decks, withDecks, deckGround, DeckSolids } from './city/decks';
+import { Lift, setLift, lift } from './city/lift';
 import { ON_STREET } from './sim/surface';
 import { auditPlacements } from './render/world/placementAudit';
 import { dressPits } from './render/world/treePits';
@@ -88,6 +91,23 @@ import { CAR_FAR_FROM } from './render/parkedCars';
 /** the slope of the road under a car on its route (rad, + = climbing): on a ramp, the car is drawn pitched with it */
 const rampPitch = (r: { zAt(s: number): number; length: number } | null | undefined, s: number) =>
   r ? Math.atan((r.zAt(Math.min(r.length, s + 1)) - r.zAt(Math.max(0, s - 1))) / 2) : 0;
+// (the simulation drives on level ground; a car is drawn on the ground where it is, src/city/lift.ts: at the ground's
+// height there, or its deck's base on a deck, and pitched with the ground along its heading)
+const slopeAt = { x: 0, z: 0 };
+const onGround = { y: 0, pitch: 0 };
+/** a car at (x, z) heading h, `rel` m over the street (a deck's height): its height over the datum and its pitch */
+const carOnGround = (x: number, z: number, h: number, rel: number) => {
+  onGround.y = rel + lift.at(x, rel, z);
+  onGround.pitch = 0;
+  if (lift.any && !lift.onDeck(x, rel, z)) { lift.ground.slope(x, z, slopeAt); onGround.pitch = Math.atan(slopeAt.x * Math.cos(h) + slopeAt.z * Math.sin(h)); }
+  return onGround;
+};
+/** the ground's tilt under the car you drive, as a turn from level (its own pose is on level ground) */
+const tiltQ = new THREE.Quaternion(), upV = new THREE.Vector3(0, 1, 0), nV = new THREE.Vector3();
+const groundTilt = (x: number, z: number) => {
+  lift.ground.slope(x, z, slopeAt);
+  return tiltQ.setFromUnitVectors(upV, nV.set(-slopeAt.x, 1, -slopeAt.z).normalize());
+};
 const ACCENT = 0xff5b14;
 // bump whenever network inputs or the road surface change, so an old saved brain can't override a retrain
 const SAVED_KEY = 'milano-autopilot:brain:v4';
@@ -229,7 +249,9 @@ const onWorker = (from: Worker, tag: string) => async (e: MessageEvent<WorkerMsg
   else if (m.type === 'error') { mark('worker failed', m.message); setLoad(`Could not load the map: ${m.message}`, 1); ui.loader.classList.add('failed'); }
   else if (m.type === 'detail') onDetail?.(m.mesh);
   else if (m.type === 'map') {
-    mark('map in'); gotMap(m.map); farEarly(m.map);
+    // (the ground the city stands on, src/city/lift.ts: read before anything is placed)
+    setLift(Lift.forMap(m.map.field, m.map.graph, m.map.asphalt, nextCity ? MAX_ERROR : LITE_ERROR)); bakeGroundTex();
+    mark('map in', lift.any ? `ground ${lift.ground.source}` : 'level ground'); gotMap(m.map); farEarly(m.map);
     // (?v=next: the city's plan drawn on the loader, out from where the car starts)
     if (NEXT) { try { planOnLoader(m.map, [HERO_START[0], HERO_START[1]], stage.phone, ui.loader, ui.loadBar); } catch (e) { console.error(e); } }
   }
@@ -474,7 +496,8 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
   // (the placement rules, src/city/placement.ts: every foot off the roadway and out of the houses; crowns, arms and
   // spans clear of the walls at their height)
   // (the houses, and the decks as solids from the ground to above their railings: nothing stands under a deck's edge)
-  const houses = new Footprints(withDecks(build.houses, build.asphalt.deck, new Decks(build.graph), build.asphalt.deckSide, build.deckTop));
+  // (the worker's deck top is laid onto the ground: on the ground, the placement rules work it out again level)
+  const houses = new Footprints(withDecks(build.houses, build.asphalt.deck, new Decks(build.graph), build.asphalt.deckSide, lift.any ? undefined : build.deckTop));
   const placeOn = placementRaster(groundMap.raster(world.surface), houses);
   const kit = nextCity && streetKit() ? kitBatches(streetKit()!, stage.uniforms.uNight, stage.uniforms.uFocus) : undefined;
   // (the finer kit: Milan's own bin, iron post, panettone and shelter take the first kit's places where its set loaded)
@@ -497,7 +520,7 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
   parked.view = view;
   if (stage.phone) culler.scale = 0.6;
   furniture.cullWith(culler);
-  culler.add(lampPosts); culler.add(lamps); culler.add(city.chimneys, 0.8);
+  culler.add(lampPosts); culler.add(lamps); culler.add(city.chimneys, 0.8, true);
   if (overhead) { stage.scene.add(overhead.group); if (!kit) culler.add(overhead.poles); }
   // (?v=next) the tree rows of the viali and wide streets, fitted between kerb and house fronts
   await breathe();
@@ -1211,14 +1234,18 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
   const crashedTint = new THREE.Color(0x8b5a3a);
 
   const sway = new Sway();
+  /** how far the car the camera follows is lifted onto the ground (m) */
+  let heroLift = 0;
   function drawCars(alpha: number) {
     tramView.update(world.trams, alpha);
     parked.update(stage.uniforms.uTime.value as number, rig.target.x, rig.target.z, stage.camera.position);
     const f = world.focus;
     const c = f.car;
     const x = c.px + (c.x - c.px) * alpha, z = c.py + (c.y - c.py) * alpha, h = lerpAngle(c.ph, c.h, alpha);
-    // (on a deck: at its height, and the camera that follows the car stands that much higher)
-    const hy = f.route ? f.route.zAt(f.progress) : 0;
+    // (on a deck: at its height, and the camera that follows the car stands that much higher; on the ground's own
+    // height everywhere, src/city/lift.ts)
+    const hyRel = f.route ? f.route.zAt(f.progress) : 0, g = carOnGround(x, z, h, hyRel), hy = g.y, gPitch = g.pitch;
+    heroLift = hy - hyRel;
     if (rig.following) rig.raise += (hy - rig.raise) * 0.2;
     // (the car drawn at its setup's size, in Drive and in the city alike, and the chase camera with it)
     const size = world.manual.car.spec.size;
@@ -1227,10 +1254,12 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
       // the car you drive, as its own rigid body is between its last two steps: where it stands, how it is turned,
       // pitched and rolled, its wheels each spun, steered and dropped on its spring
       const P = world.manual.pose(drivePose);
-      hero.position.set(P[0], P[2], P[1]);
+      const up = (heroLift = lift.at(P[0], P[2], P[1]));
+      hero.position.set(P[0], P[2] + up, P[1]);
       // (the simulation's ground is x, y with z up, the scene's x, z with y up: one is the other mirrored, so the
-      // turn's axis is mirrored and its sense reversed)
+      // turn's axis is mirrored and its sense reversed; then tilted with the ground under it)
       hero.quaternion.set(-P[4], -P[6], -P[5], P[3]);
+      if (lift.any && !lift.onDeck(P[0], P[2], P[1])) hero.quaternion.premultiply(groundTilt(P[0], P[1]));
       poseDriveWheels(hero, world.manual.car, 0.12, size[1]);
       // (the springs lean the whole car; the body on its wheels leans a little more, the setup's bodyLean and bodyPitch
       // a g, so a turn and a stop read from behind: out of a turn, nose down braking, squatting as it pulls)
@@ -1239,11 +1268,11 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
       poseBody(hero, kk.spec.bodyPitch * DEG * gx, -kk.spec.bodyLean * DEG * gy, 0);
       skids.update(world.manual.car);
       const k = world.manual.car;
-      return finishCars(P[0], P[1], k.heading, P[2], alpha);
+      return finishCars(P[0], P[1], k.heading, P[2] + up, alpha);
     }
     hero.position.set(x, hy, z);
     // (pitched with the road on a ramp: about its own across axis, after its heading)
-    hero.rotation.set(0, -h, rampPitch(f.route, f.progress));
+    hero.rotation.set(0, -h, rampPitch(f.route, f.progress) + gPitch);
     poseWheels(hero, c.odo, c.wheel);
     // the body on its springs: the network's car sways with its speed and turn
     sway.feed(c); poseBody(hero, sway.pitch, sway.roll, 0);
@@ -1272,7 +1301,7 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
         if (!t.active || t.under) continue;
         const k = t.car;
         const tx = k.px + (k.x - k.px) * alpha, tz = k.py + (k.y - k.py) * alpha, th = lerpAngle(k.ph, k.h, alpha);
-        const ty = t.route ? t.route.zAt(t.progress) : 0, tp = rampPitch(t.route, t.progress);
+        const tg = carOnGround(tx, tz, th, t.route ? t.route.zAt(t.progress) : 0), ty = tg.y, tp = rampPitch(t.route, t.progress) + tg.pitch;
         // (out of sight, and its shadow too: not drawn; round the hero the reflection probe still sees it)
         if (view && (tx - x) ** 2 + (tz - z) ** 2 > 900 && !view.sees(tx, tz, 2.6, 1.7 + ty) && !view.shadowSeen(tx, tz, 2.6, 1.7 + ty)) continue;
         if (real) modelTraffic.add(tx, tz, th, colourOf(t.tint), modelOf(t.tint), k.odo, k.wheel, ty, tp);
@@ -1285,7 +1314,7 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
     beams.end();
 
     ghosts.begin(stage.camera.position);
-    if (underground) ghosts.add(x, z, h, ghostCol);
+    if (underground) ghosts.add(x, z, h, ghostCol, 'hatch', 1, 0, 0, lift.under(x, z));
     if (world.mode === 'evolve') {
       // (ghosts standing on one another, as a generation sets off together, are drawn two to a spot of 2.5 m: thirty
       // translucent cars summed to an opaque pile in a still; and none on the car the camera follows)
@@ -1297,7 +1326,8 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
         const spot = Math.round(gx / 2.5) * 4099 + Math.round(gz / 2.5), n = ghostSpots.get(spot) ?? 0;
         if (n >= 2) continue;
         ghostSpots.set(spot, n + 1);
-        ghosts.add(gx, gz, lerpAngle(k.ph, k.h, alpha), a.alive ? ghostCol : a.fate === Fate.Arrived ? arrivedCol : deadCol, 'hatch', 1, 0, 0, a.route ? a.route.zAt(a.progress) : 0);
+        const gr = a.route ? a.route.zAt(a.progress) : 0;
+        ghosts.add(gx, gz, lerpAngle(k.ph, k.h, alpha), a.alive ? ghostCol : a.fate === Fate.Arrived ? arrivedCol : deadCol, 'hatch', 1, 0, 0, gr + lift.at(gx, gr, gz));
       }
     }
     ghosts.end();
@@ -1512,7 +1542,8 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
   /** Everything a frame does once the cars and the camera are placed: focus, cutaway, light, overlays, draw. */
   const present = (pose: { x: number; z: number }, dt: number) => {
     stage.focus.copy(rig.target);
-    stage.uniforms.uFocus.value.set(pose.x, 1.5, pose.z);
+    // (1.5 m over the ground where the car is: the street is not level, src/city/lift.ts)
+    stage.uniforms.uFocus.value.set(pose.x, 1.5 + lift.under(pose.x, pose.z), pose.z);
     stage.uniforms.uCut.value = rig.following && rig.distance < 420 ? 1 : 0;
     stage.setFocusStyle(rig.distance);
     stage.setNight(night);
@@ -1698,7 +1729,8 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
     } else rig.update(dt, pose.x, pose.z, pose.h);
     if (world.mode === 'drive') {
       sound?.update(world.manual.car, world.manual.hit, world.manual.jolt, world.manual.events); tune?.update();
-      if (fx) { fx.setPaint(heroBase); fx.update(dt, world.manual.car, world.manual.events, stage.camera, canvas.height, hero.position.y); }
+      // (the car's sparks and smoke fly in the simulation's level frame, lifted with the car onto the ground)
+      if (fx) { fx.setPaint(heroBase); fx.group.position.y = heroLift; fx.update(dt, world.manual.car, world.manual.events, stage.camera, canvas.height, hero.position.y - heroLift); }
       if (padAt > keyAt) rumble(world.manual.events);
       const kn = world.manual.events.knocks, kc = world.manual.car;
       for (let i = 0; i + 7 < kn.length; i += 8) { drivePosts.knock(kn[i]); knocked.knock(kn[i], kn[i + 4], kn[i + 5], kn[i + 6], kc.vx, kc.vy); }
@@ -1803,9 +1835,10 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
       // (a sixth value: the height the view stands at, a deck's)
       const [px, pz, pd = 120, pp = 0.3, pa = -90, py = 0] = v.cam;
       rig.following = false; rig.jumpTo(px, pz); rig.distance = pd; rig.polar = pp; rig.frame(pd, pp); rig.setAzimuth((pa * Math.PI) / 180);
-      rig.raise = py;
+      rig.raise = py + lift.at(px, py, pz);
     } else {
-      rig.raise = h.route ? h.route.zAt(h.progress) : 0;
+      const rel = h.route ? h.route.zAt(h.progress) : 0;
+      rig.raise = rel + lift.at(h.x, rel, h.y);
       const f = v.follow ?? CHASE;
       rig.follow(); rig.jumpTo(h.x, h.y); rig.distance = f.d; rig.polar = f.p; rig.frame(f.d, f.p); rig.setAzimuth(h.h + (v.follow?.az ?? 0)); rig.follow();
       // (a view from the side holds its own azimuth: the follow camera swings back behind the car)

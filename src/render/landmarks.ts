@@ -1,15 +1,21 @@
-// Landmarks modelled by people (see src/city/landmarkSites.ts) loaded after the first frame and set
+// Landmarks modelled by people (see src/city/landmarkSites.ts), each loaded as the view comes near it and set
 // where the OSM blocks they replace used to stand.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { LANDMARK_SITES } from '../city/landmarkSites';
+import { LANDMARK_SITES, NEAR_DEFAULT, type LandmarkSite } from '../city/landmarkSites';
 
+/**
+ * The modelled landmarks, each fetched once the view's centre comes within its site's `near` (a tower on the skyline
+ * from kilometres off, a building of the street only close to): `update` with the view's centre, every frame or so.
+ */
 export function placeLandmarks(parent: THREE.Object3D) {
   const loader = new GLTFLoader();
   const group = new THREE.Group();
   group.name = 'landmarks';
   parent.add(group);
-  for (const s of LANDMARK_SITES) {
+  const asked = new Set<LandmarkSite>();
+  const load = (s: LandmarkSite) => {
+    asked.add(s);
     loader.loadAsync(new URL(`models/landmarks/${s.file}`, document.baseURI).href).then((gltf) => {
       const m = gltf.scene;
       m.position.set(s.x, 0, s.z);
@@ -25,6 +31,12 @@ export function placeLandmarks(parent: THREE.Object3D) {
       m.name = s.name;
       group.add(m);
     }).catch((e) => console.warn(`landmark ${s.name} not loaded`, e));
-  }
-  return group;
+  };
+  return {
+    group,
+    /** `x`, `z`: the view's centre; `reach`: more, as the camera climbs (the city view asks for every one) */
+    update(x: number, z: number, reach = 0) {
+      for (const s of LANDMARK_SITES) if (!asked.has(s) && Math.hypot(s.x - x, s.z - z) < (s.near ?? NEAR_DEFAULT) + reach) load(s);
+    },
+  };
 }

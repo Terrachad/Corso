@@ -17,3 +17,17 @@ export function lookSwitch(key: string) {
  * or without the redesign; ?uses=<name> names another file there (a build with measured looks kept on this PC).
  */
 export const USES_FILE: string | null = lookSwitch('types') ? ((/^[a-z0-9-]+$/.exec(new URLSearchParams(location.search).get('uses') ?? '') ?? ['uses'])[0] + '.json') : null;
+
+/** where the drive opens: Bastioni di Porta Volta, heading south (x, z, dx, dz); the map's tiles round it load first */
+export const HERO_START = [-634, -1160, -0.23, 0.97];
+
+/**
+ * The map in tiles (src/city/mapTiles.ts): the core and the tiles round the start first, the rest nearest the car
+ * first, each built as it comes. On with ?tiles=1 while it is finished (the ground of the tiles built after the start
+ * is not drawn yet); without it the whole map loads as one file as before. Never for the lighter tier (?lite=1) or one
+ * worker (?split=0).
+ */
+export const TILED = (() => {
+  const p = new URLSearchParams(location.search);
+  return NEXT && p.get('tiles') === '1' && p.get('split') !== '0' && p.get('lite') !== '1';
+})();

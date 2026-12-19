@@ -43,9 +43,21 @@ export class Horizon {
   private w = { a0: new Float32Array(0), a1: new Float32Array(0), t: new Float32Array(0), n: 0 };
 
   /** `walls`: ax, az, bx, bz, top (m) per wall standing on the ground */
-  constructor(private walls: Float32Array) {
-    const n = walls.length / 5;
-    for (let i = 0; i < n; i++) {
+  constructor(private walls: Float32Array) { this.enter(0); }
+
+  /** more walls (a tile of the map built after the start, src/city/mapTiles.ts): taken in at the next update */
+  addWalls(walls: Float32Array) {
+    const all = new Float32Array(this.walls.length + walls.length);
+    all.set(this.walls); all.set(walls, this.walls.length);
+    const from = this.walls.length / 5;
+    this.walls = all;
+    this.enter(from);
+    this.cx = 1e9;
+  }
+
+  private enter(from: number) {
+    const walls = this.walls, n = walls.length / 5;
+    for (let i = from; i < n; i++) {
       // (a wall no longer than twice the allowance is narrowed to nothing from anywhere: never entered)
       if (hyp(walls[i * 5 + 2] - walls[i * 5], walls[i * 5 + 3] - walls[i * 5 + 1]) <= MOVE * 2) continue;
       const k = this.key((walls[i * 5] + walls[i * 5 + 2]) / 2, (walls[i * 5 + 1] + walls[i * 5 + 3]) / 2);
@@ -54,7 +66,7 @@ export class Horizon {
       l.push(i);
     }
     this.stats.walls = n;
-    this.w = { a0: new Float32Array(4096), a1: new Float32Array(4096), t: new Float32Array(4096), n: 0 };
+    if (!from) this.w = { a0: new Float32Array(4096), a1: new Float32Array(4096), t: new Float32Array(4096), n: 0 };
   }
   private key(x: number, z: number) { return (Math.floor(x / 100) + 512) * 1024 + Math.floor(z / 100) + 512; }
 
@@ -205,6 +217,8 @@ export class View {
   stats = { entries: 0, seen: 0, casting: 0 };
 
   constructor(walls: Float32Array) { this.horizon = new Horizon(walls); }
+  /** more occluding walls: a tile of the map built after the start */
+  addWalls(walls: Float32Array) { this.horizon.addWalls(walls); this.version++; }
 
   /** the sun's direction (towards it): shadows fall the other way */
   setSun(dir: THREE.Vector3) {

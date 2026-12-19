@@ -347,6 +347,7 @@ function glyphAtlas(renderer: THREE.WebGLRenderer) {
 export class RoadLayer {
   readonly group = new THREE.Group();
   private paintMat: THREE.Material;
+  private stripMat: THREE.Material;
   stats: Record<string, number>;
 
   constructor(marks: RoadMarks, renderer: THREE.WebGLRenderer, private view?: View) {
@@ -358,9 +359,17 @@ export class RoadLayer {
     // (the paint across the street lies 8 mm up, over the tram bed's 4, pulled toward the eye as the bed is: a zebra
     // over the tracks is painted on the bed's setts)
     Object.assign(this.paintMat, { polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 });
+    this.stripMat = stripMat;
     this.add(marks.strip, stripMat, -4.49);
     this.add(marks.paint, this.paintMat, -4.48);
     this.group.matrixAutoUpdate = false;
+  }
+
+  /** a tile of the map's marks, built after the start (src/city/mapTiles.ts) */
+  addMarks(marks: RoadMarks) {
+    for (const k of Object.keys(marks.stats)) this.stats[k] = (this.stats[k] ?? 0) + marks.stats[k];
+    this.add(marks.strip, this.stripMat, -4.49);
+    this.add(marks.paint, this.paintMat, -4.48);
   }
 
   private add(b: MarkBuffers, material: THREE.Material, order: number) {

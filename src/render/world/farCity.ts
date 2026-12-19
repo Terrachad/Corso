@@ -1,3 +1,4 @@
+import { early } from '../../loadEarly';
 import * as THREE from 'three';
 import type { FarCity as FarBuffers } from './farCityBuild';
 import { FAR } from './farCityBuild';
@@ -70,7 +71,10 @@ export class FarCity {
       onReady?.();
     };
     worker.onerror = (e) => console.warn('far city not built', e.message);
-    worker.postMessage({ url: new URL('data/milano.json', document.baseURI).href, rim: new URL('textures/v2/outskirts/milano-rim.bin', document.baseURI).href, uses: USES_FILE });
+    const ask = { url: new URL('data/milano.json', document.baseURI).href, rim: new URL('textures/v2/outskirts/milano-rim.bin', document.baseURI).href, uses: USES_FILE };
+    // (the map in tiles: built from the core and the tiles once all have come, no map file of its own)
+    if (early.tiles) early.tiles.then(({ core, tiles }) => worker.postMessage({ ...ask, core, tiles }, [core, ...tiles]));
+    else worker.postMessage(ask);
     const loader = new THREE.TextureLoader();
     let came = 0;
     const sheet = (file: string, slot: { value: THREE.Texture | null }, colour: boolean) => loader.load(new URL(`textures/v2/outskirts/${file}`, document.baseURI).href, (t) => {

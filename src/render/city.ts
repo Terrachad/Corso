@@ -291,6 +291,9 @@ export interface CityMeshes {
   stream?: CityStream;
   /** ?v=next: the leaf-card tree kit (geometry maker and materials), shared with the avenue rows */
   cards?: { make: (species: string, variant: number, lod: number) => THREE.BufferGeometry; material: THREE.Material; depth: THREE.Material };
+  /** a piece of the build made after the start (tiles of the map, src/city/mapTiles.ts) laid out as the first was:
+   *  its ground, contact shadows, pavements, house blocks, relief cells, trees; its chimneys, for the page's culler */
+  addRegion(build: CityBuild): { chimneys: THREE.InstancedMesh; blocks: THREE.Mesh[] };
 }
 
 /** `next`: the redesigned street surfaces and calmer roofs (?v=next); without it everything is as before. */
@@ -307,16 +310,28 @@ export function createCity(build: CityBuild, u: Uniforms, atlas: { albedo: THREE
   // the ground in 800 m tiles, so frustum culling skips what is off screen. Every tile shares the one vertex
   // buffer and carries, in the original paint order, every triangle whose box touches it; the shader clips each
   // tile to its own rectangle, so layering across tile edges is exactly that of the single mesh.
+  // (?v=next: 200 m tiles, each entered in the view, so a tile behind the house fronts is not drawn either)
+  const view = next ? kit?.view : undefined;
+  const TILE = view ? NEXT_TILE : 800;
+  const skirtMat = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false });
+  const inputs = next && kit ? facadeInputs(kit, build.stationNames) : null;
+  const bm = inputs && kit ? nextFacade(kit, inputs) : buildingMaterial(u, atlas, next ? 0.22 : 0);
+  // (the house fronts' program in two parts built side by side: src/render/perf/facadeParts.ts)
+  const parts = inputs ? facadeParts(bm) : null;
+  const cards = next && kit ? { make: cardTree, ...leafMaterials(kit.sunDir, kit.u.uTime) } : undefined;
+  const chimMat = new THREE.MeshLambertMaterial({ vertexColors: true }), chimGeo = chimney();
+  let detail: DetailStream | undefined, stream: CityStream | undefined, forest: Forest | undefined;
+
+  /** a build's own meshes (the whole map's, or a piece of it): `first`, the piece the start is made with */
+  const region = (build: CityBuild, first: boolean) => {
   const G = build.ground, GP = G.position, GI = G.index;
   const pos = new THREE.BufferAttribute(GP, 3), col = new THREE.BufferAttribute(G.color, 3, true), surf = new THREE.BufferAttribute(G.surf, 1);
   // (?v=next) what the map knows about a vertex beyond its surface: 1 = a footpath through a park
   const aux = photos ? new THREE.BufferAttribute(G.aux ?? new Uint8Array(G.surf.length), 1) : null;
-  // (?v=next: 200 m tiles, each entered in the view, so a tile behind the house fronts is not drawn either)
-  const view = next ? kit?.view : undefined;
-  const TILE = view ? NEXT_TILE : 800, tiles = new Map<string, number[]>();
+  const tiles = new Map<string, number[]>();
   // the base slab (the first, kilometres-wide triangles, under everything) is one background mesh of its own
   let lead = 0;
-  for (; lead < GI.length; lead += 3) {
+  if (first) for (; lead < GI.length; lead += 3) {
     const a = GI[lead] * 3, b = GI[lead + 1] * 3, c = GI[lead + 2] * 3;
     if (Math.max(GP[a], GP[b], GP[c]) - Math.min(GP[a], GP[b], GP[c]) < 2000 && Math.max(GP[a + 2], GP[b + 2], GP[c + 2]) - Math.min(GP[a + 2], GP[b + 2], GP[c + 2]) < 2000) break;
   }
@@ -401,7 +416,6 @@ export function createCity(build: CityBuild, u: Uniforms, atlas: { albedo: THREE
   // contact shadows: dark falloff where walls meet the pavement. In tiles like the ground (each strip goes to the
   // tile of its centre; soft darkening doesn't depend on draw order), so what is off screen is skipped
   const SP = build.skirt.position, SI = build.skirt.index;
-  const skirtMat = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false });
   const spos = new THREE.BufferAttribute(SP, 3), scol = new THREE.BufferAttribute(build.skirt.alpha, 4, true);
   const strips = new Map<string, number[]>();
   const preSkirt = tilesFor(SI, TILE);
@@ -429,17 +443,13 @@ export function createCity(build: CityBuild, u: Uniforms, atlas: { albedo: THREE
     view?.add(skirt, box.min.x, box.min.z, box.max.x, box.max.z, box.max.y + 0.3);
   });
 
-  const inputs = next && kit ? facadeInputs(kit, build.stationNames) : null;
-  const bm = inputs && kit ? nextFacade(kit, inputs) : buildingMaterial(u, atlas, next ? 0.22 : 0);
-  let detail: DetailStream | undefined;
   if (inputs && kit) {
-    group.add(groundDepth(build.meta.bounds), pavements(build, kit));
-    detail = new DetailStream(kit.worker, build.detailCells ?? [], kit, inputs);
-    group.add(detail.group);
+    if (first) group.add(groundDepth(build.meta.bounds));
+    group.add(pavements(build, kit));
+    if (!detail) { detail = new DetailStream(kit.worker, build.detailCells ?? [], kit, inputs); group.add(detail.group); }
+    else detail.addCells(build.detailCells ?? []);
   }
   const blocks: THREE.Mesh[] = [];
-  // (the house fronts' program in two parts built side by side: src/render/perf/facadeParts.ts)
-  const parts = inputs ? facadeParts(bm) : null;
   for (const c of build.buildings) {
     const bg = new THREE.BufferGeometry();
     bg.setAttribute('position', new THREE.BufferAttribute(c.position, 3));
@@ -457,15 +467,14 @@ export function createCity(build: CityBuild, u: Uniforms, atlas: { albedo: THREE
     group.add(mesh);
     blocks.push(mesh);
   }
-  const stream = inputs && kit ? new CityStream(blocks, view) : undefined;
+  if (inputs && kit) { if (stream) stream.add(blocks); else stream = new CityStream(blocks, view); }
 
-  const cards = next && kit ? { make: cardTree, ...leafMaterials(kit.sunDir, kit.u.uTime) } : undefined;
-  const forest = new Forest(build.trees, build.streetTrees, cards);
-  group.add(forest.group);
+  if (forest) forest.add(build.trees, build.streetTrees);
+  else { forest = new Forest(build.trees, build.streetTrees, cards); group.add(forest.group); }
 
   // chimney stacks on the pitched roofs
   const C = build.chimneys;
-  const chim = new THREE.InstancedMesh(chimney(), new THREE.MeshLambertMaterial({ vertexColors: true }), Math.max(1, C.length / 8));
+  const chim = new THREE.InstancedMesh(chimGeo, chimMat, Math.max(1, C.length / 8));
   {
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), sc = new THREE.Vector3();
     for (let i = 0; i < C.length / 8; i++) {
@@ -478,7 +487,10 @@ export function createCity(build: CityBuild, u: Uniforms, atlas: { albedo: THREE
   }
   chim.castShadow = true;
   group.add(chim);
+  return { chimneys: chim, blocks };
+  };
 
+  const { chimneys } = region(build, true);
   group.matrixAutoUpdate = false;
-  return { group, buildingMaterial: bm, forest, chimneys: chim, detail, stream, cards };
+  return { group, buildingMaterial: bm, forest: forest!, chimneys, detail, stream, cards, addRegion: (b) => region(b, false) };
 }

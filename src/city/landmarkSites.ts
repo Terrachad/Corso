@@ -14,16 +14,24 @@ export interface LandmarkSite {
   scale: number;
   /** multiplies the model's own colours, to sit in the city's palette (optional) */
   tint?: number;
+  /** the model is fetched once the view's centre comes this near (m; NEAR_DEFAULT unless given): a tower on the
+   *  skyline from far, a building of the street only round the corner */
+  near?: number;
   /** OSM blocks to leave out: centroid within `r` m of (x, z) and at least `minHeight` m tall */
   replace: { r: number; minHeight: number };
   credit: { title: string; author: string; url: string };
 }
+
+/** how near the view's centre comes before a modelled building is fetched, where its site names no distance (m) */
+export const NEAR_DEFAULT = 1200;
 
 export const LANDMARK_SITES: LandmarkSite[] = [
   {
     name: 'Torre Velasca',
     file: 'torre_velasca.glb',
     x: 54.4, z: 1125.2, rotY: 0.806, scale: 1, tint: 0xeedfd2, // the real tower is a warm rosy concrete
+    // (106 m: on the skyline from the start, 2.4 km off)
+    near: 3500,
     replace: { r: 32, minHeight: 30 },
     credit: { title: 'Torre Velasca', author: 'fox_emperor', url: 'https://sketchfab.com/3d-models/torre-velasca-be109e894acc462caa901ea35d8c9d23' },
   },

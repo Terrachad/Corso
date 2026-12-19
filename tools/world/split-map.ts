@@ -18,7 +18,7 @@ import type { CityFile } from '../../src/city/data';
 import { usesKey, USE_STRIDE, type UsesFile } from '../../src/city/facadeTypes';
 import { roofKey, ROOF_REV } from '../../src/city/roofBake';
 import { ROOF_MEASURES } from '../../src/city/buildingsNext';
-import { TILE_M, TILE_REV, tileOf, type CoreFile, type TileFile } from '../../src/city/mapTiles';
+import { TILE_M, TILE_REV, tileOf, type CoreFile, type TileFile, type TileIndex } from '../../src/city/mapTiles';
 
 const file = process.env.MAP_FILE ?? 'public/data/milano.json';
 const outDir = join(dirname(file), 'map');
@@ -149,7 +149,7 @@ const core: CoreFile = {
   counts, keys, always, tile: TILE_M, tiles: [],
 };
 
-if (existsSync(outDir)) for (const n of readdirSync(outDir)) if (/^(-?\d+_-?\d+|core|stamp)\.json$|^(-?\d+_-?\d+|always)\.roofs\.bin$/.test(n)) rmSync(join(outDir, n));
+if (existsSync(outDir)) for (const n of readdirSync(outDir)) if (/^(-?\d+_-?\d+|core|stamp|index)\.json$|^(-?\d+_-?\d+|always)\.roofs\.bin$/.test(n)) rmSync(join(outDir, n));
 mkdirSync(outDir, { recursive: true });
 let bytes = 0;
 for (const [k, b] of [...buckets].sort()) {
@@ -190,5 +190,8 @@ if (existsSync(roofsPath)) {
 }
 const coreText = JSON.stringify(core);
 writeFileSync(join(outDir, 'core.json'), coreText);
+// (what the page reads first, to know what to fetch: src/loadEarly.ts)
+const index: TileIndex = { rev: TILE_REV, tile: TILE_M, bounds: f.bounds, roofs: !!core.roofs, core: coreText.length, tiles: core.tiles };
+writeFileSync(join(outDir, 'index.json'), JSON.stringify(index));
 writeFileSync(stamp, JSON.stringify(want));
 console.log(`map split: core ${(coreText.length / 1e6).toFixed(2)} MB, ${core.tiles.length} tiles of ${TILE_M} m, ${(bytes / 1e6).toFixed(2)} MB in all (the map ${(statSync(file).size / 1e6).toFixed(2)} MB), their roofs ${(roofBytes / 1e6).toFixed(2)} MB, ${Date.now() - t0} ms`);

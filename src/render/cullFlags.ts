@@ -1,5 +1,6 @@
 // (the switches alone, without three.js: the early start reads them too, src/loadEarly.ts)
-import { NEXT } from '../flags';
+import { NEXT, TILED } from '../flags';
+import { TILE_M } from '../city/mapTiles';
 
 // What the redesign (?v=next, desktop tier) leaves undrawn: everything outside the view, everything behind the
 // house fronts, and every shadow caster whose shadow cannot reach the view.
@@ -18,7 +19,8 @@ export const CULL = {
    *  (200 m cells drew fewer triangles and cost more: a frame here is bound by its draw calls, not its triangles) */
   cells: flag('cells'),
   /** the side of a cell of ground, pavement and road layer, and of house blocks (m) */
-  cellSize: flag('cells') ? (cellParam >= 100 ? cellParam : 400) : 800,
+  // (with the map in tiles, the map's own tiles: a tile of ground is then the tile's alone, clipped to it, src/city/mapTiles.ts)
+  cellSize: TILED ? TILE_M : flag('cells') ? (cellParam >= 100 ? cellParam : 400) : 800,
   /** nothing behind the house fronts is drawn (the horizon below) */
   occlusion: flag('occlusion'),
   /** instanced things (trees, props, cars) outside the view are not sent to the graphics card */

@@ -229,29 +229,13 @@ export class Forest {
         this.kinds.push({ lods: [near, near, treeFar(sp as Species)] });
       }
     }
-    const buckets: number[][] = this.kinds.map(() => []);
-    const n = trees.length / 4;
-    for (let i = 0; i < n; i++) {
-      const t = trees[i * 4 + 3];
-      const kind = modelled ? forestKind(i >= streetTrees, t) : pick(i >= streetTrees, t);
-      buckets[kind].push(i);
-    }
-    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), sc = new THREE.Vector3();
+    this.kindOf = (street, t) => (modelled ? forestKind(!street, t) : pick(!street, t));
+    const placed = this.place(trees, streetTrees);
     this.kinds.forEach((kind, k) => {
-      const ids = buckets[k];
-      const mats = new Float32Array(ids.length * 16);
-      const pos = new Float32Array(ids.length * 2);
-      ids.forEach((i, j) => {
-        const s = trees[i * 4 + 2], t = trees[i * 4 + 3];
-        q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, forestTurn(t));
-        sc.set(s, s * forestStretch(t), s);
-        p.set(trees[i * 4], 0, trees[i * 4 + 1]);
-        m4.compose(p, q, sc).toArray(mats, j * 16);
-        pos[j * 2] = p.x; pos[j * 2 + 1] = p.z;
-      });
+      const { mats, pos } = placed[k], count = pos.length / 2;
       this.mats.push(mats); this.pos.push(pos);
       this.meshes.push(kind.lods.map((geo, lod) => {
-        const mesh = new THREE.InstancedMesh(geo, mat, Math.max(1, ids.length));
+        const mesh = new THREE.InstancedMesh(geo, mat, Math.max(1, count));
         mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
         mesh.frustumCulled = false;
         mesh.count = 0;
@@ -262,6 +246,66 @@ export class Forest {
       }));
     });
   }
+
+  /** a tree's kind (species and variant) from whether it is a mapped street tree and its seed */
+  private kindOf: (street: boolean, seed: number) => number;
+  /** every kind's instance matrices and places for a list of trees (x, z, scale, seed), `streetTrees` of them leading */
+  private place(trees: Float32Array, streetTrees: number) {
+    const buckets: number[][] = this.kinds.map(() => []);
+    const n = trees.length / 4;
+    for (let i = 0; i < n; i++) buckets[this.kindOf(i < streetTrees, trees[i * 4 + 3])].push(i);
+    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), sc = new THREE.Vector3();
+    return buckets.map((ids) => {
+      const mats = new Float32Array(ids.length * 16);
+      const pos = new Float32Array(ids.length * 2);
+      ids.forEach((i, j) => {
+        const s = trees[i * 4 + 2], t = trees[i * 4 + 3];
+        q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, forestTurn(t));
+        sc.set(s, s * forestStretch(t), s);
+        p.set(trees[i * 4], 0, trees[i * 4 + 1]);
+        m4.compose(p, q, sc).toArray(mats, j * 16);
+        pos[j * 2] = p.x; pos[j * 2 + 1] = p.z;
+      });
+      return { mats, pos };
+    });
+  }
+
+  /** a mesh with room for `n` copies: itself, or one like it in its place */
+  private room(m: THREE.InstancedMesh, n: number) {
+    if (m.instanceMatrix.count >= n) return m;
+    const g = new THREE.InstancedMesh(m.geometry, m.material, Math.max(n, Math.ceil(m.instanceMatrix.count * 1.5)));
+    g.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    g.frustumCulled = m.frustumCulled; g.count = 0; g.castShadow = m.castShadow; g.receiveShadow = m.receiveShadow;
+    g.customDepthMaterial = m.customDepthMaterial; g.renderOrder = m.renderOrder;
+    this.group.add(g); this.group.remove(m); m.dispose();
+    return g;
+  }
+
+  /** more trees, laid out as the first (a tile of the map built after the start, src/city/mapTiles.ts) */
+  add(trees: Float32Array, streetTrees: number) {
+    if (!trees.length) return;
+    const placed = this.place(trees, streetTrees), cat = (a: Float32Array, b: Float32Array) => { const c = new Float32Array(a.length + b.length); c.set(a); c.set(b, a.length); return c; };
+    placed.forEach(({ mats, pos }, k) => {
+      if (!pos.length) return;
+      this.mats[k] = cat(this.mats[k], mats); this.pos[k] = cat(this.pos[k], pos);
+      const n = this.pos[k].length / 2;
+      this.meshes[k] = this.meshes[k].map((m) => this.room(m, n));
+      const f = this.grownF[k];
+      if (this.grownMats[k] && f !== undefined) {
+        const out = new Float32Array(mats.length);
+        for (let j = 0; j < mats.length; j += 16) { for (let c = 0; c < 12; c++) out[j + c] = mats[j + c] * (c % 4 === 3 ? 1 : f); for (let c = 12; c < 16; c++) out[j + c] = mats[j + c]; }
+        this.grownMats[k] = cat(this.grownMats[k]!, out);
+        const g = this.grown?.[k];
+        if (g) for (const parts of g) parts.forEach((im, q) => { parts[q] = this.room(im, n); });
+      }
+      const far = this.far[k];
+      if (far) this.far[k] = this.room(far, n);
+    });
+    this.lastR = -1;
+  }
+
+  /** each kind's scale for its grown tree */
+  private grownF: number[] = [];
 
   // (?v=next) the grown trees (planeTrees.ts) for the planes and limes near the camera: per kind (null where
   // none was grown), per level of detail, wood and leaves; and each kind's matrices at the grown tree's scale
@@ -304,6 +348,7 @@ export class Forest {
     }
     this.grown = this.kinds.map((_, k) => {
       const [v, f] = pick[k] ?? [undefined, 1];
+      this.grownF[k] = f;
       if (!v) { this.grownMats.push(null); return null; }
       // the instance matrices with the grown tree's own scale folded in
       const src = this.mats[k], out = new Float32Array(src.length);

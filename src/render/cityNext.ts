@@ -305,18 +305,34 @@ export function tiled(P: Float32Array, I: Uint32Array, attrs: [string, THREE.Buf
   });
 }
 
+/** the pavements' materials, made once for the city (each tile of the map's pavements takes them up) */
+const paveMats = new WeakMap<NextKit, { pave: (offset: boolean) => THREE.Material; depth: (pulled: boolean) => THREE.Material; gutter: THREE.Material }>();
+function paveMaterials(kit: NextKit) {
+  let m = paveMats.get(kit);
+  if (m) return m;
+  // (with the pavements on the packed array the older set is not read where anything is drawn)
+  const asphalt = LOOK.paving ? flatSet() : photoSet('asphalt_03', kit.renderer);
+  const pave = new Map<boolean, THREE.Material>(), depth = new Map<boolean, THREE.Material>();
+  m = {
+    pave: (offset) => pave.get(offset) ?? (pave.set(offset, pavementMaterial(asphalt, offset)), pave.get(offset)!),
+    depth: (pulled) => depth.get(pulled) ?? (depth.set(pulled, new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: true, transparent: true, side: THREE.DoubleSide, forceSinglePass: true, polygonOffset: pulled, polygonOffsetFactor: -1, polygonOffsetUnits: -2 })), depth.get(pulled)!),
+    gutter: new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide }),
+  };
+  paveMats.set(kit, m);
+  return m;
+}
+
 export function pavements(build: CityBuild, kit: NextKit) {
   const group = new THREE.Group();
   const pv = build.pavement;
   if (!pv) return group;
-  // (with the pavements on the packed array the older set is not read where anything is drawn)
-  const asphalt = LOOK.paving ? flatSet() : photoSet('asphalt_03', kit.renderer);
+  const mats = paveMaterials(kit);
   const add = (b: PaveBuffers, offset: boolean, order: number) => {
     const attrs: [string, THREE.BufferAttribute][] = [
       ['position', new THREE.BufferAttribute(b.position, 3)], ['normal', new THREE.BufferAttribute(b.normal, 3)],
       ['puv', new THREE.BufferAttribute(b.uv, 2)], ['pk', new THREE.BufferAttribute(b.kind, 1)],
     ];
-    tiled(b.position, b.index, attrs, pavementMaterial(asphalt, offset), (m) => { m.receiveShadow = true; m.renderOrder = order; group.add(m); }, kit.view);
+    tiled(b.position, b.index, attrs, mats.pave(offset), (m) => { m.receiveShadow = true; m.renderOrder = order; group.add(m); }, kit.view);
   };
   add(pv.pave, false, -4.2);
   add(pv.kerb, true, -4.1);
@@ -326,14 +342,14 @@ export function pavements(build: CityBuild, kit: NextKit) {
   // bed as a step. Drawn after the blended layers on the roadway (-4.5 to -4.3), so what they lay there stays as it was
   const depthOnly = (b: PaveBuffers | undefined, pulled: boolean) => {
     if (!b?.index.length) return;
-    const m = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: true, transparent: true, side: THREE.DoubleSide, forceSinglePass: true, polygonOffset: pulled, polygonOffsetFactor: -1, polygonOffsetUnits: -2 });
+    const m = mats.depth(pulled);
     tiled(b.position, b.index, [['position', new THREE.BufferAttribute(b.position, 3)]], m, (t) => { t.renderOrder = -4.25; group.add(t); }, kit.view);
   };
   depthOnly(pv.bedDepth, true);
   depthOnly(pv.bedApron, false);
   // gutters: a soft dark band on the roadway at the kerb's foot
   const G = pv.gutter;
-  const gm = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide });
+  const gm = mats.gutter;
   tiled(G.position, G.index, [['position', new THREE.BufferAttribute(G.position, 3)], ['color', new THREE.BufferAttribute(G.alpha, 4, true)]], gm, (m) => { m.renderOrder = -4.4; group.add(m); }, kit.view);
   group.matrixAutoUpdate = false;
   return group;
@@ -356,11 +372,14 @@ export class DetailStream {
   tris = 0;
 
   constructor(private worker: Worker, cells: string[], kit: NextKit, inp: FacadeInputs) {
-    for (const c of cells) this.cells.add(c);
+    this.addCells(cells);
     this.material = detailMaterial(kit.u, inp);
     this.view = kit.view;
     this.group.matrixAutoUpdate = false;
   }
+
+  /** more cells the worker can build (a tile of the map built after the start, src/city/mapTiles.ts) */
+  addCells(cells: string[]) { for (const c of cells) this.cells.add(c); }
 
   /**
    * A stand-in drawn as a relief cell will be (the same material, the same attributes and sizes, casting and taking

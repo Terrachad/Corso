@@ -50,19 +50,24 @@ export class CityStream {
   private edge = 0; private edgeAt = 0;
 
   /** `view`: what is in sight; a cell held here is then drawn only if the view sees it */
-  constructor(meshes: THREE.Mesh[], private view?: View) {
+  constructor(meshes: THREE.Mesh[], private view?: View) { this.add(meshes); }
+
+  /** more cells (a tile of the map built after the start, src/city/mapTiles.ts): asked for at the next update */
+  add(meshes: THREE.Mesh[]) {
     for (const mesh of meshes) {
+      if (this.order !== null) mesh.renderOrder = this.order;
       const s = mesh.geometry.boundingSphere ?? (mesh.geometry.computeBoundingSphere(), mesh.geometry.boundingSphere!);
       let e: Entry | null = null;
-      if (view) {
+      if (this.view) {
         const b = mesh.geometry.boundingBox ?? (mesh.geometry.computeBoundingBox(), mesh.geometry.boundingBox!);
-        e = view.add(mesh, b.min.x, b.min.z, b.max.x, b.max.z, b.max.y);
+        e = this.view.add(mesh, b.min.x, b.min.z, b.max.x, b.max.z, b.max.y);
         e.held = false;
       }
       this.cells.push({ mesh, x: s.center.x, z: s.center.z, r: s.radius, on: false, up: false, e });
       mesh.visible = false;
     }
     this.stats.cells = this.cells.length;
+    this.lastX = Infinity;
   }
 
   /** (src/render/perf/cellUpload.ts) every cell's buffers were sent to the card at the load and stay there: a climb
@@ -74,7 +79,8 @@ export class CityStream {
   allUp() { for (const c of this.cells) if (!c.up) { c.up = true; this.stats.held++; } this.keepAll = true; }
 
   /** where the house blocks stand in the drawing order */
-  setOrder(order: number) { for (const c of this.cells) c.mesh.renderOrder = order; }
+  setOrder(order: number) { this.order = order; for (const c of this.cells) c.mesh.renderOrder = order; }
+  private order: number | null = null;
 
   /** every cell asked for is drawn */
   get settled() { return this.queue.length === 0; }

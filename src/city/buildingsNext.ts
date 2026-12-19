@@ -818,7 +818,26 @@ export function frontsCensus(f: CityFile) {
   }
   return out;
 }
-const cellIndex = new Map<string, Site[]>();
+/** each city file's relief cells: the buildings whose relief each holds, in the order they are built (a tiled build's
+ *  relief is asked for from a file of its own, which no build of the blocks has listed: ./mapTiles.ts) */
+const cellIndexOf = new WeakMap<Sites, Map<string, Site[]>>();
+/** whether a building's relief is laid (in cells) at all */
+const inRelief = (P: NonNullable<ReturnType<Sites['prepOf']>>) => !P.canopy && !P.spire && P.style !== 30 && (P.style !== 3 || (P.station === 1 && P.stationRow >= 0));
+const reliefCell = (P: NonNullable<ReturnType<Sites['prepOf']>>) => `${Math.floor(P.rings[0].x[0] / DETAIL_CELL)},${Math.floor(P.rings[0].z[0] / DETAIL_CELL)}`;
+function cellsOfSites(S: Sites) {
+  let m = cellIndexOf.get(S);
+  if (m) return m;
+  cellIndexOf.set(S, (m = new Map()));
+  for (const site of S.list) {
+    const P = S.prepOf(site);
+    if (!P || P.sempione?.kind === 'statue' || P.sempione?.kind === 'plinth' || !inRelief(P)) continue;
+    const ck = reliefCell(P);
+    let l = m.get(ck);
+    if (!l) m.set(ck, (l = []));
+    l.push(site);
+  }
+  return m;
+}
 
 /**
  * Where the eave over edge k (from vertex k to k + 1 of ring r, `sign` as the walls are built) begins and ends, in
@@ -1005,6 +1024,9 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK, op
   type Acc = { p: F32; nrm: F32; col: U8; fac: F32; f2: F32; idx: U32; minX: number; maxX: number; minZ: number; maxZ: number };
   const acc = new Map<string, Acc>();
   const ownedCells = new Set<string>();
+  // (this file's relief cells, listed as its buildings are built)
+  const cellIndex = new Map<string, Site[]>();
+  cellIndexOf.set(S, cellIndex);
   let tris = 0, pitched = 0;
 
   let openProbe: RoofProbe | null = null;
@@ -1025,8 +1047,8 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK, op
     const x0 = rings[0].x[0], z0 = rings[0].z[0];
     const hole = kiosks.get(bi);
     // (a station with a name carries its lettering in the relief, and nothing else)
-    if (!P.canopy && !P.spire && style !== 30 && (style !== 3 || (P.station === 1 && P.stationRow >= 0))) {
-      const ck = `${Math.floor(x0 / DETAIL_CELL)},${Math.floor(z0 / DETAIL_CELL)}`;
+    if (inRelief(P)) {
+      const ck = reliefCell(P);
       let l = cellIndex.get(ck);
       if (!l) cellIndex.set(ck, (l = []));
       l.push(site);
@@ -2168,7 +2190,7 @@ export function buildDetail(f: CityFile, key: string, opts: { roofs?: boolean; b
     }
   };
 
-  for (const site of cellIndex.get(key) ?? []) {
+  for (const site of cellsOfSites(S).get(key) ?? []) {
     const P = S.prepOf(site);
     if (!P) continue;
     const { bi, h, mh, rings, signs, plan, style, corniceH, wallTop, wall } = P;

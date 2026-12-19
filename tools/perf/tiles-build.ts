@@ -82,20 +82,20 @@ for (const share of shares) {
     const { i, j } = tf;
     if (only && !only.includes(`${i}_${j}`)) continue;
     const range = tileRange(core.bounds);
-    const want = hashes(W.cutRegion(ref.build, i, j, range, false, []));
+    const want = hashes(W.cutRegion(ref.build, [[i, j]], range, false, []));
     t = Date.now();
     const own = tileBoxM(i, j, range), owns = (x: number, z: number) => x >= own[0] && x < own[2] && z >= own[1] && z < own[3];
     const f = withUses(store.cityFor(store.reachOf(i, j, range)));
     const got = await W.buildShare(f, req, share, () => {}, { roofFile: null, baked, tiled: true, owns, decks: false, streetAll: core.asphalt, near: W.nearOf(own) });
     tileMs += Date.now() - t;
-    const cut = W.cutRegion(got.build, i, j, range, false, []);
+    const cut = W.cutRegion(got.build, [[i, j]], range, false, []);
     for (const c of cut.detailCells ?? []) cells.add(c);
     const have = hashes(cut);
     const keys = new Set([...want.keys(), ...have.keys()].filter((k) => !/detailCells|stationNames/.test(k)));
     let off = [...keys].filter((k) => want.get(k) !== have.get(k));
     // (the solid layers drawn with depth, whose triangles' order and split change no pixel: the same surface, each
     // point with the same attributes, is the same; the ground's, the paint's and the skirts' order is the picture's)
-    const ref2 = W.cutRegion(ref.build, i, j, range, false, []);
+    const ref2 = W.cutRegion(ref.build, [[i, j]], range, false, []);
     const solid = (b: any): Record<string, any> => ({ ...(b.pavement ? { pave: b.pavement.pave, kerb: b.pavement.kerb, bed: b.pavement.bed, bedDepth: b.pavement.bedDepth, bedApron: b.pavement.bedApron } : {}) });
     const sa = solid(ref2), sb = solid(cut);
     const surface = (m: any) => {

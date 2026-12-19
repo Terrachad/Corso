@@ -45,10 +45,11 @@ import { LAMPS } from './render/facadeMaterial';
 import { streetLamps, Headlights } from './render/nightLights';
 import { StreetFurniture } from './render/streetFurniture';
 import { InstanceCuller } from './render/instanceCuller';
-import { GroundMap } from './city/groundMap';
+import { RegionGround } from './city/regionGround';
+import { tileRange } from './city/mapTiles';
 import { keepBuildTiles } from './city/tiles';
 import { BRAND } from './brand';
-import { NEXT } from './flags';
+import { NEXT, HERO_START } from './flags';
 import { LOOKS } from './render/looks';
 import { tramOverhead } from './render/tramWires';
 import { avenueTrees, AvenueRows, treeFeet } from './render/avenueTrees';
@@ -68,7 +69,7 @@ import { facadeInputs, nextFacade, type NextKit } from './render/cityNext';
 import { RoadLayer } from './render/roadLayer';
 import { CULL, View } from './render/cull';
 import { mark, markOnce } from './loadMarks';
-import { early, startBuild } from './loadEarly';
+import { early, startBuild, tilesNear } from './loadEarly';
 import { LOAD_PROBE, loadReport, longTasks } from './render/perf/loadProbe';
 import { ProgramWarmer, nextTask } from './render/perf/warm';
 import { drawCensus } from './render/perf/drawCensus';
@@ -93,8 +94,6 @@ const ACCENT = 0xff5b14;
 const SAVED_KEY = 'milano-autopilot:brain:v4';
 // drone-style follow: high enough to clear Milan's ~25 m cornices
 // (?v=next: a low follow a few metres above the street, the road and the sky ahead of the car)
-/** where the redesign opens: Bastioni di Porta Volta, heading south (x, z, dx, dz) */
-const HERO_START = [-634, -1160, -0.23, 0.97];
 const CHASE = NEXT ? { d: 19, p: 1.33 } : { d: 140, p: 0.7 };
 // (?v=next: Drive's chase camera, right behind the car: src/render/cameraRig.ts chase)
 const DRIVE_CAM = NEXT ? { d: 9.5, p: 1.3 } : { d: 60, p: 0.95 };
@@ -204,6 +203,14 @@ const planeManifestPromise = nextCity
   : Promise.resolve();
 let onDetail: ((mesh: DetailMesh) => void) | null = null;
 const shares: Partial<CityBuild>[] = [];
+/** (the map in tiles, src/city/mapTiles.ts) a piece of the build: the tiles it was built for */
+type Piece = CityBuild & { region: [number, number][] };
+/** each piece's shares as they come, the tiles built so far, the pieces built after the start's (taken by the city
+ *  once it stands) */
+const pieceShares = new Map<string, Partial<CityBuild>[]>();
+let piecesBuilt = 0;
+const laterPieces: Piece[] = [];
+let takePiece: ((b: Piece) => void) | null = null;
 let loadShown = 0;
 // (the simulation's world is built from the map alone: it is built as soon as the map is read, while the workers
 // build the city, and the start takes it over when the city is in)
@@ -233,6 +240,20 @@ const onWorker = (from: Worker, tag: string) => async (e: MessageEvent<WorkerMsg
     // (?v=next: the city's plan drawn on the loader, out from where the car starts)
     if (NEXT) { try { planOnLoader(m.map, [HERO_START[0], HERO_START[1]], stage.phone, ui.loader, ui.loadBar); } catch (e) { console.error(e); } }
   }
+  else if (m.region) {
+    // (the map in tiles: a piece's shares, put together once every worker has sent its own)
+    if (m.last && (from !== worker || !nextCity)) from.terminate();
+    const key = m.region.map((t) => t.join(',')).join(';'), list = pieceShares.get(key) ?? [];
+    list.push(m.build); pieceShares.set(key, list);
+    if (list.length < crew.length) return;
+    pieceShares.delete(key);
+    const build = Object.assign({}, await mapIn, ...list, { stats: Object.assign({}, ...list.map((b) => b.stats)), tiles: Object.assign({}, ...list.map((b) => b.tiles)), region: m.region }) as Piece;
+    keepBuildTiles(build);
+    piecesBuilt += m.region.length;
+    if (m.seq !== 0) { mark('tile built', `${key}: ${piecesBuilt} of ${early.tileCount} tiles`); if (takePiece) takePiece(build); else laterPieces.push(build); return; }
+    mark('worker done', `the start's ${m.region.length} tiles of ${early.tileCount}`);
+    await startWith(build);
+  }
   else {
     if (from !== worker || !nextCity) from.terminate();
     if (m.share) { mark(`worker${tag} done`); shares.push(m.build); if (shares.length < crew.length) return; }
@@ -242,13 +263,19 @@ const onWorker = (from: Worker, tag: string) => async (e: MessageEvent<WorkerMsg
     // (the flat layers' tiles, split by the workers: the city takes them up by their index, src/city/tiles.ts)
     keepBuildTiles(build);
     mark('worker done');
+    await startWith(build);
+  }
+};
+/** the city's build is in (the whole map's, or the tiles round the start): the assets, then the start */
+async function startWith(build: CityBuild) {
+  {
     setLoad('Starting the engine', 0.97);
     const [brainFile] = await Promise.all([brainPromise, carsPromise, treesPromise, furniturePromise, heroPromise, planeManifestPromise, kitPromise]);
     mark('assets in');
     if (LOAD_PROBE && params.get('perf')!.split(',').includes('hash')) mark('build hash', buildHash(build));
     await boot(build, brainFile, await worldIn);
   }
-};
+}
 for (const m of crew) m.take(onWorker(m.worker, m.only && m.only !== 'buildings' ? ` (${m.only})` : ''));
 
 /** (?perf=load,hash) every buffer and list of a build in one figure, to show that a build shared between workers is the build of one */
@@ -333,18 +360,24 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
   // what the ground looks like everywhere (stone streets, tram corridors, parking, water as well as asphalt):
   // trees, poles and lamps are kept off anything that reads as roadway
   mark('boot');
-  const groundMap = new GroundMap(build.ground);
-  {
-    const T = build.trees, keep: number[] = [];
+  // (the map in tiles, src/city/mapTiles.ts: the build is the start's piece, and the rest comes in piece by piece)
+  const startTiles = (build as Partial<Piece>).region;
+  const groundMap = new RegionGround(startTiles ? tileRange(build.meta.bounds) : undefined);
+  groundMap.add(build.ground, startTiles);
+  /** a piece's trees off anything that reads as roadway (a tree's ground is its own tile's, so a piece's are the
+   *  whole map's) */
+  const keepTrees = (b: CityBuild) => {
+    const T = b.trees, keep: number[] = [];
     let street = 0;
     for (let i = 0; i < T.length; i += 4) {
       if (groundMap.roadLike(T[i], T[i + 1]) || groundMap.roadLike(T[i] + 0.6, T[i + 1]) || groundMap.roadLike(T[i] - 0.6, T[i + 1]) || groundMap.roadLike(T[i], T[i + 1] + 0.6) || groundMap.roadLike(T[i], T[i + 1] - 0.6)) continue;
       keep.push(T[i], T[i + 1], T[i + 2], T[i + 3]);
-      if (i / 4 < build.streetTrees) street++;
+      if (i / 4 < b.streetTrees) street++;
     }
-    build.trees = Float32Array.from(keep);
-    build.streetTrees = street;
-  }
+    b.trees = Float32Array.from(keep);
+    b.streetTrees = street;
+  };
+  keepTrees(build);
   // (?v=next) what is in sight from the camera: nothing outside the view or behind the house fronts is drawn
   const view = nextCity && build.occluders ? new View(build.occluders) : null;
   if (view) stage.shadowHook = (on) => view.show(on);
@@ -359,6 +392,38 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
   // (?v=next) what lies on the roadway: lane lines, wear, covers, zebras, arrows, bays
   const roadLayer = nextCity && build.roadMarks ? new RoadLayer(build.roadMarks, stage.renderer, view ?? undefined) : null;
   if (roadLayer) stage.scene.add(roadLayer.group);
+  // (the map in tiles) a piece built after the start's, taken into the city as it stands: its ground, houses, trees,
+  // marks and walls, and its lists added to the start's build, which the placement rules read
+  let piecesTaken = startTiles?.length ?? 0;
+  const chimneyMeshes: THREE.InstancedMesh[] = [city.chimneys];
+  const cat = <A extends Float32Array>(a: A | undefined, b: A | undefined) => { if (!a || !b?.length) return a ?? b; const c = new Float32Array(a.length + b.length); c.set(a); c.set(b, a.length); return c as A; };
+  /** what the later parts of the start hook on (the culler, the house districts, the follow camera) */
+  let tookLate: ((b: Piece, chimneys: THREE.InstancedMesh, blocks: THREE.Mesh[]) => void) | null = null;
+  const takeIn = (b: Piece) => {
+    groundMap.add(b.ground, b.region);
+    keepTrees(b);
+    const { chimneys, blocks } = city.addRegion(b);
+    chimneyMeshes.push(chimneys);
+    if (b.occluders?.length) view?.addWalls(b.occluders);
+    if (roadLayer && b.roadMarks) roadLayer.addMarks(b.roadMarks);
+    // (the start's build becomes the whole map's: street trees first, then the parks')
+    const ns = build.streetTrees, bs = b.streetTrees, T = new Float32Array(build.trees.length + b.trees.length);
+    T.set(build.trees.subarray(0, ns * 4)); T.set(b.trees.subarray(0, bs * 4), ns * 4);
+    T.set(build.trees.subarray(ns * 4), (ns + bs) * 4); T.set(b.trees.subarray(bs * 4), (ns + bs) * 4 + (build.trees.length - ns * 4));
+    build.trees = T; build.streetTrees = ns + bs;
+    build.walls = cat(build.walls, b.walls); build.occluders = cat(build.occluders, b.occluders);
+    if (build.passageCam && b.passageCam) build.passageCam = { walls: cat(build.passageCam.walls, b.passageCam.walls)!, rooms: cat(build.passageCam.rooms, b.passageCam.rooms)! };
+    if (build.roadMarks && b.roadMarks) build.roadMarks.crossings = build.roadMarks.crossings.concat(b.roadMarks.crossings);
+    if (b.houses) build.houses = b.houses;
+    // (every piece counts the whole map's houses; its own trees)
+    build.stats = { ...build.stats, trees: build.stats.trees + b.stats.trees };
+    piecesTaken += b.region.length;
+    tookLate?.(b, chimneys, blocks);
+  };
+  // (the pieces that were built while the start waited on its assets: taken now, before the placement rules run)
+  for (const b of laterPieces.splice(0)) { takeIn(b); await breathe(); }
+  const allTaken = () => !startTiles || piecesTaken >= (early.tileCount ?? 0);
+  if (startTiles) mark('boot: pieces taken', `${piecesTaken} of ${early.tileCount} tiles`);
   // (?v=next) the flat blended layers on the roadway drawn in one pass, both faces at once, not three's two passes
   // (src/render/perf/singlePass.ts): 0 pixels differ at A, S, H, M, Z, T, D and A at night (design/PERF-LOG.md);
   // ?single=0 as before
@@ -369,7 +434,8 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
   await breathe();
   mark('boot: city and road layer');
   // modelled landmarks stream in after the first frame
-  placeLandmarks(stage.scene);
+  const landmarks3d = placeLandmarks(stage.scene);
+  landmarks3d.update(HERO_START[0], HERO_START[1]);
   const { world, names, landmarks, pilot } = started;
 
   ui.nBuildings.textContent = build.stats.buildings.toLocaleString('en');
@@ -471,42 +537,61 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
   stage.scene.add(beacon.group);
   const halo = new Halo(ACCENT);
   stage.scene.add(halo.mesh);
+  // The placement rules' work (street furniture, the tram overhead, lamps, tree rows, street life, the street scene,
+  // pigeons, the posts the car meets): made once at the start. With the map in tiles and some still coming, it is made
+  // over the tiles in hand (nothing stands on a tile not built yet), and made again over the whole map once all are in.
+  let houses!: Footprints, placeOn!: ReturnType<typeof placementRaster>, kit: ReturnType<typeof kitBatches> | undefined;
+  let kit4: NonNullable<Awaited<typeof scenePromise>>[0] | null = null, streetData: NonNullable<Awaited<typeof scenePromise>>[1] | null = null;
+  let fine: ReturnType<typeof kit4Sinks> | null = null, furniture!: StreetFurniture, overhead: ReturnType<typeof tramOverhead> | null = null;
+  let lamps!: ReturnType<typeof streetLamps>['pools'], lampPosts!: ReturnType<typeof streetLamps>['posts'], culler!: InstanceCuller;
+  let planeTrees: PlaneTrees | null = null, planeTreesIn: Promise<PlaneTrees> | null = null;
+  let avenue: AvenueRows | null = null, avenueStats: ReturnType<typeof avenueTrees>['stats'] | null = null, avenueCrowns: Crown[][] | undefined;
+  let trunks: number[] = [];
+  /** the avenue rows' trees, for the posts the car you drive meets */
+  let avenueTreesAt: readonly { x: number; z: number; scale: number }[] = [];
+  let life: ReturnType<typeof streetLife> | null = null;
+  let sceneStats: SceneStats | null = null, sceneLod: LodBatch[] = [], sceneSteps: Generator<void, SceneStats> | null = null, sceneStart: (() => void) | null = null;
+  let pigeons: Pigeons | null = null, kitTall: THREE.InstancedMesh | null = null, kitKerb: THREE.InstancedMesh | null = null;
+  let drivePosts!: ReturnType<typeof drivePostsFrom>['grid'], postSources!: ReturnType<typeof drivePostsFrom>['sources'], knocked!: KnockedProps;
+  /** whether the placement was made over the whole map */
+  let placedWhole = false;
+  const placeAll = async () => {
+  placedWhole = allTaken();
   // (the placement rules, src/city/placement.ts: every foot off the roadway and out of the houses; crowns, arms and
   // spans clear of the walls at their height)
   // (the houses, and the decks as solids from the ground to above their railings: nothing stands under a deck's edge)
-  const houses = new Footprints(withDecks(build.houses, build.asphalt.deck, new Decks(build.graph), build.asphalt.deckSide, build.deckTop));
-  const placeOn = placementRaster(groundMap.raster(world.surface), houses);
-  const kit = nextCity && streetKit() ? kitBatches(streetKit()!, stage.uniforms.uNight, stage.uniforms.uFocus) : undefined;
+  houses = new Footprints(withDecks(build.houses, build.asphalt.deck, new Decks(build.graph), build.asphalt.deckSide, build.deckTop));
+  placeOn = placementRaster(groundMap.raster(world.surface), houses);
+  kit = nextCity && streetKit() ? kitBatches(streetKit()!, stage.uniforms.uNight, stage.uniforms.uFocus) : undefined;
   // (the finer kit: Milan's own bin, iron post, panettone and shelter take the first kit's places where its set loaded)
-  const [kit4, streetData] = (nextCity && build.walls && scenePromise ? await scenePromise : null) ?? [null, null];
-  const fine = kit4 && (kit4.motor || kit4.life || kit4.milano) ? kit4Sinks(kit4, stage.uniforms.uNight) : null;
+  [kit4, streetData] = (nextCity && build.walls && scenePromise ? await scenePromise : null) ?? [null, null];
+  fine = kit4 && (kit4.motor || kit4.life || kit4.milano) ? kit4Sinks(kit4, stage.uniforms.uNight) : null;
   if (kit && fine) kit.fine = kit.kerb.fine = fine;
   await breathe();
   // (models: the house fronts, so a shelter never stands in a house)
-  const furniture = new StreetFurniture(world.streets, world.signals, placeOn, build.furniture.busStops ?? [], kit, nextCity ? build.walls : undefined);
+  furniture = new StreetFurniture(world.streets, world.signals, placeOn, build.furniture.busStops ?? [], kit, nextCity ? build.walls : undefined);
   stage.scene.add(furniture.group);
   await breathe();
   // (?v=next) the tram overhead: wires over every track, poles on the pavements beside them, lanterns on the spans
-  const overhead = nextCity ? tramOverhead(tramLines(build.trams), placeOn, furniture.poles, kit, houses) : null;
+  overhead = nextCity ? tramOverhead(tramLines(build.trams), placeOn, furniture.poles, kit, houses) : null;
   await breathe();
-  const { pools: lamps, posts: lampPosts } = streetLamps(world.streets, stage.uniforms.uNight, placeOn, world.signals.degree, furniture.poles, kit, overhead?.lamps, houses, build.deckLamps, build.deckSoffit);
+  ({ pools: lamps, posts: lampPosts } = streetLamps(world.streets, stage.uniforms.uNight, placeOn, world.signals.degree, furniture.poles, kit, overhead?.lamps, houses, build.deckLamps, build.deckSoffit));
   stage.scene.add(lamps, lampPosts);
   // static instanced props are drawn only near the camera (three.js culls an InstancedMesh as one block)
-  const culler = new InstanceCuller();
+  culler = new InstanceCuller();
   culler.view = view;
   parked.view = view;
   if (stage.phone) culler.scale = 0.6;
   furniture.cullWith(culler);
-  culler.add(lampPosts); culler.add(lamps); culler.add(city.chimneys, 0.8);
+  culler.add(lampPosts); culler.add(lamps); for (const c of chimneyMeshes) culler.add(c, 0.8);
   if (overhead) { stage.scene.add(overhead.group); if (!kit) culler.add(overhead.poles); }
   // (?v=next) the tree rows of the viali and wide streets, fitted between kerb and house fronts
   await breathe();
   mark('boot: tree rows');
-  let planeTrees: PlaneTrees | null = null;
-  let avenue: AvenueRows | null = null, avenueStats: ReturnType<typeof avenueTrees>['stats'] | null = null, avenueCrowns: Crown[][] | undefined;
-  const trunks: number[] = [];
+  avenue = null; avenueStats = null; avenueCrowns = undefined;
+  trunks = [];
   /** the avenue rows' trees, for the posts the car you drive meets */
-  let avenueTreesAt: readonly { x: number; z: number; scale: number }[] = [];
+  avenueTreesAt = [];
   if (nextCity && city.cards && build.walls) {
     const xz = (mesh: THREE.InstancedMesh, out: number[]) => { const a = mesh.instanceMatrix.array; for (let i = 0; i < mesh.count; i++) out.push(a[i * 16 + 12], a[i * 16 + 14]); };
     const poles: number[] = furniture.poles.flat(), tall: number[] = [];
@@ -532,9 +617,10 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
     stage.scene.add(avenue.group);
     if (extents) {
       const rowsRef = avenue;
-      loadPlaneTrees({ base: new URL('models/trees-next/', document.baseURI).href, anisotropy: stage.renderer.capabilities.getMaxAnisotropy(), uniforms: { uTime: stage.uniforms.uTime, uSunDir: stage.sunUniform } })
-        .then((pt) => { mark('plane trees in'); planeTrees = pt; rowsRef.usePlaneTrees(pt); city.forest.usePlaneTrees(pt); })
-        .catch((e) => console.warn('plane trees not loaded', e));
+      // (loaded once: the park trees take them once, the rows of each laying out)
+      planeTreesIn ??= loadPlaneTrees({ base: new URL('models/trees-next/', document.baseURI).href, anisotropy: stage.renderer.capabilities.getMaxAnisotropy(), uniforms: { uTime: stage.uniforms.uTime, uSunDir: stage.sunUniform } })
+        .then((pt) => { mark('plane trees in'); planeTrees = pt; city.forest.usePlaneTrees(pt); return pt; });
+      planeTreesIn.then((pt) => { if (avenue === rowsRef) rowsRef.usePlaneTrees(pt); }).catch((e) => console.warn('plane trees not loaded', e));
     }
     culler.add(avenue.pits, 0.6);
     for (const t of rows.trees) trunks.push(t.x, t.z);
@@ -544,15 +630,12 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
   await breathe();
   mark('boot: street life');
   // (models: the ground's surface and the bus stops, so a kiosk stands on paving and clear of a shelter)
-  const life = nextCity ? streetLife(world.streets, placeOn, trunks, kit, build.walls, (x, z) => groundMap.surfAt(x, z), build.furniture.busStops, mappedEdicole(build.houses, (x, z) => placeOn.isRoad(x, z))) : null;
+  life = nextCity ? streetLife(world.streets, placeOn, trunks, kit, build.walls, (x, z) => groundMap.surfAt(x, z), build.furniture.busStops, mappedEdicole(build.houses, (x, z) => placeOn.isRoad(x, z))) : null;
   if (life) { stage.scene.add(life.group); for (const mesh of life.meshes) culler.add(mesh, 0.55); }
   // (what makes the pavements lived in: scooters, bicycles, the bars' tables, vases, benches)
   // Laid out between frames once the page is up (the placing asks every bar, shop and 15 m of kerb in the city of its
   // pavement: seconds of work, and the opening looks down from the air meanwhile), so it adds nothing to the load.
-  let sceneStats: SceneStats | null = null;
-  let sceneLod: LodBatch[] = [];
-  let sceneSteps: Generator<void, SceneStats> | null = null;
-  let sceneStart: (() => void) | null = null;
+  sceneStats = null; sceneLod = []; sceneSteps = null; sceneStart = null;
   const sceneOut = { dx: 0, dz: 0, k: -1 };
   if (fine) {
     mark('boot: street scene');
@@ -561,7 +644,8 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
     for (const [i, b] of fine.lod.entries()) furniture.group.add(b.build(`kit4-${i}`));
     // (what the first kit handed over is drawn from the start; the scene's own copies come in a second batch each)
     sceneLod = [...fine.lod];
-    if (streetData && build.walls) {
+    // (the map in tiles: laid out once every tile is in, over the whole map)
+    if (streetData && build.walls && allTaken()) {
       const rest = kit4Sinks(kit4!, stage.uniforms.uNight);
       const stats = sceneStats = newSceneStats();
       sceneSteps = streetSceneSteps(world.streets, placeOn, rest, streetData, {
@@ -579,17 +663,27 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
     }
   }
   // (pigeons on a few of the squares: one draw, near the view only)
-  const pigeons = nextCity ? new Pigeons(FLOCK_SITES, placeOn) : null;
+  pigeons = nextCity ? new Pigeons(FLOCK_SITES, placeOn) : null;
   if (pigeons) stage.scene.add(pigeons.mesh);
   // (the kit's two draws: what stands tall, what stands at the kerb)
-  let kitTall: THREE.InstancedMesh | null = null, kitKerb: THREE.InstancedMesh | null = null;
+  kitTall = null; kitKerb = null;
   if (kit) { const tall = (kitTall = kit.tall.build('kit-tall')), kerb = (kitKerb = kit.kerb.build('kit-kerb')); furniture.group.add(tall, kerb); culler.add(tall); culler.add(kerb, 0.55); }
   // the posts the car you drive meets as solids: the kit's posts, bollards and bins, and the trees' trunks
-  const { grid: drivePosts, sources: postSources } = drivePostsFrom({ tall: kitTall, kerb: kitKerb, poles: furniture.poles, lampPosts, trees: build.trees, avenue: avenueTreesAt, built: (m) => culler.all(m), under: (x, y) => world.surface.isUnder(x, y) });
+  ({ grid: drivePosts, sources: postSources } = drivePostsFrom({ tall: kitTall, kerb: kitKerb, poles: furniture.poles, lampPosts, trees: build.trees, avenue: avenueTreesAt, built: (m) => culler.all(m), under: (x, y) => world.surface.isUnder(x, y) }));
   // (the bins, bollards and signs it knocks over, flung and left lying: the world's, so drawn with the effects off too)
   const groundAt = { h: 0, nx: 0, ny: 0 };
-  const knocked = new KnockedProps(culler, postSources, (x, z) => { const g = world.manual.ground; if (!g) return 0; g.wheel(x, z, 1, 0, 0.02, 0.02, groundAt); return groundAt.h; });
+  knocked = new KnockedProps(culler, postSources, (x, z) => { const g = world.manual.ground; if (!g) return 0; g.wheel(x, z, 1, 0, 0.02, 0.02, groundAt); return groundAt.h; });
   mark('boot: posts for the car you drive', `${drivePosts.count}`);
+  };
+  await placeAll();
+  /** the placement's work taken out of the scene, to be made again */
+  const unplace = () => {
+    for (const o of [furniture.group, lamps, lampPosts, overhead?.group, avenue?.group, life?.group, pigeons?.mesh]) {
+      if (!o) continue;
+      stage.scene.remove(o);
+      o.traverse((x) => { if ((x as THREE.InstancedMesh).isInstancedMesh) (x as THREE.InstancedMesh).dispose(); });
+    }
+  };
   // (?v=next) the hero's contact shadow: a soft dark pool under the car, so it sits on the street in sun and in shade
   let contact: THREE.Mesh | null = null;
   if (nextCity) {
@@ -619,15 +713,18 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
   const probe = { x: 1e9, y: 0, z: 1e9, force: true };
   // (the reflection probe draws the street: house fronts, ground, trees and sky. Its furniture is too small to
   // read in a reflection and is left out of it)
-  const probeSkips: THREE.Object3D[] = [parked.group, modelTraffic.mesh, traffic.mesh, tramView.group, furniture.group, lampPosts, lamps];
-  if (city.detail) probeSkips.push(city.detail.group);
-  if (overhead) probeSkips.push(overhead.group);
-  if (life) probeSkips.push(life.group);
-  if (pigeons) probeSkips.push(pigeons.mesh);
-  /** what the probe leaves out, gathered once (not an array a face) */
-  // (what the car you drive throws off is never in it: a cloud of tyre smoke round the car turned the whole city's
-  // light white, as the probe stands at the car)
-  const probeHides: THREE.Object3D[] = [hero, skids.mesh, halo.mesh, routeLine.mesh, rays.lines, beacon.group, ...(contact ? [contact] : []), ...(fx ? [fx.group] : []), ...(CULL.probe ? probeSkips : [])];
+  const probeSet = () => {
+    const probeSkips: THREE.Object3D[] = [parked.group, modelTraffic.mesh, traffic.mesh, tramView.group, furniture.group, lampPosts, lamps];
+    if (city.detail) probeSkips.push(city.detail.group);
+    if (overhead) probeSkips.push(overhead.group);
+    if (life) probeSkips.push(life.group);
+    if (pigeons) probeSkips.push(pigeons.mesh);
+    // (what the car you drive throws off is never in it: a cloud of tyre smoke round the car turned the whole city's
+    // light white, as the probe stands at the car)
+    return [hero, skids.mesh, halo.mesh, routeLine.mesh, rays.lines, beacon.group, ...(contact ? [contact] : []), ...(fx ? [fx.group] : []), ...(CULL.probe ? probeSkips : [])];
+  };
+  /** what the probe leaves out, gathered once (not an array a face), and again when the placement is made again */
+  let probeHides: THREE.Object3D[] = probeSet();
   /** house blocks before the ground, the sky after everything solid (or as it was) */
   const applyOrder = (on: boolean) => {
     if (!city.stream) return;
@@ -676,6 +773,39 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
   if (warmer && city.detail && params.get('farwarm') !== '0') warmer.early([city.detail.standIn()], stage.scene, stage.camera).then((n) => mark('programs asked for: facade relief, early', `${n} new, ${programCount()}`));
   // (the camera may be moved on into the fog bank past the map's edge, ./render/edgeFog.ts, a few hundred metres)
   rig.bounds = { minX: bx0 - EDGE_ROAM, maxX: bx1 + EDGE_ROAM, minZ: by0 - EDGE_ROAM, maxZ: by1 + EDGE_ROAM };
+
+  // (the map in tiles) a piece taken from now on: one a frame (src/main.ts frame), its chimneys to the culler, its
+  // house cells to the districts, its walls to the follow camera; once every tile is in, the districts are joined again
+  // and the placement made again over the whole map where it was made over a part
+  const pieceQueue: Piece[] = [];
+  let finishing = false;
+  const finish = async () => {
+    if (finishing) return;
+    finishing = true;
+    mark('map: every tile in', `${piecesTaken} tiles`);
+    if (districts) { while (districts.buildOne()) await nextTask(); districts.sentAll(); }
+    if (!placedWhole) {
+      const t0 = performance.now();
+      unplace();
+      await placeAll();
+      probeHides = probeSet();
+      driveHouses = null;
+      // (the street scene is laid over the whole map only: after the reveal, now)
+      if (document.body.classList.contains('ready')) sceneStart?.();
+      mark('map: placement made again over the whole map', `${Math.round(performance.now() - t0)} ms`);
+    }
+  };
+  tookLate = (b, chimneys, blocks) => {
+    culler.add(chimneys, 0.8);
+    if (districts) districts.addCells(blocks);
+    if (b.occluders?.length || b.passageCam) rig.clear?.add(b.occluders ?? new Float32Array(0), b.passageCam);
+    ui.nBuildings.textContent = build.stats.buildings.toLocaleString('en');
+    ui.nTrees.textContent = (Math.round(build.stats.trees / 100) * 100).toLocaleString('en');
+    if (allTaken()) void finish();
+  };
+  if (startTiles) { takePiece = (b) => { pieceQueue.push(b); }; if (allTaken()) void finish(); }
+  /** the tile the car was last in, for the order of the tiles still to build */
+  let heroTile = '';
 
   const net = new NetworkView();
   ui.netHost.append(net.canvas);
@@ -1555,6 +1685,7 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
       stage.setStreamEdge(Math.max(600, city.stream.reachFor(rig.distance) - hyp(stage.camera.position.x - rig.target.x, stage.camera.position.z - rig.target.z)));
     }
     if (st) lap('stream');
+    landmarks3d.update(rig.target.x, rig.target.z, rig.distance * 3);
     batches?.update(stage.camera.position.y);
     districts?.update(!!city.stream && city.stream.stats.shown === city.stream.stats.cells, rig.distance > 600);
     if (tramFar && !tramsTaken && tramView.group.children.length) { tramsTaken = true; tramFar.take(tramView.group, (o) => /^caf_urbos_100_interior/.test((o.material as THREE.Material).name)); }
@@ -1647,7 +1778,17 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
     perf.frameMs += (dt * 1000 - perf.frameMs) * 0.05;
 
     if (world.mode === 'drive') readManual();
-    if (!paused) {
+    // (the map in tiles: a piece a frame taken in; the car waits on a tile not built yet, and the tiles round it and
+    // ahead of it are asked for first)
+    const waitTile = !!startTiles && !allTaken() && !groundMap.loaded(world.hero.x, world.hero.y);
+    if (startTiles && !allTaken()) {
+      const p = pieceQueue.shift();
+      if (p) takeIn(p);
+      const k = `${Math.floor(world.hero.x / 250)},${Math.floor(world.hero.y / 250)}`;
+      if (k !== heroTile) { heroTile = k; tilesNear(world.hero.x, world.hero.y, [Math.cos(world.hero.h), Math.sin(world.hero.h)]); }
+    }
+    if (waitTile) acc = 0;
+    if (!paused && !waitTile) {
       const turbo = world.mode === 'evolve' && speed >= 999;
       acc += dt * (world.mode === 'evolve' ? (turbo ? 0 : speed) : 1);
       // the car you drive moves with the frame, not with the simulation's 30 Hz step: what you do shows in the frame

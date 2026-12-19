@@ -47,10 +47,19 @@ export class CameraClear {
 
   /** `walls`: the city's (ax, az, bx, bz, top, from the ground); `passages`: what the passages add (buildingsNext.ts) */
   constructor(walls: Float32Array, passages?: { walls: Float32Array; rooms: Float32Array }) {
-    const m = walls.length / 5, extra = passages ? passages.walls.length / 6 : 0, n = m + extra;
-    this.walls = new Float32Array(n * 6);
-    for (let i = 0; i < m; i++) { for (let c = 0; c < 5; c++) this.walls[i * 6 + c] = walls[i * 5 + c]; this.walls[i * 6 + 5] = 0; }
-    if (passages) this.walls.set(passages.walls, m * 6);
+    this.walls = new Float32Array(0);
+    this.add(walls, passages);
+  }
+
+  /** more of the city's walls and passages (a tile of the map built after the start, src/city/mapTiles.ts) */
+  add(walls: Float32Array, passages?: { walls: Float32Array; rooms: Float32Array }) {
+    const from = this.walls.length / 6;
+    const m = walls.length / 5, extra = passages ? passages.walls.length / 6 : 0, n = from + m + extra;
+    const all = new Float32Array(n * 6);
+    all.set(this.walls);
+    for (let i = 0; i < m; i++) { for (let c = 0; c < 5; c++) all[(from + i) * 6 + c] = walls[i * 5 + c]; all[(from + i) * 6 + 5] = 0; }
+    if (passages) all.set(passages.walls, (from + m) * 6);
+    this.walls = all;
     const R = passages?.rooms ?? [];
     for (let i = 0; i < R.length; ) {
       const top = R[i], k = R[i + 1], x: number[] = [], z: number[] = [];
@@ -65,7 +74,7 @@ export class CameraClear {
     }
     walls = this.walls;
     this.seen = new Int32Array(n);
-    for (let i = 0; i < n; i++) {
+    for (let i = from; i < n; i++) {
       const ax = walls[i * 6], az = walls[i * 6 + 1], bx = walls[i * 6 + 2], bz = walls[i * 6 + 3];
       const len = Math.hypot(bx - ax, bz - az), steps = Math.max(1, Math.ceil(len / (CELL / 2)));
       let last = -1;

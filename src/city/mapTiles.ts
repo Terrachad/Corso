@@ -62,6 +62,10 @@ export interface CoreFile extends Pick<CityFile, 'v' | 'attribution' | 'extracte
   tiles: [number, number, number][];
 }
 
+/** what the page reads first (public/data/map/index.json): the tiles' side, the map's box, whether roofs lie beside
+ *  the tiles, the core's size and every tile: column, row, its size in bytes */
+export interface TileIndex { rev: number; tile: number; bounds: number[]; roofs: boolean; core: number; tiles: [number, number, number][] }
+
 /** a box in decimetres: x0, y0, x1, y1 */
 export type Box = [number, number, number, number];
 /** the tiles of a map's box (dm): first and last column and row */
@@ -248,4 +252,17 @@ export class TileStore {
     (f as CityFile & { keys?: CoreFile['keys'] }).keys = c.keys;
     return f;
   }
+}
+
+/** a tile's distance from a point (m), 0 inside it; `ahead`, a heading: a tile ahead counts as up to half as far, one
+ *  behind as up to half again as far */
+export function tileDistance(i: number, j: number, x: number, z: number, ahead?: [number, number]) {
+  const b = [i * TILE_M, j * TILE_M, (i + 1) * TILE_M, (j + 1) * TILE_M];
+  const dx = Math.max(b[0] - x, 0, x - b[2]), dz = Math.max(b[1] - z, 0, z - b[3]);
+  let d = Math.hypot(dx, dz);
+  if (ahead && d > 0) {
+    const cx = (i + 0.5) * TILE_M - x, cz = (j + 0.5) * TILE_M - z;
+    d *= 1 - 0.5 * ((cx * ahead[0] + cz * ahead[1]) / (Math.hypot(cx, cz) || 1));
+  }
+  return d;
 }

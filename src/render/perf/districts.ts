@@ -30,24 +30,35 @@ export class HouseDistricts {
   stats = { districts: 0, built: 0, sent: 0, MB: 0 };
 
   /** `cells`: the stream's meshes (children of `parent`); `side`: a district's side (m) */
-  constructor(parent: THREE.Object3D, cells: THREE.Mesh[], side = 1200) {
-    const by = new Map<string, THREE.Mesh[]>();
+  constructor(parent: THREE.Object3D, cells: THREE.Mesh[], private side = 1200) {
+    this.cellsGroup.name = 'house cells'; this.group.name = 'house districts';
+    this.cellsGroup.matrixAutoUpdate = false; this.group.matrixAutoUpdate = false;
+    parent.add(this.cellsGroup, this.group);
+    this.group.visible = false;
+    this.addCells(cells);
+  }
+
+  private byKey = new Map<string, District>();
+  /** more cells (the first ones, then a tile of the map built after the start, src/city/mapTiles.ts): a district
+   *  they join is joined again */
+  addCells(cells: THREE.Mesh[]) {
+    const side = this.side;
     for (const m of cells) {
       const s = m.geometry.boundingSphere ?? (m.geometry.computeBoundingSphere(), m.geometry.boundingSphere!);
       const k = `${Math.floor(s.center.x / side)},${Math.floor(s.center.z / side)}`;
-      let l = by.get(k);
-      if (!l) by.set(k, (l = []));
-      l.push(m);
+      let d = this.byKey.get(k);
+      if (!d) { this.byKey.set(k, (d = { cells: [], mesh: null, sent: false })); this.districts.push(d); }
+      if (d.mesh) {
+        // (built already: taken apart, to be joined again with the new cell)
+        this.group.remove(d.mesh); d.mesh.geometry.dispose(); d.mesh = null; if (d.sent) this.stats.sent--; d.sent = false; this.built--;
+      }
+      d.cells.push(m);
+      // (the cells into a group of their own, so the switch hides them as one; the stream and the view go on deciding
+      // cell by cell within it)
+      this.cellsGroup.add(m);
     }
-    for (const list of by.values()) this.districts.push({ cells: list, mesh: null, sent: false });
     this.stats.districts = this.districts.length;
-    this.cellsGroup.name = 'house cells'; this.group.name = 'house districts';
-    this.cellsGroup.matrixAutoUpdate = false; this.group.matrixAutoUpdate = false;
-    // (the cells into a group of their own, so the switch hides them as one; the stream and the view go on deciding
-    // cell by cell within it)
-    for (const m of cells) this.cellsGroup.add(m);
-    parent.add(this.cellsGroup, this.group);
-    this.group.visible = false;
+    this.stats.built = this.built;
   }
 
   get ready() { return this.built === this.districts.length && this.districts.every((d) => d.sent); }

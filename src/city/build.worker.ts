@@ -23,7 +23,7 @@ import { slabStructures, emitSlab, SLAB, type Profile } from './canopies';
 import { canopyProfiles } from './stationSites';
 import { attachUses, FT, typeOf, lookOf, lookFamily, typeWall, churchWall, brickTone } from './facadeTypes';
 import { TYPE_RULES } from './facadeRules';
-import { ABSENT, TILE_M, TileStore, tileRange, tileBoxM, clampTile, type CoreFile, type TileFile, type Range } from './mapTiles';
+import { ABSENT, TILE_M, TileStore, tileRange, tileBoxM, clampTile, tileKey, type CoreFile, type TileFile, type Range } from './mapTiles';
 import { cutMesh, cutPoints, cutSegments, cutRooms, inBox, type BoxM } from './tileCut';
 import { USE_STRIDE, type UsesFile } from './facadeTypes';
 
@@ -104,7 +104,7 @@ export type WorkerMsg =
   | { type: 'part'; name: string; ms: number }
   /** what the simulation is built from, sent as soon as the map is read, so the page builds its world while the city is built */
   | { type: 'map'; map: CityMap }
-  | { type: 'done'; build: CityBuild; share?: BuildShare; region?: [number, number]; seq?: number }
+  | { type: 'done'; build: CityBuild; share?: BuildShare; region?: [number, number][]; seq?: number; last?: boolean }
   | { type: 'detail'; mesh: DetailMesh }
   | { type: 'error'; message: string };
 
@@ -1133,15 +1133,19 @@ let kept: CityFile | null = null;
 export type BuildShare = 'buildings' | 'ground' | 'pavement' | 'trees';
 /** the houses were built with the ridged roofs: their relief keeps the same eaves */
 let keptRoofs = false;
-/** a tiled build's streets and lights as the simulation has them, over the whole map, made once for all its tiles */
-let sims: { of: object; ground: { st: Streets; sig: Signals; nb: number[][]; road: Surface }; marks: ReturnType<typeof simSignals> & { nb: number[][] }; trees: { road: Surface } } | null = null;
-function simsFor(f: CityFile, asphalt: CityFile['asphalt']) {
-  if (sims?.of === asphalt) return sims;
-  const st = new Streets(f.graph), whole = { ...f, asphalt } as CityFile;
-  const marks = simSignals(whole, tramLinesOf(f.trams));
-  const road = new Surface({ coords: asphalt.coords, rings: asphalt.rings });
-  sims = { of: asphalt, ground: { st, sig: new Signals(st, f.furniture, road), nb: neighbours(st), road }, marks: { ...marks, nb: neighbours(marks.st) }, trees: { road } };
-  return sims;
+/** a tiled build's streets and lights as the simulation has them, each part made when first asked for: over the whole
+ *  map, once for all its tiles; or, for the start's piece (`local`), from the asphalt round it alone, which answers the
+ *  same within it and costs a fraction (the whole map's are made after the start, for the tiles that follow) */
+type Sims = { road?: Surface; ground?: { st: Streets; sig: Signals; nb: number[][]; road: Surface }; marks?: ReturnType<typeof simSignals> & { nb: number[][] } };
+let sims: (Sims & { of: object }) | null = null;
+function simsFor(f: CityFile, asphalt: CityFile['asphalt'], local = false) {
+  const s: Sims = local ? {} : sims?.of === asphalt ? sims : (sims = { of: asphalt });
+  const road = () => (s.road ??= new Surface({ coords: asphalt.coords, rings: asphalt.rings }));
+  return {
+    road,
+    ground: () => (s.ground ??= (() => { const st = new Streets(f.graph); return { st, sig: new Signals(st, f.furniture, road()), nb: neighbours(st), road: road() }; })()),
+    marks: () => (s.marks ??= (() => { const m = simSignals({ ...f, asphalt } as CityFile, tramLinesOf(f.trams)); return { ...m, nb: neighbours(m.st) }; })()),
+  };
 }
 /** what a build is asked for: the classic request, or the settings of a tiled build (src/city/mapTiles.ts) */
 interface BuildRequest { url?: string; next?: boolean; detail?: string; chunk?: number; world?: string[]; only?: BuildShare; tile?: number; roofs?: boolean; uses?: string | null }
@@ -1150,8 +1154,10 @@ interface BuildRequest { url?: string; next?: boolean; detail?: string; chunk?: 
  * from the tiles in hand (`opt.tiled`). The buffers are made and split into the page's tiles as they always were.
  */
 export async function buildShare(f: CityFile, req: BuildRequest, only: BuildShare | undefined, part: (name: string) => void,
-  opt: { roofFile: Promise<ArrayBuffer | null> | null; baked?: Map<number, HipRoof | null> | null; tiled?: boolean; owns?: (x: number, z: number) => boolean; decks?: boolean; streetAll?: CityFile['asphalt']; near?: [number, number, number, number] }) {
+  opt: { roofFile: Promise<ArrayBuffer | null> | null; baked?: Map<number, HipRoof | null> | null; tiled?: boolean; owns?: (x: number, z: number) => boolean; decks?: boolean; streetAll?: CityFile['asphalt']; streetLocal?: CityFile['asphalt']; near?: [number, number, number, number] }) {
   const next = req.next === true, does = (share: BuildShare) => !only || only === share;
+  // (a tiled build's streets as the simulation has them: the whole map's, or for the start's piece the asphalt round it)
+  const S = opt.streetLocal ? simsFor(f, opt.streetLocal, true) : opt.streetAll ? simsFor(f, opt.streetAll) : null;
   const roofFile = opt.roofFile;
   const build: Partial<CityBuild> = {};
   const transfer: Transferable[] = [];
@@ -1201,7 +1207,7 @@ export async function buildShare(f: CityFile, req: BuildRequest, only: BuildShar
   // (the trees are a share of their own where the build is shared: the roofs took their place beside the houses)
   if (does('trees')) {
     if (only) post({ type: 'progress', stage: 'Planting trees', value: 0.88 });
-    const { trees, street: streetTrees, stats: treeStats } = buildTrees(f, opt.streetAll ? simsFor(f, opt.streetAll).trees.road : undefined);
+    const { trees, street: streetTrees, stats: treeStats } = buildTrees(f, S?.road());
     Object.assign(build, { trees, streetTrees } satisfies Partial<CityBuild>);
     Object.assign(stats, { trees: trees.length / 4, ...treeStats });
     transfer.push(trees.buffer);
@@ -1213,13 +1219,12 @@ export async function buildShare(f: CityFile, req: BuildRequest, only: BuildShar
   const groundHere = does('ground') || (only === 'pavement' && next && sw.drops);
   if (groundHere) {
     if (does('ground')) post({ type: 'progress', stage: 'Paving streets', value: 0.7 });
-    const sims = opt.streetAll ? simsFor(f, opt.streetAll) : null;
-    const { ground, dashes, zebras, deck } = buildGround(f, sims?.ground, opt.decks !== false);
+    const { ground, dashes, zebras, deck } = buildGround(f, S?.ground(), opt.decks !== false);
     const skirt = buildSkirts(f);
     part('ground and skirts');
     if (!only) post({ type: 'progress', stage: 'Planting trees', value: 0.88 });
     // (the ground buffers themselves are finished above and not written again: these read them)
-    const roadMarks = next ? buildRoadMarks(f, ground, tramLinesOf(f.trams), sims?.marks, opt.near) : undefined;
+    const roadMarks = next ? buildRoadMarks(f, ground, tramLinesOf(f.trams), S?.marks(), opt.near) : undefined;
     part('road marks');
     if (roadMarks) crossings = roadMarks.crossings;
     if (does('ground')) {
@@ -1231,7 +1236,7 @@ export async function buildShare(f: CityFile, req: BuildRequest, only: BuildShar
       // street's surface and of the tram tracks under the deck
       // (the decks are one structure: a tiled build makes them once, against the whole map's asphalt)
       if (deck && f.asphalt.deck && opt.decks !== false) {
-        const street = new Surface(opt.streetAll ?? { coords: f.asphalt.coords, rings: f.asphalt.rings });
+        const street = S ? S.road() : new Surface({ coords: f.asphalt.coords, rings: f.asphalt.rings });
         const tracks = tramLinesOf(f.trams);
         const clear = (x: number, z: number) => {
           for (let dx = -2; dx <= 2; dx += 2) for (let dz = -2; dz <= 2; dz += 2) if (street.isRoad(x + dx, z + dz)) return false;
@@ -1270,7 +1275,7 @@ export async function buildShare(f: CityFile, req: BuildRequest, only: BuildShar
   }
   if (does('pavement') && next) {
     // (after the markings: the kerb drops where a zebra meets it)
-    const pavement = buildPavement(f, tramLinesOf(f.trams), sw.drops ? crossings : [], sw, opt.streetAll ? simsFor(f, opt.streetAll).trees.road : undefined);
+    const pavement = buildPavement(f, tramLinesOf(f.trams), sw.drops ? crossings : [], sw, S?.road());
     part('pavements and kerbs');
     build.pavement = pavement;
     for (const m of [pavement.pave, pavement.kerb]) transfer.push(m.position.buffer, m.normal.buffer, m.uv.buffer, m.kind.buffer, m.index.buffer);
@@ -1313,16 +1318,17 @@ function detailFile(key: string): CityFile {
 /** what a tile's build lays its road paint in: the tile and 100 m round it (a zebra or a line beside the tile may keep
  *  another off it), in metres */
 export const nearOf = (own: [number, number, number, number]): [number, number, number, number] => [own[0] - 100, own[1] - 100, own[2] + 100, own[3] + 100];
-/** one tile's share of a build made from it and the ground round it: what falls in the tile, nothing else */
-export function cutRegion(build: Partial<CityBuild>, i: number, j: number, range: Range, first: boolean, transfer: Transferable[]): Partial<CityBuild> {
-  const box: BoxM = tileBoxM(i, j, range), tiles = build.tiles ?? {}, outTiles: Record<string, Tiles> = {};
-  // (a split tile of the page's is this tile's where it lies in it, or past the map's edge beside it)
-  const mine = (ti: number, tj: number) => { const [a, b] = clampTile(ti, tj, range); return a === i && b === j; };
+/** a set of tiles' share of a build made from them and the ground round them: what falls in the tiles, nothing else */
+export function cutRegion(build: Partial<CityBuild>, tiles: readonly TileXY[], range: Range, first: boolean, transfer: Transferable[]): Partial<CityBuild> {
+  const box: BoxM = unionOwn(tiles, range), outTiles: Record<string, Tiles> = {}, split = build.tiles ?? {};
+  // (a split tile of the page's is the region's where it lies in one of its tiles, or past the map's edge beside one)
+  const set = new Set(tiles.map(([i, j]) => tileKey(i, j)));
+  const mine = (ti: number, tj: number) => { const [a, b] = clampTile(ti, tj, range); return set.has(tileKey(a, b)); };
   const out: Partial<CityBuild> = { stats: build.stats };
   const keep = (a: ArrayBufferView) => { transfer.push(a.buffer); return a; };
   const keepTiles = (name: string, t: Tiles) => { outTiles[name] = t; transfer.push(t.keys.buffer, t.start.buffer); if (t.box) transfer.push(t.box.buffer); };
   const meshOf = <M extends { position: Float32Array; index: Uint32Array }>(name: string, m: M, lead: boolean): M => {
-    const c = cutMesh(m, tiles[name], mine, lead);
+    const c = cutMesh(m, split[name], mine, lead);
     for (const v of Object.values(c.mesh)) if (ArrayBuffer.isView(v)) transfer.push(v.buffer);
     keepTiles(name, c.tiles);
     return c.mesh;
@@ -1340,12 +1346,13 @@ export function cutRegion(build: Partial<CityBuild>, i: number, j: number, range
     out.stationNames = build.stationNames;
   }
   if (build.trees) {
-    // (the mapped street trees come first in the list: their count is kept for the ones in the tile)
+    // (the mapped street trees come first in the list: their count is kept for the ones in the tiles)
     const t = build.trees, kept: number[] = [];
     let street = 0;
     for (let k = 0; k < t.length; k += 4) if (inBox(box, t[k], t[k + 1])) { kept.push(t[k], t[k + 1], t[k + 2], t[k + 3]); if (k / 4 < build.streetTrees!) street++; }
     out.trees = keep(Float32Array.from(kept)) as Float32Array;
     out.streetTrees = street;
+    out.stats = { ...build.stats, trees: kept.length / 4 };
   }
   if (build.ground) {
     out.ground = meshOf('ground', build.ground, first);
@@ -1354,7 +1361,7 @@ export function cutRegion(build: Partial<CityBuild>, i: number, j: number, range
       const R = build.roadMarks;
       out.roadMarks = { strip: meshOf('strip', R.strip, false), paint: meshOf('paint', R.paint, false), crossings: Array.from(cutPoints(Float32Array.from(R.crossings), 5, box)), stats: R.stats };
     }
-    // (the decks: one structure, made by the first tile's build alone)
+    // (the decks: one structure, made by the first piece's build alone)
     if (first) for (const k of ['decks', 'deckTop', 'deckLamps', 'deckSoffit', 'deckSolids'] as const) if (build[k] !== undefined) (out as Record<string, unknown>)[k] = build[k];
   }
   if (build.pavement) {
@@ -1365,16 +1372,111 @@ export function cutRegion(build: Partial<CityBuild>, i: number, j: number, range
   return out;
 }
 
+/** a tile's column and row */
+export type TileXY = [number, number];
+/** what a set of tiles holds, in metres (they make a rectangle) */
+function unionOwn(tiles: readonly TileXY[], range: Range): BoxM {
+  const u: BoxM = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const [i, j] of tiles) { const b = tileBoxM(i, j, range); u[0] = Math.min(u[0], b[0]); u[1] = Math.min(u[1], b[1]); u[2] = Math.max(u[2], b[2]); u[3] = Math.max(u[3], b[3]); }
+  return u;
+}
+
+/**
+ * The tiled build's order of work: the tiles round the start first, as one piece (the page starts with it), then
+ * every other tile on its own, nearest the car first (the page sends the order again as the car moves). A piece is
+ * built once its tiles and their neighbours are in hand, and, for the house blocks, its tiles' roofs.
+ */
+let bootLeft: TileXY[] | null = null;
+/** how far past what the start's piece reads its streets are taken (m) */
+const LOCAL = 300;
+let queue: TileXY[] = [];
+const roofTiles = new Set<string>();
+let alwaysRoofs = false;
+let busy = false;
+let pieces = 0;
+function ready([i, j]: TileXY) {
+  if (!store || !store.has(i, j)) return false;
+  const listed = (a: number, b: number) => store!.core.tiles.some((t) => t[0] === a && t[1] === b);
+  for (let di = -1; di <= 1; di++) for (let dj = -1; dj <= 1; dj++) if ((di || dj) && listed(i + di, j + dj) && !store.has(i + di, j + dj)) return false;
+  const roofs = (!tiled!.only || tiled!.only === 'buildings') && tiled!.roofs && store.core.roofs;
+  return !roofs || (alwaysRoofs && roofTiles.has(tileKey(i, j)));
+}
+async function pump() {
+  if (busy || !store || !tiled) return;
+  let job: TileXY[] | null = null;
+  const first = !!bootLeft;
+  if (bootLeft) { if (bootLeft.every(ready)) job = bootLeft; }
+  else { const k = queue.findIndex(ready); if (k >= 0) job = queue.splice(k, 1); }
+  if (!job) return;
+  busy = true;
+  try { await buildPiece(job, first); if (first) bootLeft = null; }
+  catch (err) { post({ type: 'error', message: (err as Error)?.message ?? String(err) }); }
+  busy = false;
+  setTimeout(pump, 0);
+}
+async function buildPiece(tiles: TileXY[], first: boolean) {
+  const only = tiled!.only, name = first ? 'start' : tiles[0].join(',');
+  let partAt = performance.now();
+  const part = (what: string) => { const n = performance.now(); post({ type: 'part', name: `${what} ${name}`, ms: Math.round(n - partAt) }); partAt = n; };
+  if (first && (!only || only === 'buildings')) post({ type: 'progress', stage: 'Building the streets round the car', value: 0.4 });
+  await usesOf;
+  const s = store!, range = tileRange(s.core.bounds);
+  const own = unionOwn(tiles, range), reach: [number, number, number, number] = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const [i, j] of tiles) { const r = s.reachOf(i, j, range); reach[0] = Math.min(reach[0], r[0]); reach[1] = Math.min(reach[1], r[1]); reach[2] = Math.max(reach[2], r[2]); reach[3] = Math.max(reach[3], r[3]); }
+  const f = withUses(s.cityFor(reach));
+  part('tiles put together');
+  const owns = (x: number, z: number) => x >= own[0] && x < own[2] && z >= own[1] && z < own[3];
+  // (the start's piece reads the streets round it alone, LOCAL m past what it reads: src/city/build.worker.ts simsFor)
+  // (the decks are built with the start's piece, against those streets: only where they lie within them)
+  const local: [number, number, number, number] = [reach[0] - LOCAL * 10, reach[1] - LOCAL * 10, reach[2] + LOCAL * 10, reach[3] + LOCAL * 10];
+  const D = s.core.asphalt.deck?.coords ?? [];
+  let decksIn = true;
+  for (let k = 0; k < D.length; k += 2) if (D[k] < local[0] || D[k] > local[2] || D[k + 1] < local[1] || D[k + 1] > local[3]) { decksIn = false; break; }
+  const streetLocal = first && decksIn ? s.cityFor(local).asphalt : undefined;
+  const { build } = await buildShare(f, { ...tiled!, chunk: TILE_M, tile: TILE_M }, only, part, { roofFile: null, baked: tiled!.roofs ? roofsInHand : null, tiled: true, owns, decks: first, streetAll: s.core.asphalt, streetLocal, near: nearOf(own) });
+  const transfer: Transferable[] = [];
+  const cut = cutRegion(build, tiles, range, first, transfer);
+  const last = s.tiles.size === s.core.tiles.length && queue.length === 0;
+  if ((!only || only === 'buildings') && (first || last)) {
+    // (every house in hand, in its place, for the placement rules and the car's walls on the page: with the start's
+    // piece, and again with the last)
+    const all = s.cityFor([-Infinity, -Infinity, Infinity, Infinity]).buildings;
+    const houses = { coords: Int32Array.from(all.coords), rings: Int32Array.from(all.rings), height: Int32Array.from(all.height), minHeight: Int32Array.from(all.minHeight), kind: Int32Array.from(all.kind), openings: Int32Array.from(all.openings ?? []) };
+    cut.houses = houses;
+    transfer.push(houses.coords.buffer, houses.rings.buffer, houses.height.buffer, houses.minHeight.buffer, houses.kind.buffer, houses.openings.buffer);
+  }
+  post({ type: 'done', build: cut as CityBuild, share: only, region: tiles, seq: first ? 0 : ++pieces, last }, transfer);
+}
+
 /** a tiled build's messages; true where the message was one */
-async function onTiled(d: { tiles?: boolean; core?: ArrayBuffer; tileData?: ArrayBuffer; roofData?: ArrayBuffer; region?: [number, number]; first?: boolean; seq?: number } & BuildRequest): Promise<boolean> {
-  if (d.tiles) { tiled = d as BuildRequest & { tiles: true }; return true; }
+async function onTiled(d: { tiles?: boolean; port?: MessagePort; plan?: boolean; boot?: TileXY[]; order?: TileXY[]; core?: ArrayBuffer; tileData?: ArrayBuffer; roofData?: ArrayBuffer; alwaysRoofs?: ArrayBuffer } & BuildRequest): Promise<boolean> {
+  if (d.tiles) {
+    tiled = d as BuildRequest & { tiles: true };
+    // (what the tile feed sends comes through its own port: src/city/tileFeed.worker.ts)
+    if (d.port) d.port.onmessage = (e) => { onTiled(e.data).catch((err) => post({ type: 'error', message: (err as Error)?.message ?? String(err) })); };
+    return true;
+  }
+  if (d.plan) {
+    bootLeft = d.boot ?? [];
+    const boot = new Set(bootLeft.map(([i, j]) => tileKey(i, j)));
+    queue = (d.order ?? []).filter(([i, j]) => !boot.has(tileKey(i, j)));
+    pump();
+    return true;
+  }
+  if (d.order) {
+    // (the car has moved: the tiles still to build, in the page's new order)
+    const left = new Set(queue.map(([i, j]) => tileKey(i, j)));
+    queue = d.order.filter(([i, j]) => left.delete(tileKey(i, j)));
+    for (const k of left) queue.push(k.split(',').map(Number) as TileXY);
+    return true;
+  }
   if (d.core) {
     let at = performance.now();
     store = new TileStore(JSON.parse(textOf(d.core)) as CoreFile);
     const c = store.core, only = tiled?.only;
     post({ type: 'part', name: 'core parsed', ms: Math.round(performance.now() - at) });
     if (tiled?.uses) usesOf = fetch(new URL(tiled.uses, tiled.url!).href).then((r) => (r.ok ? r.json() : null)).catch(() => null).then((u) => (usesIn = u));
-    // (the simulation's map, from the core alone: the houses come with each tile's build)
+    // (the simulation's map, from the core alone: the houses come with the builds)
     if (!only || only === 'buildings') {
       at = performance.now();
       const n = c.counts.buildings, rings = new Int32Array(n * 3);
@@ -1382,38 +1484,27 @@ async function onTiled(d: { tiles?: boolean; core?: ArrayBuffer; tileData?: Arra
       const houses = { coords: new Int32Array(0), rings, height: Int32Array.from(B.height), minHeight: Int32Array.from(B.minHeight), kind: Int32Array.from(B.kind), openings: Int32Array.from(B.openings ?? []) };
       post({ type: 'map', map: { meta: { attribution: c.attribution, extracted: c.extracted, bounds: c.bounds, names: c.names, landmarks: c.landmarks }, graph: c.graph, asphalt: c.asphalt, furniture: c.furniture, trams: c.trams, houses } }, [houses.rings.buffer, houses.height.buffer, houses.minHeight.buffer, houses.kind.buffer, houses.openings.buffer]);
     }
+    pump();
+    return true;
+  }
+  if (d.alwaysRoofs) {
+    const name = tiled?.uses && (await usesOf) ? tiled.uses : 'none';
+    const got = unpackRoofs(d.alwaysRoofs, store!.core.keys.roofs[name] ?? -1);
+    if (got) for (const [k, v] of got) roofsInHand.set(k, v);
+    alwaysRoofs = true;
+    pump();
     return true;
   }
   if (d.tileData) {
-    store!.add(JSON.parse(textOf(d.tileData)) as TileFile);
-    if (d.roofData && store) {
+    const t = JSON.parse(textOf(d.tileData)) as TileFile;
+    store!.add(t);
+    if (d.roofData) {
       const name = tiled?.uses && (await usesOf) ? tiled.uses : 'none';
-      const got = unpackRoofs(d.roofData, store.core.keys.roofs[name] ?? -1);
+      const got = unpackRoofs(d.roofData, store!.core.keys.roofs[name] ?? -1);
       if (got) for (const [k, v] of got) roofsInHand.set(k, v);
+      roofTiles.add(tileKey(t.i, t.j));
     }
-    return true;
-  }
-  if (d.region && store && tiled) {
-    const [i, j] = d.region, only = tiled.only;
-    let partAt = performance.now();
-    const part = (name: string) => { const n = performance.now(); post({ type: 'part', name: `${name} ${i},${j}`, ms: Math.round(n - partAt) }); partAt = n; };
-    await usesOf;
-    const range = tileRange(store.core.bounds);
-    const f = withUses(store.cityFor(store.reachOf(i, j, range)));
-    part('tile put together');
-    const own = tileBoxM(i, j, range), owns = (x: number, z: number) => x >= own[0] && x < own[2] && z >= own[1] && z < own[3];
-    const { build, transfer: _t } = await buildShare(f, { ...tiled, chunk: TILE_M, tile: TILE_M }, only, part, { roofFile: null, baked: tiled.roofs ? roofsInHand : null, tiled: true, owns, decks: !!d.first, streetAll: store.core.asphalt, near: nearOf(own) });
-    void _t;
-    const transfer: Transferable[] = [];
-    const cut = cutRegion(build, i, j, range, !!d.first, transfer);
-    if (!only || only === 'buildings') {
-      // (every house in hand, in its place, for the placement rules and the car's walls on the page)
-      const all = store.cityFor([-Infinity, -Infinity, Infinity, Infinity]).buildings;
-      const houses = { coords: Int32Array.from(all.coords), rings: Int32Array.from(all.rings), height: Int32Array.from(all.height), minHeight: Int32Array.from(all.minHeight), kind: Int32Array.from(all.kind), openings: Int32Array.from(all.openings ?? []) };
-      cut.houses = houses;
-      transfer.push(houses.coords.buffer, houses.rings.buffer, houses.height.buffer, houses.minHeight.buffer, houses.kind.buffer, houses.openings.buffer);
-    }
-    post({ type: 'done', build: cut as CityBuild, share: only, region: [i, j], seq: d.seq }, transfer);
+    pump();
     return true;
   }
   return false;

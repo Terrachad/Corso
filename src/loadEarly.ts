@@ -4,20 +4,25 @@
 // whatever they have said meanwhile.
 import BuildWorker from './city/build.worker?worker';
 import type { BuildShare, WorkerMsg } from './city/build.worker';
-import { NEXT, lookSwitch, USES_FILE } from './flags';
+import { NEXT, lookSwitch, USES_FILE, TILED, HERO_START } from './flags';
 import { CULL } from './render/cullFlags';
 import { mark } from './loadMarks';
+import { tileDistance } from './city/mapTiles';
+import TileFeed from './city/tileFeed.worker?worker';
+import type { FeedMsg, FeedRequest } from './city/tileFeed.worker';
 
 const params = new URLSearchParams(location.search);
 
 /** A build worker whose messages wait for the app: `take` hands them over, those said so far first. */
-export interface BuildCrewMember { worker: Worker; only?: BuildShare; take(f: (e: MessageEvent<WorkerMsg>) => void): void }
+export interface BuildCrewMember { worker: Worker; only?: BuildShare; take(f: (e: MessageEvent<WorkerMsg>) => void): void; say(m: WorkerMsg): void }
 
 /**
  * Starts the city's build: one worker, or (`split`, the redesign only) four side by side, each its share: the house
  * blocks (it stays, to stream relief), the ground and what is painted on it, the pavements and kerbs, the trees.
  */
 export function startBuild(next: boolean, split: boolean): BuildCrewMember[] {
+  // (the map in tiles: the redesign's four workers only)
+  const inTiles = TILED && next && split;
   const request = {
     url: new URL('data/milano.json', document.baseURI).href, next, chunk: CULL.cells ? Math.min(400, CULL.cellSize) : 400,
     // (the side of the ground's, the pavements' and the road layer's tiles: the workers split them, src/city/tiles.ts)
@@ -36,20 +41,62 @@ export function startBuild(next: boolean, split: boolean): BuildCrewMember[] {
     worker.onmessage = (e) => { if (to) to(e); else held.push(e); };
     worker.onerror = (e) => mark('worker error', `${only ?? 'build'}: ${e.message} at ${e.filename}:${e.lineno}`);
     worker.onmessageerror = () => mark('worker message error');
-    worker.postMessage(only ? { ...request, only } : request);
-    return { worker, only, take(f) { to = f; for (const e of held.splice(0)) f(e); } };
+    if (!inTiles) worker.postMessage(only ? { ...request, only } : request);
+    return { worker, only, take(f) { to = f; for (const e of held.splice(0)) f(e); }, say(m) { worker.onmessage!(new MessageEvent('message', { data: m })); } };
   };
-  return split && next ? (['buildings', 'ground', 'pavement', 'trees'] as const).map(one) : [one()];
+  const crew = split && next ? (['buildings', 'ground', 'pavement', 'trees'] as const).map(one) : [one()];
+  if (inTiles) feedTiles(crew, request);
+  return crew;
+}
+
+/** the tiles round the start that the start waits for: those within this of it, on either axis (m): the four round
+ *  where the car stands, 340 m of street on every side of it */
+const START_REACH = 300;
+
+/**
+ * The map in tiles (src/city/mapTiles.ts): a small worker fetches the list of tiles, the core (the simulation's map
+ * and what every build reads), then the tiles nearest the start first, and hands each to every build worker through
+ * a port of its own, the page's thread never in between. The workers build the tiles round the start as one piece,
+ * then each other tile as it and its neighbours are in hand.
+ */
+function feedTiles(crew: BuildCrewMember[], request: Record<string, unknown>) {
+  let gotAll!: (v: { core: ArrayBuffer; tiles: ArrayBuffer[] }) => void;
+  early.tiles = new Promise((r) => { gotAll = r; });
+  const feed = new TileFeed();
+  const ports = crew.map((m) => {
+    const ch = new MessageChannel();
+    m.worker.postMessage({ ...request, only: m.only, tiles: true, port: ch.port1 }, [ch.port1]);
+    return ch.port2;
+  });
+  feed.onmessage = (e: MessageEvent<FeedMsg>) => {
+    const m = e.data;
+    if (m.type === 'plan') { early.tileOrder = m.order; early.bootTiles = m.boot; early.tileCount = m.order.length; mark('map tiles listed', `${m.order.length} tiles, ${m.boot.length} round the start`); }
+    else if (m.type === 'mark') mark(m.stage, m.note);
+    else if (m.type === 'all') { gotAll({ core: m.core, tiles: m.tiles }); feed.terminate(); }
+    else { mark('map tiles failed', m.message); for (const c of crew) c.say({ type: 'error', message: m.message }); }
+  };
+  feed.onerror = (e) => mark('worker error', `tile feed: ${e.message}`);
+  const req: FeedRequest = { base: new URL('data/map/', document.baseURI).href, start: [HERO_START[0], HERO_START[1]], reach: START_REACH, roofs: !!request.roofs, ports, houses: Math.max(0, crew.findIndex((m) => !m.only || m.only === 'buildings')) };
+  feed.postMessage(req, ports);
+}
+
+/** the car has moved: the tiles still to build, nearest it (and ahead of it) first */
+export function tilesNear(x: number, z: number, ahead?: [number, number]) {
+  if (!early.tileOrder) return;
+  const order = early.tileOrder.slice().sort((a, b) => tileDistance(a[0], a[1], x, z, ahead) - tileDistance(b[0], b[1], x, z, ahead));
+  for (const m of early.crew) m.worker.postMessage({ order });
 }
 
 /**
  * The build begun here: the redesign's, on every device (phones too), unless the lighter tier is asked for (?lite=1),
  * which still builds the classic city.
  */
-export const early = (() => {
-  const next = NEXT && params.get('lite') !== '1';
-  // (the build shared between four workers; ?split=0: one worker builds it all)
-  const split = params.get('split') !== '0';
-  mark('build started early', next ? (split ? 'four workers' : 'one worker') : 'classic');
-  return { next, split, crew: startBuild(next, split) };
-})();
+export const early: {
+  next: boolean; split: boolean; crew: BuildCrewMember[];
+  /** (the map in tiles) the core and every tile's file once all are in (the far city is built from them), the tiles
+   *  nearest the start first, the start's own and how many there are */
+  tiles?: Promise<{ core: ArrayBuffer; tiles: ArrayBuffer[] }>; tileOrder?: [number, number][]; bootTiles?: [number, number][]; tileCount?: number;
+} = { next: NEXT && params.get('lite') !== '1', split: params.get('split') !== '0', crew: [] };
+// (the build shared between four workers; ?split=0: one worker builds it all)
+mark('build started early', early.next ? (early.split ? (TILED ? 'four workers, the map in tiles' : 'four workers') : 'one worker') : 'classic');
+early.crew = startBuild(early.next, early.split);

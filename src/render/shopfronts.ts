@@ -6,7 +6,7 @@
 //  - up: `lower` (plinth, display, door) keeps its height, `transom` stretches to the opening's top, the `head`
 //    (sign board, shutter box, the pharmacy's cross) and the `awning` sit on that top at their own size. An opening
 //    lower than the door zone squeezes `lower` and drops the transom; one too low for a walking height under the
-//    awning's valance (2.1 m) has no awning.
+//    awning's valance (2.45 m, clear of a terrace's parasol) has no awning.
 // Every part is one InstancedMesh per material, drawn near the camera only (src/render/instanceCuller.ts).
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -21,8 +21,10 @@ export interface FrontModels { kinds: (KindModel | null)[] }
 
 /** the awning's lowest point under the opening's top (m, its valance's foot): from the models' own sizes */
 const AWNING_DROP = 0.8;
-/** the least height left under an awning to walk (m) */
-const HEADROOM = 2.1;
+/** the least height left under an awning's valance (m): over the walking room, and over a terrace's parasol, which the
+ *  pavement's scene stands 2.16 m out from the wall (src/render/streetScene.ts): its cloth comes to 2.37 m where the
+ *  awning ends, 1.45 m out */
+const HEADROOM = 2.45;
 
 export async function loadShopfronts(base: string): Promise<FrontModels | null> {
   try {

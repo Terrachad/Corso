@@ -18,6 +18,10 @@ const MAGIC = 0x46524f43;
 /** the key of a map's roofs: its buildings as the roofs read them (what each is used for with them, where the uses
  *  are attached: a type decides between tiles and a flat top), the roofs' own measures and their revision */
 export function roofKey(f: CityFile, measures: number[]): number {
+  // (a city file put together from the map's tiles carries the whole map's keys, by the uses attached to it:
+  // src/city/mapTiles.ts, tools/world/split-map.ts)
+  const whole = (f as CityFile & { keys?: { roofs: Record<string, number> }; usesName?: string });
+  if (whole.keys) return whole.keys.roofs[f.buildings.use ? whole.usesName ?? 'uses.json' : 'none'] ?? 0;
   let h = 0x811c9dc5;
   const B = f.buildings;
   // (the types alone: the shops' share and the measured look change no roof)

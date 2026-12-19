@@ -649,7 +649,7 @@ export function slabStructures(f: CityFile) {
     const holeLens = B.rings.slice(i + 3, i + 3 + hc);
     i += 3 + hc;
     const canopy = (B.kind[bi] & 7) === 5, mh = B.minHeight[bi] / 10, h = B.height[bi] / 10;
-    if (!canopy && !(mh >= RAISED)) continue;
+    if ((!canopy && !(mh >= RAISED)) || ol < 3) continue;
     map.set(bi, structureOf(index, bi, ringsOf(f, bi, start, ol, holeLens), slabUnder(f, bi), (profiles.get(bi) ?? 0) as Profile));
     void h;
   }

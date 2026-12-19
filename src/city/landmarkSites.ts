@@ -37,6 +37,7 @@ export function replacedBuildings(f: CityFile): Set<number> {
   for (let i = 0; i < B.rings.length; bi++) {
     const start = B.rings[i], outerLen = B.rings[i + 1], hc = B.rings[i + 2];
     i += 3 + hc;
+    if (outerLen < 3) continue;
     let cx = 0, cz = 0;
     for (let k = 0; k < outerLen; k++) { cx += C[(start + k) * 2]; cz += C[(start + k) * 2 + 1]; }
     cx /= outerLen * 10; cz /= outerLen * 10;
@@ -80,6 +81,7 @@ export function sempioneSites(f: CityFile): Map<number, Sempione> {
   for (let i = 0; i < B.rings.length; bi++) {
     const start = B.rings[i], len = B.rings[i + 1], hc = B.rings[i + 2];
     i += 3 + hc;
+    if (len < 3) continue;
     const x0 = C[start * 2] / 10, z0 = C[start * 2 + 1] / 10;
     if (Math.hypot(x0 - lx, z0 - lz) > 150) continue;
     const r: R = { bi, x: [], z: [] };

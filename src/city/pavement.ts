@@ -76,6 +76,16 @@ class Mesh {
   }
 }
 
+/** a mesh's copy, to add to without touching the one it was taken from */
+function copyMesh(m: Mesh): Mesh {
+  const c = new Mesh();
+  c.p.a = m.p.a.slice(); c.p.n = m.p.n; c.n.a = m.n.a.slice(); c.n.n = m.n.n; c.uv.a = m.uv.a.slice(); c.uv.n = m.uv.n;
+  c.kind.a = m.kind.a.slice(); c.kind.n = m.kind.n; c.idx.a = m.idx.a.slice(); c.idx.n = m.idx.n;
+  return c;
+}
+/** the tram beds of a map's tracks, by the map's own list of them */
+const bedCache = new WeakMap<object, ReturnType<typeof trackBed>>();
+
 type ExPoly = { outer: Pt[]; holes: Pt[][] };
 
 /**
@@ -637,7 +647,7 @@ function streetFrame(outlines: Outline[]) {
 }
 
 /** tramLines: track centre polylines in metres [x0, z0, x1, z1, ...]; crossings: the zebra ends (RoadMarks.crossings) */
-export function buildPavement(f: CityFile, tramLines: number[][], crossings: number[] = [], sw: Partial<PaveSwitches> = {}): Pavement {
+export function buildPavement(f: CityFile, tramLines: number[][], crossings: number[] = [], sw: Partial<PaveSwitches> = {}, whole?: Surface): Pavement {
   const C = ClipperLib;
   // ---- tram corridors as polygons (1.5 m each side of every track)
   const corridors: Pt[][] = [];
@@ -860,7 +870,6 @@ export function buildPavement(f: CityFile, tramLines: number[][], crossings: num
         const r: Ring = { x: ringsOf[ri].map((p) => p.X / 10), z: ringsOf[ri].map((p) => p.Y / 10) };
         let sign = signedArea(r) > 0 ? 1 : -1;
         if (ri > 0) sign = -sign;
-        let along = 0;
         for (let k = 0, n = r.x.length; k < n; k++) {
           const j = (k + 1) % n;
           const dx = r.x[j] - r.x[k], dz = r.z[j] - r.z[k], len = Math.hypot(dx, dz);
@@ -871,13 +880,14 @@ export function buildPavement(f: CityFile, tramLines: number[][], crossings: num
             const tb = ts[t];
             const ax = r.x[k] + dx * ta, az = r.z[k] + dz * ta, bx = r.x[k] + dx * tb, bz = r.z[k] + dz * tb;
             const ha = ts.length > 1 ? heightAt(ax, az) : KERB_H, hb = ts.length > 1 ? heightAt(bx, bz) : KERB_H;
-            const u0 = along + len * ta, u1 = along + len * tb;
+            // (metres along the edge from where it lies, so a face is laid alike whichever build cuts the pavement:
+            // a tile's or the whole map's, ./mapTiles.ts)
+            const at0 = (r.x[k] * dx + r.z[k] * dz) / len, u0 = at0 + len * ta, u1 = at0 + len * tb;
             const i0 = pave.v(ax, 0, az, nx, 0, nz, u0, 0, 1), i1 = pave.v(bx, 0, bz, nx, 0, nz, u1, 0, 1);
             const i2 = pave.v(bx, hb, bz, nx, 0, nz, u1, hb, 1), i3 = pave.v(ax, ha, az, nx, 0, nz, u0, ha, 1);
             // (a, b, b-up) faces the direction m when dx * mz - dz * mx > 0
             if (dx * nz - dz * nx > 0) pave.idx.quad(i0, i1, i2, i3); else pave.idx.quad(i0, i3, i2, i1);
           }
-          along += len;
         }
       }
     }
@@ -1036,8 +1046,12 @@ export function buildPavement(f: CityFile, tramLines: number[][], crossings: num
     }
   }
   const pv = pave.out(), kb = kerb.out();
-  const tb = trackBed(tramLines), flat = tb.mesh;
-  squareBands(f, flat, onTrack);
+  // (the tram beds are the whole map's tracks: worked out once for every tile's build of the same map, ./mapTiles.ts;
+  // the squares' bands are then added to a copy)
+  let tb = bedCache.get(f.trams);
+  if (!tb) { tb = trackBed(tramLines); bedCache.set(f.trams, tb); }
+  const flat = copyMesh(tb.mesh);
+  squareBands(f, flat, onTrack, whole);
   return { pave: pv, kerb: kb, bed: flat.out(), bedDepth: tb.depth.out(), bedApron: tb.apron.out(), gutter: { position: gp.out(), alpha: ga.out(), index: gi.out() }, stats: { paveTris: pv.index.length / 3, kerbTris: kb.index.length / 3, kerbSpikes } };
 }
 
@@ -1052,7 +1066,7 @@ const BAND_W = 0.25, BAND_ROAD = 0.6;
  * kerb is the edge, and on a tram bed the bed's stone is, and no band is laid. Each piece of the band carries the metres along its edge, so the shading joints
  * the stones every metre (kind 3, a kerb's top). Laid into `mesh` (the flat layer that also carries the tram bed).
  */
-function squareBands(f: CityFile, mesh: Mesh, onBed: (ax: number, az: number, bx: number, bz: number) => boolean) {
+function squareBands(f: CityFile, mesh: Mesh, onBed: (ax: number, az: number, bx: number, bz: number) => boolean, whole?: Surface) {
   const C = ClipperLib;
   const A = f.areas;
   const of = (kinds: number[]) => {
@@ -1081,14 +1095,15 @@ function squareBands(f: CityFile, mesh: Mesh, onBed: (ax: number, az: number, bx
   // would cancel)
   let seen = of([0]);
   for (const cover of [of([4]), of([1]), of([5]), of([2]), f.footways ? paths(f.footways.coords, f.footways.rings) : [], paths(f.sidewalk.coords, f.sidewalk.rings), paths(f.asphalt.coords, f.asphalt.rings)]) seen = less(seen, cover);
-  const road = new Surface({ coords: f.asphalt.coords, rings: f.asphalt.rings });
+  // (a tile's build is handed the whole map's surface, ./mapTiles.ts)
+  const road = whole ?? new Surface({ coords: f.asphalt.coords, rings: f.asphalt.rings });
   for (const ring of seen) {
     const n = ring.length;
     if (n < 3 || Math.abs(C.Clipper.Area(ring)) < 400) continue; // (under 4 m2: a sliver)
     // the band lies on the paving's side of each edge: to the left of every edge, an outer ring wound one way and a
     // hole the other
     const inward = 1;
-    let along = 0;
+
     for (let k = 0; k < n; k++) {
       const a = ring[k], b = ring[(k + 1) % n];
       const ax = a.X / 10, az = a.Y / 10, bx = b.X / 10, bz = b.Y / 10, len = Math.hypot(bx - ax, bz - az);
@@ -1098,7 +1113,9 @@ function squareBands(f: CityFile, mesh: Mesh, onBed: (ax: number, az: number, bx
       const mx = (ax + bx) / 2 - nx * BAND_ROAD, mz = (az + bz) / 2 - nz * BAND_ROAD;
       if (!road.isRoad(mx, mz) && !onBed(ax, az, bx, bz)) {
         const q = [[ax, az], [bx, bz], [bx + nx * BAND_W, bz + nz * BAND_W], [ax + nx * BAND_W, az + nz * BAND_W]].map((p) => p.map(Math.fround));
-        const uv = [[along, 0], [along + len, 0], [along + len, BAND_W], [along, BAND_W]];
+        // (metres along the edge from where it lies: the same band whichever build unites the paving, ./mapTiles.ts)
+        const at0 = (ax * (bx - ax) + az * (bz - az)) / len;
+        const uv = [[at0, 0], [at0 + len, 0], [at0 + len, BAND_W], [at0, BAND_W]];
         const i = q.map((p, m) => mesh.v(p[0], 0.0045, p[1], 0, 1, 0, uv[m][0], uv[m][1], 3));
         for (const [t0, t1, t2] of [[0, 1, 2], [0, 2, 3]]) {
           const cross = (q[t1][1] - q[t0][1]) * (q[t2][0] - q[t0][0]) - (q[t1][0] - q[t0][0]) * (q[t2][1] - q[t0][1]);
@@ -1106,7 +1123,6 @@ function squareBands(f: CityFile, mesh: Mesh, onBed: (ax: number, az: number, bx
           if (cross > 0) mesh.idx.p3(i[t0], i[t1], i[t2]); else mesh.idx.p3(i[t0], i[t2], i[t1]);
         }
       }
-      along += len;
     }
   }
 }

@@ -8,6 +8,8 @@ _scrapped-v1/
 # Large binary assets (models and textures), kept out of history
 # (and the roofs worked out from the map: npm run roofs)
 public/data/roofs.bin
+# (the map cut into its core and tiles, with their roofs: npm run split, made by dev and build)
+public/data/map/
 # (the buildings' uses with looks measured in Google's tiles: kept on this PC, tools/world/build-uses.ts)
 public/data/uses-google.json
 /models/

@@ -22,6 +22,8 @@ export interface NextChunk {
   position: Float32Array; normal: Float32Array; color: Uint8Array;
   facade: Float32Array; fac2: Float32Array; index: Uint32Array;
   center: [number, number]; radius: number;
+  /** the chunk's column and row (chunks of the build's `chunk` m, by each building's first corner) */
+  key?: [number, number];
 }
 export interface DetailMesh {
   key: string;
@@ -172,7 +174,7 @@ class Sites {
       i += 3 + hc;
       this.list.push({ start, outerLen, holeLens, bi });
       // (every footprint, for what stands before a station's front)
-      if (this.stations.size && !this.replaced.has(bi)) {
+      if (this.stations.size && !this.replaced.has(bi) && outerLen >= 3) {
         const ar: Ring = { x: [], z: [] };
         let ax0 = 1e9, ax1 = -1e9, az0 = 1e9, az1 = -1e9;
         for (let k = 0; k < outerLen; k++) {
@@ -413,7 +415,7 @@ class Sites {
       type Cand = { bi: number; r: Ring; area: number; ux: number; uz: number; a0: number; a1: number; b0: number; b1: number };
       const cands: Cand[] = [];
       for (const s of this.list) {
-        if ((B.kind[s.bi] & 7) !== 5) continue;
+        if ((B.kind[s.bi] & 7) !== 5 || s.outerLen < 3) continue;
         const r = ringOf(s), n = r.x.length, area = Math.abs(signedArea(r));
         if (area < 2000) continue;
         let best: Cand | null = null, ba = Infinity;
@@ -534,7 +536,7 @@ class Sites {
       this.feet = [];
       for (const s of this.list) {
         const kind = B.kind[s.bi] & 7;
-        if (this.replaced.has(s.bi) || kind === 5 || kind === 6) { this.feet.push(null); continue; }
+        if (this.replaced.has(s.bi) || kind === 5 || kind === 6 || s.outerLen < 3) { this.feet.push(null); continue; }
         const rings: Ring[] = [];
         let st = s.start, x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
         for (const len of [s.outerLen, ...s.holeLens]) {
@@ -649,7 +651,8 @@ class Sites {
   }
   prep(s: Site): Prep | null {
     const B = this.f.buildings, C = B.coords, bi = s.bi;
-    if (this.replaced.has(bi)) return null;
+    // (an empty outline: a building whose tile is not in hand, src/city/mapTiles.ts)
+    if (this.replaced.has(bi) || s.outerLen < 3) return null;
     const cathedral = this.cathedral(bi), sem = this.site(bi);
     // (a toll house's pavilion: its walls stop under the copper pyramid the part's height includes)
     const h = cathedral ? CATH_H[0] : sem?.kind === 'pavilion' ? B.height[bi] / 10 - PAVILION_ROOF : B.height[bi] / 10, mh = B.minHeight[bi] / 10;
@@ -803,8 +806,9 @@ export function shedStructure(f: CityFile, bi: number): Structure | null {
   return { ux, uz, a0, a1, b0: cuts[0], b1: cuts[cuts.length - 1], cols, beams, by: 'columns' };
 }
 
-let sites: Sites | null = null;
-const sitesOf = (f: CityFile) => (sites ??= new Sites(f));
+let sites: Sites | null = null, sitesFile: CityFile | null = null;
+/** the sites of a city file, made once for it (a tiled build hands each tile's build a file of its own: ./mapTiles.ts) */
+const sitesOf = (f: CityFile) => { if (!sites || sitesFile !== f) { sites = new Sites(f); sitesFile = f; } return sites; };
 /** Review helper: every building as its front is drawn (the cameras of a proof, the counts of a type). */
 export function frontsCensus(f: CityFile) {
   const S = sitesOf(f), out: { bi: number; use: number; type: number; style: number; h: number; mh: number; tall: boolean; flat: boolean; flatTop: boolean; plainEave: boolean; church: boolean; churchFront: number; bare: number; wall: [number, number, number]; ring: Ring }[] = [];
@@ -993,13 +997,14 @@ const GABLE_DROP = 2.5;
 export const ROOF_MEASURES = [ROOF_PITCH, ...ROOF_RUNS, ROOF_CALM, GABLE_DROP, EAVE];
 /** what a building's roof came to, for tools/world/check-roofs.ts: each kind's run of indices in its chunk's mesh */
 export interface RoofProbe { bi: number; h: number; mh: number; rings: Ring[]; pos: F32; idx: U32; runs: [string, number, number][]; region?: Ring[]; gabled?: boolean; planes?: number[]; pitch?: number; fort?: boolean }
-export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK, opts: { roofs?: boolean; probe?: RoofProbe[]; baked?: Map<number, HipRoof | null> | null; collect?: Map<number, HipRoof | null> } = {}): { chunks: NextChunk[]; tris: number; pitched: number; cells: string[]; occluders: Float32Array; passages: { walls: Float32Array; rooms: Float32Array } } {
+export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK, opts: { roofs?: boolean; probe?: RoofProbe[]; baked?: Map<number, HipRoof | null> | null; collect?: Map<number, HipRoof | null>; owns?: (x: number, z: number) => boolean } = {}): { chunks: NextChunk[]; tris: number; pitched: number; cells: string[]; occluders: Float32Array; passages: { walls: Float32Array; rooms: Float32Array } } {
   const S = sitesOf(f);
   S.ridged = !!opts.roofs;
   const kiosks = pavedKiosks(f);
   const occ = new F32(), passWalls = new F32(), passRooms = new F32();
   type Acc = { p: F32; nrm: F32; col: U8; fac: F32; f2: F32; idx: U32; minX: number; maxX: number; minZ: number; maxZ: number };
   const acc = new Map<string, Acc>();
+  const ownedCells = new Set<string>();
   let tris = 0, pitched = 0;
 
   let openProbe: RoofProbe | null = null;
@@ -1025,6 +1030,8 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK, op
       let l = cellIndex.get(ck);
       if (!l) cellIndex.set(ck, (l = []));
       l.push(site);
+      // (a tile's build lists the cells of the buildings it keeps: src/city/mapTiles.ts)
+      if (opts.owns?.(x0, z0)) ownedCells.add(ck);
     }
     const key = `${Math.floor(x0 / chunk)},${Math.floor(z0 / chunk)}`;
     let a = acc.get(key);
@@ -2102,17 +2109,18 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK, op
     }
   }
   const chunks: NextChunk[] = [];
-  for (const a of acc.values()) {
+  for (const [k, a] of acc) {
     const cx = (a.minX + a.maxX) / 2, cz = (a.minZ + a.maxZ) / 2;
     chunks.push({
       position: a.p.out(), normal: a.nrm.out(), color: a.col.out(), facade: a.fac.out(), fac2: a.f2.out(), index: a.idx.out(),
       center: [cx, cz], radius: Math.hypot(a.maxX - a.minX, a.maxZ - a.minZ) / 2 + 10,
+      ...(opts.owns ? { key: k.split(',').map(Number) as [number, number] } : {}),
     });
   }
   // (five numbers a wall: the sixth written above is dropped here)
   const o6 = occ.out(), occluders = new Float32Array((o6.length / 6) * 5);
   for (let i = 0, j = 0; i < o6.length; i += 6) { occluders[j++] = o6[i]; occluders[j++] = o6[i + 1]; occluders[j++] = o6[i + 2]; occluders[j++] = o6[i + 3]; occluders[j++] = o6[i + 4]; }
-  return { chunks, tris, pitched, cells: [...cellIndex.keys()], occluders, passages: { walls: passWalls.out(), rooms: passRooms.out() } };
+  return { chunks, tris, pitched, cells: opts.owns ? [...ownedCells] : [...cellIndex.keys()], occluders, passages: { walls: passWalls.out(), rooms: passRooms.out() } };
 }
 
 // ---------------------------------------------------------------- relief for one cell
@@ -2120,7 +2128,7 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK, op
 /** detail material kinds (matl.x) */
 export const enum DK { Stone = 0, Metal = 1, Railing = 2, Awning = 3, Sign = 4, Plaster = 5 }
 
-export function buildDetail(f: CityFile, key: string, opts: { roofs?: boolean } = {}): DetailMesh {
+export function buildDetail(f: CityFile, key: string, opts: { roofs?: boolean; baked?: Map<number, HipRoof | null> } = {}): DetailMesh {
   const S = sitesOf(f);
   S.ridged = !!opts.roofs;
   const Pp = new F32(), Nn = new F32(), Cc = new U8(), Mm = new U8(), Uv = new F32(), I = new U32();

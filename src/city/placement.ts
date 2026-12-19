@@ -82,7 +82,7 @@ export class Footprints {
       const runs: number[] = [], lo = this.bottom[bi], hi = this.top[bi];
       // (a house open over a passage: its outline's stretches along the mouths stand from the passage's top, and the
       // passage's own walls from the ground to it; its rings stay whole for `contains`)
-      const fl = floors?.get(bi);
+      const fl = outerLen >= 3 ? floors?.get(bi) : undefined;
       const rings: Ring[] = [];
       if (fl) { let s = start; for (const len of lens) { const r: Ring = { x: [], z: [] }; for (let k = 0; k < len; k++) { r.x.push(C[(s + k) * 2] / 10); r.z.push(C[(s + k) * 2 + 1] / 10); } rings.push(r); s += len; } }
       const shape = fl && lo < PASSAGE_MIN_H && hi > PASSAGE_MIN_H ? passageShape(fl, rings) : null;

@@ -57,6 +57,9 @@ export const lookGlass = (look: number) => (look >> 4) / 15;
 
 /** the key of a map's buildings as the uses read them: the file beside another map is not this map's */
 export function usesKey(f: CityFile): number {
+  // (a city file put together from the map's tiles carries the whole map's key: src/city/mapTiles.ts)
+  const whole = (f as CityFile & { keys?: { uses: number } }).keys?.uses;
+  if (whole !== undefined) return whole;
   let h = 0x811c9dc5;
   const B = f.buildings;
   for (const a of [B.rings, B.coords]) for (let i = 0; i < a.length; i++) { h ^= a[i] & 0xffff; h = Math.imul(h, 0x01000193); h ^= (a[i] >> 16) & 0xffff; h = Math.imul(h, 0x01000193); }
@@ -75,7 +78,7 @@ export async function attachUses(f: CityFile, mapUrl: string, name: string | nul
     const res = await fetch(new URL(name, mapUrl).href);
     if (!res.ok) return;
     const u = (await res.json()) as UsesFile;
-    if (u.key === usesKey(f) && u.use.length === f.buildings.height.length * USE_STRIDE) f.buildings.use = u.use;
+    if (u.key === usesKey(f) && u.use.length === f.buildings.height.length * USE_STRIDE) { f.buildings.use = u.use; (f as CityFile & { usesName?: string }).usesName = name; }
     else console.warn(`${name} is not this map's: every front is drawn as a house`);
   } catch { /* no file: houses */ }
 }

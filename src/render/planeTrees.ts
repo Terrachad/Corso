@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { gltfLoader } from './ktx2';
 import { WIND as CITY_WIND, WIND_GLSL } from './wind';
 
 // The avenue trees grown by tools/blender/plane_trees.py (public/models/trees-next): plane trees in three habits
@@ -162,7 +162,7 @@ function deinterleave(g: THREE.BufferGeometry) {
 
 /** parses one of the three glb files into geometries by node name ("<variant>_wood", "<variant>_leaf") */
 export async function parseTreeGlb(data: ArrayBuffer): Promise<Map<string, THREE.BufferGeometry>> {
-  const gltf = await new GLTFLoader().parseAsync(data, '');
+  const gltf = await gltfLoader().parseAsync(data, '');
   const out = new Map<string, THREE.BufferGeometry>();
   gltf.scene.traverse((o) => {
     const m = o as THREE.Mesh;

@@ -1,3 +1,4 @@
+import { gltfLoader } from './ktx2';
 import * as THREE from 'three';
 import { uploadInstances, copy16 } from './instanceUpload';
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -165,8 +166,7 @@ export function chimney() {
 const treeModels = new Map<string, THREE.BufferGeometry>();
 
 export async function loadTreeModels(url: string) {
-  const { GLTFLoader } = await import('three/examples/jsm/loaders/GLTFLoader.js');
-  const gltf = await new GLTFLoader().loadAsync(url);
+  const gltf = await gltfLoader().loadAsync(url);
   gltf.scene.updateMatrixWorld(true);
   gltf.scene.traverse((o) => {
     const m = o as THREE.Mesh;

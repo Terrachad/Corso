@@ -435,3 +435,10 @@ the sun 35 degrees up in the south-east, its light white, and its `card` value 0
 card (it reads 0.62 at exposure 1 at A, and the exposure is set to 1.16). The evening looks (`sera`, `vespro`) have
 no card value and keep an exposure of 1.
 
+**Pictures that stay compressed on the card (KTX2).** The decoder that ships with three.js (`KTX2Loader` and its Basis
+Universal transcoder): the transcoder's two files are taken from the installed three.js at build time and served at
+`basis/` (`vite.config.ts`), one loader is told the card's formats once the renderer exists (`src/render/ktx2.ts`),
+and every model loader is given it, so a GLB with `KHR_texture_basisu` textures loads like any other. The transcoder
+is 15 KB of script and 230 KB of WebAssembly with brotli, and starts in 88 ms here. A 2048 set of colour, normal and
+occlusion-roughness-metal then holds about 17 MB on the card in place of 67 MB. Nothing changes for other files.
+

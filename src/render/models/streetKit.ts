@@ -7,7 +7,7 @@
 // triangles out of the clip volume. So a street's poles, lamps, signals and kiosks are one draw call, its kerbside
 // posts, bins, racks and signs another, however many kinds there are.
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { gltfLoader } from '../ktx2';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { uploadInstances, copy16 } from '../instanceUpload';
@@ -36,7 +36,7 @@ export async function loadKit(dir: string, stem: string, anisotropy = 4): Promis
       t.flipY = false; t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.anisotropy = anisotropy;
       return t;
     };
-    const [gltf, base, fx, mask] = await Promise.all([new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(`${dir}${stem}.glb`), tex('base', true), tex('fx', false), tex('mask', false)]);
+    const [gltf, base, fx, mask] = await Promise.all([gltfLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(`${dir}${stem}.glb`), tex('base', true), tex('fx', false), tex('mask', false)]);
     gltf.scene.updateMatrixWorld(true);
     const parts = new Map<string, THREE.BufferGeometry>();
     gltf.scene.traverse((o) => {

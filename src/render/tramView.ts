@@ -2,7 +2,7 @@
 // is placed on its own pose along the track, so the tram bends through curves.
 import * as THREE from 'three';
 import { uploadInstances } from './instanceUpload';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { gltfLoader } from './ktx2';
 import { TRAM_MODULES, type Tram, type Trams } from '../sim/trams';
 import type { View } from './cull';
 import { NEXT } from '../flags';
@@ -58,7 +58,7 @@ export class TramView {
   constructor(private capacity: number) { this.group.name = 'trams'; }
 
   async load(url: string) {
-    const gltf = await new GLTFLoader().loadAsync(url);
+    const gltf = await gltfLoader().loadAsync(url);
     gltf.scene.updateMatrixWorld(true);
     for (let i = 0; i < 5; i++) {
       const node = gltf.scene.getObjectByName(`module_${i}`);

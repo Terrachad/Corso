@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { gltfLoader } from './ktx2';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { TILE_M } from '../city/mapTiles';
 import { PieceField, type PieceModel } from './pieceField';
@@ -39,7 +39,7 @@ export const PLANNED: Planned[] = [
 /** one level of a piece: its meshes joined into one geometry (a group a material where they differ) */
 async function level(url: string): Promise<[THREE.BufferGeometry, THREE.Material | THREE.Material[]] | null> {
   let gltf;
-  try { gltf = await new GLTFLoader().loadAsync(url); } catch { return null; }
+  try { gltf = await gltfLoader().loadAsync(url); } catch { return null; }
   const geos: THREE.BufferGeometry[] = [], mats: THREE.Material[] = [];
   gltf.scene.updateMatrixWorld(true);
   gltf.scene.traverse((o) => {

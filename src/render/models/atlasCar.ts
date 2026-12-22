@@ -7,7 +7,7 @@
 // Where the mask says paint, the car's own colour is laid under a clear coat; where it says lamp, the base colour
 // glows with the night.
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { gltfLoader } from '../ktx2';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { onCarNight } from '../carLamps';
 
@@ -82,7 +82,7 @@ async function read(stem: string): Promise<AtlasCar | null> {
   // its picture far down the mip chain, where each small island was averaged with the black round it; the unfilled
   // sets where the filled are not on disk)
   const lighter = (level: string) => textures(`${stem}.${level}p`).catch(() => textures(`${stem}.${level}`));
-  const [gltf, tex, midTex, farTex] = await Promise.all([new GLTFLoader().loadAsync(stem + '.atlas.glb'), textures(stem), lighter('mid'), lighter('far')]);
+  const [gltf, tex, midTex, farTex] = await Promise.all([gltfLoader().loadAsync(stem + '.atlas.glb'), textures(stem), lighter('mid'), lighter('far')]);
   gltf.scene.updateMatrixWorld(true);
   const near: THREE.BufferGeometry[] = [], mid: THREE.BufferGeometry[] = [], glass: THREE.BufferGeometry[] = [];
   let far: THREE.BufferGeometry | null = null, wheelRadius = 0.3;

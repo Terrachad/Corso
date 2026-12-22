@@ -3,7 +3,7 @@
 // own materials; only the body paint takes each car's colour.
 import * as THREE from 'three';
 import { uploadInstances } from './instanceUpload';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { gltfLoader } from './ktx2';
 import { mergeByMaterial, type Piece } from './mergeParts';
 import { cabinFor, glassProfile, partOf, trafficMaterial } from './carLamps';
 import { CULL } from './cull';
@@ -180,7 +180,7 @@ export class ModelFleet {
       const car = await loadAtlasCar(url);
       if (car) { this.adopt(type, car); return true; }
     }
-    const gltf = await new GLTFLoader().loadAsync(url);
+    const gltf = await gltfLoader().loadAsync(url);
     gltf.scene.updateMatrixWorld(true);
     const model: Model = { near: [], wheels: [], mid: [], far: [], flat: [], caster: null, levels: [] };
     model.levels = [model.near, model.mid, model.far, model.flat];

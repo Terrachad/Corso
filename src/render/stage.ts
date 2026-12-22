@@ -19,6 +19,7 @@ import { FarCity } from './world/farCity';
 import { FarGroundLite } from './world/farGroundLite';
 import { LAMP_FIELD } from './world/lampField';
 import { hyp } from '../sim/fmath';
+import { useRenderer } from './ktx2';
 
 /** the street lamps' light: a warm sodium white, and how many times the night's own light a lamp lays under itself (the plain tier's; the redesign's is Stage.nightLevels) */
 const LAMP_LIGHT = new THREE.Color(1, 0.66, 0.34), LAMP_GAIN = 14;
@@ -150,6 +151,8 @@ export class Stage {
 
   constructor(readonly canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false, depth: true });
+    // (pictures that stay compressed on the card: the model loaders read KTX2 from here on, ./ktx2.ts)
+    useRenderer(this.renderer);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.NoToneMapping;
     this.renderer.shadowMap.enabled = true;

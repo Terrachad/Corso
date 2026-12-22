@@ -1,7 +1,7 @@
 // Landmarks modelled by people (see src/city/landmarkSites.ts), each loaded as the view comes near it and set
 // where the OSM blocks they replace used to stand.
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { gltfLoader } from './ktx2';
 import { LANDMARK_SITES, NEAR_DEFAULT, type LandmarkSite } from '../city/landmarkSites';
 
 /**
@@ -9,7 +9,7 @@ import { LANDMARK_SITES, NEAR_DEFAULT, type LandmarkSite } from '../city/landmar
  * from kilometres off, a building of the street only close to): `update` with the view's centre, every frame or so.
  */
 export function placeLandmarks(parent: THREE.Object3D) {
-  const loader = new GLTFLoader();
+  const loader = gltfLoader();
   const group = new THREE.Group();
   group.name = 'landmarks';
   parent.add(group);

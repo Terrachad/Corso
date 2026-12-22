@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { uploadInstances } from './instanceUpload';
 import { mergeGeometries, toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { gltfLoader } from './ktx2';
 import { dressHero } from './carLamps';
 import { NEXT } from '../flags';
 import { mergeHero } from './models/heroAtlas';
@@ -280,7 +280,7 @@ const modelled = new Map<string, THREE.BufferGeometry>();
  * If the file is missing the procedural cars below are used instead.
  */
 export async function loadCarModels(url: string) {
-  const gltf = await new GLTFLoader().loadAsync(url);
+  const gltf = await gltfLoader().loadAsync(url);
   gltf.scene.updateMatrixWorld(true);
   for (const node of gltf.scene.children) {
     const parts: THREE.BufferGeometry[] = [];
@@ -499,7 +499,7 @@ let heroModel: THREE.Object3D | null = null;
  * real PBR materials and textures, wheels as separate nodes on their axles.
  */
 export async function loadHeroModel(url: string) {
-  const gltf = await new GLTFLoader().loadAsync(url);
+  const gltf = await gltfLoader().loadAsync(url);
   heroModel = gltf.scene;
   // (the hero keeps its parts as modelled: merging them saved a few draw calls on one car and the
   // wheels went wrong after a drive; the glass below is what cost a whole extra scene render)

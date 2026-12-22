@@ -424,3 +424,10 @@ timed on the desktop with `node tools/perf/ab-bench.mjs "<query>" "<switch>"`.
    what moves would need the still part moved with the camera every frame (the map is a packed-depth picture that
    follows the camera); not done.
 
+**The game's exposure from a grey card** (`?exposure=<reading>`; not a performance step). The model repository's
+light rule asks that an 18% matte card facing the sun read a set value before tone mapping. `__milano.card()` draws
+such a card 6 m in front of the camera, lit by the sun, the sky and the street's reflections, into a float target and
+reads it: in the look `sera` at A it reads 0.45 to 0.48 (the light on it about 8: sun 7.2, sky 1.05), the exposure
+being 1. With `?exposure=0.72` the exposure is set once a look, ten frames after the look changes, so the card reads
+0.72 (1.50 here); `?exposure=0.18` would set 0.37. Without the switch nothing changes.
+

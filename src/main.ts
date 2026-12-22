@@ -1817,8 +1817,19 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
     if (starting) { mark('present: drawn', programCount()); starting = false; }
     view?.drawn();
     placeLabels();
+    keepExposure();
   };
 
+  /** (?exposure=<reading>) the light rule of the model repository (streams/LIGHT.md, "The game"): one exposure a look,
+   *  set from the grey card (`card`, below) ten frames after the look changes, so the card facing the sun reads the
+   *  given value before tone mapping. Without it, the exposure is 1, as before */
+  const exposureWant = Number(params.get('exposure')) || 0;
+  let exposureLook = '', exposureWait = 0;
+  const keepExposure = () => {
+    if (!exposureWant || !nextCity) return;
+    if (stage.lookName !== exposureLook) { exposureLook = stage.lookName; exposureWait = 10; return; }
+    if (exposureWait > 0 && --exposureWait === 0) stage.renderer.toneMappingExposure = card(exposureWant).exposureFor.exposure;
+  };
   /** a measurement is stepping the frames itself */
   let stepping = false;
   /** frames are drawn (with the programs warmed ahead, none is drawn behind the loader before they are ready) */
@@ -2222,6 +2233,36 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
   };
   // (`toggle`: any change to compare in place of the culling switches, given true for the change and false for as it was:
   // a merge of draws, say, whose picture must not differ)
+  /**
+   * Review helper (the light rule of the model repository, streams/LIGHT.md, "The game"): an 18% matte card facing the
+   * sun, 6 m in front of the camera and lit as anything there is (sun, sky, the street's reflections; its own shadow
+   * map left as it is), drawn alone into a float target: what the card reads before tone mapping, the light on it
+   * that reading implies (E = reading x pi / 0.18), and the exposure that brings the card to `want`.
+   */
+  function card(want = 0.72) {
+    const r = stage.renderer, cam = stage.camera, sun = stage.sunUniform.value as THREE.Vector3;
+    const geo = new THREE.PlaneGeometry(1, 1), mat = new THREE.MeshStandardMaterial({ color: new THREE.Color().setRGB(0.18, 0.18, 0.18, THREE.LinearSRGBColorSpace), roughness: 1, metalness: 0 });
+    const m = new THREE.Mesh(geo, mat);
+    const dir = new THREE.Vector3(); cam.getWorldDirection(dir);
+    m.position.copy(cam.position).addScaledVector(dir, 6);
+    m.lookAt(m.position.clone().add(sun));
+    m.receiveShadow = false; m.castShadow = false;
+    const target = new THREE.WebGLRenderTarget(64, 64, { type: THREE.FloatType });
+    const solo = new THREE.Scene();
+    solo.environment = stage.scene.environment; solo.environmentIntensity = stage.scene.environmentIntensity;
+    for (const l of [stage.sun, stage.hemi]) { const c = l.clone(); c.castShadow = false; solo.add(c); }
+    solo.add(m);
+    const look = new THREE.PerspectiveCamera(10, 1, 0.1, 50);
+    look.position.copy(m.position).addScaledVector(sun, 3); look.lookAt(m.position);
+    const was = r.toneMapping; r.toneMapping = THREE.NoToneMapping;
+    r.setRenderTarget(target); r.clear(); r.render(solo, look); r.setRenderTarget(null);
+    r.toneMapping = was;
+    const px = new Float32Array(4);
+    r.readRenderTargetPixels(target, 32, 32, 1, 1, px);
+    target.dispose(); geo.dispose(); mat.dispose();
+    const reading = (px[0] + px[1] + px[2]) / 3;
+    return { look: stage.lookName, reading: +reading.toFixed(4), rgb: [...px.slice(0, 3)].map((v) => +v.toFixed(4)), light: +(reading * Math.PI / 0.18).toFixed(3), sun: +stage.sun.intensity.toFixed(3), sky: +stage.hemi.intensity.toFixed(3), exposureFor: { want, exposure: +(want / reading).toFixed(3) }, toneMappingExposure: r.toneMappingExposure };
+  }
   const ab = async (name: string, viewName?: string, tol = 6, which = 'ofcr', stale = false, toggle?: (on: boolean) => void) => {
     if (!view) return { error: 'no view' };
     const s = stage as any;
@@ -2541,5 +2582,5 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
     };
     requestAnimationFrame(tick);
   });
-  (window as any).__milano = { districts, draws, flat, flatLayers, cull: CULL, view, world, stage, rig, city, build, perf, setMode, ui, advance, hold, capture, shot, place, bench, census, ab, abDrive, trial, worstFrames, spreadOf, audit, avenueRows: avenue, hero, THREE_: THREE, VIEWS, ROAD, roadLayer, LOOKS, overhead, life, parked, modelTraffic, tramView, groundMap, furniture, lampPosts, culler, avenue, avenueStats, drivePlay, driveSound: () => sound, driveExtras, houses, drivePosts, driveFx: fx, knocked, skids, pigeons, sceneStats, sceneLod };
+  (window as any).__milano = { card, districts, draws, flat, flatLayers, cull: CULL, view, world, stage, rig, city, build, perf, setMode, ui, advance, hold, capture, shot, place, bench, census, ab, abDrive, trial, worstFrames, spreadOf, audit, avenueRows: avenue, hero, THREE_: THREE, VIEWS, ROAD, roadLayer, LOOKS, overhead, life, parked, modelTraffic, tramView, groundMap, furniture, lampPosts, culler, avenue, avenueStats, drivePlay, driveSound: () => sound, driveExtras, houses, drivePosts, driveFx: fx, knocked, skids, pigeons, sceneStats, sceneLod };
 }

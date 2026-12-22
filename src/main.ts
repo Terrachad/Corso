@@ -46,7 +46,7 @@ import { streetLamps, Headlights } from './render/nightLights';
 import { StreetFurniture } from './render/streetFurniture';
 import { InstanceCuller } from './render/instanceCuller';
 import { RegionGround } from './city/regionGround';
-import { tileRange, tileDistance } from './city/mapTiles';
+import { tileRange, TILE_M } from './city/mapTiles';
 import { keepBuildTiles } from './city/tiles';
 import { BRAND } from './brand';
 import { NEXT, HERO_START } from './flags';
@@ -79,6 +79,10 @@ import { facadeParts, showParts } from './render/perf/facadeParts';
 import { FlatBatches } from './render/perf/flatBatches';
 import { slabLast, slabLastTake } from './render/perf/slabLast';
 import { joinTiles } from './render/perf/joinTiles';
+import { UPLOADS } from './render/perf/uploads';
+import { poolTest } from './render/poolTest';
+import type { PieceField } from './render/pieceField';
+import { wayOf, soonness } from './city/streamFocus';
 import { PERF } from './render/perf/registry';
 import { FrameGovernor, FramePacer, GOVERN, PACE_MS } from './render/perf/governor';
 import { lodSheet, type Rung } from './render/perf/lodSheet';
@@ -523,6 +527,8 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
   tramView.load(new URL('models/tram.glb', document.baseURI).href).then(() => stage.scene.add(tramView.group)).catch((e) => console.warn('tram not loaded', e));
   // phones: fewer cars around, lighter levels of detail sooner
   if (stage.phone) { city.forest.nearR = 90; city.forest.midR = 300; city.forest.cull = 650; }
+  // (new geometry to the graphics card a frame, src/render/perf/uploads.ts; ?upf=<MB>)
+  UPLOADS.perFrame = Number(params.get('upf') ?? (stage.phone || stage.lite ? 1.5 : 6)) * 1048576;
   // weak GPUs are vertex-bound (a Redmi Note 9S drew 1.8 M tree triangles a frame with shadows): lighter trees
   // sooner, fewer far ones, shadows from the near ones only
   if (stage.lite) { city.forest.nearR = 45; city.forest.midR = 180; city.forest.cull = 480; city.forest.setShadowLods(1); }
@@ -796,9 +802,18 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
       batches.always = always;
       PERF.batches = batches;
       mark('map: flat layers joined', `${joined} tiles, ${batches.stats.layers} layers`);
+      // (the joined layers' whole lists sent behind the drive: the first climb to the city view sent them all in one
+      // frame, 40 MB and more)
+      if (warmer) { const wholes = batches.layers.map((l) => l.whole); void warmer.buffers(standIns(wholes)).then(() => mark('map: whole layers sent', `${wholes.length} layers`)); }
       await nextTask();
     }
-    if (districts) { while (districts.buildOne()) await nextTask(); districts.sentAll(); }
+    if (districts) {
+      while (districts.buildOne()) await nextTask();
+      // (sent behind the drive, a slice at a time, as the load sends them: the first climb to the city view then sends nothing)
+      const dm = districts.meshes, d = districts;
+      if (warmer) void warmer.buffers(standIns(dm)).then(() => { d.sentAll(); mark('house districts sent', `${dm.length} districts, ${d.stats.MB} MB`); });
+      else districts.sentAll();
+    }
     if (!placedWhole) {
       const t0 = performance.now();
       unplace();
@@ -806,7 +821,7 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
       probeHides = probeSet();
       driveHouses = null;
       // (the street scene is laid over the whole map only: after the reveal, now)
-      if (document.body.classList.contains('ready')) sceneStart?.();
+      if (document.body.classList.contains('ready')) { sceneStart?.(); startPool(); }
       mark('map: placement made again over the whole map', `${Math.round(performance.now() - t0)} ms`);
     }
   };
@@ -823,6 +838,41 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
   if (startTiles) { takePiece = (b) => { pieceQueue.push(b); }; if (allTaken()) void finish(); }
   /** the tile the car was last in, for the order of the tiles still to build */
   let heroTile = '';
+  /** ?pool=1: the pool's pieces at their planned counts over every tile, for the budget (src/render/poolTest.ts) */
+  let pool: PieceField | null = null, poolStarted = false;
+  const startPool = () => {
+    if (params.get('pool') !== '1' || poolStarted) return;
+    poolStarted = true;
+    const r = tileRange(build.meta.bounds), all: [number, number][] = [];
+    for (let i = r[0]; i <= r[2]; i++) for (let j = r[1]; j <= r[3]; j++) all.push([i, j]);
+    void poolTest(new URL('pool-test/', document.baseURI).href, all, build.walls ?? new Float32Array(0), (x, z) => placeOn.isRoad(x, z)).then((t) => {
+      pool = t.field; stage.scene.add(t.field.group);
+      // (out of the reflection probe, as the street's furniture is: too small to read in a reflection)
+      if (CULL.probe) probeHides.push(t.field.group);
+      (window as unknown as { __pool: typeof t }).__pool = t;
+      mark('pool pieces laid', `${t.models} pieces, ${t.copies} copies, ${t.perTile} a tile, ${Math.round(t.bytes / 1048576)} MB of geometry`);
+    }).catch((e) => mark('pool pieces failed', String(e)));
+  };
+  /** where the city is wanted next (src/city/streamFocus.ts): the car's way, along its route where Autopilot drives
+   *  it; and the view's centre, where the camera looks away from the car */
+  const streamWays = (): Float64Array[] => {
+    const h = world.hero;
+    const list = [wayOf({ x: h.x, z: h.y, vx: h.v * Math.cos(h.h), vz: h.v * Math.sin(h.h), route: world.mode !== 'drive' ? h.route : null, progress: h.progress })];
+    if (hyp(rig.target.x - h.x, rig.target.z - h.y) > 150) list.push(wayOf({ x: rig.target.x, z: rig.target.z, vx: 0, vz: 0 }));
+    return list;
+  };
+  /** what a piece sends to the graphics card when it is taken in (its house blocks wait for the stream) */
+  const pieceBytes = (b: Piece) => {
+    let n = 0;
+    const walk = (v: unknown, depth: number) => {
+      if (!v || typeof v !== 'object') return;
+      if (ArrayBuffer.isView(v)) { n += v.byteLength; return; }
+      if (depth > 3) return;
+      for (const x of Object.values(v as object)) walk(x, depth + 1);
+    };
+    for (const part of [b.ground, b.skirt, b.pavement, b.roadMarks, b.decks, b.deckTop]) walk(part, 0);
+    return n;
+  };
 
   const net = new NetworkView();
   ui.netHost.append(net.canvas);
@@ -1608,7 +1658,8 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
       // (?bufs=0: the buffers go up with the first frame, as they did)
       if (params.get('bufs') !== '0') warmer.buffers(stage.scene).then((n) => mark('buffers sent', `${n} meshes`));
       // (every house cell's buffers too, kept on the card from now on: src/render/perf/cellUpload.ts; ?keepcells=0 as before)
-      if (city.stream && params.get('bufs') !== '0' && params.get('keepcells') !== '0') { const cs = city.stream; warmer.buffers(standIns(cs.meshes)).then((n) => { cs.allUp(); mark('house cells sent', `${n} cells`); }); }
+      // (the map in tiles: the cells come and go with the car, ?keepcells=1 keeps them all, as a whole build does)
+      if (city.stream && params.get('bufs') !== '0' && params.get('keepcells') !== '0') { const cs = city.stream; warmer.buffers(standIns(cs.meshes)).then((n) => { cs.allUp(); if (startTiles && params.get('keepcells') !== '1') cs.keepAll = false; mark('house cells sent', `${n} cells`); }); }
       // (the districts joined while the programs build, then sent the same way)
       if (districts) { while (districts.buildOne()) await nextTask(); const dm = districts.meshes; warmer.buffers(standIns(dm)).then(() => { districts.sentAll(); mark('house districts sent', `${dm.length} districts, ${districts.stats.MB} MB`); }); }
       const s = await warmer.settled(30000, stage.scene, stage.camera);
@@ -1642,6 +1693,7 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
     ui.loader.classList.add('done');
     document.body.classList.add('ready');
     sceneStart?.();
+    if (allTaken()) startPool();
     { const lt = longTasks(0); mark('ready', `${programCount()}; long tasks ${lt.n}, over 200 ms ${lt.over200}, worst ${lt.worst} ms, sum ${lt.sum} ms`); }
     if (pilot.source === 'none') caption('No trained network found', 'Use Evolve to train one', true);
     else if (pilot.source === 'saved') caption('Driving with your evolved network', 'Saved in this browser');
@@ -1697,14 +1749,17 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
     if (city.stream) {
       // (a cell's buffers go to the graphics card in a frame that sorts nothing)
       city.stream.perFrame = rig.distance >= 400 ? 2 : 1;
-      city.stream.update(rig.target.x, rig.target.z, rig.distance, !calm);
+      city.stream.update(rig.target.x, rig.target.z, rig.distance, !calm || (!city.stream.keepAll && !!districts?.on), streamWays());
       // (measured from the camera: it stands behind the view's centre, so the edge is that much nearer to it)
       stage.setStreamEdge(Math.max(600, city.stream.reachFor(rig.distance) - hyp(stage.camera.position.x - rig.target.x, stage.camera.position.z - rig.target.z)));
     }
     if (st) lap('stream');
     landmarks3d.update(rig.target.x, rig.target.z, rig.distance * 3);
+    if (pool) { const c = stage.camera.position; pool.update(c.x, c.z, [rig.target.x - c.x || 1e-6, rig.target.z - c.z]); }
     batches?.update(stage.camera.position.y);
-    districts?.update(!!city.stream && city.stream.stats.shown === city.stream.stats.cells, rig.distance > 600);
+    // (cells let go behind, the map in tiles: from high up the districts stand in for them once they are on the card,
+    // whether or not every cell is)
+    districts?.update(!!city.stream && (city.stream.stats.shown === city.stream.stats.cells || (!city.stream.keepAll && districts.ready)), rig.distance > 600);
     if (tramFar && !tramsTaken && tramView.group.children.length) { tramsTaken = true; tramFar.take(tramView.group, (o) => /^caf_urbos_100_interior/.test((o.material as THREE.Material).name)); }
     heroFar?.update(rig.distance); tramFar?.update(rig.distance);
     if (contact) { contact.position.set(hero.position.x, hero.position.y + 0.014, hero.position.z); contact.rotation.y = hero.rotation.y; contact.visible = rig.distance < 400; }
@@ -1791,6 +1846,7 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
     // the load never finished)
     const dt = Math.min(Math.max((now - last) / 1000, 0), 0.1);
     last = now;
+    UPLOADS.frame();
     fps += (1 / Math.max(dt, 1e-3) - fps) * 0.05;
     perf.frameMs += (dt * 1000 - perf.frameMs) * 0.05;
 
@@ -1799,14 +1855,17 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
     // ahead of it are asked for first)
     const waitTile = !!startTiles && !allTaken() && !groundMap.loaded(world.hero.x, world.hero.y);
     if (startTiles && !allTaken()) {
-      // (the piece nearest the car first: the one it waits on, if it waits)
+      // (the piece the car will reach soonest first: the one it waits on, if it waits; where this frame has room for
+      // its buffers, src/render/perf/uploads.ts, unless the car waits on it)
       if (pieceQueue.length) {
+        const w = streamWays();
         let best = 0, bd = Infinity;
-        pieceQueue.forEach((p, n) => { const d = Math.min(...p.region.map(([i, j]) => tileDistance(i, j, world.hero.x, world.hero.y))); if (d < bd) { bd = d; best = n; } });
-        takeIn(pieceQueue.splice(best, 1)[0]);
+        pieceQueue.forEach((p, n) => { const d = Math.min(...p.region.map(([i, j]) => soonness(i * TILE_M, j * TILE_M, (i + 1) * TILE_M, (j + 1) * TILE_M, w))); if (d < bd) { bd = d; best = n; } });
+        if (UPLOADS.take(pieceBytes(pieceQueue[best]), waitTile && bd === 0)) takeIn(pieceQueue.splice(best, 1)[0]);
       }
-      const k = `${Math.floor(world.hero.x / 250)},${Math.floor(world.hero.y / 250)}`;
-      if (k !== heroTile) { heroTile = k; tilesNear(world.hero.x, world.hero.y, [Math.cos(world.hero.h), Math.sin(world.hero.h)]); }
+      // (the tiles still to build in the order the car will reach them: asked again each 250 m, or on a new route)
+      const k = `${Math.floor(world.hero.x / 250)},${Math.floor(world.hero.y / 250)},${world.mode},${world.hero.route?.length ?? 0}`;
+      if (k !== heroTile) { heroTile = k; tilesNear(streamWays()); }
     }
     if (waitTile) acc = 0;
     if (!paused && !waitTile) {
@@ -1900,6 +1959,7 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
   document.addEventListener('visibilitychange', () => { last = performance.now(); acc = 0; });
   /** Review helper: advance the simulation by `seconds` without waiting for animation frames, then draw once. */
   const advance = (seconds: number) => {
+    UPLOADS.frame();
     for (let t = 0; t < seconds; t += STEP) world.step(STEP);
     const p = drawCars(1);
     for (let i = 0; i < 30; i++) rig.update(1 / 30, p.x, p.z, p.h);
@@ -2463,5 +2523,5 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
     };
     requestAnimationFrame(tick);
   });
-  (window as any).__milano = { draws, flat, flatLayers, cull: CULL, view, world, stage, rig, city, build, perf, setMode, ui, advance, hold, capture, shot, place, bench, census, ab, abDrive, trial, worstFrames, spreadOf, audit, avenueRows: avenue, hero, THREE_: THREE, VIEWS, ROAD, roadLayer, LOOKS, overhead, life, parked, modelTraffic, tramView, groundMap, furniture, lampPosts, culler, avenue, avenueStats, drivePlay, driveSound: () => sound, driveExtras, houses, drivePosts, driveFx: fx, knocked, skids, pigeons, sceneStats, sceneLod };
+  (window as any).__milano = { districts, draws, flat, flatLayers, cull: CULL, view, world, stage, rig, city, build, perf, setMode, ui, advance, hold, capture, shot, place, bench, census, ab, abDrive, trial, worstFrames, spreadOf, audit, avenueRows: avenue, hero, THREE_: THREE, VIEWS, ROAD, roadLayer, LOOKS, overhead, life, parked, modelTraffic, tramView, groundMap, furniture, lampPosts, culler, avenue, avenueStats, drivePlay, driveSound: () => sound, driveExtras, houses, drivePosts, driveFx: fx, knocked, skids, pigeons, sceneStats, sceneLod };
 }

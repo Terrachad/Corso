@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { soonness } from '../city/streamFocus';
+import { UPLOADS, geometryBytes } from './perf/uploads';
 import type { View, Entry } from './cull';
 
 /**
@@ -90,8 +92,12 @@ export class CityStream {
     return cameraDistance < 300 ? this.reach : this.reach + (cameraDistance - 300) * 9;
   }
 
-  /** `quiet`: nothing new is handed to the graphics card this frame (another piece of work has it) */
-  update(x: number, z: number, cameraDistance: number, quiet = false) {
+  /**
+   * `quiet`: nothing new is handed to the graphics card this frame (another piece of work has it). `ways`: where the
+   * city is wanted next (src/city/streamFocus.ts): the cells come in in the order the car will reach them, not by
+   * their distance from the view's centre alone.
+   */
+  update(x: number, z: number, cameraDistance: number, quiet = false, ways?: readonly Float64Array[]) {
     const reach = this.reachFor(cameraDistance);
     this.lastDist = cameraDistance;
     if (Math.hypot(x - this.lastX, z - this.lastZ) > 25 || Math.abs(reach - this.lastReach) > 40) {
@@ -100,7 +106,7 @@ export class CityStream {
       const want: [number, number][] = [];
       this.cells.forEach((c, i) => {
         const d = Math.hypot(c.x - x, c.z - z) - c.r;
-        if (d < reach) { if (!c.on) want.push([d, i]); }
+        if (d < reach) { if (!c.on) want.push([ways ? Math.min(d, soonness(c.x - c.r, c.z - c.r, c.x + c.r, c.z + c.r, ways)) : d, i]); }
         // (it leaves a little further out than it came in: a car that turns round at the edge swaps nothing)
         else if (c.on && d > reach + 80) { c.on = false; c.mesh.visible = false; if (c.e) c.e.held = false; this.stats.shown--; }
         // (well behind: off the graphics card, unless every cell is kept there: `keepAll`)
@@ -114,6 +120,8 @@ export class CityStream {
     for (let n = 0; n < this.perFrame && this.queue.length; n++) {
       if (quiet && !this.cells[this.queue[0]].up) break;
       if (this.cells[this.queue[0]].up && shown >= 8 && this.perFrame !== Infinity) break;
+      // (a cell's buffers go up only where this frame has room for them, src/render/perf/uploads.ts)
+      if (!this.cells[this.queue[0]].up && this.perFrame !== Infinity && !UPLOADS.take(geometryBytes(this.cells[this.queue[0]].mesh.geometry))) break;
       const c = this.cells[this.queue.shift()!];
       // (a new one is drawn for two frames whether or not it is in sight, so its buffers are on the card before it is)
       if (c.up) { n--; shown++; } else { c.up = true; this.stats.held++; if (c.e) c.e.fresh = 2; }

@@ -9,6 +9,7 @@ import { ROAD } from './streetMaterial';
 import { LOOK, LOOK_TEX } from './look/lookKit';
 import { LOOK_GLSL } from './look/lookGlsl';
 import { CULL, type View, type Entry } from './cull';
+import { UPLOADS } from './perf/uploads';
 import { tilesFor, runOf } from '../city/tiles';
 
 // The parts of the city that only the redesign (?v=next) has: the facade materials, the raised pavements and
@@ -440,8 +441,9 @@ export class DetailStream {
     const on = cameraDistance < 420;
     this.group.visible = on;
     if (!on) return;
-    const d = this.incoming.shift();
-    if (d) this.take(d);
+    // (a cell's buffers only where this frame has room for them, src/render/perf/uploads.ts)
+    const d = this.incoming[0];
+    if (d && UPLOADS.take(d.position.byteLength + d.normal.byteLength + d.color.byteLength + d.matl.byteLength + d.uv.byteLength + d.index.byteLength)) this.take(this.incoming.shift()!);
     if (eye && CULL.lod && this.view) for (const [key, e] of this.entries) {
       const [i, j] = key.split(',').map(Number);
       const cast = CULL.proof || Math.hypot((i + 0.5) * DETAIL_CELL - eye.x, (j + 0.5) * DETAIL_CELL - eye.z) < this.castWithin + DETAIL_CELL * 0.7;

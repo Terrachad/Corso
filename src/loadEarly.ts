@@ -7,7 +7,8 @@ import type { BuildShare, WorkerMsg } from './city/build.worker';
 import { NEXT, lookSwitch, USES_FILE, TILED, HERO_START } from './flags';
 import { CULL } from './render/cullFlags';
 import { mark } from './loadMarks';
-import { tileDistance } from './city/mapTiles';
+import { TILE_M } from './city/mapTiles';
+import { soonness } from './city/streamFocus';
 import TileFeed from './city/tileFeed.worker?worker';
 import type { FeedMsg, FeedRequest } from './city/tileFeed.worker';
 
@@ -81,10 +82,11 @@ function feedTiles(crew: BuildCrewMember[], request: Record<string, unknown>) {
   feed.postMessage(req, ports);
 }
 
-/** the car has moved: the tiles still to build, nearest it (and ahead of it) first */
-export function tilesNear(x: number, z: number, ahead?: [number, number]) {
+/** the car has moved: the tiles still to build, those it will reach soonest first (src/city/streamFocus.ts) */
+export function tilesNear(ways: readonly Float64Array[]) {
   if (!early.tileOrder) return;
-  const order = early.tileOrder.slice().sort((a, b) => tileDistance(a[0], a[1], x, z, ahead) - tileDistance(b[0], b[1], x, z, ahead));
+  const soon = (t: [number, number]) => soonness(t[0] * TILE_M, t[1] * TILE_M, (t[0] + 1) * TILE_M, (t[1] + 1) * TILE_M, ways);
+  const order = early.tileOrder.map((t) => [soon(t), t] as const).sort((a, b) => a[0] - b[0]).map(([, t]) => t);
   early.feed?.postMessage({ order });
   for (const m of early.crew) m.worker.postMessage({ order });
   mark('tiles asked for', `${order[0].join(',')} first`);

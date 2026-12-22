@@ -334,3 +334,48 @@ the stand-in's program. Keep the key in step with everything the text depends on
 3. The house fronts' program (6 to 8 s to build, the load's floor): the look lead's shader.
 4. The heap job again with `?single=1`; then the network panel's colour strings, `cull.ts` sort, `instanceCuller`.
 5. The kerbs and the tram beds share one program: one draw per cell where the pictures allow.
+
+## The map in tiles and the stream round the car (`?tiles=1`)
+
+**Stage 1, the load in tiles.** `tools/world/split-map.ts` cuts the map into a core (the simulation's map and what
+every build reads: 0.95 MB brotli) and 80 tiles of 500 m with their roofs. A small worker fetches them
+(`src/city/tileFeed.worker.ts`) and hands each to the four build workers through ports; the workers build the four
+tiles round the start as one piece, then each other tile, in turns of their own (`build.worker.ts` `later`), in the
+order the car will reach them. The page boots on the start's piece and takes the others in, one a frame. Once every
+tile is in, the flat layers and the ground are joined across tiles (`src/render/perf/joinTiles.ts`; the ground clips by
+each vertex's tile, `src/render/city.ts` `clipByTile`), the house districts are joined and sent, and the placement
+is made again over the whole map.
+
+**Stage 2, the stream.**
+- *Where the city is wanted next* (`src/city/streamFocus.ts`): a focus's way, along its route under Autopilot, else
+  straight on at its speed (30 s of it, 250 to 1500 m). A place counts as half the way along to it plus its distance
+  off the way. Tile builds, the pieces taken in and the house cells sent to the card all go in that order. More than
+  one focus is allowed (the car, and the view's centre where it looks away).
+- *What goes to the card in a frame* (`src/render/perf/uploads.ts`): 6 MB a frame on the desktop, 1.5 MB on a phone or
+  the lighter tier (`?upf=<MB>`); a piece of the map, a house cell and a relief cell each ask first. The first ask of a
+  frame always goes, so nothing waits for ever behind a large one.
+- *Far detail let go:* in tile mode the house cells come and go with the car (`?keepcells=1` keeps them all, as a
+  whole build does); from high up the districts stand in for them once they are sent, whether or not every cell is.
+- *The pool's pieces* (`src/render/pieceField.ts`): one instanced mesh a piece a level of detail for the whole city,
+  each piece drawn out to a distance of its own, its copies held a tile at a time in cells of 50 m, re-sorted when
+  the eye moves 8 m or turns a tenth of a radian; shadows from the near level of pieces a metre high or more.
+  `?pool=1` lays 20 of the pool's published pieces at the planned counts (`src/render/poolTest.ts`; the models are
+  served from `pool-test/` beside the app and are not in the repository).
+
+**Page-side numbers** (the cloud machine, software GPU; graphics-card buffers counted from the WebGL calls):
+
+| | whole map | tiles, stage 2 |
+|---|---|---|
+| ready (car drives) | 59.9 s | 39.0 s |
+| memory at ready, all processes | 3.1 GB | 1.84 GB |
+| card buffers, every tile in, at rest | 753 MB | 481 MB |
+| card buffers after a 3 km drive | 672 MB | 514 MB |
+| card buffers in the city view | 689 MB | 556 MB |
+| draw calls, street view A / city view | 319 / 168 | 304 / 173 |
+
+The house districts are 226 MB of the 481: a full copy of the house blocks for the high view. A far version of each
+tile (HLOD) would replace most of it.
+
+**The pool test at planned counts** (32,000 copies a tile, 2.6 million over the map; street view A): about 1 million
+of the pieces' triangles drawn, 380 more draw calls, a re-sort of 6 ms (median) and 12 ms (worst) on this machine.
+Most of the draw calls come from pieces of two to ten materials: each material is a draw a level a pass.

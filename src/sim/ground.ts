@@ -12,7 +12,7 @@
 
 /** the city file's `ground` (tools/lib/ground.mjs): grid step and origin in dm, nodes a side, the datum and the plane's
  *  height at the origin in cm, its tilt (1e-5 m a metre east and south), the heights as zigzag varint differences along each row in base64 */
-export interface GroundBlock { step: number; x0: number; y0: number; n: number; base: number; edge: number; tilt?: [number, number]; h: string; source?: string; sample?: boolean; test?: number }
+export interface GroundBlock { step: number; x0: number; y0: number; n: number; base: number; edge: number; tilt?: [number, number]; h: string; feet?: string; source?: string; sample?: boolean; test?: number }
 
 /** how far the mesh may lie from the field (m): the redesign's, and the lite tier's (phones, weak graphics), whose
  *  layers would otherwise be cut into as many pieces. Every height the city reads is the mesh's own (`at`), so what
@@ -35,6 +35,8 @@ export class Ground {
   readonly base: number; readonly edge: number;
   /** past the square the ground is a plane: `edge` at the map's origin, rising `tiltX` a metre east and `tiltZ` south */
   readonly tiltX: number; readonly tiltZ: number;
+  /** each of the map's buildings' own foot as the survey gives it (cm over the datum, -32768 where it gives none) */
+  private feet: Int16Array | null = null;
   readonly any: boolean;
   readonly source: string;
   readonly sample: boolean;
@@ -70,6 +72,7 @@ export class Ground {
       }
     }
     this.err = errors(h, n);
+    if (block.feet) { const b = decode64(block.feet); this.feet = new Int16Array(b.buffer, b.byteOffset, b.byteLength >> 1); }
   }
 
   // ---- the network
@@ -120,6 +123,12 @@ export class Ground {
     out.x = ((hb - ha) * e2y - (hc - ha) * e1y) / d / this.step;
     out.z = ((hc - ha) * e1x - (hb - ha) * e2x) / d / this.step;
     return out;
+  }
+
+  /** the survey's own foot of the map's building `bi` (m over the datum), where it gives one */
+  footOf(bi: number): number | undefined {
+    const v = this.feet?.[bi];
+    return v === undefined || v === -32768 ? undefined : v / 100;
   }
 
   /** the plane the ground comes to past its square (m over the datum) */

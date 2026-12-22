@@ -995,28 +995,88 @@ export const ROOF_MEASURES = [ROOF_PITCH, ...ROOF_RUNS, ROOF_CALM, GABLE_DROP, E
 /** what a building's roof came to, for tools/world/check-roofs.ts: each kind's run of indices in its chunk's mesh */
 export interface RoofProbe { bi: number; h: number; mh: number; rings: Ring[]; pos: F32; idx: U32; runs: [string, number, number][]; region?: Ring[]; gabled?: boolean; planes?: number[]; pitch?: number; fort?: boolean }
 /**
- * Where a house stands on the ground (src/city/lift.ts): on the highest ground round its outline, so no door is ever
- * under the pavement, with a plinth of dressed stone down to the lowest, where the ground falls away along it (`low`,
- * the plinth's foot, PLINTH_FOOT under the lowest ground). A roof on posts (a canopy) is laid on the ground post by
- * post instead (`each`). Level ground: all 0.
+ * Where a house stands on the ground (src/city/lift.ts). Its floor is at the highest ground round its outline, every
+ * ring of it, courtyards included, so no door is under the pavement; where the survey gives the house's own foot
+ * (src/sim/ground.ts footOf), at that foot instead, within BURY under the highest ground and RAISE over it. Under the
+ * floor a plinth of dressed stone runs down below the ground all round (plinthEdge). A long house on falling ground
+ * follows its slope: its floor a plane, the ground's own tilt along it (TILT_*), no lower than the ground anywhere
+ * round it, so its plinth stays low from end to end. A roof on posts (a canopy) is laid on the ground post by post
+ * instead (`each`). `up(x, z)`: the floor under (x, z); `lift`: the floor at the outline's middle; `fall`: the
+ * tallest the plinth stands out of the ground. Level ground: all 0.
  */
-export function houseGround(L: Lift | undefined, P: { rings: Ring[]; canopy: boolean }) {
-  if (!L || !L.any) return { lift: 0, low: 0, each: false };
-  if (P.canopy) return { lift: 0, low: 0, each: true };
-  const r = P.rings[0], flat: number[] = [];
-  for (let k = 0; k < r.x.length; k++) flat.push(r.x[k], r.z[k]);
-  const [lo, hi] = L.ground.span(flat, 2);
-  return { lift: hi, low: lo - PLINTH_FOOT, each: false };
+export interface HouseGround { lift: number; low: number; each: boolean; up: (x: number, z: number) => number; fall: number; survey?: number; tilt?: [number, number] }
+const LEVEL_HOUSE: HouseGround = { lift: 0, low: 0, each: false, up: () => 0, fall: 0 };
+/** how far under the highest ground round it a house may stand on its surveyed foot, and how far over (m) */
+const BURY = 0.25, RAISE = 1.5;
+/** a house follows the slope when the ground falls more than TILT_FALL along it and it is TILT_LEN long, to TILT_MAX */
+const TILT_FALL = 0.8, TILT_LEN = 30, TILT_MAX = 0.05;
+export function houseGround(L: Lift | undefined, P: { rings: Ring[]; canopy: boolean; bi?: number }): HouseGround {
+  if (!L || !L.any) return LEVEL_HOUSE;
+  if (P.canopy) return { lift: 0, low: 0, each: true, up: (x, z) => L.under(x, z), fall: 0 };
+  const G = L.ground, xs: number[] = [], zs: number[] = [], gs: number[] = [];
+  let hi = -Infinity, lo = Infinity;
+  for (const r of P.rings) {
+    const n = r.x.length;
+    for (let k = 0; k < n; k++) {
+      const ax = r.x[k], az = r.z[k], bx = r.x[(k + 1) % n], bz = r.z[(k + 1) % n], m = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az)));
+      for (let q = 0; q < m; q++) {
+        const x = ax + ((bx - ax) * q) / m, z = az + ((bz - az) * q) / m, g = G.at(x, z);
+        xs.push(x); zs.push(z); gs.push(g);
+        if (g > hi) hi = g;
+        if (g < lo) lo = g;
+      }
+    }
+  }
+  const N = gs.length;
+  let cx = 0, cz = 0;
+  for (let i = 0; i < N; i++) { cx += xs[i] / N; cz += zs[i] / N; }
+  const sf = P.bi !== undefined ? G.footOf(P.bi) : undefined;
+  const floor = sf !== undefined ? Math.min(hi + RAISE, Math.max(hi - BURY, sf)) : hi;
+  let up: (x: number, z: number) => number = () => floor, fall = floor - lo, tilt: [number, number] | undefined;
+  if (hi - lo > TILT_FALL) {
+    // (the ground's own tilt along the house: a plane by least squares through the ground round it)
+    let ext = 0;
+    for (let i = 0; i < N; i += 4) for (let j = i + 4; j < N; j += 4) ext = Math.max(ext, Math.hypot(xs[i] - xs[j], zs[i] - zs[j]));
+    if (ext >= TILT_LEN) {
+      let sxx = 0, szz = 0, sxz = 0, sxg = 0, szg = 0, mg = 0;
+      for (let i = 0; i < N; i++) mg += gs[i] / N;
+      for (let i = 0; i < N; i++) { const dx = xs[i] - cx, dz = zs[i] - cz, dg = gs[i] - mg; sxx += dx * dx; szz += dz * dz; sxz += dx * dz; sxg += dx * dg; szg += dz * dg; }
+      const det = sxx * szz - sxz * sxz;
+      if (det > 1e-6) {
+        let tx = (sxg * szz - szg * sxz) / det, tz = (szg * sxx - sxg * sxz) / det;
+        const t = Math.hypot(tx, tz);
+        if (t > TILT_MAX) { tx *= TILT_MAX / t; tz *= TILT_MAX / t; }
+        // (no lower than the ground anywhere round it)
+        let a = -Infinity;
+        for (let i = 0; i < N; i++) a = Math.max(a, gs[i] - tx * (xs[i] - cx) - tz * (zs[i] - cz));
+        let tfall = 0;
+        for (let i = 0; i < N; i++) tfall = Math.max(tfall, a + tx * (xs[i] - cx) + tz * (zs[i] - cz) - gs[i]);
+        if (tfall < fall - 0.4) { up = (x, z) => a + tx * (x - cx) + tz * (z - cz); fall = tfall; tilt = [tx, tz]; }
+      }
+    }
+  }
+  return { lift: up(cx, cz), low: lo - PLINTH_FOOT, each: false, up, fall: Math.max(0, fall), ...(sf !== undefined ? { survey: sf } : {}), ...(tilt ? { tilt } : {}) };
 }
 /** how far a plinth reaches under the lowest ground (m), and the least fall along a house that gets one */
-const PLINTH_FOOT = 0.3, PLINTH_MIN = 0.03;
+export const PLINTH_FOOT = 0.3, PLINTH_MIN = 0.03;
+/**
+ * A plinth's foot along one edge of a house's outline, from (ax, az) to (bx, bz): PLINTH_FOOT under the lowest ground
+ * along the edge, as heights under the floor at the two ends (negative, 0 where the floor itself is under it).
+ */
+export function plinthEdge(L: Lift, gr: HouseGround, ax: number, az: number, bx: number, bz: number): [number, number] {
+  const m = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az)));
+  let g = Infinity;
+  for (let q = 0; q <= m; q++) g = Math.min(g, L.ground.at(ax + ((bx - ax) * q) / m, az + ((bz - az) * q) / m));
+  const foot = g - PLINTH_FOOT;
+  return [Math.min(0, foot - gr.up(ax, az)), Math.min(0, foot - gr.up(bx, bz))];
+}
 /** the houses that stood on a plinth in the last build, and the tallest plinth (m) */
-export const plinthStats = { houses: 0, plinths: 0, tallest: 0, over1m: 0 };
+export const plinthStats = { houses: 0, plinths: 0, tallest: 0, over1m: 0, tilted: 0 };
 
 export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK, opts: { roofs?: boolean; probe?: RoofProbe[]; baked?: Map<number, HipRoof | null> | null; collect?: Map<number, HipRoof | null>; lift?: Lift } = {}): { chunks: NextChunk[]; tris: number; pitched: number; cells: string[]; occluders: Float32Array; passages: { walls: Float32Array; rooms: Float32Array } } {
   const S = sitesOf(f);
   const L = opts.lift;
-  plinthStats.houses = plinthStats.plinths = plinthStats.tallest = plinthStats.over1m = 0;
+  plinthStats.houses = plinthStats.plinths = plinthStats.tallest = plinthStats.over1m = plinthStats.tilted = 0;
   S.ridged = !!opts.roofs;
   const kiosks = pavedKiosks(f);
   const occ = new F32(), passWalls = new F32(), passRooms = new F32();
@@ -1054,9 +1114,9 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK, op
     const A = a;
     let g0 = 0, g1 = 0, g2 = 0, g3 = 0;
     // (on the ground: the house lifted whole, or a roof on posts post by post)
-    const gr = houseGround(L, P), lift = gr.lift, each = gr.each;
+    const gr = houseGround(L, P), lift = gr.lift, each = gr.each, up = gr.up;
     const v = (x: number, y: number, z: number, nx: number, ny: number, nz: number, c: [number, number, number], fx: number, fy: number, fz: number, fw: number) => {
-      A.p.p3(x, y + (each ? L!.under(x, z) : lift), z); A.nrm.p3(nx, ny, nz); A.col.push3(c); A.fac.p4(fx, fy, fz, fw); A.f2.p4(g0, g1, g2, g3);
+      A.p.p3(x, y + up(x, z), z); A.nrm.p3(nx, ny, nz); A.col.push3(c); A.fac.p4(fx, fy, fz, fw); A.f2.p4(g0, g1, g2, g3);
       if (x < A.minX) A.minX = x; if (x > A.maxX) A.maxX = x;
       if (z < A.minZ) A.minZ = z; if (z > A.maxZ) A.maxZ = z;
       return A.p.n / 3 - 1;
@@ -1093,23 +1153,40 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK, op
     // (an edicola, kind 6 from the map: the street kit draws it, src/render/streetLife.ts)
     if (P.kind === 6) continue;
 
-    // a plinth of dressed stone where the ground falls away along the house: from under the lowest ground up to its
-    // foot, round every ring of its outline (a house standing on another, or on posts, has none)
+    // a plinth of dressed stone where the ground falls away along the house: from under the lowest ground along each
+    // edge up to its floor, round every ring of its outline, courtyards included (a house standing on another, or on
+    // posts, has none)
     if (L?.any) {
       plinthStats.houses++;
-      const fall = lift - gr.low - PLINTH_FOOT;
+      const fall = gr.fall;
       if (!each && mh === 0 && fall > PLINTH_MIN) {
         plinthStats.plinths++; plinthStats.tallest = Math.max(plinthStats.tallest, fall); if (fall > 1) plinthStats.over1m++;
-        const yb = gr.low - lift, H = -yb;
+        if (gr.tilt) plinthStats.tilted++;
         for (let ri = 0; ri < rings.length; ri++) {
           const rr = rings[ri], sign = signs[ri], n = rr.x.length;
           for (let k = 0; k < n; k++) {
             const j = (k + 1) % n, ax = rr.x[k], az = rr.z[k], bx = rr.x[j], bz = rr.z[j], dx = bx - ax, dz = bz - az, len = Math.hypot(dx, dz);
             if (len < 0.05) continue;
+            const [ya, yb] = plinthEdge(L, gr, ax, az, bx, bz), H = -Math.min(ya, yb);
+            if (H < 0.01) continue;
             const nx = (sign * dz) / len, nz = (-sign * dx) / len;
             g0 = plan.seedRow + 64 * 2; g1 = g2 = 0; g3 = len;
-            quad([[ax, yb, az], [bx, yb, bz], [bx, 0, bz], [ax, 0, az]], [nx, 0, nz], PLINTH_STONE, [[0, 0, H], [len, 0, H], [len, H, H], [0, H, H]], 30);
+            quad([[ax, ya, az], [bx, yb, bz], [bx, 0, bz], [ax, 0, az]], [nx, 0, nz], PLINTH_STONE, [[0, 0, H], [len, 0, H], [len, H, H], [0, H, H]], 30);
           }
+        }
+        // (and the floor over it, the whole outline at the floor's height: where a front is set back, an entrance's
+        // reveals, a loggia's, the threshold is stone, not the ground the plinth stands out of)
+        {
+          const flat: number[] = [], holes: number[] = [];
+          for (let ri = 0; ri < rings.length; ri++) {
+            if (ri > 0) holes.push(flat.length / 2);
+            for (let k = 0; k < rings[ri].x.length; k++) flat.push(rings[ri].x[k], rings[ri].z[k]);
+          }
+          const tri = earcut(flat, holes, 2), first = A.p.n / 3;
+          g0 = g1 = g2 = g3 = 0;
+          for (let k = 0; k < flat.length / 2; k++) v(flat[k * 2], 0, flat[k * 2 + 1], 0, 1, 0, PLINTH_STONE, flat[k * 2], flat[k * 2 + 1], 0, 22);
+          pushUp(A.idx, tri, flat, first);
+          tris += tri.length / 3;
         }
         g0 = g1 = g2 = g3 = 0;
       }
@@ -1906,7 +1983,7 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK, op
         // (the slope's level line, from the triangle's own lie)
         const e1x = T[k + 3] - T[k], e1y = T[k + 4] - T[k + 1], e1z = T[k + 5] - T[k + 2], e2x = T[k + 6] - T[k], e2y = T[k + 7] - T[k + 1], e2z = T[k + 8] - T[k + 2];
         const nx = e1y * e2z - e1z * e2y, nz = e1x * e2y - e1y * e2x;
-        chimneys.p4(cx, h + cr - 0.35 + lift, cz, 1.1 + rand(bi + c) * 1.1);
+        chimneys.p4(cx, h + cr - 0.35 + up(cx, cz), cz, 1.1 + rand(bi + c) * 1.1);
         chimneys.p4(Math.atan2(nx, -nz), 0, 0, 0);
       }
     } else if (wantPitch && !opts.roofs) {
@@ -1959,7 +2036,7 @@ export function buildBuildingsNext(f: CityFile, chimneys: F32, chunk = CHUNK, op
       for (let c = 0; c < nChim; c++) {
         const k = Math.floor(rand(bi * 13 + c) * t0.x.length);
         const j = (k + 1) % t0.x.length, u = 0.2 + rand(bi * 17 + c) * 0.6;
-        chimneys.p4(t0.x[k] + (t0.x[j] - t0.x[k]) * u, ridge - 0.35 + lift, t0.z[k] + (t0.z[j] - t0.z[k]) * u, 1.1 + rand(bi + c) * 1.1);
+        { const chx = t0.x[k] + (t0.x[j] - t0.x[k]) * u, chz = t0.z[k] + (t0.z[j] - t0.z[k]) * u; chimneys.p4(chx, ridge - 0.35 + up(chx, chz), chz, 1.1 + rand(bi + c) * 1.1); }
         chimneys.p4(Math.atan2(t0.z[j] - t0.z[k], t0.x[j] - t0.x[k]), 0, 0, 0);
       }
     } else {
@@ -2173,8 +2250,11 @@ export function buildDetail(f: CityFile, key: string, opts: { roofs?: boolean; l
   const Pp = new F32(), Nn = new F32(), Cc = new U8(), Mm = new U8(), Uv = new F32(), I = new U32();
   // a wall's frame: o = the end where the bay coordinate is 0, t along the wall, n outward
   let ox = 0, oz = 0, tx = 0, tz = 0, nx = 0, nz = 0, by = 0;
+  /** the floor of the house under (x, z) (houseGround) */
+  let floorAt: (x: number, z: number) => number = () => 0;
   const vert = (u: number, y: number, out: number, ln: [number, number, number], c: ArrayLike<number>, kind: number, rough: number, metal: number, uu: number, vv: number) => {
-    Pp.p3(ox + tx * u + nx * out, by + y, oz + tz * u + nz * out);
+    const X = ox + tx * u + nx * out, Z = oz + tz * u + nz * out;
+    Pp.p3(X, by + y + floorAt(X, Z), Z);
     // local normal (along, up, out) to world
     Nn.p3(tx * ln[0] + nx * ln[2], ln[1], tz * ln[0] + nz * ln[2]);
     Cc.push3(c); Mm.p4(kind, Math.round(rough * 255), Math.round(metal * 255), 0); Uv.p2(uu, vv);
@@ -2211,7 +2291,7 @@ export function buildDetail(f: CityFile, key: string, opts: { roofs?: boolean; l
     const P = S.prepOf(site);
     if (!P) continue;
     const { bi, h, mh, rings, signs, plan, style, corniceH, wallTop, wall } = P;
-    by = mh + houseGround(opts.lift, P).lift;
+    by = mh; floorAt = houseGround(opts.lift, P).up;
     // a station: only its name over the middle of its front, in letters standing on the roof set back 0.4 m from the
     // wall, or, where its own canopy stands over the front, set on the wall under the parapet (a row of the atlas is
     // eight times as wide as tall: 1 to 1.8 m tall, at most eight tenths of the wall)

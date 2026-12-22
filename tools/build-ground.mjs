@@ -3,7 +3,7 @@
 // after fetching the whole box's survey (node tools/fetch-dbt-ground.mjs), or to try the field's rules.
 // Usage: node tools/build-ground.mjs   (MAP_FILE=<file>: another city file; GROUND, GROUND_TEST as for the map)
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
-import { buildGroundField, sampleLayers } from './lib/ground.mjs';
+import { buildGroundField, buildingFeet, sampleLayers } from './lib/ground.mjs';
 
 const FILE = process.env.MAP_FILE ?? 'public/data/milano.json';
 const city = JSON.parse(readFileSync(FILE, 'utf8'));
@@ -39,7 +39,10 @@ if (process.env.GROUND !== '0') {
     source: full ? 'Comune di Milano, DBT 2020 (CC BY): the whole box' : 'Comune di Milano, DBT 2020 (CC BY): the Cavalcavia Bussa and the stations only, level elsewhere' });
   if (f) {
     city.ground = f.block;
-    console.log('the ground:', JSON.stringify(f.stats));
+    // (each building's own foot, as the survey gives it: src/sim/ground.ts footOf)
+    const feet = buildingFeet(city.buildings, layers.volumes, f.block.base / 100);
+    city.ground.feet = feet.feet;
+    console.log('the ground:', JSON.stringify({ ...f.stats, buildingFeet: `${feet.found} of ${feet.of}` }));
     if (test) console.warn(`GROUND_TEST=${test}: a made-up relief is in this map; build it again without it before keeping the map`);
   } else console.log('the ground: no survey, the city is flat');
 }

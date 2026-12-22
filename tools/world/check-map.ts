@@ -16,9 +16,9 @@
 //    with the street kit's batches recording each part. Feet in houses, crowns, arms and spans into walls at their
 //    height, anything on a lane's swept path, parked cars in houses or on a lane or a track.
 //  - Heights (src/sim/ground.ts, src/city/lift.ts), when the map has a ground: every triangle of the ground, the
-//    pavements, kerbs and tram beds on the field (none cutting through it, none off it), every house's foot on or
-//    over the ground all round it and its plinth reaching under it, and the decks over the streets that pass under
-//    them no lower than they were built over level ground.
+//    pavements, kerbs and tram beds on the field (none cutting through it, none off it), every wall of every drawn
+//    house reaching the ground or a surface at its foot (none floating), and the decks over the streets that pass
+//    under them no lower than they were built over level ground.
 // Writes review/map-check.json and review/map-check.png (the map at 2 m a pixel, a dot per finding).
 import './pageEnv';
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
@@ -46,7 +46,7 @@ import { ON_STREET as ON_STREET_ONLY, ON_DECK, ON_BOTH } from '../../src/sim/sur
 import { levelsMeet, LEVEL } from '../../src/sim/decks';
 import { passageFloors, inPassage } from '../../src/city/passages';
 import { lift } from '../../src/city/lift';
-import { houseGround, plinthStats } from '../../src/city/buildingsNext';
+import { plinthStats } from '../../src/city/buildingsNext';
 
 const t0 = performance.now();
 const secs = () => ((performance.now() - t0) / 1000).toFixed(1);
@@ -170,34 +170,63 @@ if (lift.any) {
   onField('ground', ground.ground, -0.05, 0.4);
   const pv = paved.pavement;
   if (pv) for (const name of ['pave', 'kerb', 'bed', 'bedApron'] as const) onField(name, pv[name], -0.05, 0.45);
-  // houses: the foot at the highest ground round the outline (none of it above the foot), the plinth's foot under the
-  // lowest; read every half metre round the outline, four times as close as the builder reads it
-  const R = city.buildings.rings, C = city.buildings.coords;
-  let houses = 0, sunk = 0, floating = 0, worstSunk = 0, worstFloat = 0;
-  for (let i = 0, bi = 0; i < R.length; bi++) {
-    const start = R[i], len = R[i + 1], hc = R[i + 2];
-    i += 3 + hc;
-    if (city.buildings.minHeight[bi] > 0 || (city.buildings.kind[bi] & 7) === 5) continue;
-    const ring = { x: [] as number[], z: [] as number[] };
-    for (let k = 0; k < len; k++) { ring.x.push(C[(start + k) * 2] / 10); ring.z.push(C[(start + k) * 2 + 1] / 10); }
-    const gr = houseGround(lift, { rings: [ring], canopy: false });
-    const plinth = gr.lift - gr.low > 0.33;
-    houses++;
-    let up = 0, gap = 0, gx = 0, gz = 0;
-    for (let k = 0; k < len; k++) {
-      const j = (k + 1) % len, ax = ring.x[k], az = ring.z[k], dx = ring.x[j] - ax, dz = ring.z[j] - az, n = Math.max(1, Math.ceil(Math.hypot(dx, dz) / 0.5));
-      for (let s2 = 0; s2 < n; s2++) {
-        const x = ax + (dx * s2) / n, z = az + (dz * s2) / n, h = G.at(x, z);
-        if (h - gr.lift > up) { up = h - gr.lift; gx = x; gz = z; }
-        if (!plinth && gr.lift - h > gap) gap = gr.lift - h;
-        if (plinth && h - gr.low < 0.25 && 0.25 - (h - gr.low) > gap) gap = 0.25 - (h - gr.low);
+  // houses: every wall of every drawn house, its foot against the ground under it (every half metre along it). A
+  // foot over the ground stands on something only where a surface faces up at its height there (a platform under a
+  // roof's posts, a floor); otherwise the house floats there. Walls over 1.5 m are passages, arcades and the like
+  const CELL = 0.5, foot = new Map<number, number>();
+  const cellOf = (x: number, z: number) => (Math.floor(x / CELL) + 20000) * 40000 + Math.floor(z / CELL) + 20000;
+  const lowest = (k: number, y: number) => { const o = foot.get(k); if (o === undefined || y < o) foot.set(k, y); };
+  for (const c of built.buildings) {
+    const P = c.position, Nn = c.normal, I = c.index;
+    for (let t = 0; t < I.length; t += 3) {
+      const v = [I[t], I[t + 1], I[t + 2]];
+      if (Math.abs(Nn[v[0] * 3 + 1]) > 0.2) continue;
+      v.sort((p, q) => P[p * 3 + 1] - P[q * 3 + 1]);
+      const a = v[0], b = v[1];
+      if (P[b * 3 + 1] - P[a * 3 + 1] > 0.02) { lowest(cellOf(P[a * 3], P[a * 3 + 2]), P[a * 3 + 1]); continue; }
+      const ax = P[a * 3], az = P[a * 3 + 2], bx = P[b * 3], bz = P[b * 3 + 2], ay = P[a * 3 + 1], by = P[b * 3 + 1];
+      const m = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / (CELL / 2)));
+      for (let q = 0; q <= m; q++) lowest(cellOf(ax + ((bx - ax) * q) / m, az + ((bz - az) * q) / m), ay + ((by - ay) * q) / m);
+    }
+  }
+  const over = new Map<number, number>();
+  for (const [k, y] of foot) {
+    const x = (Math.floor(k / 40000) - 20000 + 0.5) * CELL, z = ((k % 40000) - 20000 + 0.5) * CELL, d = y - G.at(x, z);
+    if (d > 0.05 && d <= 1.5) over.set(k, y);
+  }
+  // (what faces up under such a foot, at its height: the foot stands on it)
+  for (const c of built.buildings) {
+    const P = c.position, Nn = c.normal, I = c.index;
+    for (let t = 0; t < I.length; t += 3) {
+      const i0 = I[t], i1 = I[t + 1], i2 = I[t + 2];
+      if (Nn[i0 * 3 + 1] < 0.7) continue;
+      const x0 = Math.min(P[i0 * 3], P[i1 * 3], P[i2 * 3]), x1 = Math.max(P[i0 * 3], P[i1 * 3], P[i2 * 3]), z0 = Math.min(P[i0 * 3 + 2], P[i1 * 3 + 2], P[i2 * 3 + 2]), z1 = Math.max(P[i0 * 3 + 2], P[i1 * 3 + 2], P[i2 * 3 + 2]);
+      if (P[i0 * 3 + 1] - G.at(P[i0 * 3], P[i0 * 3 + 2]) > 2) continue;
+      for (let cx = Math.floor(x0 / CELL); cx <= Math.floor(x1 / CELL); cx++) for (let cz = Math.floor(z0 / CELL); cz <= Math.floor(z1 / CELL); cz++) {
+        const k = (cx + 20000) * 40000 + cz + 20000, fy = over.get(k);
+        if (fy === undefined) continue;
+        // (the face's height at the cell's middle, or its nearest corner's for a cell it only touches)
+        const px = (cx + 0.5) * CELL, pz = (cz + 0.5) * CELL;
+        const ax = P[i0 * 3], az = P[i0 * 3 + 2], bx = P[i1 * 3], bz = P[i1 * 3 + 2], qx = P[i2 * 3], qz = P[i2 * 3 + 2];
+        const det = (bz - qz) * (ax - qx) + (qx - bx) * (az - qz);
+        if (Math.abs(det) < 1e-9) continue;
+        let w0 = ((bz - qz) * (px - qx) + (qx - bx) * (pz - qz)) / det, w1 = ((qz - az) * (px - qx) + (ax - qx) * (pz - qz)) / det;
+        w0 = Math.max(0, Math.min(1, w0)); w1 = Math.max(0, Math.min(1 - w0, w1));
+        const y = P[i0 * 3 + 1] * w0 + P[i1 * 3 + 1] * w1 + P[i2 * 3 + 1] * (1 - w0 - w1);
+        if (Math.abs(y - fy) <= 0.06) over.delete(k);
       }
     }
-    if (up > 0.03) { sunk++; worstSunk = Math.max(worstSunk, up); flag('height.houseSunk', gx, gz, up); }
-    if (gap > 0.06) { floating++; worstFloat = Math.max(worstFloat, gap); flag('height.houseFloats', ring.x[0], ring.z[0], gap); }
   }
-  Object.assign(heights, { houses, 'houses on a plinth': houseLift.plinths, 'tallest plinth (m)': +houseLift.tallest.toFixed(2), 'plinths over 1 m': houseLift.over1m, 'houses sunk over 3 cm': sunk, 'houses floating over 6 cm': floating });
-  if (sunk) heights['worst sunk (m)'] = +worstSunk.toFixed(3);
+  let floating = 0, worstFloat = 0;
+  const bands = [0.05, 0.1, 0.3, 1], inBand = [0, 0, 0, 0];
+  for (const [k, y] of over) {
+    const x = (Math.floor(k / 40000) - 20000 + 0.5) * CELL, z = ((k % 40000) - 20000 + 0.5) * CELL, d = y - G.at(x, z);
+    floating++; worstFloat = Math.max(worstFloat, d);
+    for (let b = bands.length - 1; b >= 0; b--) if (d > bands[b]) { inBand[b]++; break; }
+    if (floating <= 400) flag('height.houseFloats', x, z, d);
+  }
+  Object.assign(heights, { houses: houseLift.houses, 'houses on a plinth': houseLift.plinths, 'houses following a slope': houseLift.tilted, 'tallest plinth (m)': +houseLift.tallest.toFixed(2), 'plinths over 1 m': houseLift.over1m,
+    'wall feet floating (half-metre cells)': floating, 'floating 5-10 cm, 10-30 cm, 30 cm-1 m, 1-1.5 m': inBand.join(', ') });
   if (floating) heights['worst float (m)'] = +worstFloat.toFixed(3);
   // the decks: built over level ground at their feet, each now stands on its feet's ground (src/city/decks.ts
   // setGround). Where a street passes under one, the ground there may stand higher than its feet: the clearance lost

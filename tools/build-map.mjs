@@ -5,7 +5,7 @@
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import Clipper from 'clipper-lib';
 import { redrawStreets, widenWalks } from './lib/streets.mjs';
-import { buildGroundField, sampleLayers } from './lib/ground.mjs';
+import { buildGroundField, buildingFeet, sampleLayers } from './lib/ground.mjs';
 
 const RAW = 'data-raw/milano.json';
 const OUT = process.env.MAP_OUT ?? 'public/data/milano.json';
@@ -3947,7 +3947,7 @@ const [maxX, maxY] = project(BBOX.s, BBOX.e);
 // is held to the street's own level. GROUND=0: a flat city, as before;
 // GROUND=sample: the repository's survey even where the whole box's is fetched; GROUND_TEST=<m>: a made-up relief of
 // that amplitude on top, for reviewing the drawing on slopes, never for a map that is kept.
-let ground = null;
+let ground = null, groundVolumes = null;
 if (process.env.GROUND !== '0') {
   const full = existsSync('data-raw/dbt/ground.json') && process.env.GROUND !== 'sample';
   const layers = full ? JSON.parse(readFileSync('data-raw/dbt/ground.json', 'utf8')).layers
@@ -3967,6 +3967,7 @@ if (process.env.GROUND !== '0') {
     source: full ? 'Comune di Milano, DBT 2020 (CC BY): the whole box' : 'Comune di Milano, DBT 2020 (CC BY): the Cavalcavia Bussa and the stations only, level elsewhere' });
   if (f) {
     ground = f.block;
+    groundVolumes = layers.volumes;
     console.log('the ground:', JSON.stringify(f.stats));
     if (test) console.warn(`GROUND_TEST=${test}: a made-up relief is in this map; rebuild without it before keeping the map`);
   } else console.log('the ground: no survey, the city is flat');
@@ -3993,6 +3994,8 @@ const out = {
   landmarks,
   ...(ground ? { ground } : {}),
 };
+// (each building's own foot, as the survey gives it: src/sim/ground.ts footOf)
+if (ground) ground.feet = buildingFeet(out.buildings, groundVolumes, ground.base / 100).feet;
 if (passageOut.length) out.buildings.openings = passageOut;
 if (bRidge) { out.buildings.ridge = bRidge; out.buildings.roofForm = bRoofForm; }
 if (treeScale) out.treeScale = treeScale;

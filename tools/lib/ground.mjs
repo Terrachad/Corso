@@ -4,20 +4,27 @@
 // carry traffic has its height above sea level, and so do the spot heights and the foot of every building's volume
 // (tools/fetch-dbt-ground.mjs, data-raw/dbt/ground.json). The field is built from them on a grid of STEP m, GRID nodes
 // a side (a square of 4096 m round the box, as src/sim/ground.ts meshes it), in metres above sea level:
-//  1. the ground's own heights: the spot heights on the ground, and the vertices of the surfaces in the open and on
-//     the ground (level '02', seat '01'), the street's own (vehicle and road areas) before the footways' and the cycle
-//     tracks', which stand a kerb over it (the city adds its kerbs itself). Not a surface on a structure (a bridge's deck, seat '02'), under something
-//     (an underpass, a street under a bridge, level '01'), nor a ramp up to one or down into one (a surface whose
-//     heights differ by more than RAMP_RISE that meets one of those), nor a bridge's outline; nor anything within the
-//     map's own decks and tunnels (their centre lines, half their width and EXCLUDE_M more): those are levels of their
-//     own, drawn and driven at their own heights over the ground (src/city/decks.ts, src/sim/decks.ts);
+//  1. the ground's own heights: the spot heights on the ground that agree with the surveyed street round them (not a
+//     car's roof, a kerb, a heap: SPOT_R, SPOT_STREET, SPOT_OFF), and the vertices of the surfaces in the open (seat
+//     '01', either level), the street's own (vehicle and road areas) before the footways' and the cycle tracks', which
+//     stand a kerb over it (the city adds its kerbs itself). Not a surface on a structure (a bridge's deck, seat '02')
+//     or in a tunnel (seat '03'), nor a bridge's outline; nor anything within the map's own decks and tunnels (their
+//     centre lines, half their width and EXCLUDE_M more): those are levels of their own, drawn and driven at their
+//     own heights over the ground (src/city/decks.ts, src/sim/decks.ts). A ramp up to a structure or down into one (a
+//     surface whose heights differ by more than RAMP_RISE that meets one of those) counts only where nothing else
+//     does, away from the map's decks, and not where it falls SLOPE_PIT under the ground round it: a square's steps
+//     up to its podium, a garden's slope, not a stair down into a station. A street the map lays at its own level
+//     over a bridge of the survey's that it does not raise (Via Farini over the railway) takes the bridge's deck and
+//     its ramps;
 //  2. a node takes the median of the heights within half a step of it; where none, the lowest foot of a building's
 //     volume there, when it lies within FOOT_TRUST of the ground round it (a volume's foot on another's roof is not);
 //  3. the water keeps a level surface: each water body of the map (its areas and its canals) takes the survey's
 //     water level where the survey has its surface, otherwise the lowest ground along its banks, WATER_DROP below;
 //  4. the nodes in between take the smoothest surface through the known ones (Laplace's, by multigrid), the whole is
-//     smoothed SMOOTH times over 3 x 3 nodes (the water held, a street smoothed along itself only), and past the box the field comes, at the square's edge, to the
-//     plane that fits the box best (the plain's tilt: the far city and the slab beyond stand on it).
+//     smoothed SMOOTH times over 3 x 3 nodes (the water held; a street along itself only, STREET_SMOOTH times more;
+//     off the streets, not across a step the survey has, STEP_KEEP or more from node to node: a podium's edge, a
+//     cutting's side), and past the box the field comes, at the square's edge, to the plane that fits the box best
+//     (the plain's tilt: the far city and the slab beyond stand on it).
 // The field is written relative to the height at the map's origin (`base`, cm above sea level), in centimetres, each
 // row's differences as zigzag varints, in base64: about a byte a node. The plane past the square: `edge`, its height
 // at the map's origin (cm over `base`), and `tilt`, its rise east and south (1e-5 m a metre).
@@ -28,18 +35,30 @@
 // GROUND_TEST=<m> adds a made-up relief of that amplitude, for reviewing the drawing on slopes only.
 
 export const STEP = 4, GRID = 1025;
-const RAMP_RISE = 0.8, EXCLUDE_M = 3, FOOT_TRUST = 1.2, WATER_DROP = 0.5, PRIOR_M = 150, OUTLIER = 1.5, OUTLIER_R = 24, STREET_M = 4, SMOOTH = 8;
+const RAMP_RISE = 0.8, EXCLUDE_M = 3, FOOT_TRUST = 1.2, WATER_DROP = 0.5, PRIOR_M = 150, OUTLIER = 1.5, OUTLIER_R = 24, STREET_M = 4, SMOOTH = 8, STREET_SMOOTH = 8, SPOT_R = 6, SPOT_STREET = 0.12, SPOT_OFF = 0.3, BRIDGE_REACH = 3, BRIDGE_STEP = 1.2, RAMP_REACH = 25, STEP_KEEP = 2, RAMP_CLEAR = 60, SLOPE_PIT = 1.5, EDGE_GRADE = 0.08, EDGE_LONG = 50, SLOPE_SPAN = 9;
+
+/** a ring's vertices and points every two metres along its edges, its heights between them (a ramp's or a deck's
+ * long sides, a podium's edges) */
+function alongRing(r, into) {
+  for (let k = 0; k < r.length; k += 3) {
+    const j = (k + 3) % r.length, dx = r[j] - r[k], dy = r[j + 1] - r[k + 1], len = Math.hypot(dx, dy);
+    // (an edge steeper than EDGE_GRADE is no ramp's side: a stair, or a survey's slip; nor one longer than EDGE_LONG,
+    // across a whole square from one corner to another: their ends only)
+    const n = Math.abs(r[j + 2] - r[k + 2]) > EDGE_GRADE * len || len > EDGE_LONG ? 0 : Math.floor(len / 2);
+    for (let q = 0; q <= n; q++) into.push(r[k] + (dx * q) / (n + 1), r[k + 1] + (dy * q) / (n + 1), r[k + 2] + ((r[j + 2] - r[k + 2]) * q) / (n + 1));
+  }
+}
 
 /** the surveyed layers as fetch-dbt-ground.mjs writes them (x, y dm; z cm), into points in metres with their kind */
 function surveyPoints(layers, log) {
-  const pts = { ground: [], walk: [], structure: [], feet: [], water: [] };
+  const pts = { ground: [], walk: [], structure: [], ramp: [], rampFrom: [], spots: [], feet: [], water: [] };
   const polys = [];
   for (const name of ['veicolare', 'stradale', 'ciclabile', 'pedonale']) for (const ft of layers[name] ?? []) {
     const rings = (ft.rings ?? []).map((r) => { const o = []; for (let k = 0; k + 2 < r.length; k += 3) if (Number.isFinite(r[k + 2])) o.push(r[k] / 10, r[k + 1] / 10, r[k + 2] / 100); return o; }).filter((r) => r.length >= 9);
     if (!rings.length) continue;
     let lo = Infinity, hi = -Infinity;
     for (const r of rings) for (let k = 2; k < r.length; k += 3) { lo = Math.min(lo, r[k]); hi = Math.max(hi, r[k]); }
-    polys.push({ name, id: ft.id, rings, liv: ft.liv, sed: ft.sed, off: ft.sed === '02' || ft.liv === '01', sloped: hi - lo > RAMP_RISE });
+    polys.push({ name, id: ft.id, rings, liv: ft.liv, sed: ft.sed, off: ft.sed !== '01', sloped: hi - lo > RAMP_RISE, lo, hi });
   }
   // (a ramp: a sloped surface that meets one that is off the ground, or a ramp; two surfaces meet where they share a
   // vertex, to half a metre)
@@ -57,14 +76,18 @@ function surveyPoints(layers, log) {
   let off = 0;
   for (const p of polys) {
     // (a surface on a structure in the open, a bridge's deck: kept apart, for a street the map lays over water)
-    if (p.off && !p.ramp) for (const r of p.rings) if (p.rings.length && !polysUnder(p)) for (let k = 0; k < r.length; k += 3) pts.structure.push(r[k], r[k + 1], r[k + 2]);
+    if (p.off && !p.ramp) for (const r of p.rings) if (p.rings.length && !polysUnder(p)) alongRing(r, pts.structure);
+    // (a ramp's own surface, on the ground: kept apart too, for a street the map lays over a bridge it does not raise)
+    // (not one that spans more than SLOPE_SPAN from its lowest vertex to its highest: a stair down into a station, up to
+    // a roof's terrace, or a slip of the survey's)
+    if (p.ramp && p.hi - p.lo <= SLOPE_SPAN) { pts.rampFrom.push(pts.ramp.length); for (const r of p.rings) alongRing(r, pts.ramp); }
     if (p.off) { off++; continue; }
     // (the footways and the cycle tracks stand a kerb over the street: the street's own heights go first, below)
     const into = p.name === 'pedonale' || p.name === 'ciclabile' ? pts.walk : pts.ground;
     for (const r of p.rings) for (let k = 0; k < r.length; k += 3) into.push(r[k], r[k + 1], r[k + 2]);
   }
   const S = layers.spots;
-  if (S && S.p) for (let i = 0; i * 3 < S.p.length; i++) if ((S.sed?.[i] ?? '01') === '01' && Number.isFinite(S.p[i * 3 + 2])) pts.ground.push(S.p[i * 3] / 10, S.p[i * 3 + 1] / 10, S.p[i * 3 + 2] / 100);
+  if (S && S.p) for (let i = 0; i * 3 < S.p.length; i++) if ((S.sed?.[i] ?? '01') === '01' && Number.isFinite(S.p[i * 3 + 2])) pts.spots.push(S.p[i * 3] / 10, S.p[i * 3 + 1] / 10, S.p[i * 3 + 2] / 100);
   for (const v of layers.volumes ?? []) {
     if (v.foot == null || !v.ring) continue;
     for (let k = 0; k + 1 < v.ring.length; k += 2) pts.feet.push(v.ring[k] / 10, v.ring[k + 1] / 10, v.foot / 100);
@@ -177,6 +200,10 @@ export function buildGroundField({ bounds, layers, decks = [], tunnels = [], str
   const off = new Uint8Array(NN);
   for (const r of bridges) markRing(off, gx0, gy0, r, 2);
   for (const [ax, ay, bx, by, hw] of [...decks, ...tunnels]) markSegment(off, gx0, gy0, ax / 10, ay / 10, bx / 10, by / 10, hw / 10 + EXCLUDE_M, 1);
+  // (and round the map's decks, RAMP_CLEAR past their sides and ends: where the survey's ramps up to them lie, which
+  // the map's decks climb themselves)
+  const nearDeck = new Uint8Array(NN);
+  for (const [ax, ay, bx, by, hw] of decks) markSegment(nearDeck, gx0, gy0, ax / 10, ay / 10, bx / 10, by / 10, hw / 10 + RAMP_CLEAR, 1);
   // the map's streets: the ground along them, out to STREET_M past their sides (1), and their carriageways a metre
   // past their sides (2)
   const street = new Uint8Array(NN);
@@ -194,6 +221,75 @@ export function buildGroundField({ bounds, layers, decks = [], tunnels = [], str
   let overWater = 0;
   for (let i = 0; i < NN; i++) if (street[i] === 2 && wet[i] && off[i] !== 1) { wet[i] = 0; off[i] = 3; overWater++; }
   log.overWater = overWater;
+  // (and a street the map lays at its own level over one of the survey's bridges, a road bridge over the railway the
+  // map does not raise: its ground is the bridge's deck, and the ramps up to it are its ground too, where the street
+  // runs onto the bridge from its ramps at about the deck's height. A street the bridge passes over, under it, meets
+  // the deck metres lower: left alone)
+  const rampNode = new Uint8Array(NN);
+  {
+    const at = (list, keep) => { const m = new Map(); for (let k = 0; k < list.length; k += 3) { const i = node(list[k], list[k + 1]); if (i >= 0 && keep(i)) { let l = m.get(i); if (!l) m.set(i, (l = [])); l.push(list[k + 2]); } } return m; };
+    const deckAt = at(pts.structure, (i) => off[i] === 2);
+    const groundAt = at(pts.ground, (i) => street[i] === 2 && !off[i]), rampAt = at(pts.ramp, (i) => street[i] && !off[i]);
+    const med = (l) => { l.sort((a, b) => a - b); return l[l.length >> 1]; };
+    const seen = new Uint8Array(NN), onDeck = [];
+    const around = (i, fn) => { const ix = i % N, iy = (i / N) | 0; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const x = ix + dx, y = iy + dy; if ((dx || dy) && x >= 0 && y >= 0 && x < N && y < N) fn(y * N + x); } };
+    let raised = 0;
+    for (let s = 0; s < NN; s++) {
+      if (seen[s] || street[s] !== 2 || off[s] !== 2) continue;
+      const comp = [s], ends = new Set();
+      seen[s] = 1;
+      for (let q = 0; q < comp.length; q++) around(comp[q], (j) => {
+        if (seen[j]) return;
+        if (street[j] === 2 && off[j] === 2) { seen[j] = 1; comp.push(j); } else if (street[j] && !off[j]) ends.add(j);
+      });
+      const deckPts = comp.flatMap((i) => deckAt.get(i) ?? []);
+      if (deckPts.length < 3) continue;
+      const deck = med(deckPts);
+      // (the street just past the bridge's ends, its own surfaces and its ramps', within BRIDGE_REACH nodes)
+      const near = new Set();
+      for (const e of ends) { const ex = e % N, ey = (e / N) | 0; for (let dy = -BRIDGE_REACH; dy <= BRIDGE_REACH; dy++) for (let dx = -BRIDGE_REACH; dx <= BRIDGE_REACH; dx++) { const j = (ey + dy) * N + ex + dx; if (j >= 0 && j < NN && (groundAt.has(j) || rampAt.has(j))) near.add(j); } }
+      const ap = [...near].flatMap((j) => [...(groundAt.get(j) ?? []), ...(rampAt.get(j) ?? [])]);
+      const approach = ap.length ? med(ap) : NaN, ok = Math.abs(deck - approach) <= BRIDGE_STEP;
+      onDeck.push([gx0 + (s % N) * STEP, gy0 + ((s / N) | 0) * STEP, comp.length, +deck.toFixed(2), +approach.toFixed(2), ok ? 1 : 0]);
+      if (!ok) continue;
+      // (the deck under the street and its footways, and the ramps from either end, as far as they run along the street)
+      for (let q = 0; q < comp.length; q++) { off[comp[q]] = 3; raised++; around(comp[q], (j) => { if (street[j] && off[j] === 2) { off[j] = 3; comp.push(j); } }); }
+      // (out to RAMP_REACH nodes from the bridge's ends: the ramps' long sides run on along the streets they meet)
+      let ramp = [...ends].filter((j) => rampAt.has(j));
+      for (const j of ramp) rampNode[j] = 1;
+      for (let d = 0; d < RAMP_REACH && ramp.length; d++) {
+        const next = [];
+        for (const i of ramp) around(i, (j) => { if (!rampNode[j] && street[j] && !off[j] && rampAt.has(j)) { rampNode[j] = 1; next.push(j); } });
+        ramp = next;
+      }
+    }
+    log.overBridges = raised;
+    log.rampNodes = rampNode.reduce((a, b) => a + b, 0);
+    if (process.env.GROUND_DIAG) console.log('streets over the survey\'s bridges [x, y, nodes, deck, approach, raised]:', JSON.stringify(onDeck));
+  }
+
+  // (a spot height that stands off the surveyed street round it, a car's roof, a kerb, a heap on a site: dropped. The
+  // street's own surfaces within SPOT_R, at least three of their vertices, give the level; along a street a spot may
+  // stand SPOT_STREET off it, elsewhere SPOT_OFF. Where no surface is near, the spot stays, for the outlier test below)
+  {
+    const cells = new Map(), CELL = 8;
+    for (let k = 0; k < pts.ground.length; k += 3) { const key = Math.floor(pts.ground[k] / CELL) * 100000 + Math.floor(pts.ground[k + 1] / CELL); let l = cells.get(key); if (!l) cells.set(key, (l = [])); l.push(k); }
+    let kept = 0, dropped = 0;
+    const near = [];
+    for (let k = 0; k < pts.spots.length; k += 3) {
+      const x = pts.spots[k], y = pts.spots[k + 1], z = pts.spots[k + 2];
+      near.length = 0;
+      for (let a = Math.floor((x - SPOT_R) / CELL); a <= Math.floor((x + SPOT_R) / CELL); a++) for (let b = Math.floor((y - SPOT_R) / CELL); b <= Math.floor((y + SPOT_R) / CELL); b++)
+        for (const q of cells.get(a * 100000 + b) ?? []) if (Math.hypot(pts.ground[q] - x, pts.ground[q + 1] - y) <= SPOT_R) near.push(pts.ground[q + 2]);
+      if (near.length >= 3) {
+        near.sort((p, q) => p - q);
+        const i = node(x, y), tol = i >= 0 && street[i] ? SPOT_STREET : SPOT_OFF;
+        if (Math.abs(z - near[near.length >> 1]) > tol) { dropped++; continue; }
+      }
+      pts.ground.push(x, y, z); kept++;
+    }
+    log.spots = kept; log.spotsOff = dropped;
+  }
 
   // 2. the nodes' heights
   const bins = new Map();
@@ -209,16 +305,45 @@ export function buildGroundField({ bounds, layers, decks = [], tunnels = [], str
     let l = bins.get(i); if (!l) bins.set(i, (l = [])); l.push(pts.ground[k + 2]); used++;
   }
   // (a node with no street height of its own takes the footways' there: a square, a park's paths)
-  const walkBins = new Map();
+  const walkBins = new Map(), rampBin = new Map();
   for (let k = 0; k < pts.walk.length; k += 3) {
     const i = node(pts.walk[k], pts.walk[k + 1]);
     if (i < 0 || off[i] || wet[i]) { dropped++; continue; }
     if (bins.has(i)) continue;
     let l = walkBins.get(i); if (!l) walkBins.set(i, (l = [])); l.push(pts.walk[k + 2]); used++;
   }
+  // (and before them, a node along a ramp up to a bridge the map does not raise takes the ramp's surface there)
+  for (let k = 0; k < pts.ramp.length; k += 3) {
+    const i = node(pts.ramp[k], pts.ramp[k + 1]);
+    if (i < 0 || !rampNode[i] || bins.has(i) && !walkBins.has(i) && !rampBin.has(i)) continue;
+    walkBins.delete(i);
+    let l = rampBin.get(i); if (!l) rampBin.set(i, (l = [])); l.push(pts.ramp[k + 2]); used++;
+  }
   for (const [i, l] of walkBins) bins.set(i, l);
+  for (const [i, l] of rampBin) bins.set(i, l);
+  // (and last, a node with neither takes the other ramps' and slopes' surfaces: a square's steps up to its podium, a garden's slope. Not near a deck of the map's; and a ramp down to a tunnel is a pit, below)
+  const slopeBins = new Map(), slopeNode = new Uint8Array(NN);
+  for (let r = 0; r < pts.rampFrom.length; r++) {
+    const a = pts.rampFrom[r], b = pts.rampFrom[r + 1] ?? pts.ramp.length;
+    for (let k = a; k < b; k += 3) {
+      const i = node(pts.ramp[k], pts.ramp[k + 1]);
+      if (i < 0 || off[i] || wet[i] || nearDeck[i] || bins.has(i)) continue;
+      let l = slopeBins.get(i); if (!l) slopeBins.set(i, (l = [])); l.push(pts.ramp[k + 2]); used++;
+    }
+  }
+  for (const [i, l] of slopeBins) { bins.set(i, l); slopeNode[i] = 1; }
   const v = new Float64Array(NN), known = new Uint8Array(NN);
   for (const [i, l] of bins) { l.sort((a, b) => a - b); v[i] = l[l.length >> 1]; known[i] = 1; }
+  // (a slope's node that stands SLOPE_PIT below the ground round it, as the streets, the footways and the spots alone
+  // give it, is a stair down into a station or a car park, a ramp into a cutting or a tunnel: not the ground the city
+  // stands on. One above it, a podium, a bank, stays)
+  {
+    const t = Float64Array.from(v), tk = Uint8Array.from(known, (k, i) => (slopeNode[i] ? 0 : k));
+    fill(t, tk, N);
+    let pits = 0;
+    for (let i = 0; i < NN; i++) if (slopeNode[i] && v[i] < t[i] - SLOPE_PIT) { known[i] = 0; slopeNode[i] = 0; bins.delete(i); pits++; }
+    log.slopeNodes = slopeBins.size - pits; log.slopePits = pits;
+  }
   // (a node of one or two points that lies more than OUTLIER from the median of the nodes round it is a spot in a
   // pit, a trench or a stair down, not the ground: Garibaldi's yard has spot heights of 117 and 104 m among 124 m)
   let outliers = 0;
@@ -228,10 +353,18 @@ export function buildGroundField({ bounds, layers, decks = [], tunnels = [], str
     const x = i % N, y = (i - x) / N, near = [];
     for (let dy = -R; dy <= R; dy++) for (let dx = -R; dx <= R; dx++) {
       const xx = x + dx, yy = y + dy;
-      if ((dx || dy) && xx >= 0 && yy >= 0 && xx < N && yy < N && known[yy * N + xx]) near.push(v[yy * N + xx]);
+      if ((dx || dy) && xx >= 0 && yy >= 0 && xx < N && yy < N && known[yy * N + xx] && !slopeNode[yy * N + xx]) near.push(v[yy * N + xx]);
     }
+    // (the slopes' nodes do not count against a spot or a street: a moat's floor among its banks stays)
     if (near.length < 3) continue;
     near.sort((a, b) => a - b);
+    // (a slope's node above the nodes round it is a podium's edge, a bank's top, where three more nodes within three
+    // steps stand at its height: it stays. Alone it is a stair up to a roof, a slip)
+    if (slopeNode[i] && v[i] > near[near.length >> 1]) {
+      let level = 0;
+      for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) { const xx = x + dx, yy = y + dy; if ((dx || dy) && xx >= 0 && yy >= 0 && xx < N && yy < N && known[yy * N + xx] && Math.abs(v[yy * N + xx] - v[i]) <= STEP_KEEP) level++; }
+      if (level >= 3) continue;
+    }
     if (Math.abs(v[i] - near[near.length >> 1]) > OUTLIER) { known[i] = 0; outliers++; }
   }
   // (along a street, any node that lies more than OUTLIER from the street's level round it, the median of the street's
@@ -263,7 +396,8 @@ export function buildGroundField({ bounds, layers, decks = [], tunnels = [], str
   }
   // (the feet that lie within FOOT_TRUST of the ground round them, as the surveyed ground alone gives it)
   if (feet.size && bins.size) {
-    const t = Float64Array.from(v), tk = Uint8Array.from(known);
+    // (the streets', the footways' and the spots' nodes: not the slopes', whose banks would hide a moat's floor)
+    const t = Float64Array.from(v), tk = Uint8Array.from(known, (k, i) => (slopeNode[i] ? 0 : k));
     fill(t, tk, N);
     let kept = 0;
     for (const [i, z] of feet) if (Math.abs(z - t[i]) <= FOOT_TRUST) { v[i] = z; known[i] = 2; kept++; }
@@ -314,20 +448,34 @@ export function buildGroundField({ bounds, layers, decks = [], tunnels = [], str
     for (let i = 0; i < NN; i++) if (wet[i] && levels[wet[i] - 1]) { v[i] = levels[wet[i] - 1].level; known[i] = 4; }
   }
 
+
   // 4. the surface between, smoothed (the water held), and past the box to the plane
   fill(v, known, N);
   // (SMOOTH passes of 3 x 3: the survey's own roughness, a few centimetres from node to node, is no relief a street
   // shows, and the ground's mesh, src/sim/ground.ts, stays as coarse as the city's real slopes let it)
   let sm = Float64Array.from(v), src = Float64Array.from(v);
-  for (let pass = 0; pass < SMOOTH; pass++) {
+  const raw = v;
+  // (a node no two of whose neighbours stand within STEP_KEEP of it is no step's side but a lone pit or spike: smoothed
+  // into the ground round it like any other)
+  const lone = new Uint8Array(NN);
+  for (let j = 1; j < N - 1; j++) for (let i = 1; i < N - 1; i++) {
+    const k = j * N + i;
+    let level = 0;
+    for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) if ((di || dj) && Math.abs(raw[k + dj * N + di] - raw[k]) <= STEP_KEEP) level++;
+    lone[k] = level < 2 ? 1 : 0;
+  }
+  // (and STREET_SMOOTH more along the streets alone: a street's small bumps, from one surveyed surface to the next)
+  for (let pass = 0; pass < SMOOTH + STREET_SMOOTH; pass++) {
     for (let j = 1; j < N - 1; j++) for (let i = 1; i < N - 1; i++) {
       const k = j * N + i;
-      if (wet[k]) continue;
+      if (wet[k] || (pass >= SMOOTH && !street[k])) continue;
       let s = 0, w = 0;
       // (a bank is not smoothed into its water: a quay's edge stays where the survey has it; nor a street into what
       // lies beside it)
       const onStreet = street[k];
-      for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) { const q = k + dj * N + di; if (wet[q] || (onStreet && !street[q])) continue; const ww = (2 - Math.abs(di)) * (2 - Math.abs(dj)); s += src[q] * ww; w += ww; }
+      // (nor, off the streets, a step the survey has, a square raised on its podium, a cutting's side, a wall: two nodes
+      // whose heights before smoothing stand more than STEP_KEEP apart are not smoothed into each other)
+      for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) { const q = k + dj * N + di; if (wet[q] || (onStreet && !street[q]) || (!onStreet && !lone[k] && Math.abs(raw[q] - raw[k]) > STEP_KEEP)) continue; const ww = (2 - Math.abs(di)) * (2 - Math.abs(dj)); s += src[q] * ww; w += ww; }
       sm[k] = s / w;
     }
     [src, sm] = [sm, src];
@@ -390,4 +538,44 @@ export function buildGroundField({ bounds, layers, decks = [], tunnels = [], str
     water: levels.map((l, k) => (l ? `${k}: ${l.level.toFixed(2)} m (${l.from})` : `${k}: none`)) };
   const block = { step: STEP * 10, x0: gx0 * 10, y0: gy0 * 10, n: N, base: Math.round(base * 100), edge: Math.round((edge - base) * 100), tilt: [Math.round(tx * 1e5), Math.round(ty * 1e5)], h: Buffer.from(bytes).toString('base64'), source, ...(sample ? { sample: true } : {}), ...(test ? { test } : {}) };
   return { block, at, stats };
+}
+
+/**
+ * The survey's own foot for each of the map's buildings: of the survey's building volumes that stand on the ground
+ * (codes 01, 03, 05: their feet lie on the ground round them, where 02 and 04 stand over a portico or another volume),
+ * those whose middle lies inside the building's outline, the highest foot (a house on a slope stands at its upper
+ * end). `buildings`: the city file's block (coordinates in dm); `volumes`: the survey's (fetch-dbt-ground.mjs);
+ * `base`: the datum (m). Returns one height a building, cm over the datum, -32768 where no volume lies inside, as
+ * little-endian 16-bit integers in base64.
+ */
+export function buildingFeet(buildings, volumes, base) {
+  const C = buildings.coords, R = buildings.rings, count = buildings.height.length;
+  const out = new Int16Array(count).fill(-32768);
+  const cells = new Map(), CELL = 20;
+  for (const v of volumes ?? []) {
+    if (v.foot == null || !v.ring || !['01', '03', '05'].includes(v.por ?? '01')) continue;
+    let cx = 0, cy = 0;
+    const m = v.ring.length / 2;
+    for (let k = 0; k < v.ring.length; k += 2) { cx += v.ring[k] / 10 / m; cy += v.ring[k + 1] / 10 / m; }
+    const key = Math.floor(cx / CELL) * 100000 + Math.floor(cy / CELL);
+    let l = cells.get(key); if (!l) cells.set(key, (l = [])); l.push(cx, cy, v.foot / 100);
+  }
+  let found = 0;
+  for (let i = 0, bi = 0; i < R.length; bi++) {
+    const start = R[i], len = R[i + 1], hc = R[i + 2];
+    i += 3 + hc;
+    const ring = [];
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (let k = 0; k < len; k++) {
+      const x = C[(start + k) * 2] / 10, y = C[(start + k) * 2 + 1] / 10;
+      ring.push([x, y]); x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+    }
+    let best = -Infinity;
+    for (let a = Math.floor(x0 / CELL); a <= Math.floor(x1 / CELL); a++) for (let b = Math.floor(y0 / CELL); b <= Math.floor(y1 / CELL); b++) {
+      const l = cells.get(a * 100000 + b);
+      if (l) for (let k = 0; k < l.length; k += 3) if (l[k + 2] > best && inRing(l[k], l[k + 1], ring)) best = l[k + 2];
+    }
+    if (best > -Infinity) { out[bi] = Math.max(-32767, Math.min(32767, Math.round((best - base) * 100))); found++; }
+  }
+  return { feet: Buffer.from(out.buffer).toString('base64'), found, of: count };
 }

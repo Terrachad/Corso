@@ -11,7 +11,7 @@ import { kerbDistance, settle, offRoad, neighbours, type Mouth } from './streetR
 import { Footprints, withFootprints, fitTree, type BuildingLayer, FOREST_CROWNS, forestKind, forestTurn, forestStretch, TREE_FOOT } from './placement';
 import { replacedBuildings } from './landmarkSites';
 import { passageFloors, passageShape, passageHeight, wallRuns, passagePieces } from './passages';
-import { buildBuildingsNext, buildDetail, stationNames, houseGround, ROOF_MEASURES, type DetailMesh } from './buildingsNext';
+import { buildBuildingsNext, buildDetail, stationNames, houseGround, plinthEdge, PLINTH_MIN, ROOF_MEASURES, type DetailMesh, type HouseGround } from './buildingsNext';
 import { roofKey, unpackRoofs } from './roofBake';
 import { buildPavement, pavementSwitches, type Pavement } from './pavement';
 import { F32 as NextF32 } from './geomUtil';
@@ -245,9 +245,8 @@ function ringsTangle(rings: Ring[]) {
 }
 
 const CHIM = new F32();
-/** the plinth under a house on falling ground (the lite tier): the least fall that gets one with its 30 cm under the
- *  lowest ground (m), and its stone */
-const LITE_PLINTH = 0.33, LITE_PLINTH_STONE: [number, number, number] = [176, 166, 150];
+/** the plinth's stone under a house on falling ground (the lite tier), as the redesign's builder lays it */
+const LITE_PLINTH_STONE: [number, number, number] = [176, 166, 150];
 function buildBuildings(f: CityFile): { chunks: BuildingChunk[]; tris: number; pitched: number } {
   const B = f.buildings;
   const C = B.coords;
@@ -313,9 +312,9 @@ function buildBuildings(f: CityFile): { chunks: BuildingChunk[]; tris: number; p
     }
     const A = a;
     // (on the ground, src/city/lift.ts: the house lifted whole to the highest ground round it, a roof on posts post by post)
-    let upB = 0, each = false;
+    let up: HouseGround['up'] = () => 0;
     const v = (x: number, y: number, z: number, nx: number, ny: number, nz: number, c: [number, number, number], fx: number, fy: number, fz: number, fw: number) => {
-      A.p.p3(x, y + (each ? groundLift.under(x, z) : upB), z); A.nrm.p3(nx, ny, nz); A.col.push3(c); A.fac.p4(fx, fy, fz, fw);
+      A.p.p3(x, y + up(x, z), z); A.nrm.p3(nx, ny, nz); A.col.push3(c); A.fac.p4(fx, fy, fz, fw);
       if (x < A.minX) A.minX = x; if (x > A.maxX) A.maxX = x;
       if (z < A.minZ) A.minZ = z; if (z > A.maxZ) A.maxZ = z;
       return A.p.n / 3 - 1;
@@ -348,18 +347,19 @@ function buildBuildings(f: CityFile): { chunks: BuildingChunk[]; tris: number; p
     // a part inside an outline that is still drawn sits 8 cm inside it: no coplanar walls, no z-fighting
     if (B.kind[bi] & 32) for (let ri = 0; ri < rings.length; ri++) rings[ri] = offsetRing(rings[ri], signs[ri], -0.08);
     {
-      const gr = houseGround(groundLift, { rings, canopy: (B.kind[bi] & 7) === 5 });
-      upB = gr.lift; each = gr.each;
+      const gr = houseGround(groundLift, { rings, canopy: (B.kind[bi] & 7) === 5, bi });
+      up = gr.up;
       // a plinth of dressed stone where the ground falls away along the house, as the redesign's builder lays it
-      if (groundLift.any && !each && mh === 0 && gr.lift - gr.low > LITE_PLINTH) {
-        const yb = gr.low - gr.lift, H = -yb;
+      if (groundLift.any && !gr.each && mh === 0 && gr.fall > PLINTH_MIN) {
         for (let ri = 0; ri < rings.length; ri++) {
           const rr = rings[ri], sign = signs[ri], n = rr.x.length;
           for (let k = 0; k < n; k++) {
             const j = (k + 1) % n, ax = rr.x[k], az = rr.z[k], bx = rr.x[j], bz = rr.z[j], dx = bx - ax, dz = bz - az, len = Math.hypot(dx, dz);
             if (len < 0.05) continue;
+            const [ya, yb] = plinthEdge(groundLift, gr, ax, az, bx, bz), H = -Math.min(ya, yb);
+            if (H < 0.01) continue;
             const nx = (sign * dz) / len, nz = (-sign * dx) / len;
-            quad([[ax, yb, az], [bx, yb, bz], [bx, 0, bz], [ax, 0, az]], [nx, 0, nz], LITE_PLINTH_STONE, [[0, 0, H], [len, 0, H], [len, H, H], [0, H, H]], 30);
+            quad([[ax, ya, az], [bx, yb, bz], [bx, 0, bz], [ax, 0, az]], [nx, 0, nz], LITE_PLINTH_STONE, [[0, 0, H], [len, 0, H], [len, H, H], [0, H, H]], 30);
           }
         }
       }
@@ -539,7 +539,7 @@ function buildBuildings(f: CityFile): { chunks: BuildingChunk[]; tris: number; p
         for (let c = 0; c < nChim; c++) {
           const k = Math.floor(rand(bi * 13 + c) * t0.x.length);
           const j = (k + 1) % t0.x.length, u = 0.2 + rand(bi * 17 + c) * 0.6;
-          CHIM.p4(t0.x[k] + (t0.x[j] - t0.x[k]) * u, ridge - 0.35 + upB, t0.z[k] + (t0.z[j] - t0.z[k]) * u, 1.1 + rand(bi + c) * 1.1);
+          { const chx = t0.x[k] + (t0.x[j] - t0.x[k]) * u, chz = t0.z[k] + (t0.z[j] - t0.z[k]) * u; CHIM.p4(chx, ridge - 0.35 + up(chx, chz), chz, 1.1 + rand(bi + c) * 1.1); }
           CHIM.p4(Math.atan2(t0.z[j] - t0.z[k], t0.x[j] - t0.x[k]), 0, 0, 0);
         }
         roofDone = true;

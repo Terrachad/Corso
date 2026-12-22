@@ -349,3 +349,25 @@ The governor took no step in any view (lod 1, res 1, empty log). Not settled by 
 - With no beat the pacer still estimates the refresh, and in the views the card holds at two blanks it read 12.1 ms
   (no single blank in 240 gaps reads as a slower display). Harmless with the beat off; with `?pace=16` it would pick
   a 24.2 ms beat there. To fix before the beat is used again.
+
+## 2026-12-22: page-side counts for the stream and stage 3 (cloud machine, software GPU: no frame times)
+
+These are counts taken in the page (`__milano.draws()`, pictures by `__milano.ab`), not on-screen readings. The
+on-screen comparison for each switch is one command on the desktop:
+`node tools/perf/ab-bench.mjs "v=next&tiles=1" "multi=0"` (the switch's views and drives, on and off, side by side).
+
+**The flat layers' tiles in one multi-draw from the street** (`src/render/perf/flatBatches.ts`, `?multi=0` as
+before). Draw calls a frame, multi-draw against a call a tile; pictures compared at tolerance 6: 0 pixels differ at
+every view in both builds.
+
+| view | whole map | tiles (`?tiles=1`) |
+|---|---|---|
+| A | 315 to 203 | 284 to 182 |
+| M | 194 to 144 | 197 to 131 |
+| S | 266 to 240 | 257 to 211 |
+| Z | 329 to 226 | 309 to 194 |
+| D | 207 to 166 | 216 to 159 |
+| H | 186 to 154 | 189 to 130 |
+
+A layer whose tiles cast shadows keeps a call a tile (one in the tiled build, 21 tiles): the shadow pass would need
+its own ranges.

@@ -17,7 +17,7 @@ import * as THREE from 'three';
 /** the slab's place in the order: after the tiles (-5), before the plane that writes the ground's depth (-4.9) */
 const AFTER_TILES = -4.95;
 
-interface Held { slab: THREE.Mesh; base: THREE.Material; twin: THREE.Material; order: number; tiles: THREE.Material[]; plane: THREE.Material }
+interface Held { slab: THREE.Mesh; base: THREE.Material; twin: THREE.Material; order: number; tiles: THREE.Material[]; plane: THREE.Material; on: boolean }
 const held = new WeakMap<THREE.Object3D, Held>();
 
 /** a second material drawn by the same program: a physical material's copy() starts its defines again, so they are put back */
@@ -48,7 +48,7 @@ function find(root: THREE.Object3D): Held | null {
   // with the slab's material and must write their depth as the tiles do)
   const t = twin(base);
   t.polygonOffset = true; t.polygonOffsetFactor = 2; t.polygonOffsetUnits = 8;
-  const h: Held = { slab: s, base, twin: t, order: s.renderOrder, tiles: [...tiles], plane };
+  const h: Held = { slab: s, base, twin: t, order: s.renderOrder, tiles: [...tiles], plane, on: false };
   held.set(root, h);
   return h;
 }
@@ -59,7 +59,23 @@ export function slabLast(root: THREE.Object3D, on: boolean): boolean {
   if (!h) return false;
   h.slab.material = on ? h.twin : h.base;
   h.slab.renderOrder = on ? AFTER_TILES : h.order;
-  for (const m of h.tiles) { m.depthWrite = on; m.depthFunc = on ? THREE.AlwaysDepth : THREE.LessEqualDepth; }
+  for (const m of h.tiles) tileDepth(m, on);
   h.plane.depthFunc = on ? THREE.AlwaysDepth : THREE.LessEqualDepth;
+  h.on = on;
   return on;
+}
+const tileDepth = (m: THREE.Material, on: boolean) => { m.depthWrite = on; m.depthFunc = on ? THREE.AlwaysDepth : THREE.LessEqualDepth; };
+
+/** ground tiles added since (a tile of the map built after the start, src/city/mapTiles.ts): they write their depth as
+ *  the first did, or the slab, laid after them, covers them */
+export function slabLastTake(root: THREE.Object3D) {
+  const h = find(root);
+  if (!h) return;
+  const known = new Set(h.tiles);
+  root.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (!m.isMesh || Array.isArray(m.material) || !m.userData.groundTile || known.has(m.material)) return;
+    known.add(m.material); h.tiles.push(m.material);
+    tileDepth(m.material, h.on);
+  });
 }

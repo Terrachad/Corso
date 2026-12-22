@@ -1266,7 +1266,9 @@ export async function buildShare(f: CityFile, req: BuildRequest, only: BuildShar
       if (roadMarks) for (const m of [roadMarks.strip, roadMarks.paint]) transfer.push(m.position.buffer, m.uv.buffer, m.a.buffer, m.b.buffer, m.c.buffer, m.index.buffer);
       if (ground.aux) transfer.push(ground.aux.buffer);
       if (tile) {
-        keepTiles('ground', byOverlap(ground.position, ground.index, tile, slabEnd(ground.position, ground.index)));
+        // (a tiled build: what lies past the map's tiles is the edge tile's, so the page draws one mesh there, not one
+        // for each tile's square a wide stretch of water reaches out over)
+        keepTiles('ground', byOverlap(ground.position, ground.index, tile, slabEnd(ground.position, ground.index), opt.tiled ? tileRange(f.bounds) : undefined));
         keepTiles('skirt', byCentroid(skirt.position, skirt.index, tile, true));
         if (roadMarks) for (const name of ['strip', 'paint'] as const) keepTiles(name, byCentroid(roadMarks[name].position, roadMarks[name].index, tile, true));
         part('tiles');

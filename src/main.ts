@@ -77,7 +77,7 @@ import { flatBlended, singlePass } from './render/perf/singlePass';
 import { hyp } from './sim/fmath';
 import { facadeParts, showParts } from './render/perf/facadeParts';
 import { FlatBatches } from './render/perf/flatBatches';
-import { slabLast } from './render/perf/slabLast';
+import { slabLast, slabLastTake } from './render/perf/slabLast';
 import { PERF } from './render/perf/registry';
 import { FrameGovernor, FramePacer, GOVERN, PACE_MS } from './render/perf/governor';
 import { lodSheet, type Rung } from './render/perf/lodSheet';
@@ -403,6 +403,8 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
     groundMap.add(b.ground, b.region);
     keepTrees(b);
     const { chimneys, blocks } = city.addRegion(b);
+    // (the new ground writes its depth as the first did: the slab, laid after it, then leaves it be)
+    slabLastTake(city.group);
     chimneyMeshes.push(chimneys);
     if (b.occluders?.length) view?.addWalls(b.occluders);
     if (roadLayer && b.roadMarks) roadLayer.addMarks(b.roadMarks);

@@ -1,6 +1,8 @@
 import { LOOK, lookTextures } from './look/lookKit';
 import * as THREE from 'three';
 import type { CityBuild } from '../city/build.worker';
+import { TILED } from '../flags';
+import { tileRange, tileBoxM } from '../city/mapTiles';
 import { Forest, chimney } from './props';
 import { tilesFor, runOf } from '../city/tiles';
 import { streetMaterial } from './streetMaterial';
@@ -361,14 +363,19 @@ export function createCity(build: CityBuild, u: Uniforms, atlas: { albedo: THREE
     }
   }
   for (const [k, list] of tiles) { const [i, j] = k.split(',').map(Number); groundTiles.push([i, j, list]); }
+  // (the map in tiles, src/city/mapTiles.ts: a tile at the map's edge reaches out without end)
+  const range = TILED ? tileRange(build.meta.bounds) : null, far = (v: number) => Math.max(-1e9, Math.min(1e9, v));
   for (const [i, j, list] of groundTiles) {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', pos); g.setAttribute('color', col); g.setAttribute('surf', surf);
     if (aux) g.setAttribute('aux', aux);
     g.setIndex(new THREE.BufferAttribute(GP.length / 3 > 65535 ? new Uint32Array(list) : new Uint16Array(list), 1));
-    // bounds of the tile itself (its triangles may reach further, but nothing outside it is drawn)
-    g.boundingSphere = new THREE.Sphere(new THREE.Vector3((i + 0.5) * TILE, 0, (j + 0.5) * TILE), TILE * 0.75);
-    const rect = new THREE.Vector4(i * TILE, j * TILE, (i + 1) * TILE, (j + 1) * TILE);
+    const b = range ? tileBoxM(i, j, range).map(far) : [i * TILE, j * TILE, (i + 1) * TILE, (j + 1) * TILE];
+    // bounds of the tile itself (its triangles may reach further, but nothing outside it is drawn); an edge tile's, what
+    // it holds
+    if (b[2] - b[0] > TILE * 2 || b[3] - b[1] > TILE * 2) g.computeBoundingSphere();
+    else g.boundingSphere = new THREE.Sphere(new THREE.Vector3((i + 0.5) * TILE, 0, (j + 0.5) * TILE), TILE * 0.75);
+    const rect = new THREE.Vector4(b[0], b[1], b[2], b[3]);
     // one material per tile (same program, its own rectangle)
     const gm = groundMat(u.uTime, { value: rect });
     const ground = new THREE.Mesh(g, gm);

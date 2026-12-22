@@ -48,14 +48,16 @@ export function byCentroid(P: Float32Array, I: Uint32Array, size: number, boxes:
  * Each triangle, from triangle `from` on, to every tile its bounds touch (the ground: the shader clips a tile to its
  * own square, so a triangle across an edge is drawn in each).
  */
-export function byOverlap(P: Float32Array, I: Uint32Array, size: number, from: number): Tiles {
+export function byOverlap(P: Float32Array, I: Uint32Array, size: number, from: number, limit?: readonly [number, number, number, number]): Tiles {
   const place = new Map<number, number>(), keys: number[] = [], count: number[] = [];
   const nt = I.length / 3, k0 = from / 3;
   const range = new Int32Array(nt * 4);
   for (let k = k0; k < nt; k++) {
     const a = I[k * 3] * 3, b = I[k * 3 + 1] * 3, c = I[k * 3 + 2] * 3;
-    const x0 = Math.floor(Math.min(P[a], P[b], P[c]) / size), x1 = Math.floor(Math.max(P[a], P[b], P[c]) / size);
-    const z0 = Math.floor(Math.min(P[a + 2], P[b + 2], P[c + 2]) / size), z1 = Math.floor(Math.max(P[a + 2], P[b + 2], P[c + 2]) / size);
+    let x0 = Math.floor(Math.min(P[a], P[b], P[c]) / size), x1 = Math.floor(Math.max(P[a], P[b], P[c]) / size);
+    let z0 = Math.floor(Math.min(P[a + 2], P[b + 2], P[c + 2]) / size), z1 = Math.floor(Math.max(P[a + 2], P[b + 2], P[c + 2]) / size);
+    // (`limit`, the map's tiles: what lies past them is the edge tile's, one tile however far it reaches)
+    if (limit) { x0 = Math.min(limit[2], Math.max(limit[0], x0)); x1 = Math.min(limit[2], Math.max(limit[0], x1)); z0 = Math.min(limit[3], Math.max(limit[1], z0)); z1 = Math.min(limit[3], Math.max(limit[1], z1)); }
     range[k * 4] = x0; range[k * 4 + 1] = x1; range[k * 4 + 2] = z0; range[k * 4 + 3] = z1;
     for (let i = x0; i <= x1; i++) for (let j = z0; j <= z1; j++) {
       let n = place.get(id(i, j));

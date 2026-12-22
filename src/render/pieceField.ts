@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { TILE_M } from '../city/mapTiles';
 import { uploadInstances } from './instanceUpload';
 
 // The city's shared pieces (a lamp, a shutter, a balcony, a bollard: the piece pool's models, near, mid and far),
@@ -8,10 +7,10 @@ import { uploadInstances } from './instanceUpload';
 // stand.
 //
 // Each piece is drawn out to a distance of its own, as a game sets one a model (a bollard is gone at 150 m, a metro
-// entrance stands to 600 m): past it nothing of it is drawn, and its tiles are not even looked at. Within it the
-// copies are split by distance into near, mid and far. The copies are held a tile at a time, their matrices worked
-// out once when the tile comes; a frame copies only those of the tiles within the piece's distance, and only once the
-// eye has moved some metres since the last time. A tile let go drops its copies.
+// entrance stands to 600 m): past it nothing of it is drawn. Within it the copies are split by distance into near,
+// mid and far, and those behind the house fronts are left out. All of that is worked out off the page
+// (./pieces.worker.ts), which holds every tile's copies; the page asks again once the eye has moved, and uploads the
+// copies each answer picks.
 
 export interface PieceModel {
   id: string;
@@ -23,26 +22,30 @@ export interface PieceModel {
   shadows?: boolean;
 }
 
-/** a tile's copies of one piece, sorted into cells of CELL m: cell c's copies are from start[c] to start[c + 1] */
-interface TileCopies { i: number; j: number; mats: Float32Array; pos: Float32Array; start: Int32Array }
-
-/** the side of the cells a tile's copies are sorted into (m): a cell wholly within one level is copied in one go */
-const CELL = 50;
-const SIDE = Math.round(TILE_M / CELL);
+/** the eye's travel after which it asks again (m): with sight, it must ask before the answer's allowance runs out */
+const STEP_SIGHT = 1, STEP_LEVELS = 8;
+type Point = { x: number; y: number; z: number };
+/** the worker's answer (./pieces.worker.ts) */
+interface Answer { id: number; asked: boolean; counts: Int32Array; mats: Float32Array; hidden: number; ms: number }
 
 export class PieceField {
   readonly group = new THREE.Group();
   private meshes: THREE.InstancedMesh[][] = [];
-  private tiles: Map<string, TileCopies>[] = [];
-  private lastX = Infinity; private lastZ = Infinity;
-  /** copies held, and drawn per level at the last update */
-  stats = { copies: 0, near: 0, mid: 0, far: 0, ms: 0 };
+  private worker: Worker;
+  private id = 0; private busy = false; private force = true;
+  private asked: { x: number; y: number; z: number; h: number; cut: Point | null; sight: boolean } | null = null;
+  private held = new Map<string, number>();
+  /** copies held, drawn per level and left out by sight at the last answer; its worker's and the upload's milliseconds */
+  stats = { copies: 0, near: 0, mid: 0, far: 0, hidden: 0, ms: 0, answers: 0, uploadMs: 0 };
+  /** the copies behind the house fronts left out (?sight=0 draws them; proofs flip it while the app runs) */
+  sight = true;
+  /** the id of the last answer taken in (proofs wait for one asked after a change) */
+  answered = 0;
 
-  constructor(readonly models: PieceModel[]) {
+  constructor(readonly models: PieceModel[], walls?: Float32Array) {
     this.group.name = 'pieces';
     this.group.matrixAutoUpdate = false;
     for (const m of models) {
-      this.tiles.push(new Map());
       this.meshes.push(m.lods.map(([g, mat], lod) => {
         const im = new THREE.InstancedMesh(g, mat, 16);
         im.name = `${m.id} ${['near', 'mid', 'far'][lod]}`;
@@ -54,127 +57,109 @@ export class PieceField {
         return im;
       }));
     }
+    this.worker = new Worker(new URL('./pieces.worker.ts', import.meta.url), { type: 'module' });
+    this.worker.postMessage({ models: models.map((m) => {
+      const g = m.lods[0][0];
+      if (!g.boundingBox) g.computeBoundingBox();
+      return { near: m.near, mid: m.mid, far: m.far, shadows: !!m.shadows, height: Math.max(0, g.boundingBox!.max.y), lods: m.lods.length };
+    }) });
+    this.worker.onmessage = (e: MessageEvent) => this.take(e.data);
+    // (a worker that failed answers nothing: the next ask goes all the same)
+    this.worker.onerror = () => { this.busy = false; };
+    if (walls?.length) this.addWalls(walls);
   }
 
-  /** a tile's copies of piece `k`: x, z, y, turn, scale each */
+  /** the house walls the copies hide behind (a tile's, as the map's tiles come in) */
+  addWalls(walls: Float32Array) { this.worker.postMessage({ walls: walls.slice() }); this.force = true; }
+
+  /** a tile's copies of piece `k`: x, z, y, turn, scale each (the array is handed to the worker) */
   addTile(k: number, i: number, j: number, copies: Float32Array) {
-    const n = copies.length / 5, mats = new Float32Array(n * 16), pos = new Float32Array(n * 2);
-    // (sorted by cell)
-    const cellOf = (c: number) => {
-      const a = Math.min(SIDE - 1, Math.max(0, Math.floor((copies[c * 5] - i * TILE_M) / CELL)));
-      const b = Math.min(SIDE - 1, Math.max(0, Math.floor((copies[c * 5 + 1] - j * TILE_M) / CELL)));
-      return a + b * SIDE;
-    };
-    const start = new Int32Array(SIDE * SIDE + 1), cells = new Int32Array(n);
-    for (let c = 0; c < n; c++) { cells[c] = cellOf(c); start[cells[c] + 1]++; }
-    for (let c = 0; c < SIDE * SIDE; c++) start[c + 1] += start[c];
-    const at = start.slice(0, SIDE * SIDE);
-    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), s = new THREE.Vector3();
-    for (let c = 0; c < n; c++) {
-      const x = copies[c * 5], z = copies[c * 5 + 1], y = copies[c * 5 + 2], turn = copies[c * 5 + 3], sc = copies[c * 5 + 4];
-      q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, turn); p.set(x, y, z); s.set(sc, sc, sc);
-      const w = at[cells[c]]++;
-      m4.compose(p, q, s).toArray(mats, w * 16);
-      pos[w * 2] = x; pos[w * 2 + 1] = z;
-    }
-    const key = `${i},${j}`, had = this.tiles[k].get(key);
-    if (had) this.stats.copies -= had.pos.length / 2;
-    this.tiles[k].set(key, { i, j, mats, pos, start });
-    this.stats.copies += n;
-    this.lastX = Infinity;
+    const key = `${k}|${i},${j}`;
+    this.stats.copies += copies.length / 5 - (this.held.get(key) ?? 0);
+    this.held.set(key, copies.length / 5);
+    this.worker.postMessage({ tile: { k, i, j, copies } }, [copies.buffer]);
+    this.force = true;
   }
 
   /** a tile let go: its copies of every piece */
   dropTile(i: number, j: number) {
-    const key = `${i},${j}`;
-    for (const t of this.tiles) { const had = t.get(key); if (had) { this.stats.copies -= had.pos.length / 2; t.delete(key); } }
-    this.lastX = Infinity;
+    for (let k = 0; k < this.models.length; k++) { const key = `${k}|${i},${j}`; this.stats.copies -= this.held.get(key) ?? 0; this.held.delete(key); }
+    this.worker.postMessage({ drop: { i, j } });
+    this.force = true;
   }
 
-  private lastH = Infinity;
   /**
-   * The copies within each piece's distance of the eye (x, z), split by level, those well behind it (`look`, the
-   * view's heading on the ground) left out: redone once the eye has moved `step` m or turned a tenth of a radian.
+   * Asks for the copies to draw from the eye, looking along `look` on the ground, with the cutaway kept open to `cut`
+   * (null: none), once it has moved on and the last ask is answered. `speed`: the eye's (m/s), for the allowance the
+   * answer must hold over while it travels.
    */
-  update(x: number, z: number, look?: [number, number], step = 8) {
-    const h = look ? Math.atan2(look[1], look[0]) : 0;
-    const turned = look ? Math.abs(Math.atan2(Math.sin(h - this.lastH), Math.cos(h - this.lastH))) > 0.1 : false;
-    if (Math.hypot(x - this.lastX, z - this.lastZ) < step && !turned) return;
-    const t0 = performance.now();
-    this.lastX = x; this.lastZ = z; this.lastH = h;
-    const lx = look ? Math.cos(h) : 0, lz = look ? Math.sin(h) : 0;
-    this.stats.near = this.stats.mid = this.stats.far = 0;
-    this.models.forEach((m, k) => {
-      const meshes = this.meshes[k], counts = [0, 0, 0];
-      const n2 = m.near * m.near, m2 = m.mid * m.mid, f2 = m.far * m.far;
-      // (the tiles within reach)
-      const near: TileCopies[] = [];
-      for (const t of this.tiles[k].values()) {
-        const dx = Math.max(t.i * TILE_M - x, 0, x - (t.i + 1) * TILE_M), dz = Math.max(t.j * TILE_M - z, 0, z - (t.j + 1) * TILE_M);
-        if (dx * dx + dz * dz > f2) continue;
-        // (a tile wholly behind the eye: its centre's direction against the heading, with the tile's half-diagonal)
-        if (look) { const cx = (t.i + 0.5) * TILE_M - x, cz = (t.j + 0.5) * TILE_M - z, cd = Math.hypot(cx, cz); if (cd > TILE_M * 0.75 && (cx * lx + cz * lz) / cd < -0.2 - (TILE_M * 0.75) / cd) continue; }
-        near.push(t);
-      }
-      // (each level's mesh grown as its copies need, what it holds kept: sized to what is drawn, not to what is near)
-      const arrs = meshes.map((im) => im.instanceMatrix.array as Float32Array);
-      const need = (l: number, add: number) => {
-        if ((counts[l] + add) * 16 <= arrs[l].length) return;
-        meshes[l] = this.room(meshes[l], counts[l] + add, counts[l]);
-        arrs[l] = meshes[l].instanceMatrix.array as Float32Array;
-      };
-      const bands = [m.near, m.mid, m.far];
-      for (const t of near) {
-        const P = t.pos, M = t.mats, S = t.start;
-        for (let cell = 0; cell < SIDE * SIDE; cell++) {
-          const c0 = S[cell], c1 = S[cell + 1];
-          if (c0 === c1) continue;
-          // (the cell's nearest and furthest points from the eye)
-          const bx0 = t.i * TILE_M + (cell % SIDE) * CELL, bz0 = t.j * TILE_M + Math.floor(cell / SIDE) * CELL;
-          const nx = Math.max(bx0 - x, 0, x - bx0 - CELL), nz = Math.max(bz0 - z, 0, z - bz0 - CELL);
-          const lo = Math.hypot(nx, nz);
-          if (lo > m.far) continue;
-          const fx = Math.max(Math.abs(bx0 - x), Math.abs(bx0 + CELL - x)), fz = Math.max(Math.abs(bz0 - z), Math.abs(bz0 + CELL - z));
-          const hi = Math.hypot(fx, fz);
-          // (a cell wholly behind the eye, past 40 m: left out)
-          if (look && lo > 40) { const cx = bx0 + CELL / 2 - x, cz = bz0 + CELL / 2 - z, cd = Math.hypot(cx, cz); if ((cx * lx + cz * lz) / cd < -0.35 - CELL * 0.71 / cd) continue; }
-          // (wholly within one level: copied in one go)
-          let whole = -1;
-          for (let l = 0; l < 3; l++) if (hi < bands[l] && (l === 0 || lo >= bands[l - 1])) { whole = l; break; }
-          if (whole >= 0) {
-            const l = Math.min(meshes.length - 1, whole);
-            need(l, c1 - c0);
-            arrs[l].set(M.subarray(c0 * 16, c1 * 16), counts[l] * 16);
-            counts[l] += c1 - c0;
-            continue;
-          }
-          for (let c = c0; c < c1; c++) {
-            const dx = P[c * 2] - x, dz = P[c * 2 + 1] - z, d2 = dx * dx + dz * dz;
-            if (d2 > f2) continue;
-            // (well behind the eye: left out; within 40 m kept, for the shadows and the mirrors)
-            if (look && d2 > 1600 && dx * lx + dz * lz < -0.35 * Math.sqrt(d2)) continue;
-            const l = Math.min(meshes.length - 1, d2 < n2 ? 0 : d2 < m2 ? 1 : 2);
-            need(l, 1);
-            // (sixteen numbers copied by hand: a view made a copy was the update's main cost)
-            const A = arrs[l], o = counts[l] * 16, from = c * 16;
-            for (let e = 0; e < 16; e++) A[o + e] = M[from + e];
-            counts[l]++;
-          }
-        }
-      }
-      meshes.forEach((im, l) => { im.count = counts[l]; uploadInstances(im, counts[l], false); });
-      this.stats.near += counts[0]; this.stats.mid += counts[1]; this.stats.far += counts[2];
-    });
-    this.stats.ms = Math.round((performance.now() - t0) * 10) / 10;
+  update(eye: Point, look: [number, number], cut: Point | null, speed = 0) {
+    if (this.busy) return;
+    const h = Math.atan2(look[1], look[0]), A = this.asked, step = this.sight ? STEP_SIGHT : STEP_LEVELS;
+    if (A && !this.force && A.sight === this.sight && Math.hypot(eye.x - A.x, eye.z - A.z) < step && Math.abs(eye.y - A.y) < 0.4
+      && Math.abs(Math.atan2(Math.sin(h - A.h), Math.cos(h - A.h))) < 0.1
+      && !cut === !A.cut && (!cut || !A.cut || Math.hypot(cut.x - A.cut.x, cut.z - A.cut.z) < step)) return;
+    this.force = false; this.busy = true;
+    this.asked = { x: eye.x, y: eye.y, z: eye.z, h, cut: cut ? { x: cut.x, y: cut.y, z: cut.z } : null, sight: this.sight };
+    // (the allowance: the step, and what the eye travels in the few frames before the answer is in)
+    const move = STEP_SIGHT + 1.5 + speed * 0.15;
+    const l = Math.hypot(look[0], look[1]) || 1;
+    this.worker.postMessage({ ask: { id: ++this.id, x: eye.x, y: eye.y, z: eye.z, lx: look[0] / l, lz: look[1] / l, cut: this.asked.cut, sight: this.sight, move } });
   }
 
-  /** one like `m` in its place, with room for `n` copies, its first `keep` copies kept */
-  private room(m: THREE.InstancedMesh, n: number, keep = 0) {
+  /** the last answer with sight and the last without (proofs show one, then the other, from the same place) */
+  private lastBy = new Map<boolean, Answer>();
+  private take(a: Answer) {
+    this.busy = false;
+    this.lastBy.set(a.asked, a);
+    this.apply(a);
+    this.stats.answers++;
+    this.answered = a.id;
+  }
+  /** (proofs) the last answer for the sight as it is now set, taken in at once: the eye must not have moved since */
+  reapply() {
+    const a = this.lastBy.get(this.sight);
+    if (!a) return false;
+    this.apply(a);
+    if (this.asked) this.asked.sight = this.sight;
+    return true;
+  }
+
+  /** an answer: each piece's copies at each level, in order, uploaded */
+  private apply(a: Answer) {
+    const t0 = performance.now();
+    let at = 0;
+    this.stats.near = this.stats.mid = this.stats.far = 0;
+    this.models.forEach((_, k) => {
+      const meshes = this.meshes[k];
+      for (let l = 0; l < 3; l++) {
+        const n = a.counts[k * 3 + l];
+        if (l >= meshes.length) { at += n * 16; continue; }
+        let im = meshes[l];
+        if (n * 16 > im.instanceMatrix.array.length) im = meshes[l] = this.room(im, n);
+        if (n) (im.instanceMatrix.array as Float32Array).set(a.mats.subarray(at, at + n * 16));
+        at += n * 16;
+        im.count = n;
+        uploadInstances(im, n, false);
+        if (l === 0) this.stats.near += n; else if (l === 1) this.stats.mid += n; else this.stats.far += n;
+      }
+    });
+    this.stats.hidden = a.hidden;
+    this.stats.ms = Math.round(a.ms * 10) / 10;
+    this.stats.uploadMs = Math.round((performance.now() - t0) * 10) / 10;
+  }
+
+  /** the id the next ask will carry: an answer with it or a later one was asked after now */
+  get asking() { return this.id + 1; }
+
+  /** one like `m` in its place, with room for `n` copies */
+  private room(m: THREE.InstancedMesh, n: number) {
     const g = new THREE.InstancedMesh(m.geometry, m.material, Math.ceil(n * 1.5));
-    if (keep) (g.instanceMatrix.array as Float32Array).set((m.instanceMatrix.array as Float32Array).subarray(0, keep * 16));
     g.name = m.name; g.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     g.frustumCulled = false; g.count = 0; g.castShadow = m.castShadow; g.receiveShadow = m.receiveShadow; g.matrixAutoUpdate = false;
     this.group.add(g); this.group.remove(m); m.dispose();
     return g;
   }
+
+  dispose() { this.worker.terminate(); }
 }

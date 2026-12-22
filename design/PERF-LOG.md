@@ -371,3 +371,25 @@ every view in both builds.
 
 A layer whose tiles cast shadows keeps a call a tile (one in the tiled build, 21 tiles): the shadow pass would need
 its own ranges.
+
+**Sight for the pool's pieces, sorted in their own worker** (`src/render/pieces.worker.ts`, `?sight=0` off; the pool
+test `?pool=1` with its pieces in `public/pool-test/`). The view's own cost first, during a drive from A in tiles
+(360 frames at 1/60 s): 0.74 ms a frame on average, 2.9 ms at the 95th, 16.7 ms at worst; the horizon taken 110
+times (0.9 ms median, 5 ms at the 95th), the entries sorted 111 times (0.7 / 2 ms). With the horizon off the six views
+draw 0 to 37 calls more: little is left for it to leave out once the tiles are batched. The pool's pieces, laid by
+the thousand, had no such test. Now, at the same place with sight off and on (pictures at tolerance 6: 0 pixels
+differ at all six):
+
+| view | piece triangles | copies left out | worker, ms |
+|---|---|---|---|
+| A | 989k to 671k | 15,887 | 7.8 |
+| S | 1,102k to 675k | 21,490 | 21.9 |
+| Z | 969k to 678k | 13,900 | 17.9 |
+| H | 847k to 635k | 9,579 | 24.1 |
+| M (30 m up) | 997k to 985k | 536 | 28.9 |
+| D (111 m up) | 588k to 588k | 0 | 2.7 |
+
+A drive from A (240 frames): 41 answers, the worker 5.8 ms median, 28.6 at the 95th; the page 0.3 ms median to
+upload an answer, 0.5 at the 95th (its own sort was 5 to 14 ms every 8 m before); 14,000 copies left out at the
+median; the camera never more than 1 m from where its answer was taken (each answer allows 2.5 m and more with
+speed). Desktop: `node tools/perf/ab-bench.mjs "v=next&tiles=1&pool=1" "sight=0"`.

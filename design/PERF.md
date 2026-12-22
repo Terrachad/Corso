@@ -357,8 +357,8 @@ is made again over the whole map.
 - *Far detail let go:* in tile mode the house cells come and go with the car (`?keepcells=1` keeps them all, as a
   whole build does); from high up the districts stand in for them once they are sent, whether or not every cell is.
 - *The pool's pieces* (`src/render/pieceField.ts`): one instanced mesh a piece a level of detail for the whole city,
-  each piece drawn out to a distance of its own, its copies held a tile at a time in cells of 50 m, re-sorted when
-  the eye moves 8 m or turns a tenth of a radian; shadows from the near level of pieces a metre high or more.
+  each piece drawn out to a distance of its own; shadows from the near level of pieces a metre high or more. Since
+  stage 3 the copies are held and sorted in a worker of their own (`src/render/pieces.worker.ts`, below).
   `?pool=1` lays 20 of the pool's published pieces at the planned counts (`src/render/poolTest.ts`; the models are
   served from `pool-test/` beside the app and are not in the repository).
 
@@ -382,3 +382,36 @@ were sent behind the drive), and the city view holds 683 MB, as the whole build 
 **The pool test at planned counts** (32,000 copies a tile, 2.6 million over the map; street view A): about 1 million
 of the pieces' triangles drawn, 380 more draw calls, a re-sort of 6 ms (median) and 12 ms (worst) on this machine.
 Most of the draw calls come from pieces of two to ten materials: each material is a draw a level a pass.
+
+**Stage 3.** Each step has a switch, is proven by pictures taken with it on and off from the same place, and is
+timed on the desktop with `node tools/perf/ab-bench.mjs "<query>" "<switch>"`.
+
+1. *The flat layers' tiles in one multi-draw* (`src/render/perf/flatBatches.ts`, `?multi=0` off). From the street,
+   each flat layer (pavements, kerbs, tram beds, gutters, paint, ground) draws the tiles in sight with one call in
+   place of one a tile. Street views draw 25 to 37% fewer calls (A 284 to 182 in tiles), 0 pixels differ.
+2. *Sight for what is laid by the thousand* (`src/render/pieces.worker.ts`, `?sight=0` off). The view
+   (`src/render/cull.ts`) already leaves out what stands behind the house fronts, and costs 0.7 ms a frame on this
+   machine during a drive (the horizon is taken again every metre: 0.9 ms median, 5 ms at the 95th); after the
+   batching it saves only 0 to 37 calls a view, because what it can leave out is mostly joined into tiles now. The
+   pool's pieces had no such test: at the street views 70 to 80% of their copies within reach stand behind fronts.
+   A sight baked for each stretch of street was tried first and dropped: the view keeps a corridor open from the
+   camera to the car (the cutaway), and where the car stands in front of the camera is not known ahead. So the
+   pieces' copies are now held and sorted in their own worker, which takes the horizon itself (`src/render/horizon.ts`,
+   the view's code, no three.js) at the camera every metre, with the corridor to the car, and leaves out each 25 m
+   cell whose tallest copy does not rise into sight. Nothing is left out within 40 m of the camera, nor where a piece's
+   near copies throw shadows. The page only uploads the copies each answer picks.
+
+   | view | piece triangles drawn, sight off / on | copies left out |
+   |---|---|---|
+   | A | 989k / 671k | 15,887 |
+   | S | 1,102k / 675k | 21,490 |
+   | Z | 969k / 678k | 13,900 |
+   | H | 847k / 635k | 9,579 |
+   | M (30 m up) | 997k / 985k | 536 |
+   | D (111 m up) | 588k / 588k | 0 |
+
+   0 pixels differ at all six. The worker takes 8 to 29 ms an answer (2 to 14 without sight), and the page 0.2 to
+   0.4 ms to upload it, where the page's own sort took 5 to 14 ms every 8 m before. The pool's pieces are not in the
+   repository: for the desktop bench, copy the 20 pieces `src/render/poolTest.ts` lists, and the folder
+   `material-street-furniture-01` their textures are in, from the pool's `pieces/` into `public/pool-test/`.
+

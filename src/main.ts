@@ -385,6 +385,8 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
   keepTrees(build);
   // (?v=next) what is in sight from the camera: nothing outside the view or behind the house fronts is drawn
   const view = nextCity && build.occluders ? new View(build.occluders) : null;
+  /** ?pool=1: the pool's pieces at their planned counts over every tile (src/render/poolTest.ts), once laid */
+  let pool: PieceField | null = null;
   if (view) stage.shadowHook = (on) => view.show(on);
   // (weak GPUs keep the lighter ground under ?v=next too)
   await breathe();
@@ -409,7 +411,7 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
     const { chimneys, replaced, blocks } = city.addRegion(b);
     // (the new ground writes its depth as the first did: the slab, laid after it, then leaves it be)
     slabLastTake(city.group);
-    if (b.occluders?.length) view?.addWalls(b.occluders);
+    if (b.occluders?.length) { view?.addWalls(b.occluders); pool?.addWalls(b.occluders); }
     if (roadLayer && b.roadMarks) roadLayer.addMarks(b.roadMarks);
     // (the start's build becomes the whole map's: street trees first, then the parks')
     const ns = build.streetTrees, bs = b.streetTrees, T = new Float32Array(build.trees.length + b.trees.length);
@@ -841,8 +843,8 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
   let heroTile = '';
   /** (the map in tiles) the districts built and sent as the camera climbs, let go 20 s after it came down */
   let districtsOnDemand = false, lowSince = 0;
-  /** ?pool=1: the pool's pieces at their planned counts over every tile, for the budget (src/render/poolTest.ts) */
-  let pool: PieceField | null = null, poolStarted = false;
+  /** (?pool=1) the pool test is laid once, for the budget */
+  let poolStarted = false;
   const startPool = () => {
     if (params.get('pool') !== '1' || poolStarted) return;
     poolStarted = true;
@@ -850,6 +852,9 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
     for (let i = r[0]; i <= r[2]; i++) for (let j = r[1]; j <= r[3]; j++) all.push([i, j]);
     void poolTest(new URL('pool-test/', document.baseURI).href, all, build.walls ?? new Float32Array(0), (x, z) => placeOn.isRoad(x, z)).then((t) => {
       pool = t.field; stage.scene.add(t.field.group);
+      // (the copies behind the house fronts left out, off the page: ?sight=0 draws them)
+      t.field.sight = !!view && CULL.occlusion && params.get('sight') !== '0';
+      if (build.occluders) t.field.addWalls(build.occluders);
       // (out of the reflection probe, as the street's furniture is: too small to read in a reflection)
       if (CULL.probe) probeHides.push(t.field.group);
       (window as unknown as { __pool: typeof t }).__pool = t;
@@ -1758,7 +1763,11 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
     }
     if (st) lap('stream');
     landmarks3d.update(rig.target.x, rig.target.z, rig.distance * 3);
-    if (pool) { const c = stage.camera.position; pool.update(c.x, c.z, [rig.target.x - c.x || 1e-6, rig.target.z - c.z]); }
+    if (pool) {
+      const c = stage.camera.position;
+      // (with the cutaway's corridor to the car kept open, as the view keeps it)
+      pool.update(c, [rig.target.x - c.x || 1e-6, rig.target.z - c.z], stage.uniforms.uCut.value ? stage.uniforms.uFocus.value : null, Math.abs(world.hero.v));
+    }
     batches?.update(stage.camera.position.y);
     if (districtsOnDemand && districts) {
       // (wanted from 300 m up, where the climb to the city view begins: one district a time, sent behind the frames)

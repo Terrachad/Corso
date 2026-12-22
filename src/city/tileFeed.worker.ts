@@ -24,7 +24,14 @@ export type FeedMsg =
 
 const say = (m: FeedMsg, transfer: Transferable[] = []) => (self as DedicatedWorkerGlobalScope).postMessage(m, transfer);
 
-self.onmessage = async (e: MessageEvent<FeedRequest>) => {
+let left: [number, number][] = [];
+
+self.onmessage = async (e: MessageEvent<FeedRequest | { order: [number, number][] }>) => {
+  if ('order' in e.data) {
+    const keep = new Set(left.map(([i, j]) => `${i},${j}`));
+    left = e.data.order.filter(([i, j]) => keep.has(`${i},${j}`));
+    return;
+  }
   const { base, start: [sx, sz], reach, roofs, ports, houses } = e.data;
   const get = async (name: string) => { const r = await fetch(base + name); if (!r.ok) throw new Error(`${name}: ${r.status}`); return r.arrayBuffer(); };
   try {
@@ -41,17 +48,17 @@ self.onmessage = async (e: MessageEvent<FeedRequest>) => {
     say({ type: 'mark', stage: 'map core in', note: `${core.byteLength} bytes` });
     for (const p of ports) { const c = core.slice(0); p.postMessage({ core: c }, [c]); }
     const withRoofs = roofs && index.roofs;
-    const jobs: (() => Promise<void>)[] = [];
     const tiles: ArrayBuffer[] = [];
-    if (withRoofs) jobs.push(async () => { const r = await get('always.roofs.bin'); ports[houses].postMessage({ alwaysRoofs: r }, [r]); });
-    for (const [i, j] of order) jobs.push(async () => {
+    const always = withRoofs ? get('always.roofs.bin').then((r) => ports[houses].postMessage({ alwaysRoofs: r }, [r])) : null;
+    // (the tiles still to fetch, in the page's latest order: it sends a new one as the car moves)
+    left = order.slice();
+    const one = async ([i, j]: [number, number]) => {
       const [t, r] = await Promise.all([get(`${i}_${j}.json`), withRoofs ? get(`${i}_${j}.roofs.bin`) : Promise.resolve(undefined)]);
       tiles.push(t);
       ports.forEach((p, n) => { const c = t.slice(0); if (n === houses && r) p.postMessage({ tileData: c, roofData: r }, [c, r]); else p.postMessage({ tileData: c }, [c]); });
-    });
-    let next = 0;
-    const run = async () => { while (next < jobs.length) await jobs[next++](); };
-    await Promise.all(Array.from({ length: IN_FLIGHT }, run));
+    };
+    const run = async () => { while (left.length) await one(left.shift()!); };
+    await Promise.all([always, ...Array.from({ length: IN_FLIGHT - 1 }, run)]);
     say({ type: 'mark', stage: 'map tiles in', note: `${tiles.length} tiles` });
     say({ type: 'all', core, tiles }, [core, ...tiles]);
   } catch (err) { say({ type: 'error', message: String((err as Error)?.message ?? err) }); }

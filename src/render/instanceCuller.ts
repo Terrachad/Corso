@@ -48,6 +48,12 @@ export class InstanceCuller {
     this.lastR = -1; // refresh on the next update
   }
 
+  /** lets a mesh go (one replaced by a larger one: a tile of the map built after the start, src/city/mapTiles.ts) */
+  remove(mesh: THREE.InstancedMesh) {
+    const k = this.items.findIndex((t) => t.mesh === mesh);
+    if (k >= 0) { this.items.splice(k, 1); this.lastR = -1; }
+  }
+
   /** every instance of a mesh it took over, as built (matrices, colours), read-only; null for a mesh it does not hold */
   all(mesh: THREE.InstancedMesh): { mats: Float32Array; cols: Float32Array | null } | null {
     const it = this.items.find((t) => t.mesh === mesh);

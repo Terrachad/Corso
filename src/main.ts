@@ -46,7 +46,7 @@ import { streetLamps, Headlights } from './render/nightLights';
 import { StreetFurniture } from './render/streetFurniture';
 import { InstanceCuller } from './render/instanceCuller';
 import { RegionGround } from './city/regionGround';
-import { tileRange } from './city/mapTiles';
+import { tileRange, tileDistance } from './city/mapTiles';
 import { keepBuildTiles } from './city/tiles';
 import { BRAND } from './brand';
 import { NEXT, HERO_START } from './flags';
@@ -78,6 +78,7 @@ import { hyp } from './sim/fmath';
 import { facadeParts, showParts } from './render/perf/facadeParts';
 import { FlatBatches } from './render/perf/flatBatches';
 import { slabLast, slabLastTake } from './render/perf/slabLast';
+import { joinTiles } from './render/perf/joinTiles';
 import { PERF } from './render/perf/registry';
 import { FrameGovernor, FramePacer, GOVERN, PACE_MS } from './render/perf/governor';
 import { lodSheet, type Rung } from './render/perf/lodSheet';
@@ -395,17 +396,15 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
   // (the map in tiles) a piece built after the start's, taken into the city as it stands: its ground, houses, trees,
   // marks and walls, and its lists added to the start's build, which the placement rules read
   let piecesTaken = startTiles?.length ?? 0;
-  const chimneyMeshes: THREE.InstancedMesh[] = [city.chimneys];
   const cat = <A extends Float32Array>(a: A | undefined, b: A | undefined) => { if (!a || !b?.length) return a ?? b; const c = new Float32Array(a.length + b.length); c.set(a); c.set(b, a.length); return c as A; };
   /** what the later parts of the start hook on (the culler, the house districts, the follow camera) */
-  let tookLate: ((b: Piece, chimneys: THREE.InstancedMesh, blocks: THREE.Mesh[]) => void) | null = null;
+  let tookLate: ((b: Piece, chimneys: THREE.InstancedMesh, replaced: THREE.InstancedMesh | null, blocks: THREE.Mesh[]) => void) | null = null;
   const takeIn = (b: Piece) => {
     groundMap.add(b.ground, b.region);
     keepTrees(b);
-    const { chimneys, blocks } = city.addRegion(b);
+    const { chimneys, replaced, blocks } = city.addRegion(b);
     // (the new ground writes its depth as the first did: the slab, laid after it, then leaves it be)
     slabLastTake(city.group);
-    chimneyMeshes.push(chimneys);
     if (b.occluders?.length) view?.addWalls(b.occluders);
     if (roadLayer && b.roadMarks) roadLayer.addMarks(b.roadMarks);
     // (the start's build becomes the whole map's: street trees first, then the parks')
@@ -420,7 +419,7 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
     // (every piece counts the whole map's houses; its own trees)
     build.stats = { ...build.stats, trees: build.stats.trees + b.stats.trees };
     piecesTaken += b.region.length;
-    tookLate?.(b, chimneys, blocks);
+    tookLate?.(b, chimneys, replaced, blocks);
   };
   // (the pieces that were built while the start waited on its assets: taken now, before the placement rules run)
   for (const b of laterPieces.splice(0)) { takeIn(b); await breathe(); }
@@ -493,7 +492,9 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
   // (bays are painted on the street's ground: a car parked on a deck has none drawn under it)
   if (roadLayer && world.parked) roadLayer.setBays(world.parked.spots.filter((s) => !s.lvl), (x, z, dx, dz, max) => world.surface.ray(x, z, dx, dz, max, ON_STREET));
   // (?v=next: from above, one draw a flat layer in place of one a tile, src/render/perf/flatBatches.ts; ?batches=0 as before)
-  const batches = nextCity && params.get('batches') !== '0' ? new FlatBatches([city.group, roadLayer?.group], build.ground.index) : null;
+  // (the map in tiles: the ground's tiles share one material and clip by each vertex's tile, src/render/city.ts
+  // clipByTile; a piece's are batched as the other layers are, and joined with the rest once every tile is in)
+  let batches = nextCity && params.get('batches') !== '0' ? new FlatBatches([city.group, roadLayer?.group], startTiles ? undefined : build.ground.index) : null;
   PERF.batches = batches;
   if (batches && params.get('batches') === 'all') batches.always = true;
   // (the ground's base slab laid last, where nothing covers it, src/render/perf/slabLast.ts; ?slab=0 as before)
@@ -585,7 +586,7 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
   parked.view = view;
   if (stage.phone) culler.scale = 0.6;
   furniture.cullWith(culler);
-  culler.add(lampPosts); culler.add(lamps); for (const c of chimneyMeshes) culler.add(c, 0.8);
+  culler.add(lampPosts); culler.add(lamps); culler.add(city.chimneys, 0.8);
   if (overhead) { stage.scene.add(overhead.group); if (!kit) culler.add(overhead.poles); }
   // (?v=next) the tree rows of the viali and wide streets, fitted between kerb and house fronts
   await breathe();
@@ -785,6 +786,18 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
     if (finishing) return;
     finishing = true;
     mark('map: every tile in', `${piecesTaken} tiles`);
+    // (the flat layers that came in pieces joined, each into one set of buffers, and batched again: from above, one
+    // draw a layer, src/render/perf/joinTiles.ts)
+    if (batches) {
+      const always = batches.always;
+      batches.undo();
+      const joined = joinTiles([city.group, roadLayer?.group]);
+      batches = new FlatBatches([city.group, roadLayer?.group]);
+      batches.always = always;
+      PERF.batches = batches;
+      mark('map: flat layers joined', `${joined} tiles, ${batches.stats.layers} layers`);
+      await nextTask();
+    }
     if (districts) { while (districts.buildOne()) await nextTask(); districts.sentAll(); }
     if (!placedWhole) {
       const t0 = performance.now();
@@ -797,7 +810,9 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
       mark('map: placement made again over the whole map', `${Math.round(performance.now() - t0)} ms`);
     }
   };
-  tookLate = (b, chimneys, blocks) => {
+  tookLate = (b, chimneys, replaced, blocks) => {
+    // (the city's chimneys in one mesh, grown by the piece's)
+    if (replaced) culler.remove(replaced);
     culler.add(chimneys, 0.8);
     if (districts) districts.addCells(blocks);
     if (b.occluders?.length || b.passageCam) rig.clear?.add(b.occluders ?? new Float32Array(0), b.passageCam);
@@ -1784,8 +1799,12 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
     // ahead of it are asked for first)
     const waitTile = !!startTiles && !allTaken() && !groundMap.loaded(world.hero.x, world.hero.y);
     if (startTiles && !allTaken()) {
-      const p = pieceQueue.shift();
-      if (p) takeIn(p);
+      // (the piece nearest the car first: the one it waits on, if it waits)
+      if (pieceQueue.length) {
+        let best = 0, bd = Infinity;
+        pieceQueue.forEach((p, n) => { const d = Math.min(...p.region.map(([i, j]) => tileDistance(i, j, world.hero.x, world.hero.y))); if (d < bd) { bd = d; best = n; } });
+        takeIn(pieceQueue.splice(best, 1)[0]);
+      }
       const k = `${Math.floor(world.hero.x / 250)},${Math.floor(world.hero.y / 250)}`;
       if (k !== heroTile) { heroTile = k; tilesNear(world.hero.x, world.hero.y, [Math.cos(world.hero.h), Math.sin(world.hero.h)]); }
     }

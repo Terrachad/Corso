@@ -2,7 +2,7 @@ import { LOOK, lookTextures } from './look/lookKit';
 import * as THREE from 'three';
 import type { CityBuild } from '../city/build.worker';
 import { TILED } from '../flags';
-import { tileRange, tileBoxM } from '../city/mapTiles';
+import { tileRange, tileBoxM, TILE_M } from '../city/mapTiles';
 import { Forest, chimney } from './props';
 import { tilesFor, runOf } from '../city/tiles';
 import { streetMaterial } from './streetMaterial';
@@ -295,7 +295,65 @@ export interface CityMeshes {
   cards?: { make: (species: string, variant: number, lod: number) => THREE.BufferGeometry; material: THREE.Material; depth: THREE.Material };
   /** a piece of the build made after the start (tiles of the map, src/city/mapTiles.ts) laid out as the first was:
    *  its ground, contact shadows, pavements, house blocks, relief cells, trees; its chimneys, for the page's culler */
-  addRegion(build: CityBuild): { chimneys: THREE.InstancedMesh; blocks: THREE.Mesh[] };
+  addRegion(build: CityBuild): { chimneys: THREE.InstancedMesh; replaced: THREE.InstancedMesh | null; blocks: THREE.Mesh[] };
+}
+
+/**
+ * (the map in tiles) The ground's clip read from each vertex's tile, not from a rectangle a material: every ground
+ * tile, of every piece, is drawn by the one material, and once every tile is in their buffers are joined
+ * (src/render/perf/joinTiles.ts), so from above the ground is one draw, as a whole build's is. A vertex shared by two
+ * tiles is copied into each, with its tile.
+ */
+function clipByTile(m: THREE.Material, range: [number, number, number, number]) {
+  const before = m.onBeforeCompile, key = m.customProgramCacheKey;
+  m.defines = { ...m.defines, CLIP_BY_TILE: '', TILE_SIDE: TILE_M.toFixed(1) };
+  m.onBeforeCompile = (s, r) => {
+    before.call(m, s, r);
+    s.uniforms.uTileRange = { value: new THREE.Vector4(...range) };
+    s.vertexShader = s.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec2 tile;\nuniform vec4 uTileRange;\nflat varying vec4 vRect;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        // (a tile at the map's edge reaches out without end: src/city/mapTiles.ts tileBoxM)
+        vRect = vec4(tile.x <= uTileRange.x ? -1e9 : tile.x * TILE_SIDE, tile.y <= uTileRange.y ? -1e9 : tile.y * TILE_SIDE,
+          tile.x >= uTileRange.z ? 1e9 : (tile.x + 1.0) * TILE_SIDE, tile.y >= uTileRange.w ? 1e9 : (tile.y + 1.0) * TILE_SIDE);`);
+    s.fragmentShader = s.fragmentShader
+      .replace('#include <common>', '#include <common>\nflat varying vec4 vRect;')
+      .replace('if (vXZ.x < uTile.x || vXZ.y < uTile.y || vXZ.x >= uTile.z || vXZ.y >= uTile.w) discard;', 'if (vXZ.x < vRect.x || vXZ.y < vRect.y || vXZ.x >= vRect.z || vXZ.y >= vRect.w) discard;');
+  };
+  m.customProgramCacheKey = () => `${key.call(m)}|clip-by-tile`;
+  return m;
+}
+
+/** a ground's triangles, `lists`, in a buffer of their own: only the vertices they use, each list's copied once
+ *  for it (with its tile, `ij`, where given) */
+function compactGround(G: CityBuild['ground'], lists: { list: ArrayLike<number>; ij?: [number, number] }[]) {
+  const nv = G.position.length / 3, at = new Int32Array(nv), seen = new Int32Array(nv);
+  let n = 0, stamp = 0;
+  for (const { list } of lists) { stamp++; for (let k = 0; k < list.length; k++) { const v = list[k]; if (seen[v] !== stamp) { seen[v] = stamp; n++; } } }
+  const P = new Float32Array(n * 3), C = new (G.color.constructor as Uint8ArrayConstructor)(n * 3), S = new (G.surf.constructor as Float32ArrayConstructor)(n);
+  const A = G.aux ? new (G.aux.constructor as Uint8ArrayConstructor)(n) : null, T = lists.some((l) => l.ij) ? new Int8Array(n * 2) : null;
+  const index: (Uint16Array | Uint32Array)[] = [];
+  let w = 0;
+  seen.fill(0); stamp = 0;
+  for (const { list, ij } of lists) {
+    stamp++;
+    const I = n > 65535 ? new Uint32Array(list.length) : new Uint16Array(list.length);
+    for (let k = 0; k < list.length; k++) {
+      const v = list[k];
+      if (seen[v] !== stamp) {
+        seen[v] = stamp; at[v] = w;
+        P[w * 3] = G.position[v * 3]; P[w * 3 + 1] = G.position[v * 3 + 1]; P[w * 3 + 2] = G.position[v * 3 + 2];
+        C[w * 3] = G.color[v * 3]; C[w * 3 + 1] = G.color[v * 3 + 1]; C[w * 3 + 2] = G.color[v * 3 + 2];
+        S[w] = G.surf[v];
+        if (A) A[w] = G.aux![v];
+        if (T && ij) { T[w * 2] = ij[0]; T[w * 2 + 1] = ij[1]; }
+        w++;
+      }
+      I[k] = at[v];
+    }
+    index.push(I);
+  }
+  return { position: new THREE.BufferAttribute(P, 3), color: new THREE.BufferAttribute(C, 3, true), surf: new THREE.BufferAttribute(S, 1), aux: A ? new THREE.BufferAttribute(A, 1) : null, tile: T ? new THREE.BufferAttribute(T, 2) : null, index };
 }
 
 /** `next`: the redesigned street surfaces and calmer roofs (?v=next); without it everything is as before. */
@@ -323,6 +381,8 @@ export function createCity(build: CityBuild, u: Uniforms, atlas: { albedo: THREE
   const cards = next && kit ? { make: cardTree, ...leafMaterials(kit.sunDir, kit.u.uTime) } : undefined;
   const chimMat = new THREE.MeshLambertMaterial({ vertexColors: true }), chimGeo = chimney();
   let detail: DetailStream | undefined, stream: CityStream | undefined, forest: Forest | undefined;
+  /** (the map in tiles) the one material every ground tile is drawn with, made with the first piece */
+  let tileGround: THREE.Material | null = null;
 
   /** a build's own meshes (the whole map's, or a piece of it): `first`, the piece the start is made with */
   const region = (build: CityBuild, first: boolean) => {
@@ -339,9 +399,17 @@ export function createCity(build: CityBuild, u: Uniforms, atlas: { albedo: THREE
   }
   if (lead) {
     const g = new THREE.BufferGeometry();
-    g.setAttribute('position', pos); g.setAttribute('color', col); g.setAttribute('surf', surf);
-    if (aux) g.setAttribute('aux', aux);
-    g.setIndex(new THREE.BufferAttribute(GI.slice(0, lead), 1));
+    if (TILED) {
+      // (the slab's few triangles in a buffer of their own: the piece's ground buffer is let go once its tiles have theirs)
+      const c = compactGround(G, [{ list: GI.subarray(0, lead) }]);
+      g.setAttribute('position', c.position); g.setAttribute('color', c.color); g.setAttribute('surf', c.surf);
+      if (aux && c.aux) g.setAttribute('aux', c.aux);
+      g.setIndex(new THREE.BufferAttribute(c.index[0], 1));
+    } else {
+      g.setAttribute('position', pos); g.setAttribute('color', col); g.setAttribute('surf', surf);
+      if (aux) g.setAttribute('aux', aux);
+      g.setIndex(new THREE.BufferAttribute(GI.slice(0, lead), 1));
+    }
     const slab = new THREE.Mesh(g, groundMat(u.uTime, { value: new THREE.Vector4(-1e9, -1e9, 1e9, 1e9) }));
     slab.receiveShadow = true; slab.renderOrder = -6; slab.frustumCulled = false; slab.matrixAutoUpdate = false;
     slab.userData.groundSlab = true;
@@ -365,19 +433,27 @@ export function createCity(build: CityBuild, u: Uniforms, atlas: { albedo: THREE
   for (const [k, list] of tiles) { const [i, j] = k.split(',').map(Number); groundTiles.push([i, j, list]); }
   // (the map in tiles, src/city/mapTiles.ts: a tile at the map's edge reaches out without end)
   const range = TILED ? tileRange(build.meta.bounds) : null, far = (v: number) => Math.max(-1e9, Math.min(1e9, v));
-  for (const [i, j, list] of groundTiles) {
+  const own = range ? compactGround(G, groundTiles.map(([i, j, list]) => ({ list, ij: [i, j] as [number, number] }))) : null;
+  if (range && !tileGround) tileGround = clipByTile(groundMat(u.uTime, { value: new THREE.Vector4(-1e9, -1e9, 1e9, 1e9) }), range);
+  groundTiles.forEach(([i, j, list], n) => {
     const g = new THREE.BufferGeometry();
-    g.setAttribute('position', pos); g.setAttribute('color', col); g.setAttribute('surf', surf);
-    if (aux) g.setAttribute('aux', aux);
-    g.setIndex(new THREE.BufferAttribute(GP.length / 3 > 65535 ? new Uint32Array(list) : new Uint16Array(list), 1));
+    if (own) {
+      g.setAttribute('position', own.position); g.setAttribute('color', own.color); g.setAttribute('surf', own.surf); g.setAttribute('tile', own.tile!);
+      if (aux && own.aux) g.setAttribute('aux', own.aux);
+      g.setIndex(new THREE.BufferAttribute(own.index[n], 1));
+    } else {
+      g.setAttribute('position', pos); g.setAttribute('color', col); g.setAttribute('surf', surf);
+      if (aux) g.setAttribute('aux', aux);
+      g.setIndex(new THREE.BufferAttribute(GP.length / 3 > 65535 ? new Uint32Array(list) : new Uint16Array(list), 1));
+    }
     const b = range ? tileBoxM(i, j, range).map(far) : [i * TILE, j * TILE, (i + 1) * TILE, (j + 1) * TILE];
     // bounds of the tile itself (its triangles may reach further, but nothing outside it is drawn); an edge tile's, what
     // it holds
     if (b[2] - b[0] > TILE * 2 || b[3] - b[1] > TILE * 2) g.computeBoundingSphere();
     else g.boundingSphere = new THREE.Sphere(new THREE.Vector3((i + 0.5) * TILE, 0, (j + 0.5) * TILE), TILE * 0.75);
     const rect = new THREE.Vector4(b[0], b[1], b[2], b[3]);
-    // one material per tile (same program, its own rectangle)
-    const gm = groundMat(u.uTime, { value: rect });
+    // one material per tile (same program, its own rectangle); in tiles, one for all, the rectangle a vertex's
+    const gm = tileGround ?? groundMat(u.uTime, { value: rect });
     const ground = new THREE.Mesh(g, gm);
     ground.receiveShadow = true;
     ground.renderOrder = -5;
@@ -385,7 +461,7 @@ export function createCity(build: CityBuild, u: Uniforms, atlas: { albedo: THREE
     ground.matrixAutoUpdate = false;
     group.add(ground);
     view?.add(ground, rect.x, rect.y, rect.z, rect.w, 0.3);
-  }
+  });
 
   // the decks (src/city/decks.ts): their top in the street's own material, at their heights, written into depth (the
   // ground is paint laid in order and does not), and their edges, undersides, piers and railings; both cast shadows
@@ -479,8 +555,8 @@ export function createCity(build: CityBuild, u: Uniforms, atlas: { albedo: THREE
   if (forest) forest.add(build.trees, build.streetTrees);
   else { forest = new Forest(build.trees, build.streetTrees, cards); group.add(forest.group); }
 
-  // chimney stacks on the pitched roofs
-  const C = build.chimneys;
+  // chimney stacks on the pitched roofs: one mesh for the whole city, a tile built after the start adding its own to it
+  const C = chimneyList = chimneyList ? cat(chimneyList, build.chimneys) : build.chimneys;
   const chim = new THREE.InstancedMesh(chimGeo, chimMat, Math.max(1, C.length / 8));
   {
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), sc = new THREE.Vector3();
@@ -494,10 +570,18 @@ export function createCity(build: CityBuild, u: Uniforms, atlas: { albedo: THREE
   }
   chim.castShadow = true;
   group.add(chim);
-  return { chimneys: chim, blocks };
+  const was = chimneys;
+  if (was) { group.remove(was); was.dispose(); }
+  chimneys = chim;
+  out.chimneys = chim;
+  return { chimneys: chim, replaced: was, blocks };
   };
 
-  const { chimneys } = region(build, true);
+  let chimneyList: Float32Array | null = null, chimneys: THREE.InstancedMesh | null = null;
+  const cat = (a: Float32Array, b: Float32Array) => { const c = new Float32Array(a.length + b.length); c.set(a); c.set(b, a.length); return c; };
+  const out = { group, buildingMaterial: bm, forest: null as unknown as Forest, chimneys: null as unknown as THREE.InstancedMesh, detail, stream, cards, addRegion: (b: CityBuild) => region(b, false) } as CityMeshes;
+  region(build, true);
+  Object.assign(out, { forest: forest!, detail, stream });
   group.matrixAutoUpdate = false;
-  return { group, buildingMaterial: bm, forest: forest!, chimneys, detail, stream, cards, addRegion: (b) => region(b, false) };
+  return out;
 }

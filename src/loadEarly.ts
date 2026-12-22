@@ -63,6 +63,7 @@ function feedTiles(crew: BuildCrewMember[], request: Record<string, unknown>) {
   let gotAll!: (v: { core: ArrayBuffer; tiles: ArrayBuffer[] }) => void;
   early.tiles = new Promise((r) => { gotAll = r; });
   const feed = new TileFeed();
+  early.feed = feed;
   const ports = crew.map((m) => {
     const ch = new MessageChannel();
     m.worker.postMessage({ ...request, only: m.only, tiles: true, port: ch.port1 }, [ch.port1]);
@@ -72,7 +73,7 @@ function feedTiles(crew: BuildCrewMember[], request: Record<string, unknown>) {
     const m = e.data;
     if (m.type === 'plan') { early.tileOrder = m.order; early.bootTiles = m.boot; early.tileCount = m.order.length; mark('map tiles listed', `${m.order.length} tiles, ${m.boot.length} round the start`); }
     else if (m.type === 'mark') mark(m.stage, m.note);
-    else if (m.type === 'all') { gotAll({ core: m.core, tiles: m.tiles }); feed.terminate(); }
+    else if (m.type === 'all') { gotAll({ core: m.core, tiles: m.tiles }); feed.terminate(); early.feed = undefined; }
     else { mark('map tiles failed', m.message); for (const c of crew) c.say({ type: 'error', message: m.message }); }
   };
   feed.onerror = (e) => mark('worker error', `tile feed: ${e.message}`);
@@ -84,7 +85,9 @@ function feedTiles(crew: BuildCrewMember[], request: Record<string, unknown>) {
 export function tilesNear(x: number, z: number, ahead?: [number, number]) {
   if (!early.tileOrder) return;
   const order = early.tileOrder.slice().sort((a, b) => tileDistance(a[0], a[1], x, z, ahead) - tileDistance(b[0], b[1], x, z, ahead));
+  early.feed?.postMessage({ order });
   for (const m of early.crew) m.worker.postMessage({ order });
+  mark('tiles asked for', `${order[0].join(',')} first`);
 }
 
 /**
@@ -95,7 +98,7 @@ export const early: {
   next: boolean; split: boolean; crew: BuildCrewMember[];
   /** (the map in tiles) the core and every tile's file once all are in (the far city is built from them), the tiles
    *  nearest the start first, the start's own and how many there are */
-  tiles?: Promise<{ core: ArrayBuffer; tiles: ArrayBuffer[] }>; tileOrder?: [number, number][]; bootTiles?: [number, number][]; tileCount?: number;
+  tiles?: Promise<{ core: ArrayBuffer; tiles: ArrayBuffer[] }>; tileOrder?: [number, number][]; bootTiles?: [number, number][]; tileCount?: number; feed?: Worker;
 } = { next: NEXT && params.get('lite') !== '1', split: params.get('split') !== '0', crew: [] };
 // (the build shared between four workers; ?split=0: one worker builds it all)
 mark('build started early', early.next ? (early.split ? (TILED ? 'four workers, the map in tiles' : 'four workers') : 'one worker') : 'classic');

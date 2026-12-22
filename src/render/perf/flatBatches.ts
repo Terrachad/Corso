@@ -96,6 +96,20 @@ export class FlatBatches {
     // (both drawn until the first frame decides: the load's upload pass sends both sets of buffers)
   }
 
+  /** puts every tile back where it was and lets the whole layers go (to join them again once more tiles are in:
+   *  src/render/perf/joinTiles.ts) */
+  undo() {
+    for (const l of this.layers) {
+      const parent = l.tiles.parent;
+      if (parent) { for (const m of [...l.tiles.children]) parent.add(m); parent.remove(l.tiles, l.whole); }
+      // (its own index alone goes from the card: the buffers it shares with the tiles stay)
+      const g = l.whole.geometry;
+      for (const name of Object.keys(g.attributes)) g.deleteAttribute(name);
+      g.dispose();
+    }
+    this.layers.length = 0;
+  }
+
   /** (proofs) true or false holds the whole layers or the tiles whatever the height; null hands back to it */
   force: boolean | null = null;
 

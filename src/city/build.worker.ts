@@ -1414,7 +1414,18 @@ async function pump() {
   try { await buildPiece(job, first); if (first) bootLeft = null; }
   catch (err) { post({ type: 'error', message: (err as Error)?.message ?? String(err) }); }
   busy = false;
-  setTimeout(pump, 0);
+  later();
+}
+/**
+ * A piece is built in a turn of its own, never while a message is handled: the tiles came while the start's piece
+ * was built, and each of them, taken in, built the next piece in its own turn, so the page's new order waited behind
+ * every one of them. Now the messages waiting are taken in first (they are quick), the new order with them.
+ */
+let pumpAsked = false;
+function later() {
+  if (pumpAsked) return;
+  pumpAsked = true;
+  setTimeout(() => { pumpAsked = false; pump(); }, 0);
 }
 async function buildPiece(tiles: TileXY[], first: boolean) {
   const only = tiled!.only, name = first ? 'start' : tiles[0].join(',');
@@ -1462,7 +1473,7 @@ async function onTiled(d: { tiles?: boolean; port?: MessagePort; plan?: boolean;
     bootLeft = d.boot ?? [];
     const boot = new Set(bootLeft.map(([i, j]) => tileKey(i, j)));
     queue = (d.order ?? []).filter(([i, j]) => !boot.has(tileKey(i, j)));
-    pump();
+    later();
     return true;
   }
   if (d.order) {
@@ -1486,7 +1497,7 @@ async function onTiled(d: { tiles?: boolean; port?: MessagePort; plan?: boolean;
       const houses = { coords: new Int32Array(0), rings, height: Int32Array.from(B.height), minHeight: Int32Array.from(B.minHeight), kind: Int32Array.from(B.kind), openings: Int32Array.from(B.openings ?? []) };
       post({ type: 'map', map: { meta: { attribution: c.attribution, extracted: c.extracted, bounds: c.bounds, names: c.names, landmarks: c.landmarks }, graph: c.graph, asphalt: c.asphalt, furniture: c.furniture, trams: c.trams, houses } }, [houses.rings.buffer, houses.height.buffer, houses.minHeight.buffer, houses.kind.buffer, houses.openings.buffer]);
     }
-    pump();
+    later();
     return true;
   }
   if (d.alwaysRoofs) {
@@ -1494,7 +1505,7 @@ async function onTiled(d: { tiles?: boolean; port?: MessagePort; plan?: boolean;
     const got = unpackRoofs(d.alwaysRoofs, store!.core.keys.roofs[name] ?? -1);
     if (got) for (const [k, v] of got) roofsInHand.set(k, v);
     alwaysRoofs = true;
-    pump();
+    later();
     return true;
   }
   if (d.tileData) {
@@ -1506,7 +1517,7 @@ async function onTiled(d: { tiles?: boolean; port?: MessagePort; plan?: boolean;
       if (got) for (const [k, v] of got) roofsInHand.set(k, v);
       roofTiles.add(tileKey(t.i, t.j));
     }
-    pump();
+    later();
     return true;
   }
   return false;

@@ -124,6 +124,32 @@ export class HouseDistricts {
   /** their buffers are on the card */
   sentAll() { for (const d of this.districts) if (d.mesh && !d.sent) { d.sent = true; this.stats.sent++; } }
 
+  /**
+   * (the map in tiles) The districts on demand: built and sent as the camera climbs, let go once it has stayed down
+   * a while. From the street they are never drawn, and they are a whole copy of the house blocks (226 MB of the 481 on
+   * the card with every tile in). Until they are all on the card the cells stand in, as they do while the load sends
+   * them, so the picture is the same.
+   */
+  private inFlight = false;
+  /** the next district built and handed to `send`, which resolves once its buffers are on the card */
+  sendNext(send: (m: THREE.Mesh) => Promise<unknown>) {
+    if (this.inFlight || this.ready) return;
+    let d = this.districts.find((x) => x.mesh && !x.sent);
+    if (!d) { if (!this.buildOne()) return; d = this.districts.find((x) => x.mesh && !x.sent); }
+    if (!d) return;
+    this.inFlight = true;
+    const k = d;
+    void send(k.mesh!).then(() => { if (k.mesh && !k.sent) { k.sent = true; this.stats.sent++; } this.inFlight = false; });
+  }
+  /** every district let go from the card and from memory: built again from the cells when next wanted */
+  letGo() {
+    if (this.on || this.inFlight) return false;
+    let n = 0;
+    for (const d of this.districts) if (d.mesh) { this.group.remove(d.mesh); d.mesh.geometry.dispose(); d.mesh = null; if (d.sent) this.stats.sent--; d.sent = false; this.built--; n++; }
+    this.stats.built = this.built; this.stats.MB = 0;
+    return n > 0;
+  }
+
   /** `allHeld`: the stream holds every cell; `high`: the camera stands high enough for the city to be in view */
   update(allHeld: boolean, high: boolean) {
     const on = this.force ?? (this.ready && allHeld && high);

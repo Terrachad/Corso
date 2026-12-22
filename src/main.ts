@@ -807,13 +807,14 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
       if (warmer) { const wholes = batches.layers.map((l) => l.whole); void warmer.buffers(standIns(wholes)).then(() => mark('map: whole layers sent', `${wholes.length} layers`)); }
       await nextTask();
     }
-    if (districts) {
+    // (the districts are built and sent as the camera climbs, and let go once it has stayed down: the frame below;
+    // ?districts=keep builds and sends them all now and keeps them, as a whole build does)
+    if (districts && (params.get('districts') === 'keep' || !warmer)) {
       while (districts.buildOne()) await nextTask();
-      // (sent behind the drive, a slice at a time, as the load sends them: the first climb to the city view then sends nothing)
       const dm = districts.meshes, d = districts;
       if (warmer) void warmer.buffers(standIns(dm)).then(() => { d.sentAll(); mark('house districts sent', `${dm.length} districts, ${d.stats.MB} MB`); });
       else districts.sentAll();
-    }
+    } else if (districts) districtsOnDemand = true;
     if (!placedWhole) {
       const t0 = performance.now();
       unplace();
@@ -838,6 +839,8 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
   if (startTiles) { takePiece = (b) => { pieceQueue.push(b); }; if (allTaken()) void finish(); }
   /** the tile the car was last in, for the order of the tiles still to build */
   let heroTile = '';
+  /** (the map in tiles) the districts built and sent as the camera climbs, let go 20 s after it came down */
+  let districtsOnDemand = false, lowSince = 0;
   /** ?pool=1: the pool's pieces at their planned counts over every tile, for the budget (src/render/poolTest.ts) */
   let pool: PieceField | null = null, poolStarted = false;
   const startPool = () => {
@@ -1757,6 +1760,12 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
     landmarks3d.update(rig.target.x, rig.target.z, rig.distance * 3);
     if (pool) { const c = stage.camera.position; pool.update(c.x, c.z, [rig.target.x - c.x || 1e-6, rig.target.z - c.z]); }
     batches?.update(stage.camera.position.y);
+    if (districtsOnDemand && districts) {
+      // (wanted from 300 m up, where the climb to the city view begins: one district a time, sent behind the frames)
+      if (rig.distance > 300) { lowSince = 0; if (warmer) districts.sendNext((m) => warmer.buffers(standIns([m]))); }
+      else if (!lowSince) lowSince = performance.now();
+      else if (performance.now() - lowSince > 20000 && districts.letGo()) mark('house districts let go', 'the camera stayed down');
+    }
     // (cells let go behind, the map in tiles: from high up the districts stand in for them once they are on the card,
     // whether or not every cell is)
     districts?.update(!!city.stream && (city.stream.stats.shown === city.stream.stats.cells || (!city.stream.keepAll && districts.ready)), rig.distance > 600);

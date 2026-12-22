@@ -373,8 +373,11 @@ is made again over the whole map.
 | card buffers in the city view | 689 MB | 556 MB |
 | draw calls, street view A / city view | 319 / 168 | 304 / 173 |
 
-The house districts are 226 MB of the 481: a full copy of the house blocks for the high view. A far version of each
-tile (HLOD) would replace most of it.
+The house districts were 226 MB of the 481: a full copy of the house blocks for the high view. They are now built and
+sent as the camera climbs past 300 m (one at a time, behind the frames) and let go once it has stayed down 20 s
+(`?districts=keep` keeps them, as a whole build does). At street level the card holds 310 MB; on the climb the
+districts stand in from the 15th frame here, the largest frame sends 15.5 MB (43 MB before the joined layers' lists
+were sent behind the drive), and the city view holds 683 MB, as the whole build does (689).
 
 **The pool test at planned counts** (32,000 copies a tile, 2.6 million over the map; street view A): about 1 million
 of the pieces' triangles drawn, 380 more draw calls, a re-sort of 6 ms (median) and 12 ms (worst) on this machine.

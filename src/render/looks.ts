@@ -33,6 +33,9 @@ export interface Look {
   cloud?: number; skyGain?: number; cloudSeed?: [number, number];
   /** this look's own sky and air, over the defaults (src/render/world/atmosphere.ts) */
   atm?: Partial<import('./world/atmosphere').Atmosphere>;
+  /** (the model repository's light rule, streams/LIGHT.md) what an 18% grey card facing the sun reads before tone
+   *  mapping: the exposure is set from it once the look is on (main.ts `card`). Without it the exposure is 1 */
+  card?: number;
 }
 
 export const LOOKS: Record<string, Look> = {
@@ -115,6 +118,10 @@ if (LOOK.hot) {
     grade: { warmth: 0.035, saturation: 1.22, contrast: 1.7, lift: 0, gain: 0.95, pivot: 0.5, chan: 0.8, light: [1.03, 1, 0.96] },
   });
 }
+// clear daylight for the light rule of the model repository (streams/LIGHT.md, "The game"): the sun at mid-morning in
+// spring or autumn, 35 degrees up in the south-east, its light white, and the exposure set so a grey card facing it
+// reads 0.72 before tone mapping. Only on asking (?look=mattina): the evening looks keep their own light
+LOOKS.mattina = { ...LOOKS.sera, name: 'Mattina', sunAzimuth: 135, sunElevation: 35, sun: 0xffffff, ground: 0x86827a, horizon: [0.92, 0.92, 0.9], grade: { ...LOOKS.sera.grade, warmth: 0 }, card: 0.72 };
 const ONE = new THREE.Vector3(1, 1, 1);
 /** Light grade on the tone-mapped image: warmth (+ amber / − blue), saturation, contrast, lift and gain. */
 export class GradeEffect extends Effect {

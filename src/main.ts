@@ -1820,15 +1820,18 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
     keepExposure();
   };
 
-  /** (?exposure=<reading>) the light rule of the model repository (streams/LIGHT.md, "The game"): one exposure a look,
-   *  set from the grey card (`card`, below) ten frames after the look changes, so the card facing the sun reads the
-   *  given value before tone mapping. Without it, the exposure is 1, as before */
+  /** the light rule of the model repository (streams/LIGHT.md, "The game"): one exposure a look, set from the grey card
+   *  (`card`, below) ten frames after the look changes, so the card facing the sun reads the look's `card` value
+   *  before tone mapping (?exposure=<reading> sets one for every look, for tests). A look without one keeps 1 */
   const exposureWant = Number(params.get('exposure')) || 0;
   let exposureLook = '', exposureWait = 0;
   const keepExposure = () => {
-    if (!exposureWant || !nextCity) return;
+    if (!nextCity) return;
     if (stage.lookName !== exposureLook) { exposureLook = stage.lookName; exposureWait = 10; return; }
-    if (exposureWait > 0 && --exposureWait === 0) stage.renderer.toneMappingExposure = card(exposureWant).exposureFor.exposure;
+    if (exposureWait > 0 && --exposureWait === 0) {
+      const want = exposureWant || LOOKS[stage.lookName]?.card || 0;
+      stage.renderer.toneMappingExposure = want ? card(want).exposureFor.exposure : 1;
+    }
   };
   /** a measurement is stepping the frames itself */
   let stepping = false;

@@ -430,4 +430,8 @@ such a card 6 m in front of the camera, lit by the sun, the sky and the street's
 reads it: in the look `sera` at A it reads 0.45 to 0.48 (the light on it about 8: sun 7.2, sky 1.05), the exposure
 being 1. With `?exposure=0.72` the exposure is set once a look, ten frames after the look changes, so the card reads
 0.72 (1.50 here); `?exposure=0.18` would set 0.37. Without the switch nothing changes.
+The rule is for clear daylight only (sun at mid-morning, light balanced to white). `?look=mattina` is such a look:
+the sun 35 degrees up in the south-east, its light white, and its `card` value 0.72, so its exposure is set from the
+card (it reads 0.62 at exposure 1 at A, and the exposure is set to 1.16). The evening looks (`sera`, `vespro`) have
+no card value and keep an exposure of 1.
 

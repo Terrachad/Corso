@@ -26,7 +26,10 @@ export function drawCensus(renderer: THREE.WebGLRenderer, pass: () => string, fr
     const key = `${p} | ${kind}`;
     const row = by.get(key) ?? { pass: p, kind, calls: 0, tris: 0, twice: 0 };
     const range = geometry.drawRange, all = geometry.index ? geometry.index.count : geometry.attributes.position?.count ?? 0;
-    const count = group ? group.count : Math.max(0, Math.min(range.count, all - range.start));
+    // (a multi-draw, src/render/perf/flatBatches.ts: the ranges it draws this time, not its whole buffer)
+    const multi = object as unknown as { isBatchedMesh?: boolean; _multiDrawCounts?: Int32Array; _multiDrawCount?: number };
+    let count = group ? group.count : Math.max(0, Math.min(range.count, all - range.start));
+    if (multi.isBatchedMesh && multi._multiDrawCounts) { count = 0; for (let k = 0; k < (multi._multiDrawCount ?? 0); k++) count += multi._multiDrawCounts[k]; }
     row.calls++; total++;
     row.tris += (count / 3) * (im.isInstancedMesh ? im.count : 1);
     const id = `${p}/${object.id}/${material.id}/${group ? group.start : -1}`;

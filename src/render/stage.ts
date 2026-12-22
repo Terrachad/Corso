@@ -40,6 +40,14 @@ const NIGHT_MOON = new THREE.Color(0xb59a82), NIGHT_SKY = new THREE.Color(0x4a3a
  * separate ray was ever seen, so the reads bought nothing (design/WORLD.md). ?world=noshafts is the default now.
  */
 const SHAFTS = (new URLSearchParams(location.search).get('world') ?? '').split(',').includes('shafts');
+/**
+ * (?v=next, desktop) The sun's shadow map from high up is drawn again only when it must: from STILL_FROM m out it
+ * covers a kilometre or more, the city in it stands still, and what moves (a car, a tram, a tree's crown) throws a
+ * shadow of a few texels at most. It is drawn when its frame moves (the camera's focus by a texel, its reach, the
+ * sun), and every MOVING_EVERY frames for what moves; nearer, every frame, as before. ?shadowcache=0: every frame.
+ */
+const SHADOW_CACHE = new URLSearchParams(location.search).get('shadowcache') !== '0';
+const STILL_FROM = 600, MOVING_EVERY = 4;
 /** ?world=rays: rays from the sun past crowns and roofs, from the depth on the screen (src/render/sky.ts) */
 const RAYS = (new URLSearchParams(location.search).get('world') ?? '').split(',').includes('rays');
 /**
@@ -644,6 +652,12 @@ export class Stage {
     const texel = (extent * 2) / this.sun.shadow.mapSize.x;
     const fx = Math.round(cx / texel) * texel;
     const fz = Math.round(cz / texel) * texel;
+    // (the map's frame: once it has moved a texel, grown or shrunk by 2%, or the sun has moved, the map is drawn again.
+    // Until then the map and the matrix it is read with are both the last drawn ones, so they agree)
+    this.shadowFar = this.shadowCache && this.next && !this.lite && dist >= STILL_FROM;
+    const sun = `${this.sunDir.x.toFixed(5)},${this.sunDir.y.toFixed(5)},${this.sunDir.z.toFixed(5)}`, at = this.shadowAt;
+    if (sun !== at.sun || Math.abs(extent - at.extent) > extent * 0.02 || Math.abs(fx - at.x) >= texel || Math.abs(fz - at.z) >= texel) this.shadowDue = true;
+    this.shadowNow = { extent, x: fx, z: fz, sun };
     this.sun.target.position.set(fx, 0, fz);
     this.sun.position.set(fx + this.sunDir.x * reach, this.sunDir.y * reach, fz + this.sunDir.z * reach);
     this.sun.shadow.normalBias = street ? 0.05 : 0.2 + extent / 1000;
@@ -664,6 +678,13 @@ export class Stage {
   }
 
   private tmp = new THREE.Vector3();
+  /** (SHADOW_CACHE) the camera stands far enough out for the map to be kept; its frame; whether it is due */
+  private shadowFar = false; private shadowDue = true; private shadowAge = 0;
+  private shadowAt = { extent: 0, x: 0, z: 0, sun: '' }; private shadowNow = { extent: 0, x: 0, z: 0, sun: '' };
+  /** shadow maps drawn (for the measurements) */
+  shadowDraws = 0;
+  /** (SHADOW_CACHE) the map from high up kept until it must be drawn again; proofs flip it while the app runs */
+  shadowCache = SHADOW_CACHE;
   private lampNow = new THREE.Color();
   private headNow = new THREE.Color();
   /** (?v=next) the look lays shafts: the air reads the sun's shadow map in street views */
@@ -712,7 +733,12 @@ export class Stage {
     // (lite at its lowest settings: every third frame)
     const every = this.lite && this.quality <= 1 ? 3 : (this.phone || this.lite) && this.quality <= 2 ? 2 : 1;
     if (every > 1) { sm.autoUpdate = false; if (this.frameNo % every === 0) sm.needsUpdate = true; }
-    else sm.autoUpdate = true;
+    else if (this.shadowFar) {
+      // (from high up: when the frame has moved, and every few frames for what moves)
+      sm.autoUpdate = false;
+      if (this.shadowDue || ++this.shadowAge >= MOVING_EVERY) sm.needsUpdate = true;
+    } else sm.autoUpdate = true;
+    if (sm.autoUpdate || sm.needsUpdate) { this.shadowDue = false; this.shadowAge = 0; this.shadowDraws++; this.shadowAt = this.shadowNow; }
     if (this.stats && !this.lite) {
       const t0 = performance.now();
       this.composer.render(dt);

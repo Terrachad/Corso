@@ -393,3 +393,10 @@ A drive from A (240 frames): 41 answers, the worker 5.8 ms median, 28.6 at the 9
 upload an answer, 0.5 at the 95th (its own sort was 5 to 14 ms every 8 m before); 14,000 copies left out at the
 median; the camera never more than 1 m from where its answer was taken (each answer allows 2.5 m and more with
 speed). Desktop: `node tools/perf/ab-bench.mjs "v=next&tiles=1&pool=1" "sight=0"`.
+
+**The shadow map from high up kept until its frame moves** (`?shadowcache=0` as before). Maps drawn in 40 held
+frames, every frame against kept: 300 m 40 / 40 (under 600 m, unchanged), 700 m 40 / 10, 1,200 m 40 / 10, 2,500 m
+40 / 10; an orbit at 1,200 m, 2 degrees a frame: 23 in 90. Pictures at the four heights: 0 pixels differ. At 300 m
+a map is 71 calls and 1.04 million triangles. Desktop: `node tools/perf/ab-bench.mjs "v=next&tiles=1" "shadowcache=0"`
+(its jobs now hold views from 1,200 m and 2,500 m too).
+

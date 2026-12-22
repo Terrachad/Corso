@@ -1,4 +1,4 @@
-// One switch measured on screen, on and off, in one sitting: the same views and drive (tools/perf/jobs-stage.json)
+// One switch measured on screen, on and off, in one sitting: the same views (street and high) and drives (jobs-stage.json)
 // run by live-bench.mjs once with the switch and once without, and the frame intervals and draw calls set side by
 // side.
 //

@@ -2,6 +2,8 @@
   { "name": "A held 10 s", "expr": "__milano.bench({ view: 'A', seconds: 10, live: true })", "timeoutS": 90 },
   { "name": "M held 10 s", "expr": "__milano.bench({ view: 'M', seconds: 10, live: true })", "timeoutS": 90 },
   { "name": "H held 10 s", "expr": "__milano.bench({ view: 'H', seconds: 10, live: true })", "timeoutS": 90 },
+  { "name": "1,200 m held 10 s", "expr": "__milano.bench({ view: { cam: [-300, -420, 1200, 0.85, -90] }, seconds: 10, live: true })", "timeoutS": 90 },
+  { "name": "2,500 m held 10 s", "expr": "__milano.bench({ view: { cam: [-222, -406, 2500, 0.6, -90] }, seconds: 10, live: true })", "timeoutS": 90 },
   { "name": "drive from A 20 s", "expr": "__milano.bench({ view: 'A', drive: true, seconds: 20, live: true })", "timeoutS": 120 },
   { "name": "drive from M 20 s", "expr": "__milano.bench({ view: 'M', drive: true, seconds: 20, live: true })", "timeoutS": 120 }
 ]

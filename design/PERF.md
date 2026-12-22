@@ -414,4 +414,13 @@ timed on the desktop with `node tools/perf/ab-bench.mjs "<query>" "<switch>"`.
    0.4 ms to upload it, where the page's own sort took 5 to 14 ms every 8 m before. The pool's pieces are not in the
    repository: for the desktop bench, copy the 20 pieces `src/render/poolTest.ts` lists, and the folder
    `material-street-furniture-01` their textures are in, from the pool's `pieces/` into `public/pool-test/`.
+3. *The shadow map from high up kept* (`src/render/stage.ts`, `SHADOW_CACHE`, `?shadowcache=0` draws it every frame).
+   From 600 m out the map covers a kilometre or more and what moves in it (a car, a tram, a crown in the wind)
+   throws a shadow of a few texels at most, while the house districts cast 1.3 to 1.5 million triangles into it.
+   It is drawn again once its frame has moved a texel, grown or shrunk by 2% or the sun has moved, and every fourth
+   frame for what moves; until then the map and the matrix it is read with are both the last ones drawn. Held at
+   700 m, 1,200 m and 2,500 m: 10 maps in 40 frames in place of 40, 0 pixels differ; orbiting at 1,200 m, 23 in 90.
+   Nearer than 600 m it is drawn every frame, as before. A split of the street's own map into what stands still and
+   what moves would need the still part moved with the camera every frame (the map is a packed-depth picture that
+   follows the camera); not done.
 

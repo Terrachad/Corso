@@ -4,6 +4,9 @@
 //
 //   npx tsx tools/perf/tiles-build.ts [share ...] [--tiles=i_j,i_j] [--time]
 //     share: buildings, ground, pavement, trees (all four by default)
+// The pavement's layers (kerbs, pavement tops, tram beds and the squares' bands, gutters) are also compared by their
+// triangles' corners, to the centimetre, whatever their order: a kerb's top and its foot share a spot, so a check that
+// pairs one build's corners with the other's by order or by nearest spot sees a 15 cm step that is not there.
 // It needs public/data/map/ (npm run split) and public/data/roofs.bin (npm run roofs).
 import { readFileSync, existsSync } from 'node:fs';
 import type { CityFile } from '../../src/city/data';
@@ -72,6 +75,17 @@ const withUses = (f: CityFile) => { if (usesFile.key === core.keys.uses) { f.bui
 }
 
 let failed = 0;
+const PAVE_LAYERS = ['kerb', 'pave', 'bed', 'bedDepth', 'bedApron', 'gutter'] as const;
+const paveTotal: Record<string, { tiles: number; tris: number; off: number; worst: string }> = {};
+let pavedOff = false;
+/** a mesh's triangles as their three corners (cm), sorted, counted */
+function corners(m: any) {
+  const out = new Map<string, number>();
+  if (!m?.index) return out;
+  const P = m.position, at = (v: number) => `${Math.round(P[v * 3] * 100)},${Math.round(P[v * 3 + 1] * 100)},${Math.round(P[v * 3 + 2] * 100)}`;
+  for (let k = 0; k < m.index.length; k += 3) { const t = [at(m.index[k]), at(m.index[k + 1]), at(m.index[k + 2])].sort().join('|'); out.set(t, (out.get(t) ?? 0) + 1); }
+  return out;
+}
 for (const share of shares) {
   let t = Date.now();
   const ref = await W.buildShare(full, req, share, () => {}, { roofFile: roofBuf ? Promise.resolve(roofBuf) : null, owns: () => true });
@@ -112,14 +126,26 @@ for (const share of shares) {
       if (surface(sa[name]) === surface(sb[name])) { off = off.filter((k) => !mine.includes(k)); loose.push(name); }
     }
     if (loose.length) looseTiles++;
+    // the pavement's layers by their triangles' corners, to the centimetre, whatever the order
+    if (share === 'pavement') for (const name of PAVE_LAYERS) {
+      const a = (ref2.pavement as any)?.[name], b = (cut.pavement as any)?.[name];
+      if (!a?.index?.length && !b?.index?.length) continue;
+      const ta = corners(a), tb = corners(b), r = (paveTotal[name] ??= { tiles: 0, tris: 0, off: 0, worst: '' });
+      let off = 0;
+      for (const [k, n] of ta) off += Math.abs(n - (tb.get(k) ?? 0));
+      for (const [k, n] of tb) if (!ta.has(k)) off += n;
+      r.tiles++; r.tris += a ? a.index.length / 3 : 0; r.off += off;
+      if (off) { pavedOff = true; if (!r.worst) r.worst = `${i},${j}`; }
+    }
     if (off.length) { failed++; console.log(`  tile ${i},${j}: ${off.length} of ${keys.size} differ: ${off.slice(0, 12).map((k) => `${k} ${want.get(k)} | ${have.get(k)}`).join('; ')}`); }
     else same++;
   }
   console.log(`${share}: ${same} tiles the same${looseTiles ? ` (${looseTiles} of them the same surface split into other triangles)` : ''}, tiles built in ${tileMs} ms in all`);
+  if (share === 'pavement') for (const [name, r] of Object.entries(paveTotal)) console.log(`  ${name}: ${r.tris} triangles in ${r.tiles} tiles, ${r.off ? `${r.off} not alike, first in tile ${r.worst}` : 'every one with the same corners'}`);
   if (share === 'buildings' && !only) {
     const refCells = new Set(ref.build.detailCells ?? []);
     const missing = [...refCells].filter((c) => !cells.has(c)), extra = [...cells].filter((c) => !refCells.has(c));
     console.log(`  relief cells: ${refCells.size} in the whole map's build, ${missing.length} not listed by any tile, ${extra.length} listed and not in it`);
   }
 }
-process.exit(failed ? 1 : 0);
+process.exit(failed || pavedOff ? 1 : 0);

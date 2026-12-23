@@ -163,6 +163,21 @@ export class TileStore {
       if (b[0] - m < box[0]) box[0] = b[0] - m; if (b[1] - m < box[1]) box[1] = b[1] - m;
       if (b[2] + m > box[2]) box[2] = b[2] + m; if (b[3] + m > box[3]) box[3] = b[3] + m;
     }
+    // and every square (an area of kind 0) that meets the tile, with all those whose boxes meet one of them, and so on:
+    // a square's stone band is cut out of the squares it goes with and of what lies over them, and comes out the same
+    // only from the same polygons (./pavement.ts)
+    const near = [own[0] * 10 - m, own[1] * 10 - m, own[2] * 10 + m, own[3] * 10 + m] as Box, squares: Box[] = [];
+    for (const [t, n] of this.at.areas.values()) {
+      if (t.areas.kind[n] !== 0) continue;
+      const P = t.areas, k = this.ring(P, n), ol = P.rings[k + 1];
+      if (ol) squares.push(ringBox(P.coords, P.rings[k], ol));
+    }
+    const taken = squares.map((b) => meets(b, near)), todo = squares.filter((_, k) => taken[k]);
+    for (let b = todo.pop(); b; b = todo.pop()) {
+      if (b[0] - m < box[0]) box[0] = b[0] - m; if (b[1] - m < box[1]) box[1] = b[1] - m;
+      if (b[2] + m > box[2]) box[2] = b[2] + m; if (b[3] + m > box[3]) box[3] = b[3] + m;
+      for (let k = 0; k < squares.length; k++) if (!taken[k] && meets(squares[k], b)) { taken[k] = true; todo.push(squares[k]); }
+    }
     return box;
   }
 

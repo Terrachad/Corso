@@ -45,22 +45,6 @@ export function pavementSwitches(list: string[]): PaveSwitches {
   return { drops: list.includes('drops'), gutter: list.includes('gutter') };
 }
 
-function paths(coords: number[], rings: number[]): Pt[][] {
-  const out: Pt[][] = [];
-  for (let i = 0; i < rings.length; ) {
-    let st = rings[i];
-    const lens = [rings[i + 1], ...rings.slice(i + 3, i + 3 + rings[i + 2])];
-    i += 3 + rings[i + 2];
-    for (const len of lens) {
-      const p: Pt[] = [];
-      for (let k = 0; k < len; k++) p.push({ X: coords[(st + k) * 2], Y: coords[(st + k) * 2 + 1] });
-      out.push(p);
-      st += len;
-    }
-  }
-  return out;
-}
-
 class Mesh {
   p = new F32(); n = new F32(); uv = new F32(); kind = new U8(); idx = new U32();
   v(x: number, y: number, z: number, nx: number, ny: number, nz: number, u: number, w: number, kind: number) {
@@ -92,6 +76,28 @@ type ExPoly = { outer: Pt[]; holes: Pt[][] };
  * A cut's rings as polygons with their holes: an outer ring winds positively, a hole negatively, and each hole
  * belongs to the smallest outer that holds it (an island in a hole is an outer of its own, smaller than the hole).
  */
+/** each polygon of a ring list on its own, its outer ring first, with the outer's box */
+function polygonsOf(coords: number[], rings: number[]): { rings: Pt[][]; box: number[] }[] {
+  const out: { rings: Pt[][]; box: number[] }[] = [];
+  for (let i = 0; i < rings.length; ) {
+    let st = rings[i];
+    const lens = [rings[i + 1], ...rings.slice(i + 3, i + 3 + rings[i + 2])];
+    i += 3 + rings[i + 2];
+    const rs: Pt[][] = [];
+    for (const len of lens) {
+      const p: Pt[] = [];
+      for (let k = 0; k < len; k++) p.push({ X: coords[(st + k) * 2], Y: coords[(st + k) * 2 + 1] });
+      rs.push(p);
+      st += len;
+    }
+    // (one entry for each, an empty one too, so that a list kept beside the rings, as the areas' kinds, still lines up)
+    out.push({ rings: rs, box: ptBox(rs[0]) });
+  }
+  return out;
+}
+const ptBox = (r: Pt[]) => { let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (const p of r) { if (p.X < x0) x0 = p.X; if (p.X > x1) x1 = p.X; if (p.Y < y0) y0 = p.Y; if (p.Y > y1) y1 = p.Y; } return [x0, y0, x1, y1]; };
+const boxesMeet = (a: number[], b: number[]) => a[0] <= b[2] && b[0] <= a[2] && a[1] <= b[3] && b[1] <= a[3];
+
 function exPolygons(rings: Pt[][]): ExPoly[] {
   const C = ClipperLib;
   const box = (r: Pt[]) => { let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (const p of r) { if (p.X < x0) x0 = p.X; if (p.X > x1) x1 = p.X; if (p.Y < y0) y0 = p.Y; if (p.Y > y1) y1 = p.Y; } return [x0, y0, x1, y1]; };
@@ -647,7 +653,11 @@ function streetFrame(outlines: Outline[]) {
 }
 
 /** tramLines: track centre polylines in metres [x0, z0, x1, z1, ...]; crossings: the zebra ends (RoadMarks.crossings) */
-export function buildPavement(f: CityFile, tramLines: number[][], crossings: number[] = [], sw: Partial<PaveSwitches> = {}, whole?: Surface): Pavement {
+/**
+ * `streets`: the whole map's asphalt, where the build holds only some of it (a tile's): each sidewalk is cut against
+ * the streets it overlaps as the whole map holds them, so that its pavement comes out the same in every build
+ */
+export function buildPavement(f: CityFile, tramLines: number[][], crossings: number[] = [], sw: Partial<PaveSwitches> = {}, whole?: Surface, streets?: { coords: number[]; rings: number[] }): Pavement {
   const C = ClipperLib;
   // ---- tram corridors as polygons (1.5 m each side of every track)
   const corridors: Pt[][] = [];
@@ -707,19 +717,28 @@ export function buildPavement(f: CityFile, tramLines: number[][], crossings: num
   const outlines = outlineRings(f.asphalt);
   const pave = new Mesh();
   {
-    const c1 = new C.Clipper();
-    c1.AddPaths(paths(f.sidewalk.coords, f.sidewalk.rings), C.PolyType.ptSubject, true);
-    c1.AddPaths(paths(f.asphalt.coords, f.asphalt.rings), C.PolyType.ptClip, true);
-    const r1 = new C.Paths();
-    c1.Execute(C.ClipType.ctDifference, r1, C.PolyFillType.pftEvenOdd, C.PolyFillType.pftEvenOdd);
-    const c2 = new C.Clipper();
-    c2.AddPaths(r1, C.PolyType.ptSubject, true);
-    c2.AddPaths(corridors, C.PolyType.ptClip, true);
-    // (into rings, each hole then given to its outer here: built as a tree over the whole city, the cut spent most of
-    // its time keeping every ring's parent up to date as rings were joined, a cost that grows with the square of them)
-    const rings = new C.Paths();
-    c2.Execute(C.ClipType.ctDifference, rings, C.PolyFillType.pftEvenOdd, C.PolyFillType.pftNonZero);
-    const ex = exPolygons(rings);
+    // Each sidewalk on its own, less the streets and tram corridors it overlaps: one cut over everything the build
+    // holds rounds a corner where two edges cross by where every other corner in the pass lies, so a tile's build and
+    // the whole map's put the same corner 10 cm apart, and two neighbouring tiles' pavements no longer meet at their
+    // border. (Into rings, each hole then given to its outer: built as a tree over the whole city, the cut spent most
+    // of its time keeping every ring's parent up to date as rings were joined, a cost that grows with the square.)
+    const roads = polygonsOf((streets ?? f.asphalt).coords, (streets ?? f.asphalt).rings);
+    const tracks = corridors.map((r) => ({ rings: [r], box: ptBox(r) }));
+    const ex: ExPoly[] = [];
+    for (const side of polygonsOf(f.sidewalk.coords, f.sidewalk.rings)) {
+      const c1 = new C.Clipper();
+      c1.AddPaths(side.rings, C.PolyType.ptSubject, true);
+      for (const r of roads) if (boxesMeet(r.box, side.box)) c1.AddPaths(r.rings, C.PolyType.ptClip, true);
+      const r1 = new C.Paths();
+      c1.Execute(C.ClipType.ctDifference, r1, C.PolyFillType.pftEvenOdd, C.PolyFillType.pftEvenOdd);
+      if (!r1.length) continue;
+      const c2 = new C.Clipper();
+      c2.AddPaths(r1, C.PolyType.ptSubject, true);
+      for (const t of tracks) if (boxesMeet(t.box, side.box)) c2.AddPaths(t.rings, C.PolyType.ptClip, true);
+      const rings = new C.Paths();
+      c2.Execute(C.ClipType.ctDifference, rings, C.PolyFillType.pftEvenOdd, C.PolyFillType.pftNonZero);
+      for (const e of exPolygons(rings)) ex.push(e);
+    }
     // the tops: level everywhere but in the ramps, which are cut out and meshed finely enough to carry the slope
     const frame = streetFrame(outlines);
     const top = (poly: ExPoly, ramp: boolean) => {
@@ -1051,7 +1070,7 @@ export function buildPavement(f: CityFile, tramLines: number[][], crossings: num
   let tb = bedCache.get(f.trams);
   if (!tb) { tb = trackBed(tramLines); bedCache.set(f.trams, tb); }
   const flat = copyMesh(tb.mesh);
-  squareBands(f, flat, onTrack, whole);
+  squareBands(f, flat, onTrack, whole, streets);
   return { pave: pv, kerb: kb, bed: flat.out(), bedDepth: tb.depth.out(), bedApron: tb.apron.out(), gutter: { position: gp.out(), alpha: ga.out(), index: gi.out() }, stats: { paveTris: pv.index.length / 3, kerbTris: kb.index.length / 3, kerbSpikes } };
 }
 
@@ -1066,22 +1085,9 @@ const BAND_W = 0.25, BAND_ROAD = 0.6;
  * kerb is the edge, and on a tram bed the bed's stone is, and no band is laid. Each piece of the band carries the metres along its edge, so the shading joints
  * the stones every metre (kind 3, a kerb's top). Laid into `mesh` (the flat layer that also carries the tram bed).
  */
-function squareBands(f: CityFile, mesh: Mesh, onBed: (ax: number, az: number, bx: number, bz: number) => boolean, whole?: Surface) {
+function squareBands(f: CityFile, mesh: Mesh, onBed: (ax: number, az: number, bx: number, bz: number) => boolean, whole?: Surface, streets?: { coords: number[]; rings: number[] }) {
   const C = ClipperLib;
   const A = f.areas;
-  const of = (kinds: number[]) => {
-    const out: Pt[][] = [];
-    let idx = 0;
-    for (let i = 0; i < A.rings.length; ) {
-      const st = A.rings[i], ol = A.rings[i + 1], hc = A.rings[i + 2];
-      const lens = [ol, ...A.rings.slice(i + 3, i + 3 + hc)];
-      i += 3 + hc;
-      if (!kinds.includes(A.kind[idx++])) continue;
-      let s0 = st;
-      for (const len of lens) { const r: Pt[] = []; for (let k = 0; k < len; k++) r.push({ X: A.coords[(s0 + k) * 2], Y: A.coords[(s0 + k) * 2 + 1] }); out.push(r); s0 += len; }
-    }
-    return out;
-  };
   const less = (subj: Pt[][], clip: Pt[][]) => {
     if (!subj.length || !clip.length) return subj;
     const c = new C.Clipper();
@@ -1092,9 +1098,30 @@ function squareBands(f: CityFile, mesh: Mesh, onBed: (ax: number, az: number, bx
     return out as Pt[][];
   };
   // (each layer the ground paints after the squares, taken away in turn: under one even-odd fill two that overlap
-  // would cancel)
-  let seen = of([0]);
-  for (const cover of [of([4]), of([1]), of([5]), of([2]), f.footways ? paths(f.footways.coords, f.footways.rings) : [], paths(f.sidewalk.coords, f.sidewalk.rings), paths(f.asphalt.coords, f.asphalt.rings)]) seen = less(seen, cover);
+  // would cancel. Each square on its own, less what of each layer meets it: one pass over all of them rounded a corner
+  // by every other corner in the pass, so a tile's build and its neighbour's laid a band 10 cm apart, ./mapTiles.ts)
+  const polysOf = (kinds: number[]) => { const all = polygonsOf(A.coords, A.rings); return all.filter((_, k) => kinds.includes(A.kind[k])); };
+  const covers = [polysOf([4]), polysOf([1]), polysOf([5]), polysOf([2]), f.footways ? polygonsOf(f.footways.coords, f.footways.rings) : [], polygonsOf(f.sidewalk.coords, f.sidewalk.rings), polygonsOf((streets ?? f.asphalt).coords, (streets ?? f.asphalt).rings)];
+  // (squares whose boxes meet go together, as the one even-odd pass had them: where two overlap, the overlap is cut
+  // out as it was)
+  const squares = polysOf([0]).filter((q) => q.rings[0].length >= 3);
+  const group = squares.map((_, k) => k), top = (k: number): number => (group[k] === k ? k : (group[k] = top(group[k])));
+  for (let a = 0; a < squares.length; a++) for (let b = a + 1; b < squares.length; b++) if (boxesMeet(squares[a].box, squares[b].box)) group[top(a)] = top(b);
+  const groups = new Map<number, number[]>();
+  squares.forEach((_, k) => { const g = top(k); let l = groups.get(g); if (!l) groups.set(g, (l = [])); l.push(k); });
+  const seen: Pt[][] = [];
+  for (const ks of groups.values()) {
+    let left: Pt[][] = ks.flatMap((k) => squares[k].rings);
+    const box = [Infinity, Infinity, -Infinity, -Infinity];
+    for (const k of ks) { const b = squares[k].box; box[0] = Math.min(box[0], b[0]); box[1] = Math.min(box[1], b[1]); box[2] = Math.max(box[2], b[2]); box[3] = Math.max(box[3], b[3]); }
+    for (const cover of covers) {
+      const near: Pt[][] = [];
+      for (const c of cover) if (boxesMeet(c.box, box)) for (const r of c.rings) near.push(r);
+      left = less(left, near);
+      if (!left.length) break;
+    }
+    for (const r of left) seen.push(r);
+  }
   // (a tile's build is handed the whole map's surface, ./mapTiles.ts)
   const road = whole ?? new Surface({ coords: f.asphalt.coords, rings: f.asphalt.rings });
   for (const ring of seen) {

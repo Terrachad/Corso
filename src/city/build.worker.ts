@@ -1277,7 +1277,7 @@ export async function buildShare(f: CityFile, req: BuildRequest, only: BuildShar
   }
   if (does('pavement') && next) {
     // (after the markings: the kerb drops where a zebra meets it)
-    const pavement = buildPavement(f, tramLinesOf(f.trams), sw.drops ? crossings : [], sw, S?.road());
+    const pavement = buildPavement(f, tramLinesOf(f.trams), sw.drops ? crossings : [], sw, S?.road(), opt.streetAll);
     part('pavements and kerbs');
     build.pavement = pavement;
     for (const m of [pavement.pave, pavement.kerb]) transfer.push(m.position.buffer, m.normal.buffer, m.uv.buffer, m.kind.buffer, m.index.buffer);

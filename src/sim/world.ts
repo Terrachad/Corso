@@ -638,7 +638,7 @@ export class World {
     this.hero.brain = b;
   }
 
-  step(dt = STEP) {
+  step(dt = STEP): boolean {
     this.clock += dt;
     // the network's car on the lights' detectors, like every other car (Signals.call)
     {
@@ -683,5 +683,7 @@ export class World {
       this.traffic.update(dt, f.x, f.y, this.obstacles);
       this.stepHero(dt);
     }
+    // (a step made: the page's link to the simulation's own thread answers false when its step is not here yet)
+    return true;
   }
 }

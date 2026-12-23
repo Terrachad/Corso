@@ -30,6 +30,7 @@ import { KnockedProps } from './render/knockedProps';
 import type { CityBuild, CityMap, WorkerMsg } from './city/build.worker';
 import type { DetailMesh } from './city/buildingsNext';
 import { World, STEP, type Mode, type Destination, type WorldEvent } from './sim/world';
+import { SimLink } from './sim/link';
 import { CAR } from './sim/vehicle';
 import { DRIVE_STEP, Sway, stickCurve } from './sim/handling';
 import { Veil } from './ui/veil';
@@ -339,23 +340,35 @@ async function startWorld(map: CityMap) {
   mark('world: traffic, trams, parking');
   // denser traffic and trams on the real lines (src/sim/appSetup.ts: the measuring tools use the same setup)
   // weak GPUs (lite tier): a little less traffic and fewer trams in the bubble around the car
-  setupLikeApp(world, map.trams, stage.phone, Number(params.get('trams') ?? (stage.lite ? 8 : 10)), stage.lite ? (stage.phone ? 55 : 95) : undefined);
+  const tramCount = Number(params.get('trams') ?? (stage.lite ? 8 : 10)), cars = stage.lite ? (stage.phone ? 55 : 95) : undefined;
+  setupLikeApp(world, map.trams, stage.phone, tramCount, cars);
   // (trams spaced as a timetable spaces them, not nose to tail: src/sim/trams.ts)
   if (world.trams) world.trams.headway = 180;
   // (the honest sensors' sat-nav knows the tram tracks, as in training: tools/train-world.ts)
   if (SENSORS.honest && world.trams) { const t = world.trams; SENSORS.nearTrack = (x, y) => t.nearTrack(x, y, 2.0); }
   // (two route searches a simulation step for traffic, the rest wait a step: a step stays a few milliseconds in a
   // frame instead of 10 to 30 when a car tries goal after goal; ?plans=N, 0 for as many as needed)
-  world.traffic.planBudget = Number(params.get('plans') ?? 2) || Infinity;
+  const plans = Number(params.get('plans') ?? 2);
+  world.traffic.planBudget = plans || Infinity;
   await nextTask();
   // --- the first trip: from the Castello to the Duomo
   const byName = (s: string) => landmarks.find((l) => l.label.includes(s)) ?? landmarks[0];
   mark('world: first trip');
-  world.begin(byName('Castello'), byName('Duomo'));
+  const begin: [number, number] = [landmarks.indexOf(byName('Castello')), landmarks.indexOf(byName('Duomo'))];
+  world.begin(landmarks[begin[0]], landmarks[begin[1]]);
   mark('world: trip set');
+  // (the simulation in its own thread, src/sim/link.ts: the page's world becomes its mirror; ?simworker=0 as before)
+  const sim = params.get('simworker') !== '0' && typeof Worker !== 'undefined'
+    ? new SimLink(world, {
+      graph: map.graph, asphalt: map.asphalt, furniture: map.furniture, names, landmarks, bounds: world.bounds as [number, number, number, number], seed,
+      pilot: pilot.brain.toJSON(), inputs: SENSORS.honest ? pilot.brain.layout[0] : 0,
+      sensors: { honest: SENSORS.honest, radar: SENSORS.radar, leadScale: SENSORS.leadScale, nearTrack: !!SENSORS.nearTrack },
+      trams: map.trams, phone: stage.phone, tramCount, cars, headway: world.trams ? world.trams.headway : 0, plans, begin,
+    })
+    : null;
   /** the start listens from here on: what the world said before, to be said again where the first trip was set */
   const listen = () => { const s = said ?? []; said = null; return s; };
-  return { world, names, landmarks, pilot, listen };
+  return { world, names, landmarks, pilot, listen, sim };
 }
 
 // ------------------------------------------------------------------ app
@@ -444,7 +457,7 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
   // modelled landmarks stream in after the first frame
   const landmarks3d = placeLandmarks(stage.scene);
   landmarks3d.update(HERO_START[0], HERO_START[1]);
-  const { world, names, landmarks, pilot } = started;
+  const { world, names, landmarks, pilot, sim } = started;
 
   ui.nBuildings.textContent = build.stats.buildings.toLocaleString('en');
   ui.nStreets.textContent = world.streets.roadWidth.length.toLocaleString('en');
@@ -525,7 +538,7 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
   // (the trams' places before each step of the simulation, kept by their view, which draws them between those and
   // where the step leaves them, as the cars are drawn; the simulation itself is untouched)
   const stepWorld = world.step.bind(world);
-  world.step = (dt?: number) => { tramView.keep(world.trams); stepWorld(dt); };
+  world.step = (dt?: number) => { tramView.keep(world.trams); return stepWorld(dt); };
   tramView.view = view;
   tramView.load(new URL('models/tram.glb', document.baseURI).href).then(() => stage.scene.add(tramView.group)).catch((e) => console.warn('tram not loaded', e));
   // phones: fewer cars around, lighter levels of detail sooner
@@ -1917,10 +1930,13 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
       let steps = 0;
       if (turbo) {
         // Max: spend most of the frame simulating (≈150× real time on a desktop), keep ~4 ms for drawing
-        while (performance.now() - t0 < 11 && steps < 2000) { world.step(STEP); steps++; }
+        // (with the simulation in its own thread it runs flat out there, and each frame shows its latest step)
+        if (sim) sim.turbo();
+        else while (performance.now() - t0 < 11 && steps < 2000) { world.step(STEP); steps++; }
       } else {
         while (acc >= STEP) {
-          world.step(STEP);
+          // (the simulation's own thread has not sent this step yet: drawn as it stands, tried again next frame)
+          if (!world.step(STEP)) { acc = Math.min(acc, STEP * 1.999); break; }
           acc -= STEP;
           steps++;
           // never let the simulation starve a frame; drop backlog instead of spiralling. (Only the whole steps left are
@@ -1933,7 +1949,7 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
       stage.stats?.cpu('sim', performance.now() - t0);
     }
     const tcars = performance.now();
-    const pose = drawCars(paused ? 1 : acc / STEP);
+    const pose = drawCars(paused ? 1 : Math.min(1, acc / STEP));
     stage.stats?.cpu('cars', performance.now() - tcars);
     if (world.mode === 'evolve' && world.evoTrip && currentRoute !== world.evoTrip) {
       currentRoute = world.evoTrip;
@@ -2011,6 +2027,8 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
     const s = stage as any;
     s.adapt = () => {}; s.dpr = 1; s.setQuality(4); stage.resize();
     if (!reviewLook) pickLook();
+    // (the simulation's own thread has answered what the helper did, a car put down, before the picture)
+    await sim?.flush();
     await photoSetsReady();
     advance(0);
     probe.force = true;
@@ -2276,6 +2294,7 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
     // (with the allowances under test, levels of detail are held out of it)
     CULL.proof = stale;
     if (viewName) { place(viewName); pickLook(); }
+    await sim?.flush();
     await photoSetsReady();
     advance(0); probe.force = true;
     if (city.stream) { advance(0); city.stream.flush(); }
@@ -2586,5 +2605,5 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
     };
     requestAnimationFrame(tick);
   });
-  (window as any).__milano = { ktx2: ktx2Loader, gltf: gltfLoader, card, districts, draws, flat, flatLayers, cull: CULL, view, world, stage, rig, city, build, perf, setMode, ui, advance, hold, capture, shot, place, bench, census, ab, abDrive, trial, worstFrames, spreadOf, audit, avenueRows: avenue, hero, THREE_: THREE, VIEWS, ROAD, roadLayer, LOOKS, overhead, life, parked, modelTraffic, tramView, groundMap, furniture, lampPosts, culler, avenue, avenueStats, drivePlay, driveSound: () => sound, driveExtras, houses, drivePosts, driveFx: fx, knocked, skids, pigeons, sceneStats, sceneLod };
+  (window as any).__milano = { sim, ktx2: ktx2Loader, gltf: gltfLoader, card, districts, draws, flat, flatLayers, cull: CULL, view, world, stage, rig, city, build, perf, setMode, ui, advance, hold, capture, shot, place, bench, census, ab, abDrive, trial, worstFrames, spreadOf, audit, avenueRows: avenue, hero, THREE_: THREE, VIEWS, ROAD, roadLayer, LOOKS, overhead, life, parked, modelTraffic, tramView, groundMap, furniture, lampPosts, culler, avenue, avenueStats, drivePlay, driveSound: () => sound, driveExtras, houses, drivePosts, driveFx: fx, knocked, skids, pigeons, sceneStats, sceneLod };
 }

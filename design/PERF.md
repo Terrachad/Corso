@@ -384,7 +384,8 @@ of the pieces' triangles drawn, 380 more draw calls, a re-sort of 6 ms (median) 
 Most of the draw calls come from pieces of two to ten materials: each material is a draw a level a pass.
 
 **Stage 3.** Each step has a switch, is proven by pictures taken with it on and off from the same place, and is
-timed on the desktop with `node tools/perf/ab-bench.mjs "<query>" "<switch>"`.
+timed on the desktop with `node tools/perf/ab-bench.mjs "<query>" "<switch>"`; all of them in one sitting with
+`node tools/perf/stage3-bench.mjs` (about 40 minutes, a table in `review/stage3.txt`).
 
 1. *The flat layers' tiles in one multi-draw* (`src/render/perf/flatBatches.ts`, `?multi=0` off). From the street,
    each flat layer (pavements, kerbs, tram beds, gutters, paint, ground) draws the tiles in sight with one call in

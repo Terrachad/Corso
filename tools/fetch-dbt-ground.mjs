@@ -12,9 +12,12 @@
 //  - the spot heights (punto quotato), with their seat: '01' on the ground;
 //  - the surfaces that carry traffic (vehicle, cycle and pedestrian circulation areas, road areas), each vertex with
 //    its height, and each surface's level ('01' under something, as a street under a bridge or in an underpass; '02'
-//    in the open) and seat ('01' on the ground, '02' on a structure, as a bridge's deck);
+//    in the open) and seat ('01' on the ground, '02' on a structure, as a bridge's deck), and a footway's zone ('06' a
+//    stepped path, '09' a square, '01' a pavement);
 //  - the bridges' outlines, the retaining walls and the railway's tracks (with their level and seat);
 //  - the green areas (gardens, lawns, flower beds), each vertex with its height: a park's slopes, a moat's floor;
+//  - the architectural details on the ground (the outdoor flights of steps among them) and the yards and open spaces
+//    round buildings (a church's forecourt, a square's podium), with their kind and heights;
 //  - the buildings' volumes: each one's outline and the height of its foot (the ring's height), its top and its
 //    height, and whether it stands over a portico;
 //  - the water: the service's layers whose names say water (looked up by name in the service's list; none is fatal).
@@ -39,6 +42,8 @@ const LAYERS = [
   [34, 'ponte', 'surface', /ponte|viadotto|cavalcavia/i],
   [49, 'muro', 'surface', /muro/i],
   [36, 'verde', 'surface', /area verde/i],
+  [29, 'detail', 'surface', /particolare architettonico/i],
+  [44, 'yard', 'surface', /area attrezzata/i],
   [35, 'tracks', 'line', /ferroviari/i],
   [30, 'volumes', 'volume', /volumetric/i],
 ];
@@ -113,6 +118,10 @@ const shapeOf = (kind, ft) => {
       ring: lines[0].filter((_, i) => i % 3 !== 2) };
   }
   const out = { id: at.OBJECTID, liv: pick(at, /_liv$/i), sed: pick(at, /_sed$/i) };
+  // (a footway's zone, '09' a square; a detail's, a yard's or a wall's kind: '02' an outdoor flight of steps, '03' a
+  // generic open space round a building, a retaining wall or a made bank)
+  const zon = pick(at, /_zon$/i); if (zon != null) out.zon = zon;
+  const ty = pick(at, /_ty$/i); if (ty != null) out.ty = ty;
   if (kind === 'line') out.paths = lines; else out.rings = lines;
   return out;
 };

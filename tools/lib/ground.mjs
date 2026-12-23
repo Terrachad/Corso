@@ -15,13 +15,15 @@
 //     does, away from the map's decks, and not where it falls SLOPE_PIT under the ground round it: a square's steps
 //     up to its podium, a garden's slope, not a stair down into a station. A street the map lays at its own level
 //     over a bridge of the survey's that it does not raise (Via Farini over the railway) takes the bridge's deck and
-//     its ramps;
+//     its ramps. And where none of those is, the green areas' (gardens, lawns, a moat's floor and banks: their outline's
+//     vertices and the spot heights inside them), not where they stand GREEN_OFF off that ground with no spot height
+//     within GREEN_R as low or as high to back them;
 //  2. a node takes the median of the heights within half a step of it; where none, the lowest foot of a building's
 //     volume there, when it lies within FOOT_TRUST of the ground round it (a volume's foot on another's roof is not);
 //  3. the water keeps a level surface: each water body of the map (its areas and its canals) takes the survey's
 //     water level where the survey has its surface, otherwise the lowest ground along its banks, WATER_DROP below;
 //  4. the nodes in between take the smoothest surface through the known ones (Laplace's, by multigrid), the whole is
-//     smoothed SMOOTH times over 3 x 3 nodes (the water held; a street along itself only, STREET_SMOOTH times more;
+//     smoothed SMOOTH times over 3 x 3 nodes (the water held, and the green areas' nodes off the streets; a street along itself only, STREET_SMOOTH times more;
 //     off the streets, not across a step the survey has, STEP_KEEP or more from node to node: a podium's edge, a
 //     cutting's side), and past the box the field comes, at the square's edge, to the plane that fits the box best
 //     (the plain's tilt: the far city and the slab beyond stand on it).
@@ -35,7 +37,7 @@
 // GROUND_TEST=<m> adds a made-up relief of that amplitude, for reviewing the drawing on slopes only.
 
 export const STEP = 4, GRID = 1025;
-const RAMP_RISE = 0.8, EXCLUDE_M = 3, FOOT_TRUST = 1.2, WATER_DROP = 0.5, PRIOR_M = 150, OUTLIER = 1.5, OUTLIER_R = 24, STREET_M = 4, SMOOTH = 8, STREET_SMOOTH = 8, SPOT_R = 6, SPOT_STREET = 0.12, SPOT_OFF = 0.3, BRIDGE_REACH = 3, BRIDGE_STEP = 1.2, RAMP_REACH = 25, STEP_KEEP = 2, RAMP_CLEAR = 60, SLOPE_PIT = 1.5, EDGE_GRADE = 0.08, EDGE_LONG = 50, SLOPE_SPAN = 9, COVERED_PIT = 0.4;
+const RAMP_RISE = 0.8, EXCLUDE_M = 3, FOOT_TRUST = 1.2, WATER_DROP = 0.5, PRIOR_M = 150, OUTLIER = 1.5, OUTLIER_R = 24, STREET_M = 4, SMOOTH = 8, STREET_SMOOTH = 8, SPOT_R = 6, SPOT_STREET = 0.12, SPOT_OFF = 0.3, BRIDGE_REACH = 3, BRIDGE_STEP = 1.2, RAMP_REACH = 25, STEP_KEEP = 2, RAMP_CLEAR = 60, SLOPE_PIT = 1.5, EDGE_GRADE = 0.08, EDGE_LONG = 50, SLOPE_SPAN = 9, COVERED_PIT = 0.4, GREEN_OFF = 1.5, GREEN_R = 15, GREEN_SPOT = 1;
 
 /** a ring's vertices and points every two metres along its edges, its heights between them (a ramp's or a deck's
  * long sides, a podium's edges) */
@@ -51,7 +53,7 @@ function alongRing(r, into) {
 
 /** the surveyed layers as fetch-dbt-ground.mjs writes them (x, y dm; z cm), into points in metres with their kind */
 function surveyPoints(layers, log) {
-  const pts = { ground: [], walk: [], structure: [], ramp: [], rampFrom: [], covered: [], spots: [], feet: [], water: [] };
+  const pts = { ground: [], walk: [], structure: [], ramp: [], rampFrom: [], covered: [], green: [], spots: [], allSpots: [], feet: [], water: [] };
   const polys = [];
   for (const name of ['veicolare', 'stradale', 'ciclabile', 'pedonale']) for (const ft of layers[name] ?? []) {
     const rings = (ft.rings ?? []).map((r) => { const o = []; for (let k = 0; k + 2 < r.length; k += 3) if (Number.isFinite(r[k + 2])) o.push(r[k] / 10, r[k + 1] / 10, r[k + 2] / 100); return o; }).filter((r) => r.length >= 9);
@@ -89,8 +91,40 @@ function surveyPoints(layers, log) {
     const into = p.name === 'pedonale' || p.name === 'ciclabile' ? pts.walk : pts.ground;
     for (const r of p.rings) for (let k = 0; k < r.length; k += 3) into.push(r[k], r[k + 1], r[k + 2]);
   }
+  // (the green areas: gardens, lawns, flower beds, each vertex with its height; their gentle edges every two metres.
+  // A spot height inside one is the lawn's own ground between its edges, a moat's floor: it goes with them)
+  const greens = [], gcell = new Map(), GC = 50;
+  for (const ft of layers.verde ?? []) for (const r of ft.rings ?? []) {
+    const o = []; for (let k = 0; k + 2 < r.length; k += 3) if (Number.isFinite(r[k + 2])) o.push(r[k] / 10, r[k + 1] / 10, r[k + 2] / 100);
+    if (o.length < 9) continue;
+    alongRing(o, pts.green);
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (let k = 0; k < o.length; k += 3) { x0 = Math.min(x0, o[k]); x1 = Math.max(x1, o[k]); y0 = Math.min(y0, o[k + 1]); y1 = Math.max(y1, o[k + 1]); }
+    const g = greens.push(o) - 1;
+    for (let a = Math.floor(x0 / GC); a <= Math.floor(x1 / GC); a++) for (let b = Math.floor(y0 / GC); b <= Math.floor(y1 / GC); b++) { const kk = a * 100000 + b; let l = gcell.get(kk); if (!l) gcell.set(kk, (l = [])); l.push(g); }
+  }
+  // (within the area's own heights, GREEN_SPOT m wider at most: one far under them is a shaft or a pit in the lawn)
+  const inGreen = (x, y, z) => {
+    for (const g of gcell.get(Math.floor(x / GC) * 100000 + Math.floor(y / GC)) ?? []) {
+      const r = greens[g];
+      let inside = false, lo = Infinity, hi = -Infinity;
+      for (let a = 0, b = r.length - 3; a < r.length; b = a, a += 3) {
+        if ((r[a + 1] > y) !== (r[b + 1] > y) && x < ((r[b] - r[a]) * (y - r[a + 1])) / (r[b + 1] - r[a + 1]) + r[a]) inside = !inside;
+        lo = Math.min(lo, r[a + 2]); hi = Math.max(hi, r[a + 2]);
+      }
+      if (inside) return z >= lo - GREEN_SPOT && z <= hi + GREEN_SPOT ? 1 : -1;
+    }
+    return 0;
+  };
   const S = layers.spots;
-  if (S && S.p) for (let i = 0; i * 3 < S.p.length; i++) if ((S.sed?.[i] ?? '01') === '01' && Number.isFinite(S.p[i * 3 + 2])) pts.spots.push(S.p[i * 3] / 10, S.p[i * 3 + 1] / 10, S.p[i * 3 + 2] / 100);
+  let greenSpots = 0;
+  if (S && S.p) for (let i = 0; i * 3 < S.p.length; i++) if ((S.sed?.[i] ?? '01') === '01' && Number.isFinite(S.p[i * 3 + 2])) {
+    const x = S.p[i * 3] / 10, y = S.p[i * 3 + 1] / 10, z = S.p[i * 3 + 2] / 100;
+    pts.allSpots.push(x, y, z);
+    const g = inGreen(x, y, z);
+    if (g > 0) { pts.green.push(x, y, z); greenSpots++; } else if (g === 0) pts.spots.push(x, y, z);
+  }
+  log.greenSpots = greenSpots;
   for (const v of layers.volumes ?? []) {
     if (v.foot == null || !v.ring) continue;
     for (let k = 0; k + 1 < v.ring.length; k += 2) pts.feet.push(v.ring[k] / 10, v.ring[k + 1] / 10, v.foot / 100);
@@ -335,6 +369,15 @@ export function buildGroundField({ bounds, layers, decks = [], tunnels = [], str
     }
   }
   for (const [i, l] of slopeBins) { bins.set(i, l); slopeNode[i] = 1; }
+  // (a node with none of those, nor a slope, takes the green areas' surface there: a park's lawns and slopes, a moat's floor and its
+  // banks, a courtyard's garden)
+  const greenBins = new Map(), greenNode = new Uint8Array(NN);
+  for (let k = 0; k < pts.green.length; k += 3) {
+    const i = node(pts.green[k], pts.green[k + 1]);
+    if (i < 0 || off[i] || wet[i] || bins.has(i)) continue;
+    let l = greenBins.get(i); if (!l) greenBins.set(i, (l = [])); l.push(pts.green[k + 2]); used++;
+  }
+  for (const [i, l] of greenBins) { bins.set(i, l); greenNode[i] = 1; }
   const coveredBins = new Map();
   for (let k = 0; k < pts.covered.length; k += 3) {
     const i = node(pts.covered[k], pts.covered[k + 1]);
@@ -348,19 +391,35 @@ export function buildGroundField({ bounds, layers, decks = [], tunnels = [], str
   // give it, is a stair down into a station or a car park, a ramp into a cutting or a tunnel: not the ground the city
   // stands on. One above it, a podium, a bank, stays)
   {
-    const t = Float64Array.from(v), tk = Uint8Array.from(known, (k, i) => (slopeNode[i] ? 0 : k));
+    const t = Float64Array.from(v), tk = Uint8Array.from(known, (k, i) => (slopeNode[i] || greenNode[i] ? 0 : k));
     fill(t, tk, N);
     let pits = 0;
     let covPits = 0;
     for (let i = 0; i < NN; i++) if (slopeNode[i] && v[i] < t[i] - (slopeNode[i] === 2 ? COVERED_PIT : SLOPE_PIT)) { if (slopeNode[i] === 2) covPits++; else pits++; known[i] = 0; slopeNode[i] = 0; bins.delete(i); }
     log.slopeNodes = slopeBins.size - pits; log.slopePits = pits; log.coveredNodes = coveredBins.size - covPits; log.coveredPits = covPits;
+    // (and a green area's node more than GREEN_OFF off that ground stays only where a spot height within GREEN_R
+    // stands as low or as high, within GREEN_SPOT: a moat's floor is spotted, a bed's edge given a planter's or a
+    // garage's level, or a roof garden, is not)
+    const sc = new Map(), SC = GREEN_R;
+    for (let k = 0; k < pts.allSpots.length; k += 3) { const allSpots = pts.allSpots, kk = Math.floor(allSpots[k] / SC) * 100000 + Math.floor(allSpots[k + 1] / SC); let l = sc.get(kk); if (!l) sc.set(kk, (l = [])); l.push(k); }
+    let unsure = 0;
+    for (let i = 0; i < NN; i++) {
+      if (!greenNode[i] || !known[i] || Math.abs(v[i] - t[i]) <= GREEN_OFF) continue;
+      const x = (i % N) * STEP + gx0, y = Math.floor(i / N) * STEP + gy0, allSpots = pts.allSpots;
+      let ok = false;
+      for (let a = Math.floor(x / SC) - 1; a <= Math.floor(x / SC) + 1 && !ok; a++) for (let b = Math.floor(y / SC) - 1; b <= Math.floor(y / SC) + 1 && !ok; b++)
+        for (const k of sc.get(a * 100000 + b) ?? []) if (Math.hypot(allSpots[k] - x, allSpots[k + 1] - y) <= GREEN_R && Math.abs(allSpots[k + 2] - v[i]) <= GREEN_SPOT) { ok = true; break; }
+      if (!ok) { known[i] = 0; greenNode[i] = 0; bins.delete(i); unsure++; }
+    }
+    log.greenNodes = greenBins.size - unsure; log.greenUnsure = unsure;
   }
   // (a node of one or two points that lies more than OUTLIER from the median of the nodes round it is a spot in a
   // pit, a trench or a stair down, not the ground: Garibaldi's yard has spot heights of 117 and 104 m among 124 m)
   let outliers = 0;
   const R = Math.ceil(OUTLIER_R / STEP);
   for (const [i, l] of bins) {
-    if (l.length > 2) continue;
+    // (a green area's node is the surveyed ground of a lawn, a bank or a moat's floor: no outlier, see below)
+    if (l.length > 2 || greenNode[i]) continue;
     const x = i % N, y = (i - x) / N, near = [];
     for (let dy = -R; dy <= R; dy++) for (let dx = -R; dx <= R; dx++) {
       const xx = x + dx, yy = y + dy;
@@ -466,6 +525,10 @@ export function buildGroundField({ bounds, layers, decks = [], tunnels = [], str
   // shows, and the ground's mesh, src/sim/ground.ts, stays as coarse as the city's real slopes let it)
   let sm = Float64Array.from(v), src = Float64Array.from(v);
   const raw = v;
+  // (the green areas' own surveyed nodes away from the streets, a lawn's spots and edges, a moat's floor, are held like
+  // the water: their roughness is the ground's)
+  const held = new Uint8Array(NN);
+  for (let i = 0; i < NN; i++) if (greenNode[i] && known[i] && !street[i]) held[i] = 1;
   // (a node no two of whose neighbours stand within STEP_KEEP of it is no step's side but a lone pit or spike: smoothed
   // into the ground round it like any other)
   const lone = new Uint8Array(NN);
@@ -479,7 +542,7 @@ export function buildGroundField({ bounds, layers, decks = [], tunnels = [], str
   for (let pass = 0; pass < SMOOTH + STREET_SMOOTH; pass++) {
     for (let j = 1; j < N - 1; j++) for (let i = 1; i < N - 1; i++) {
       const k = j * N + i;
-      if (wet[k] || (pass >= SMOOTH && !street[k])) continue;
+      if (wet[k] || held[k] || (pass >= SMOOTH && !street[k])) continue;
       let s = 0, w = 0;
       // (a bank is not smoothed into its water: a quay's edge stays where the survey has it; nor a street into what
       // lies beside it)

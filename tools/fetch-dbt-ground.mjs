@@ -14,6 +14,7 @@
 //    its height, and each surface's level ('01' under something, as a street under a bridge or in an underpass; '02'
 //    in the open) and seat ('01' on the ground, '02' on a structure, as a bridge's deck);
 //  - the bridges' outlines, the retaining walls and the railway's tracks (with their level and seat);
+//  - the green areas (gardens, lawns, flower beds), each vertex with its height: a park's slopes, a moat's floor;
 //  - the buildings' volumes: each one's outline and the height of its foot (the ring's height), its top and its
 //    height, and whether it stands over a portico;
 //  - the water: the service's layers whose names say water (looked up by name in the service's list; none is fatal).
@@ -37,6 +38,7 @@ const LAYERS = [
   [41, 'stradale', 'surface', /area stradale/i],
   [34, 'ponte', 'surface', /ponte|viadotto|cavalcavia/i],
   [49, 'muro', 'surface', /muro/i],
+  [36, 'verde', 'surface', /area verde/i],
   [35, 'tracks', 'line', /ferroviari/i],
   [30, 'volumes', 'volume', /volumetric/i],
 ];

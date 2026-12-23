@@ -58,7 +58,7 @@ function surveyPoints(layers, log) {
     if (!rings.length) continue;
     let lo = Infinity, hi = -Infinity;
     for (const r of rings) for (let k = 2; k < r.length; k += 3) { lo = Math.min(lo, r[k]); hi = Math.max(hi, r[k]); }
-    polys.push({ name, id: ft.id, rings, liv: ft.liv, sed: ft.sed, off: ft.sed !== '01', sloped: hi - lo > RAMP_RISE, lo, hi });
+    polys.push({ name, id: ft.id, rings, liv: ft.liv, sed: ft.sed, off: ft.sed !== '01' || ft.liv === '01', sloped: hi - lo > RAMP_RISE, lo, hi });
   }
   // (a ramp: a sloped surface that meets one that is off the ground, or a ramp; two surfaces meet where they share a
   // vertex, to half a metre)

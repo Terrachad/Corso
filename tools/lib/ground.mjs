@@ -6,7 +6,7 @@
 // a side (a square of 4096 m round the box, as src/sim/ground.ts meshes it), in metres above sea level:
 //  1. the ground's own heights: the spot heights on the ground that agree with the surveyed street round them (not a
 //     car's roof, a kerb, a heap: SPOT_R, SPOT_STREET, SPOT_OFF), and the vertices of the surfaces in the open (seat
-//     '01', either level), the street's own (vehicle and road areas) before the footways' and the cycle tracks', which
+//     '01', open: level '02'), the street's own (vehicle and road areas) before the footways' and the cycle tracks', which
 //     stand a kerb over it (the city adds its kerbs itself). Not a surface on a structure (a bridge's deck, seat '02')
 //     or in a tunnel (seat '03'), nor a bridge's outline; nor anything within the map's own decks and tunnels (their
 //     centre lines, half their width and EXCLUDE_M more): those are levels of their own, drawn and driven at their
@@ -35,7 +35,7 @@
 // GROUND_TEST=<m> adds a made-up relief of that amplitude, for reviewing the drawing on slopes only.
 
 export const STEP = 4, GRID = 1025;
-const RAMP_RISE = 0.8, EXCLUDE_M = 3, FOOT_TRUST = 1.2, WATER_DROP = 0.5, PRIOR_M = 150, OUTLIER = 1.5, OUTLIER_R = 24, STREET_M = 4, SMOOTH = 8, STREET_SMOOTH = 8, SPOT_R = 6, SPOT_STREET = 0.12, SPOT_OFF = 0.3, BRIDGE_REACH = 3, BRIDGE_STEP = 1.2, RAMP_REACH = 25, STEP_KEEP = 2, RAMP_CLEAR = 60, SLOPE_PIT = 1.5, EDGE_GRADE = 0.08, EDGE_LONG = 50, SLOPE_SPAN = 9;
+const RAMP_RISE = 0.8, EXCLUDE_M = 3, FOOT_TRUST = 1.2, WATER_DROP = 0.5, PRIOR_M = 150, OUTLIER = 1.5, OUTLIER_R = 24, STREET_M = 4, SMOOTH = 8, STREET_SMOOTH = 8, SPOT_R = 6, SPOT_STREET = 0.12, SPOT_OFF = 0.3, BRIDGE_REACH = 3, BRIDGE_STEP = 1.2, RAMP_REACH = 25, STEP_KEEP = 2, RAMP_CLEAR = 60, SLOPE_PIT = 1.5, EDGE_GRADE = 0.08, EDGE_LONG = 50, SLOPE_SPAN = 9, COVERED_PIT = 0.4;
 
 /** a ring's vertices and points every two metres along its edges, its heights between them (a ramp's or a deck's
  * long sides, a podium's edges) */
@@ -51,7 +51,7 @@ function alongRing(r, into) {
 
 /** the surveyed layers as fetch-dbt-ground.mjs writes them (x, y dm; z cm), into points in metres with their kind */
 function surveyPoints(layers, log) {
-  const pts = { ground: [], walk: [], structure: [], ramp: [], rampFrom: [], spots: [], feet: [], water: [] };
+  const pts = { ground: [], walk: [], structure: [], ramp: [], rampFrom: [], covered: [], spots: [], feet: [], water: [] };
   const polys = [];
   for (const name of ['veicolare', 'stradale', 'ciclabile', 'pedonale']) for (const ft of layers[name] ?? []) {
     const rings = (ft.rings ?? []).map((r) => { const o = []; for (let k = 0; k + 2 < r.length; k += 3) if (Number.isFinite(r[k + 2])) o.push(r[k] / 10, r[k + 1] / 10, r[k + 2] / 100); return o; }).filter((r) => r.length >= 9);
@@ -81,6 +81,9 @@ function surveyPoints(layers, log) {
     // (not one that spans more than SLOPE_SPAN from its lowest vertex to its highest: a stair down into a station, up to
     // a roof's terrace, or a slip of the survey's)
     if (p.ramp && p.hi - p.lo <= SLOPE_SPAN) { pts.rampFrom.push(pts.ramp.length); for (const r of p.rings) alongRing(r, pts.ramp); }
+    // (a surface in the open but covered, under a building's overhang or through a passage: kept apart, the last ground
+    // a node takes, and not where it falls COVERED_PIT under the ground round it, a ramp down to a courtyard or a garage)
+    if (p.liv === '01' && p.sed === '01' && !p.ramp) for (const r of p.rings) alongRing(r, pts.covered);
     if (p.off) { off++; continue; }
     // (the footways and the cycle tracks stand a kerb over the street: the street's own heights go first, below)
     const into = p.name === 'pedonale' || p.name === 'ciclabile' ? pts.walk : pts.ground;
@@ -332,6 +335,13 @@ export function buildGroundField({ bounds, layers, decks = [], tunnels = [], str
     }
   }
   for (const [i, l] of slopeBins) { bins.set(i, l); slopeNode[i] = 1; }
+  const coveredBins = new Map();
+  for (let k = 0; k < pts.covered.length; k += 3) {
+    const i = node(pts.covered[k], pts.covered[k + 1]);
+    if (i < 0 || off[i] || wet[i] || bins.has(i)) continue;
+    let l = coveredBins.get(i); if (!l) coveredBins.set(i, (l = [])); l.push(pts.covered[k + 2]); used++;
+  }
+  for (const [i, l] of coveredBins) { bins.set(i, l); slopeNode[i] = 2; }
   const v = new Float64Array(NN), known = new Uint8Array(NN);
   for (const [i, l] of bins) { l.sort((a, b) => a - b); v[i] = l[l.length >> 1]; known[i] = 1; }
   // (a slope's node that stands SLOPE_PIT below the ground round it, as the streets, the footways and the spots alone
@@ -341,8 +351,9 @@ export function buildGroundField({ bounds, layers, decks = [], tunnels = [], str
     const t = Float64Array.from(v), tk = Uint8Array.from(known, (k, i) => (slopeNode[i] ? 0 : k));
     fill(t, tk, N);
     let pits = 0;
-    for (let i = 0; i < NN; i++) if (slopeNode[i] && v[i] < t[i] - SLOPE_PIT) { known[i] = 0; slopeNode[i] = 0; bins.delete(i); pits++; }
-    log.slopeNodes = slopeBins.size - pits; log.slopePits = pits;
+    let covPits = 0;
+    for (let i = 0; i < NN; i++) if (slopeNode[i] && v[i] < t[i] - (slopeNode[i] === 2 ? COVERED_PIT : SLOPE_PIT)) { if (slopeNode[i] === 2) covPits++; else pits++; known[i] = 0; slopeNode[i] = 0; bins.delete(i); }
+    log.slopeNodes = slopeBins.size - pits; log.slopePits = pits; log.coveredNodes = coveredBins.size - covPits; log.coveredPits = covPits;
   }
   // (a node of one or two points that lies more than OUTLIER from the median of the nodes round it is a spot in a
   // pit, a trench or a stair down, not the ground: Garibaldi's yard has spot heights of 117 and 104 m among 124 m)

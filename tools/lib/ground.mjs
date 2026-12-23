@@ -17,15 +17,18 @@
 //     over a bridge of the survey's that it does not raise (Via Farini over the railway) takes the bridge's deck and
 //     its ramps. And where none of those is, the green areas' (gardens, lawns, a moat's floor and banks: their outline's
 //     vertices and the spot heights inside them), not where they stand GREEN_OFF off that ground with no spot height
-//     within GREEN_R as low or as high to back them;
+//     within GREEN_R as low or as high to back them. A spot height on a raised forecourt (an open space round a
+//     building that a flight of steps borders, PLATFORM_RISE or more over its outline: a church's sagrato) is the
+//     platform's, not the ground's, and left out (tools/export-steps.ts lists those platforms, the flights and the walls);
 //  2. a node takes the median of the heights within half a step of it; where none, the lowest foot of a building's
 //     volume there, when it lies within FOOT_TRUST of the ground round it (a volume's foot on another's roof is not);
 //  3. the water keeps a level surface: each water body of the map (its areas and its canals) takes the survey's
 //     water level where the survey has its surface, otherwise the lowest ground along its banks, WATER_DROP below;
 //  4. the nodes in between take the smoothest surface through the known ones (Laplace's, by multigrid), the whole is
-//     smoothed SMOOTH times over 3 x 3 nodes (the water held, and the green areas' nodes off the streets; a street along itself only, STREET_SMOOTH times more;
-//     off the streets, not across a step the survey has, STEP_KEEP or more from node to node: a podium's edge, a
-//     cutting's side), and past the box the field comes, at the square's edge, to the plane that fits the box best
+//     smoothed SMOOTH times over 3 x 3 nodes (the water held, and the green areas' nodes off the streets, and a
+//     square's outline at the square's own height, SQUARE_HOLD: a podium's edge over its stairs and walls; a street
+//     along itself only, STREET_SMOOTH times more; off the streets, not across a step the survey has, STEP_KEEP or more
+//     from node to node: a podium's edge, a cutting's side), and past the box the field comes, at the square's edge, to the plane that fits the box best
 //     (the plain's tilt: the far city and the slab beyond stand on it).
 // The field is written relative to the height at the map's origin (`base`, cm above sea level), in centimetres, each
 // row's differences as zigzag varints, in base64: about a byte a node. The plane past the square: `edge`, its height
@@ -37,7 +40,7 @@
 // GROUND_TEST=<m> adds a made-up relief of that amplitude, for reviewing the drawing on slopes only.
 
 export const STEP = 4, GRID = 1025;
-const RAMP_RISE = 0.8, EXCLUDE_M = 3, FOOT_TRUST = 1.2, WATER_DROP = 0.5, PRIOR_M = 150, OUTLIER = 1.5, OUTLIER_R = 24, STREET_M = 4, SMOOTH = 8, STREET_SMOOTH = 8, SPOT_R = 6, SPOT_STREET = 0.12, SPOT_OFF = 0.3, BRIDGE_REACH = 3, BRIDGE_STEP = 1.2, RAMP_REACH = 25, STEP_KEEP = 2, RAMP_CLEAR = 60, SLOPE_PIT = 1.5, EDGE_GRADE = 0.08, EDGE_LONG = 50, SLOPE_SPAN = 9, COVERED_PIT = 0.4, GREEN_OFF = 1.5, GREEN_R = 15, GREEN_SPOT = 1;
+const RAMP_RISE = 0.8, EXCLUDE_M = 3, FOOT_TRUST = 1.2, WATER_DROP = 0.5, PRIOR_M = 150, OUTLIER = 1.5, OUTLIER_R = 24, STREET_M = 4, SMOOTH = 8, STREET_SMOOTH = 8, SPOT_R = 6, SPOT_STREET = 0.12, SPOT_OFF = 0.3, BRIDGE_REACH = 3, BRIDGE_STEP = 1.2, RAMP_REACH = 25, STEP_KEEP = 2, RAMP_CLEAR = 60, SLOPE_PIT = 1.5, EDGE_GRADE = 0.08, EDGE_LONG = 50, SLOPE_SPAN = 9, COVERED_PIT = 0.4, SQUARE_HOLD = 0.15, PLATFORM_RISE = 0.3, GREEN_OFF = 1.5, GREEN_R = 15, GREEN_SPOT = 1;
 
 /** a ring's vertices and points every two metres along its edges, its heights between them (a ramp's or a deck's
  * long sides, a podium's edges) */
@@ -53,14 +56,14 @@ function alongRing(r, into) {
 
 /** the surveyed layers as fetch-dbt-ground.mjs writes them (x, y dm; z cm), into points in metres with their kind */
 function surveyPoints(layers, log) {
-  const pts = { ground: [], walk: [], structure: [], ramp: [], rampFrom: [], covered: [], green: [], spots: [], allSpots: [], feet: [], water: [] };
+  const pts = { ground: [], walk: [], structure: [], ramp: [], rampFrom: [], covered: [], green: [], square: [], spots: [], allSpots: [], feet: [], water: [] };
   const polys = [];
   for (const name of ['veicolare', 'stradale', 'ciclabile', 'pedonale']) for (const ft of layers[name] ?? []) {
     const rings = (ft.rings ?? []).map((r) => { const o = []; for (let k = 0; k + 2 < r.length; k += 3) if (Number.isFinite(r[k + 2])) o.push(r[k] / 10, r[k + 1] / 10, r[k + 2] / 100); return o; }).filter((r) => r.length >= 9);
     if (!rings.length) continue;
     let lo = Infinity, hi = -Infinity;
     for (const r of rings) for (let k = 2; k < r.length; k += 3) { lo = Math.min(lo, r[k]); hi = Math.max(hi, r[k]); }
-    polys.push({ name, id: ft.id, rings, liv: ft.liv, sed: ft.sed, off: ft.sed !== '01' || ft.liv === '01', sloped: hi - lo > RAMP_RISE, lo, hi });
+    polys.push({ name, id: ft.id, rings, liv: ft.liv, sed: ft.sed, zon: ft.zon, off: ft.sed !== '01' || ft.liv === '01', sloped: hi - lo > RAMP_RISE, lo, hi });
   }
   // (a ramp: a sloped surface that meets one that is off the ground, or a ramp; two surfaces meet where they share a
   // vertex, to half a metre)
@@ -86,6 +89,9 @@ function surveyPoints(layers, log) {
     // (a surface in the open but covered, under a building's overhang or through a passage: kept apart, the last ground
     // a node takes, and not where it falls COVERED_PIT under the ground round it, a ramp down to a courtyard or a garage)
     if (p.liv === '01' && p.sed === '01' && !p.ramp) for (const r of p.rings) alongRing(r, pts.covered);
+    // (a square for people only, a podium, a forecourt, in the open on the ground, a ramp's or not: its outline's heights
+    // are held, below)
+    if (p.zon === '09' && p.liv === '02' && p.sed === '01') for (const r of p.rings) for (let k = 0; k < r.length; k += 3) pts.square.push(r[k], r[k + 1], r[k + 2]);
     if (p.off) { off++; continue; }
     // (the footways and the cycle tracks stand a kerb over the street: the street's own heights go first, below)
     const into = p.name === 'pedonale' || p.name === 'ciclabile' ? pts.walk : pts.ground;
@@ -116,15 +122,45 @@ function surveyPoints(layers, log) {
     }
     return 0;
   };
+  // (a raised forecourt, a church's sagrato up its steps: an open space round a building that a flight of steps borders.
+  // A spot height in it PLATFORM_RISE or more over its outline is the platform's, not the ground's: left out, for the
+  // builders to raise it on its steps)
+  const plats = [], pcell = new Map(), PC = 50, fcell = new Map();
+  for (const ft of layers.detail ?? []) if (ft.ty === '02') for (const q of (ft.rings ?? []).slice(0, 1)) for (let k = 0; k + 1 < q.length; k += 3) { const kk = Math.floor(q[k] / 10) * 100000 + Math.floor(q[k + 1] / 10); let l = fcell.get(kk); if (!l) fcell.set(kk, (l = [])); l.push(q[k] / 10, q[k + 1] / 10); }
+  for (const ft of layers.yard ?? []) {
+    if (ft.ty !== '03' && ft.ty !== '08') continue;
+    const q = ft.rings?.[0]; if (!q || q.length < 12) continue;
+    const o = [], zs = []; for (let k = 0; k + 2 < q.length; k += 3) { o.push(q[k] / 10, q[k + 1] / 10); if (Number.isFinite(q[k + 2])) zs.push(q[k + 2] / 100); }
+    if (!zs.length) continue;
+    let flight = false;
+    for (let k = 0; k < o.length && !flight; k += 2) for (const l of [fcell.get(Math.floor(o[k]) * 100000 + Math.floor(o[k + 1])) ?? []]) for (let j = 0; j < l.length; j += 2) if (Math.hypot(l[j] - o[k], l[j + 1] - o[k + 1]) < 1) { flight = true; break; }
+    if (!flight) continue;
+    zs.sort((a, b) => a - b);
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (let k = 0; k < o.length; k += 2) { x0 = Math.min(x0, o[k]); x1 = Math.max(x1, o[k]); y0 = Math.min(y0, o[k + 1]); y1 = Math.max(y1, o[k + 1]); }
+    const g = plats.push({ o, z: zs[zs.length >> 1] }) - 1;
+    for (let a = Math.floor(x0 / PC); a <= Math.floor(x1 / PC); a++) for (let b = Math.floor(y0 / PC); b <= Math.floor(y1 / PC); b++) { const kk = a * 100000 + b; let l = pcell.get(kk); if (!l) pcell.set(kk, (l = [])); l.push(g); }
+  }
+  const onPlatform = (x, y, z) => {
+    for (const g of pcell.get(Math.floor(x / PC) * 100000 + Math.floor(y / PC)) ?? []) {
+      const { o, z: base } = plats[g];
+      if (z < base + PLATFORM_RISE) continue;
+      let inside = false;
+      for (let a = 0, b = o.length - 2; a < o.length; b = a, a += 2) if ((o[a + 1] > y) !== (o[b + 1] > y) && x < ((o[b] - o[a]) * (y - o[a + 1])) / (o[b + 1] - o[a + 1]) + o[a]) inside = !inside;
+      if (inside) return true;
+    }
+    return false;
+  };
   const S = layers.spots;
-  let greenSpots = 0;
+  let greenSpots = 0, platformSpots = 0;
   if (S && S.p) for (let i = 0; i * 3 < S.p.length; i++) if ((S.sed?.[i] ?? '01') === '01' && Number.isFinite(S.p[i * 3 + 2])) {
     const x = S.p[i * 3] / 10, y = S.p[i * 3 + 1] / 10, z = S.p[i * 3 + 2] / 100;
+    if (onPlatform(x, y, z)) { platformSpots++; continue; }
     pts.allSpots.push(x, y, z);
     const g = inGreen(x, y, z);
     if (g > 0) { pts.green.push(x, y, z); greenSpots++; } else if (g === 0) pts.spots.push(x, y, z);
   }
-  log.greenSpots = greenSpots;
+  log.greenSpots = greenSpots; log.platformSpots = platformSpots;
   for (const v of layers.volumes ?? []) {
     if (v.foot == null || !v.ring) continue;
     for (let k = 0; k + 1 < v.ring.length; k += 2) pts.feet.push(v.ring[k] / 10, v.ring[k + 1] / 10, v.foot / 100);
@@ -387,6 +423,10 @@ export function buildGroundField({ bounds, layers, decks = [], tunnels = [], str
   for (const [i, l] of coveredBins) { bins.set(i, l); slopeNode[i] = 2; }
   const v = new Float64Array(NN), known = new Uint8Array(NN);
   for (const [i, l] of bins) { l.sort((a, b) => a - b); v[i] = l[l.length >> 1]; known[i] = 1; }
+  // (a node on a square's outline at the square's own height there, a podium's edge: no outlier, below, and held
+  // through the smoothing)
+  const squareNode = new Uint8Array(NN);
+  for (let k = 0; k < pts.square.length; k += 3) { const i = node(pts.square[k], pts.square[k + 1]); if (i >= 0 && known[i] && !off[i] && !wet[i] && Math.abs(v[i] - pts.square[k + 2]) < SQUARE_HOLD) squareNode[i] = 1; }
   // (a slope's node that stands SLOPE_PIT below the ground round it, as the streets, the footways and the spots alone
   // give it, is a stair down into a station or a car park, a ramp into a cutting or a tunnel: not the ground the city
   // stands on. One above it, a podium, a bank, stays)
@@ -419,7 +459,7 @@ export function buildGroundField({ bounds, layers, decks = [], tunnels = [], str
   const R = Math.ceil(OUTLIER_R / STEP);
   for (const [i, l] of bins) {
     // (a green area's node is the surveyed ground of a lawn, a bank or a moat's floor: no outlier, see below)
-    if (l.length > 2 || greenNode[i]) continue;
+    if (l.length > 2 || greenNode[i] || squareNode[i]) continue;
     const x = i % N, y = (i - x) / N, near = [];
     for (let dy = -R; dy <= R; dy++) for (let dx = -R; dx <= R; dx++) {
       const xx = x + dx, yy = y + dy;
@@ -529,6 +569,9 @@ export function buildGroundField({ bounds, layers, decks = [], tunnels = [], str
   // the water: their roughness is the ground's)
   const held = new Uint8Array(NN);
   for (let i = 0; i < NN; i++) if (greenNode[i] && known[i] && !street[i]) held[i] = 1;
+  // (and so are a square's, where its outline stands: a podium's edge over the stairs and walls down from it stays at the
+  // podium's height, not smoothed into the street below)
+  for (let i = 0; i < NN; i++) if (squareNode[i] && known[i] && !street[i]) held[i] = 1;
   // (a node no two of whose neighbours stand within STEP_KEEP of it is no step's side but a lone pit or spike: smoothed
   // into the ground round it like any other)
   const lone = new Uint8Array(NN);

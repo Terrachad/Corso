@@ -82,7 +82,7 @@ import { joinTiles } from './render/perf/joinTiles';
 import { UPLOADS } from './render/perf/uploads';
 import { poolTest } from './render/poolTest';
 import type { PieceField } from './render/pieceField';
-import { ktx2Loader } from './render/ktx2';
+import { ktx2Loader, gltfLoader } from './render/ktx2';
 import { wayOf, soonness } from './city/streamFocus';
 import { PERF } from './render/perf/registry';
 import { FrameGovernor, FramePacer, GOVERN, PACE_MS } from './render/perf/governor';
@@ -2586,5 +2586,5 @@ async function boot(build: CityBuild, brainFile: any, started: Awaited<ReturnTyp
     };
     requestAnimationFrame(tick);
   });
-  (window as any).__milano = { ktx2: ktx2Loader, card, districts, draws, flat, flatLayers, cull: CULL, view, world, stage, rig, city, build, perf, setMode, ui, advance, hold, capture, shot, place, bench, census, ab, abDrive, trial, worstFrames, spreadOf, audit, avenueRows: avenue, hero, THREE_: THREE, VIEWS, ROAD, roadLayer, LOOKS, overhead, life, parked, modelTraffic, tramView, groundMap, furniture, lampPosts, culler, avenue, avenueStats, drivePlay, driveSound: () => sound, driveExtras, houses, drivePosts, driveFx: fx, knocked, skids, pigeons, sceneStats, sceneLod };
+  (window as any).__milano = { ktx2: ktx2Loader, gltf: gltfLoader, card, districts, draws, flat, flatLayers, cull: CULL, view, world, stage, rig, city, build, perf, setMode, ui, advance, hold, capture, shot, place, bench, census, ab, abDrive, trial, worstFrames, spreadOf, audit, avenueRows: avenue, hero, THREE_: THREE, VIEWS, ROAD, roadLayer, LOOKS, overhead, life, parked, modelTraffic, tramView, groundMap, furniture, lampPosts, culler, avenue, avenueStats, drivePlay, driveSound: () => sound, driveExtras, houses, drivePosts, driveFx: fx, knocked, skids, pigeons, sceneStats, sceneLod };
 }

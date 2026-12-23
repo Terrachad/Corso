@@ -400,3 +400,9 @@ frames, every frame against kept: 300 m 40 / 40 (under 600 m, unchanged), 700 m 
 a map is 71 calls and 1.04 million triangles. Desktop: `node tools/perf/ab-bench.mjs "v=next&tiles=1" "shadowcache=0"`
 (its jobs now hold views from 1,200 m and 2,500 m too).
 
+**The simulation in its own thread** (`?simworker=0` as before). 900 steps from the start, seed 4242, the page's
+thread per step: without the worker 3.55 ms mean, 1.5 median, 14.2 at the 95th, 28.7 at the 99th, 48 worst; with it
+0.074 ms mean, 0.1 at the 95th, 0.2 at the 99th (taking in the snapshot and saying its events). The worker's own
+step 1.9 to 4 ms here. Same seed both ways: equal to the last digit at six placed views, 300 steps on and through
+10 s of Drive. Desktop: `node tools/perf/ab-bench.mjs "v=next&tiles=1" "simworker=0"` (the drives show it).
+

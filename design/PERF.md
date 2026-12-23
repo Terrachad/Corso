@@ -423,6 +423,25 @@ timed on the desktop with `node tools/perf/ab-bench.mjs "<query>" "<switch>"`.
    Nearer than 600 m it is drawn every frame, as before. A split of the street's own map into what stands still and
    what moves would need the still part moved with the camera every frame (the map is a packed-depth picture that
    follows the camera); not done.
+4. *The simulation in its own thread* (`src/sim/sim.worker.ts`, `src/sim/link.ts`, `src/sim/snapshot.ts`;
+   `?simworker=0` steps it on the page as before). A step of the traffic, trams, lights and the network's car took
+   the page's thread 3.5 ms on average here, 14 ms at the 95th and 48 ms at worst (route planning as the traffic
+   fills; in Node 1.5 / 5.9 / 16.5 ms), and left about 1 MB of garbage. The worker builds the world from the same
+   map, calls and seed as the page (a checksum after the start proves it; if they differ the page keeps its own),
+   and makes a step when the page asks. Each step's state comes back in one array handed over without a copy: the
+   cars' poses and wheels, the trams' modules, the lights that changed, the network's car and the car the camera
+   follows with its rays and its network's activations; a route's line is sent once, the first time a car takes it,
+   and a brain's weights when they change. The page writes it into its own world, which every drawing and read-out
+   reads as before. The page runs a step behind: at step n it takes in step n - 1 and asks for n, which the worker
+   then has 33 ms to make. A command (a car put down, a destination, a mode) runs at once on the page's copy, so it
+   shows at once, and in the worker at the very step it would have run on the page; the car you drive is driven on
+   the page and its pose sent with each ask; a push or a shove it gives rides with the next ask. Proven with the
+   same seed both ways: every car, tram module, light and the network's car equal to the last digit at six placed
+   views and 300 steps on, and through 10 s of Drive with a steered car. The page's share of a step: 0.07 ms on
+   average, 0.2 ms at the 99th. Evolve runs in the worker too, and Max runs it flat out there, each frame showing
+   its latest step. The cars are drawn one step (33 ms) later than before. Helpers that step the world without
+   frames (`advance` with seconds, the synchronous bench, `abDrive`) need `?simworker=0`; `capture` and `ab` wait
+   for the worker's answer before the picture.
 
 **The game's exposure from a grey card** (`?exposure=<reading>`; not a performance step). The model repository's
 light rule asks that an 18% matte card facing the sun read a set value before tone mapping. `__milano.card()` draws
